@@ -88,6 +88,7 @@ func TestSetStorageInstanceStartsSeaweedFSInItsOwnSandbox(t *testing.T) {
 		"Volume=" + root.storageConfigDir(storageKey1) + ":/etc/cloudfactory-s3:ro\n",
 		" -s3.config=/etc/cloudfactory-s3/s3.json ",
 		" -master.volumeSizeLimitMB=640 ",
+		" -s3.iam=false -iam=false ",
 		" -iam=false -webdav=false -sftp=false\n",
 		"Label=io.cloudfactory.customer=" + customerKey + "\n",
 	} {
@@ -186,6 +187,35 @@ func TestSetStorageInstanceFailsWhenSeaweedFSDoesNotAnswer(t *testing.T) {
 	}
 }
 
+func TestSetStorageInstanceKeepsTheOldLimitsWhenTheChangeFails(t *testing.T) {
+	d, _, _ := deps(t)
+	d.ReadyTimeout = time.Millisecond
+	account := host.StorageInstanceUser(storageKey1)
+	// SeaweedFS does not answer with the new memory limit.
+	d.Health = func(context.Context, int, string) (int, error) {
+		if strings.Contains(unitFile(t, d, account, "cf-storage-"+storageKey1+".container"), "MemoryMax=1073741824\n") {
+			return 502, nil
+		}
+		return 403, nil
+	}
+	if err := run(t)(d.SetStorageInstance(&agentv1.SetStorageInstanceRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000)})); err != nil {
+		t.Fatal(err)
+	}
+	larger := storageInstance(storageID, 18000)
+	larger.Limits.MemoryBytes = 1 << 30
+	err := run(t)(d.SetStorageInstance(&agentv1.SetStorageInstanceRequest{JobId: jobID, StorageInstance: larger}))
+	if err == nil || !strings.Contains(err.Error(), "did not answer") {
+		t.Fatalf("error: %v", err)
+	}
+	// The agent and the panel keep the old limits, and SeaweedFS operates with them.
+	if r, _, _ := d.State.StorageInstance(storageKey1); r.MemoryBytes != 512<<20 {
+		t.Errorf("state: %+v", r)
+	}
+	if unit := unitFile(t, d, account, "cf-storage-"+storageKey1+".container"); !strings.Contains(unit, "MemoryMax=536870912\n") {
+		t.Errorf("unit:\n%s", unit)
+	}
+}
+
 func TestDeleteStorageInstanceRemovesTheUserAndTheData(t *testing.T) {
 	d, f, _ := deps(t)
 	d.Health = func(context.Context, int, string) (int, error) { return 403, nil }
@@ -217,6 +247,15 @@ func TestDeleteStorageInstanceRemovesTheUserAndTheData(t *testing.T) {
 	if _, err := d.DeleteStorageInstance(&agentv1.DeleteStorageInstanceRequest{JobId: jobID, StorageInstance: "../x"}); err == nil {
 		t.Error("an ID with a path")
 	}
+	// A removal that did not complete left a directory. The agent removes it at its start.
+	old := filepath.Join(root.dbHome(), "storage", removedPrefix+storageKey1+"-0123abcd")
+	if err := os.MkdirAll(filepath.Join(old, "disk", "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.removeOldServerData(context.Background())
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the directory of an old removal stays: %v", err)
+	}
 }
 
 func TestRefreshStorageStartsTheStorageOfTheServerAgain(t *testing.T) {
@@ -237,5 +276,11 @@ func TestRefreshStorageStartsTheStorageOfTheServerAgain(t *testing.T) {
 	}
 	if edge.sites[storageRoute].Primary != "s3.example.net" || !f.Called(storageSystemctl(storageKey1)+"start cf-storage-"+storageKey1+".service") {
 		t.Errorf("edge %+v, calls %q", edge.sites, f.Calls)
+	}
+	// A job removed the storage instance after the agent read the state: the agent does not
+	// start it.
+	f.Calls = nil
+	if err := d.refreshStorageInstance(context.Background(), strings.ToLower(storageID2)); err != nil || len(f.Calls) != 0 {
+		t.Errorf("a removed storage instance: %v %q", err, f.Calls)
 	}
 }

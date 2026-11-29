@@ -113,7 +113,7 @@ class ServerController extends Controller
         if ($data['hostname'] !== $server->mail_hostname && $server->mailDomains()->exists()) {
             throw ValidationException::withMessages(['hostname' => 'This server has mail domains. Their DNS records use the host name, thus it cannot change.']);
         }
-        if (Server::where('mail_hostname', $data['hostname'])->where('id', '!=', $server->id)->exists() || MailDomain::where('name', $data['hostname'])->exists()) {
+        if (Server::where('mail_hostname', $data['hostname'])->where('id', '!=', $server->id)->exists() || MailDomain::where('name', $data['hostname'])->exists() || StorageServers::uses($data['hostname'])) {
             throw ValidationException::withMessages(['hostname' => 'This name is in use.']);
         }
         $open = AgentJob::where('server_id', $server->id)->where('action', AgentAction::SetMailServer->value)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { contextCustomers, inContext } from "../api/selectors";
@@ -7,7 +7,7 @@ import {
   type StorageInstance, type StorageInstanceStatus, type StorageLimits,
 } from "../api/storage";
 import { Topbar } from "../components/Layout";
-import { Card, Empty, Field, FormError, JobError, Meter, Modal, PageHeader, RowMenu, Status, TableWrap, type Tone } from "../components/ui";
+import { Card, Empty, Field, FormError, JobError, Modal, PageHeader, RowMenu, Status, TableWrap, type Tone } from "../components/ui";
 import { bytes, GB, MB } from "../lib/format";
 import { jobActive } from "../lib/labels";
 
@@ -17,15 +17,12 @@ const RELOAD_MS = 5_000;
 export const STORAGE_STATUS: Record<StorageInstanceStatus, { label: string; tone: Tone }> = {
   starting: { label: "Starting", tone: "info" },
   running: { label: "Running", tone: "success" },
-  stopped: { label: "Stopped", tone: "neutral" },
   failed: { label: "Failed", tone: "danger" },
   removing: { label: "Removing", tone: "info" },
 };
 
 /** "1 vCPU · 512 MB memory · 10 GB disk" */
 export const storageLimitsText = (l: StorageLimits) => `${l.vcpus} vCPU · ${bytes(l.memoryBytes)} memory · ${bytes(l.diskBytes)} disk`;
-
-const tone = (ratio: number) => (ratio >= 0.9 ? "danger" : ratio >= 0.75 ? "warning" : undefined);
 
 /**
  * The storage instances of the customers. Each customer has one storage instance on a storage
@@ -54,8 +51,14 @@ export function StoragePage() {
     const timer = window.setInterval(reload, RELOAD_MS);
     return () => window.clearInterval(timer);
   }, [busy, activeJobs, reload]);
-  // A job that ends changes the status of its storage instance.
-  useEffect(() => { reload(); }, [activeJobs, reload]);
+  // A job that ends changes the status of its storage instance. useLoad loads the list when
+  // the page opens, so the page loads it again only after a change of the number of jobs.
+  const lastJobs = useRef(activeJobs);
+  useEffect(() => {
+    if (lastJobs.current === activeJobs) return;
+    lastJobs.current = activeJobs;
+    reload();
+  }, [activeJobs, reload]);
   const done = () => { reload(); };
 
   return (
@@ -77,7 +80,7 @@ export function StoragePage() {
         {!list.loading && !list.error && instances.length === 0 ? (
           <Empty title="No storage instances">
             {admin
-              ? <p>Make a storage instance for a customer. With no server, the panel selects the storage server with the least disk space for storage instances.</p>
+              ? <p>Make a storage instance for a customer. With no server, the panel selects the storage server with the smallest total disk limit of its storage instances.</p>
               : <p>Your account has no storage yet. Ask your hosting provider to set it up.</p>}
           </Empty>
         ) : (
@@ -107,7 +110,10 @@ export function StoragePage() {
                           {i.serverName && <span className="cell-sub">On the server {i.serverName}</span>}
                         </td>
                         <td className="nowrap">{i.limits.vcpus} vCPU</td>
-                        <td><Use instance={i} /></td>
+                        <td>
+                          <span className="nowrap" style={{ display: "block" }}>{bytes(i.limits.memoryBytes)} memory</span>
+                          <span className="nowrap" style={{ display: "block" }}>{bytes(i.limits.diskBytes)} disk</span>
+                        </td>
                         <td style={{ minWidth: 120 }}>
                           <Status tone={status.tone}>{status.label}</Status>
                           {job && <span className="cell-sub">{job.steps[Math.min(job.step, job.steps.length - 1)]}…</span>}
@@ -115,7 +121,7 @@ export function StoragePage() {
                         </td>
                         <td className="cell-actions">
                           {admin && i.status !== "removing" && (
-                            <RowMenu label={`Actions for the storage instance of ${customer(i.customerId)?.name ?? "the customer"}`} actions={[
+                            <RowMenu label={`Actions for the storage instance of ${customer(i.customerId)?.name ?? "the customer"} on ${i.serverName ?? "its server"}`} actions={[
                               ...(i.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(i.id).then(done) }] : []),
                               { label: "Change limits", onSelect: () => setEditing(i) },
                               { label: "Remove", danger: true, onSelect: () => setRemoving(i) },
@@ -125,7 +131,7 @@ export function StoragePage() {
                       </tr>
                     );
                   })}
-                  {instances.length === 0 && <tr><td colSpan={5} className="muted">Loading…</td></tr>}
+                  {instances.length === 0 && <tr><td colSpan={5} className="muted">{list.loading ? "Loading…" : "The panel could not load the storage instances."}</td></tr>}
                 </tbody>
               </table>
             </TableWrap>
@@ -143,41 +149,9 @@ export function StoragePage() {
           onClose={() => setRemoving(null)}
           footer={<><button type="button" className="btn" onClick={() => setRemoving(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" onClick={() => { const id = removing.id; setRemoving(null); void remove.run(id).then(done); }}>Remove storage instance</button></>}
         >
-          <p>The panel stops SeaweedFS and removes all the buckets and files of {customer(removing.customerId)?.name ?? "the customer"}. You cannot restore them. The websites of the customer then get an error from the S3 endpoint.</p>
+          <p>The panel stops SeaweedFS on {removing.serverName ?? "its server"} and removes all the buckets and files of {customer(removing.customerId)?.name ?? "the customer"} on that server. You cannot restore them. The websites of the customer then get an error from the S3 endpoint.</p>
         </Modal>
       )}
-    </>
-  );
-}
-
-/**
- * The memory and the disk limits of the storage instance. For a storage instance that runs, it
- * also shows the memory and the disk space that it uses, from the last report of the server.
- */
-function Use({ instance }: { instance: StorageInstance }) {
-  const u = instance.usage;
-  const limits = instance.limits;
-  if (instance.status !== "running" || !u || (u.memoryBytes === undefined && u.diskBytes === undefined)) {
-    return (
-      <>
-        <span className="nowrap" style={{ display: "block" }}>{bytes(limits.memoryBytes)} memory</span>
-        <span className="nowrap" style={{ display: "block" }}>{bytes(limits.diskBytes)} disk</span>
-      </>
-    );
-  }
-  const memory = u.memoryBytes ?? 0;
-  const disk = u.diskBytes ?? 0;
-  const diskSize = u.diskSizeBytes || limits.diskBytes;
-  return (
-    <>
-      <span className="nowrap" style={{ display: "block" }}>
-        <Meter inline value={memory / limits.memoryBytes} label={`Memory: ${bytes(memory)} of ${bytes(limits.memoryBytes)}`} tone={tone(memory / limits.memoryBytes)} />
-        {bytes(memory)} of {bytes(limits.memoryBytes)} memory
-      </span>
-      <span className="nowrap" style={{ display: "block" }}>
-        <Meter inline value={disk / diskSize} label={`Disk: ${bytes(disk)} of ${bytes(diskSize)}`} tone={tone(disk / diskSize)} />
-        {bytes(disk)} of {bytes(diskSize)} disk
-      </span>
     </>
   );
 }
@@ -233,7 +207,7 @@ function CreateDialog({ instances, onClose }: { instances: StorageInstance[]; on
           <Field label="Storage server" hint="The server runs SeaweedFS for the customer, in its own sandbox." error={create.error?.fields.serverId}>
             {(p) => (
               <select {...p} className="select" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-                <option value="">Automatic: the storage server with the least disk space for storage instances</option>
+                <option value="">Automatic: the storage server with the smallest total disk limit of its storage instances</option>
                 {servers.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.storage?.hostname}</option>)}
               </select>
             )}

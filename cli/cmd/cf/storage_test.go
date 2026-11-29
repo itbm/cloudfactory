@@ -14,7 +14,7 @@ import (
 func storagePanel(t *testing.T) (*httptest.Server, *[]string) {
 	var calls []string
 	const instance = `{"id":"S1","customerId":"C1","serverId":"V2","serverName":"web-2","endpoint":"https://s3.example.net","port":18000,"status":"running",` +
-		`"limits":{"vcpus":1,"memoryBytes":536870912,"diskBytes":10737418240},"usage":{"memoryBytes":147849216,"diskBytes":3650722201,"diskSizeBytes":10485760000},"createdAt":"2026-11-14T10:00:00+00:00"}`
+		`"limits":{"vcpus":1,"memoryBytes":536870912,"diskBytes":10737418240},"createdAt":"2026-11-14T10:00:00+00:00"}`
 	const job = `{"id":"J1","title":"Start storage instance","state":"succeeded","steps":["Start SeaweedFS"],"step":1}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -70,7 +70,7 @@ func TestStorageListAndGet(t *testing.T) {
 	if err := a.dispatch(ctx, []string{"storage", "get", "S1"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Use:        141 MB memory, 3.4 GB of 9.8 GB disk") {
+	if !strings.Contains(out.String(), "Limits:     1 vCPU, 512 MB memory, 10 GB disk") || !strings.Contains(out.String(), "Server:     web-2") {
 		t.Errorf("output:\n%s", out)
 	}
 }

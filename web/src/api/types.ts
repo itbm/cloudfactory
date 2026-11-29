@@ -803,15 +803,6 @@ export interface MailAlias {
 }
 
 /** The mail server of a server. An administrator turns it on. */
-/** The storage of a server with the storage role (docs/storage.md). */
-export interface ServerStorage {
-  /** The S3 clients connect to https://<hostname>. */
-  hostname: string;
-  status: "starting" | "running" | "failed";
-  /** The number of storage instances on the server. */
-  instances: number;
-}
-
 export interface ServerMail {
   hostname: string;
   status: "starting" | "running" | "failed";
@@ -820,6 +811,15 @@ export interface ServerMail {
   clusterId?: string | null;
   /** The spam filter and the outbound relay. A new mail server has the default settings. */
   settings: MailSettings;
+}
+
+/** The storage of a server with the storage role (docs/storage.md). */
+export interface ServerStorage {
+  /** The S3 clients connect to https://<hostname>. */
+  hostname: string;
+  status: "starting" | "running" | "failed";
+  /** The number of storage instances on the server. */
+  instances: number;
 }
 
 /** The spam filter and the outbound relay of a mail server. An administrator sets them. */

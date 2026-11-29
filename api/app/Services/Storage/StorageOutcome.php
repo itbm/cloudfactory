@@ -27,8 +27,10 @@ class StorageOutcome
     }
 
     /**
-     * Storage operates with the new host name. When a change of the host name fails, storage
-     * operates with the old name, if it operated before the change.
+     * Storage operates with the new host name. When a change of the host name fails in its
+     * first step, the agent changed nothing: storage operates with the old name, if it
+     * operated before the change. From the second step, the agent and the edge proxy have the
+     * new name, so the panel keeps it with the status "failed".
      *
      * @param  array<string, mixed>  $p
      */
@@ -41,7 +43,7 @@ class StorageOutcome
             return;
         }
         $previous = $p['previous'] ?? [];
-        $back = ($previous['status'] ?? null) === 'running' && ($previous['hostname'] ?? null) !== null
+        $back = $job->step < 1 && ($previous['status'] ?? null) === 'running' && ($previous['hostname'] ?? null) !== null
             && $previous['hostname'] !== $server->storage_hostname && ! StorageInstance::where('server_id', $server->id)->exists();
         $server->update($back ? ['storage_hostname' => $previous['hostname'], 'storage_status' => 'running'] : ['storage_status' => 'failed']);
     }

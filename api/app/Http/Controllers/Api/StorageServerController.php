@@ -8,12 +8,11 @@ use App\Enums\ServerRole;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
 use App\Models\AgentJob;
-use App\Models\Domain;
-use App\Models\MailDomain;
 use App\Models\Server;
 use App\Models\StorageInstance;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
+use App\Services\Storage\StorageServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,12 +40,7 @@ class StorageServerController extends Controller
         if ($hostname !== $server->storage_hostname && StorageInstance::where('server_id', $server->id)->exists()) {
             throw ValidationException::withMessages(['hostname' => 'This server has storage instances. The websites use the host name, thus it cannot change.']);
         }
-        $used = Server::where('id', '!=', $server->id)->where(fn ($q) => $q->where('storage_hostname', $hostname)->orWhere('mail_hostname', $hostname))->exists()
-            || $server->mail_hostname === $hostname
-            || Domain::where('name', $hostname)->exists() || MailDomain::where('name', $hostname)->exists();
-        if ($used) {
-            throw ValidationException::withMessages(['hostname' => 'This name is in use.']);
-        }
+        StorageServers::refuseUsedHostname($server, $hostname);
         $open = AgentJob::where('server_id', $server->id)->where('action', AgentAction::SetStorageServer->value)
             ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
         if ($open) {

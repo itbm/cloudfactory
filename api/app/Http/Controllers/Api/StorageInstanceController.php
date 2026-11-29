@@ -86,7 +86,7 @@ class StorageInstanceController extends Controller
     {
         self::refuseNonAdministrator($request);
         $instance = $this->find($request, $id);
-        $data = $request->validate(['limits' => ['required', 'array'], ...StorageInstances::limitRules()]);
+        $data = $request->validate([...StorageInstances::limitRules(), 'limits' => ['required', 'array']]);
         self::refuseRemoved($instance);
         $limits = StorageInstances::limits($data['limits']);
         $job = null;

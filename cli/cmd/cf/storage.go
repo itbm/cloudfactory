@@ -51,7 +51,7 @@ func (a *app) storage(ctx context.Context, sub string, args []string) error {
 	case "create":
 		fs := flag.NewFlagSet("create", flag.ContinueOnError)
 		customer := fs.String("customer", "", "the customer ID")
-		server := fs.String("server", "", "the storage server. With none, it is the storage server with the least disk space for storage instances.")
+		server := fs.String("server", "", "the storage server. With none, it is the storage server with the smallest total disk limit of its storage instances.")
 		vcpus := fs.Float64("vcpus", 0, "the CPU limit in vCPUs")
 		memory := fs.Int64("memory-mb", 0, "the memory limit in MB")
 		disk := fs.Int64("disk-gb", 0, "the disk limit in GB: the space for all the buckets of the customer")
@@ -115,10 +115,6 @@ func (a *app) storage(ctx context.Context, sub string, args []string) error {
 			}
 			fmt.Fprintf(a.out, "ID:         %s\nEndpoint:   %s\nStatus:     %s\nCustomer:   %s\nServer:     %s\nLimits:     %s\n",
 				cell(s["id"]), cell(s["endpoint"]), cell(s["status"]), cell(s["customerId"]), cell(s["serverName"]), limitsText(s["limits"]))
-			// The last report of the server. A new storage instance has none.
-			if u, ok := s["usage"].(map[string]any); ok && u["memoryBytes"] != nil {
-				fmt.Fprintf(a.out, "Use:        %s memory, %s of %s disk\n", byteSize(u["memoryBytes"]), byteSize(u["diskBytes"]), byteSize(u["diskSizeBytes"]))
-			}
 			return nil
 		}
 		fs := flag.NewFlagSet("set", flag.ContinueOnError)

@@ -21,15 +21,18 @@ export function StorageServerCard({ server, busy }: { server: Server; busy: bool
   const [hostname, setHostname] = useState(storage?.hostname ?? "");
   const save = useAction(turnOnStorage);
   const on = server.roles.includes("storage");
-  const status = storage ? STORAGE_SERVER_STATUS[storage.status] : undefined;
-  const locked = !!storage && storage.instances > 0;
+  // A server without the role keeps the host name of an earlier setup, but storage is off.
+  const active = on && storage ? storage : undefined;
+  const status = active ? STORAGE_SERVER_STATUS[active.status] : undefined;
+  const locked = !!active && active.instances > 0;
+  const same = !!active && hostname.trim().toLowerCase() === active.hostname && active.status === "running";
   return (
     <Card title="Storage" actions={status && <Status tone={status.tone}>{status.label}</Status>}>
       <div className="card-body">
-        {storage
-          ? <p>The S3 endpoint of this server is <code>https://{storage.hostname}</code>. It has {storage.instances} {storage.instances === 1 ? "storage instance" : "storage instances"}. <Link to="/storage">Go to the storage instances</Link>.</p>
+        {active
+          ? <p>The S3 endpoint of this server is <code>https://{active.hostname}</code>. It has {active.instances} {active.instances === 1 ? "storage instance" : "storage instances"}. <Link to="/storage">Go to the storage instances</Link>.</p>
           : <p>{on ? "This server has the storage role, but no S3 endpoint." : "Storage is off on this server."} Turn it on to give the customers S3-compatible storage for their websites. Each customer then gets its own SeaweedFS process on this server, in its own sandbox and with its own limits.</p>}
-        {storage?.status === "failed" && <p className="text-danger" style={{ marginTop: 8 }}>The last job of the storage failed. Look at the jobs of the server, correct the cause, and save the host name again.</p>}
+        {active?.status === "failed" && <p className="text-danger" style={{ marginTop: 8 }}>The last job of the storage failed. Look at the jobs of the server, correct the cause, and save the host name again.</p>}
         <FormError error={save.error} shown={["hostname"]} />
         <form className="inline-form" style={{ marginTop: 14 }} noValidate onSubmit={(e) => { e.preventDefault(); void save.run(server, hostname); }}>
           <Field
@@ -37,9 +40,9 @@ export function StorageServerCard({ server, busy }: { server: Server; busy: bool
             hint={locked ? "The websites use this name. Remove the storage instances before you change it." : "The S3 clients connect to this name, and the server gets a TLS certificate for it. The name needs an A or AAAA record with the address of this server."}
             error={save.error?.fields.hostname}
           >
-            {(p) => <input {...p} className="input" value={hostname} onChange={(e) => setHostname(e.target.value)} autoCapitalize="none" spellCheck={false} disabled={locked && storage?.status === "running"} placeholder={`s3.${server.name}.example.net`} />}
+            {(p) => <input {...p} className="input" value={hostname} onChange={(e) => setHostname(e.target.value)} autoCapitalize="none" spellCheck={false} disabled={locked && active?.status === "running"} placeholder={`s3.${server.name}.example.net`} />}
           </Field>
-          <div className="field"><span className="label" aria-hidden="true">&nbsp;</span><button type="submit" className="btn" disabled={busy || save.busy || !hostname.trim() || (hostname.trim().toLowerCase() === storage?.hostname && storage?.status === "running")}>{storage ? "Save" : "Turn on storage"}</button></div>
+          <div className="field"><span className="label" aria-hidden="true">&nbsp;</span><button type="submit" className="btn" disabled={busy || save.busy || !hostname.trim() || same}>{active ? "Save" : "Turn on storage"}</button></div>
         </form>
       </div>
     </Card>

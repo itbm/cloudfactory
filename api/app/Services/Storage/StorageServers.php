@@ -3,8 +3,14 @@
 namespace App\Services\Storage;
 
 use App\Enums\ServerRole;
+use App\Models\Domain;
+use App\Models\MailCluster;
+use App\Models\MailDomain;
+use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\StorageInstance;
+use App\Models\Website;
+use App\Services\DomainPolicy;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -31,6 +37,38 @@ class StorageServers
             'status' => $s->storage_status,
             'instances' => StorageInstance::where('server_id', $s->id)->count(),
         ];
+    }
+
+    /** The host names of the S3 endpoints of all storage servers. */
+    public static function hostnames(): array
+    {
+        return Server::whereNotNull('storage_hostname')->pluck('storage_hostname')->map(fn ($h) => strtolower((string) $h))->all();
+    }
+
+    /** True when a storage server has the host name for its S3 endpoint. */
+    public static function uses(string $hostname): bool
+    {
+        return Server::where('storage_hostname', strtolower($hostname))->exists();
+    }
+
+    /**
+     * The S3 endpoint of a storage server needs a host name that nothing else in the panel
+     * uses: a different storage server, a mail server, a mail cluster, the panel, the panel of
+     * a reseller, a plugin, a website or a domain.
+     *
+     * @throws ValidationException
+     */
+    public static function refuseUsedHostname(Server $server, string $hostname): void
+    {
+        $policy = new DomainPolicy;
+        $used = Server::where('id', '!=', $server->id)->where('storage_hostname', $hostname)->exists()
+            || Server::where('mail_hostname', $hostname)->exists() || MailCluster::where('hostname', $hostname)->exists()
+            || $hostname === strtolower((string) config('cloudfactory.panel_domain')) || in_array($hostname, $policy->brandDomains(), true)
+            || Plugin::where('host', $hostname)->exists() || Website::where('name', $hostname)->exists()
+            || Domain::where('name', $hostname)->exists() || MailDomain::where('name', $hostname)->exists();
+        if ($used) {
+            throw ValidationException::withMessages(['hostname' => 'This name is in use.']);
+        }
     }
 
     /** True when the server can get a new storage instance. */

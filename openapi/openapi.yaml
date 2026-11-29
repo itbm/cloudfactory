@@ -3520,7 +3520,7 @@ paths:
       summary: Create a storage instance
       description: >-
         Only an administrator. With no `serverId`, the panel selects the ready storage server with
-        the least disk space that its storage instances have. With no `limits`, the storage
+        the smallest total disk limit of its storage instances. With no `limits`, the storage
         instance gets 1 vCPU, 512 MB of memory and 10 GB of disk space. The response is 422 when
         the customer has a storage instance on the server, and when storage on the server is not
         ready. Not tested on a real server.
@@ -10224,19 +10224,11 @@ components:
         port: { type: integer, description: The port of the S3 API on the private service address of the server. Only root and the edge proxy connect to it. }
         status:
           type: string
-          enum: [starting, running, stopped, failed, removing]
+          enum: [starting, running, failed, removing]
           description: >-
-            "starting": the agent makes the storage instance. "stopped": the agent reports that the
-            process does not operate. "failed": the agent could not make the storage instance.
-            "removing": the agent removes the storage instance and its data.
+            "starting": the agent makes the storage instance. "failed": the agent could not make
+            the storage instance. "removing": the agent removes the storage instance and its data.
         limits: { $ref: '#/components/schemas/StorageLimits' }
-        usage:
-          type: [object, 'null']
-          description: The last report of the agent.
-          properties:
-            memoryBytes: { type: integer }
-            diskBytes: { type: integer }
-            diskSizeBytes: { type: integer }
         createdAt: { type: string, format: date-time }
     MailCluster:
       type: object

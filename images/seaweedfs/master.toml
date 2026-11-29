@@ -9,12 +9,14 @@
 copy_1 = 1
 
 [master.maintenance]
-# The master runs these commands of "weed shell" periodically. They remove the empty volumes
-# and the multipart uploads that did not end in 24 hours. A storage instance has one volume
-# server, so the commands that move or copy volumes are not here.
+# The master runs these commands of "weed shell" periodically. They remove the metadata logs
+# of the filer that are older than 7 days, the empty volumes, and the multipart uploads that
+# did not end in 24 hours. The logs use the disk of the customer. A storage instance has one
+# volume server, so the commands that move or copy volumes are not here.
 scripts = """
   lock
-  volume.deleteEmpty -quietFor=24h -force
+  fs.log.purge -daysAgo=7
+  volume.deleteEmpty -quietFor=24h -apply
   s3.clean.uploads -timeAgo=24h
   unlock
 """

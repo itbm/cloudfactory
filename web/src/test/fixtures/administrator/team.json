@@ -54,7 +54,7 @@
             {
                 "value": "operator",
                 "label": "Operator",
-                "description": "Changes the servers and the images. Reads the customers and their websites."
+                "description": "Changes the servers, the storage and the images. Reads the customers and their websites."
             },
             {
                 "value": "viewer",

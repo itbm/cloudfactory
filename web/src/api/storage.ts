@@ -6,7 +6,7 @@ import * as live from "./live";
 import { ApiError, refresh, setServer, track } from "./store";
 import type { Server } from "./types";
 
-export type StorageInstanceStatus = "starting" | "running" | "stopped" | "failed" | "removing";
+export type StorageInstanceStatus = "starting" | "running" | "failed" | "removing";
 
 export interface StorageLimits {
   vcpus: number;
@@ -25,8 +25,6 @@ export interface StorageInstance {
   port: number;
   status: StorageInstanceStatus;
   limits: StorageLimits;
-  /** The last report of the server. */
-  usage: { memoryBytes?: number; diskBytes?: number; diskSizeBytes?: number } | null;
   createdAt: string;
 }
 

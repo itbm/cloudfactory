@@ -62,9 +62,15 @@ agent, update the agent first.
 You cannot change the host name while the server has storage instances, because the websites
 use the name. Remove the storage instances first.
 
+The host name must be a name that nothing else in the panel uses: a different server, a mail
+cluster, the panel, the panel of a reseller, a plugin, a website or a domain. The panel then
+reserves the name and each name in it, for example `bucket.s3.example.net`. A customer cannot
+add these names to a website, a DNS zone or a certificate.
+
 ## Make a storage instance
 
-Only an administrator makes, changes and removes storage instances.
+Only an administrator with the team role Manager or Operator makes, changes and removes
+storage instances.
 
 1. Go to **Storage**.
 2. Select **New storage instance**.
@@ -103,8 +109,10 @@ cf storage set STORAGE_INSTANCE --disk-gb 20
 ```
 
 SeaweedFS starts again with the new limits. The S3 endpoint does not answer for some seconds.
-A disk image cannot become smaller. If the server uses a disk image and you give a smaller
-disk limit, the job fails and the storage instance keeps its old limits.
+To make the disk smaller, the agent stops SeaweedFS, makes the disk smaller and starts
+SeaweedFS again. If the data needs more space than the new limit, the job fails and the
+storage instance keeps its old limits. If SeaweedFS does not start with the new limits, the
+storage instance also keeps its old limits.
 
 ## Remove a storage instance
 
@@ -173,8 +181,8 @@ The agent starts `weed server` with these settings:
 - The master, the volume server and the filer listen only on `127.0.0.1` in the container.
 - The S3 API listens on all addresses of the container. The container publishes only its
   port.
-- The IAM API, WebDAV, SFTP, the Iceberg endpoint, the Lance endpoint and the telemetry of
-  the master are off. The command gives these values also when they are the defaults of
+- The IAM API, the embedded IAM API on the S3 port (`-s3.iam=false`), WebDAV, SFTP, the
+  Iceberg endpoint, the Lance endpoint and the telemetry of the master are off. The command gives these values also when they are the defaults of
   SeaweedFS 4.55. Thus a new version with different defaults does not open them.
 - `-s3.config` gives the identity file. The S3 API refuses each request that has no key of
   this file.
@@ -186,8 +194,8 @@ The agent starts `weed server` with these settings:
 The image has `/etc/seaweedfs/master.toml`:
 
 - `copy_1 = 1`: the master makes one new volume when a bucket needs one, not 7.
-- The maintenance of the master removes the empty volumes and the multipart uploads that did
-  not end in 24 hours.
+- The maintenance of the master removes the metadata logs of the filer that are older than
+  7 days, the empty volumes, and the multipart uploads that did not end in 24 hours.
 
 ### The edge proxy
 

@@ -8,8 +8,7 @@ use App\Services\Storage\StorageServers;
 
 /**
  * Storage (docs/storage.md). web-2 also has the storage role, with an S3 endpoint. Acme Ltd and
- * Harbour Books have a storage instance on it. The storage instance of Acme Ltd has a report of
- * its use.
+ * Harbour Books have a storage instance on it.
  */
 class StorageSeeder extends AreaSeeder
 {
@@ -29,7 +28,6 @@ class StorageSeeder extends AreaSeeder
         StorageInstance::create([
             'customer_id' => $this->customer('it@acme.example.com')->id, 'server_id' => $server->id, 'port' => StorageInstance::FIRST_PORT,
             'limits' => ['vcpus' => 1.0, 'memoryBytes' => 512 * self::MB, 'diskBytes' => 20 * self::GB], 'status' => StorageInstance::RUNNING,
-            'usage' => ['memoryBytes' => 141 * self::MB, 'diskBytes' => (int) (3.4 * self::GB), 'diskSizeBytes' => (int) (19.6 * self::GB)],
         ]);
         StorageInstance::create([
             'customer_id' => $this->customer('it@harbourbooks.example.net')->id, 'server_id' => $server->id, 'port' => StorageInstance::FIRST_PORT + 1,

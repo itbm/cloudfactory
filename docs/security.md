@@ -331,8 +331,9 @@ The product specification, section 6.4, gives the requirements.
   does not use it as the limit.
 - The container publishes only the S3 API, on a port from 18000 to 18999 of the private
   service address. Only root and the edge proxy can connect to it. The master, the volume
-  server and the filer listen only on `127.0.0.1` in the container. The IAM API, WebDAV,
-  SFTP, the Iceberg endpoint and the Lance endpoint are off.
+  server and the filer listen only on `127.0.0.1` in the container. The IAM API, the
+  embedded IAM API on the S3 port, WebDAV, SFTP, the Iceberg endpoint and the Lance endpoint
+  are off.
 - A new storage instance has no S3 key. SeaweedFS refuses each request with no key of the
   identity file, also a request with no signature. Root owns the identity file, and only the
   group of the Unix user of the storage instance can read it.
@@ -996,12 +997,12 @@ console (`api/app/Enums/TeamRole.php`):
 
 - **Manager**: all scopes. Each user that the panel made before team roles is a manager.
 - **Support** (administrator and reseller accounts): the customers, their users, websites,
-  databases, mail, DNS and backups. It can read the audit log, the servers and the images. It
-  cannot change the settings of the panel, the staff, the plugins or the packs.
-- **Operator** (administrator accounts): the servers and the images. It can read the websites,
-  the databases, the backups, the customers, the packs and the audit log.
+  databases, mail, DNS and backups. It can read the audit log, the servers, the storage and the
+  images. It cannot change the settings of the panel, the staff, the plugins or the packs.
+- **Operator** (administrator accounts): the servers, the storage and the images. It can read
+  the websites, the databases, the backups, the customers, the packs and the audit log.
 - **Collaborator** (owner accounts): the websites, the databases and the backups. It can read
-  DNS and mail.
+  DNS, mail and the storage.
 - **Viewer**: all read scopes, except the account exports.
 
 Each role can also make and remove its own API tokens. A new token cannot have scopes that the

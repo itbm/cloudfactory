@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
@@ -170,7 +171,12 @@ func (d *Deps) SetStorageInstance(req *agentv1.SetStorageInstanceRequest) (jobs.
 		return jobs.Job{}, err
 	}
 	return jobs.Job{ID: req.GetJobId(), Key: storageKey + "-" + key, Steps: []jobs.Step{
-		{Name: "Start SeaweedFS", Do: func(ctx context.Context) error { return d.ensureStorageInstance(ctx, key, record) }},
+		{Name: "Start SeaweedFS", Do: func(ctx context.Context) error {
+			lock := d.storageLock(key)
+			lock.Lock()
+			defer lock.Unlock()
+			return d.ensureStorageInstance(ctx, key, record)
+		}},
 	}}, nil
 }
 
@@ -182,8 +188,16 @@ func (d *Deps) DeleteStorageInstance(req *agentv1.DeleteStorageInstanceRequest) 
 		return jobs.Job{}, err
 	}
 	return jobs.Job{ID: req.GetJobId(), Key: storageKey + "-" + key, Steps: []jobs.Step{
-		{Name: "Stop SeaweedFS", Do: func(ctx context.Context) error { return d.stopStorage(ctx, key) }},
+		{Name: "Stop SeaweedFS", Do: func(ctx context.Context) error {
+			lock := d.storageLock(key)
+			lock.Lock()
+			defer lock.Unlock()
+			return d.stopStorage(ctx, key)
+		}},
 		{Name: "Remove data", Do: func(ctx context.Context) error {
+			lock := d.storageLock(key)
+			lock.Lock()
+			defer lock.Unlock()
 			if err := d.removeStorage(ctx, key); err != nil {
 				return err
 			}
@@ -192,9 +206,17 @@ func (d *Deps) DeleteStorageInstance(req *agentv1.DeleteStorageInstanceRequest) 
 	}}, nil
 }
 
+// storageLock gives the lock of one storage instance. A job and the start of the agent hold
+// it while they start, change or remove the storage instance. The prefix keeps the keys apart
+// from the keys of the database servers.
+func (d *Deps) storageLock(key string) *sync.Mutex { return d.instanceLock("s3-" + key) }
+
 // ensureStorageInstance records a storage instance, starts it, and waits until its S3 API
-// answers. A smaller disk that the data does not fit on fails: the storage instance then keeps
-// its old limits, and operates with them.
+// answers. The caller holds the lock of the storage instance.
+//
+// When new limits fail, for example because the data does not fit on a smaller disk, the
+// storage instance gets its old limits again and operates with them. The panel then also
+// keeps the old limits.
 func (d *Deps) ensureStorageInstance(ctx context.Context, key string, record StorageRecord) error {
 	old, known, err := d.State.StorageInstance(key)
 	if err != nil {
@@ -204,7 +226,7 @@ func (d *Deps) ensureStorageInstance(ctx context.Context, key string, record Sto
 		return err
 	}
 	err = d.startStorage(ctx, key, record)
-	if known && old != record && errors.Is(err, errDiskKeepsSize) {
+	if err != nil && known && old != record {
 		return errors.Join(err, d.State.PutStorageInstance(key, old), d.startStorage(ctx, key, old))
 	}
 	return err
@@ -245,7 +267,7 @@ func (d *Deps) waitStorage(ctx context.Context, key string, port int) error {
 
 // RefreshStorage gives the storage host name to the edge proxy again, and starts each storage
 // instance with the image and the unit of this agent version. The agent calls it when it
-// starts. On a server with no storage, it does nothing.
+// starts, while jobs can already run. On a server with no storage, it does nothing.
 func (d *Deps) RefreshStorage(ctx context.Context) error {
 	st, err := d.State.Storage()
 	if err != nil {
@@ -256,11 +278,25 @@ func (d *Deps) RefreshStorage(ctx context.Context) error {
 		errs = append(errs, d.Edge.Apply(ctx, storageSite(st.Hostname)))
 	}
 	for _, key := range slices.Sorted(maps.Keys(st.Instances)) {
-		if err := d.startStorage(ctx, key, *st.Instances[key]); err != nil {
+		if err := d.refreshStorageInstance(ctx, key); err != nil {
 			errs = append(errs, fmt.Errorf("the storage instance %s: %w", key, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// refreshStorageInstance starts one storage instance with its record of now. A job can change
+// or remove the storage instance after RefreshStorage read the state: the lock and a new read
+// make sure that the agent does not start a removed storage instance or give it old limits.
+func (d *Deps) refreshStorageInstance(ctx context.Context, key string) error {
+	lock := d.storageLock(key)
+	lock.Lock()
+	defer lock.Unlock()
+	record, ok, err := d.State.StorageInstance(key)
+	if err != nil || !ok {
+		return err
+	}
+	return d.startStorage(ctx, key, record)
 }
 
 // Storage gives the storage state of the server.

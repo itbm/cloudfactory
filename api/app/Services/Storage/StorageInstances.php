@@ -70,7 +70,7 @@ class StorageInstances
 
     /**
      * The storage server that gets a new storage instance when the request selects none: the
-     * ready storage server with the least disk space that the storage instances have.
+     * ready storage server with the smallest total disk limit of its storage instances.
      *
      * @throws ValidationException
      */
@@ -120,8 +120,6 @@ class StorageInstances
             'port' => $i->port,
             'status' => $i->status,
             'limits' => $i->limits,
-            // The last report of the agent: "memoryBytes", "diskBytes" and "diskSizeBytes".
-            'usage' => $i->usage,
             'createdAt' => $i->created_at?->toIso8601String(),
         ];
     }

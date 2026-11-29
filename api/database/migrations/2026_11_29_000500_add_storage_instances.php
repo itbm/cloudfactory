@@ -23,8 +23,6 @@ return new class extends Migration
             // "vcpus", "memoryBytes" and "diskBytes".
             $table->json('limits');
             $table->string('status')->default('starting');
-            // The last report of the agent: "memoryBytes", "diskBytes" and "diskSizeBytes".
-            $table->json('usage')->nullable();
             $table->timestamps();
             $table->unique(['customer_id', 'server_id']);
             $table->unique(['server_id', 'port']);

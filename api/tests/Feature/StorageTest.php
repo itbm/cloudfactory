@@ -6,10 +6,13 @@ use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Enums\Role;
 use App\Models\AgentJob;
+use App\Models\MailCluster;
 use App\Models\Server;
 use App\Models\StorageInstance;
+use App\Services\DomainPolicy;
 use App\Services\JobOutcome;
 use App\Services\Storage\StorageInstances;
+use App\Services\Storage\StorageServers;
 use Tests\TestCase;
 
 /**
@@ -59,10 +62,17 @@ class StorageTest extends TestCase
         $this->assertSame('running', $server->fresh()->storage_status);
         $this->getJson("/api/v1/servers/{$server->id}")->assertJsonPath('storage.status', 'running');
 
-        // A change of the host name that fails goes back to the old name.
+        // A change of the host name that fails in its first step goes back to the old name: the
+        // agent changed nothing.
         $response = $this->putJson($url, ['hostname' => 's3-new.host.example'])->assertAccepted();
         $this->finish($response->json('job.id'), JobState::Failed);
         $this->assertSame(['s3.host.example', 'running'], [$server->fresh()->storage_hostname, $server->fresh()->storage_status]);
+        // From the second step, the edge proxy has the new name. The panel keeps it.
+        $response = $this->putJson($url, ['hostname' => 's3-new.host.example'])->assertAccepted();
+        AgentJob::findOrFail($response->json('job.id'))->update(['step' => 2]);
+        $this->finish($response->json('job.id'), JobState::Failed);
+        $this->assertSame(['s3-new.host.example', 'failed'], [$server->fresh()->storage_hostname, $server->fresh()->storage_status]);
+        $this->finish($this->putJson($url, ['hostname' => 's3.host.example'])->assertAccepted()->json('job.id'));
 
         // A setup that fails the first time has the status "failed".
         $other = $this->server(['roles' => ['storage']]);
@@ -70,6 +80,30 @@ class StorageTest extends TestCase
         $this->finish($response->json('job.id'), JobState::Failed);
         $this->assertSame('failed', $other->fresh()->storage_status);
         $this->putJson("/api/v1/servers/{$other->id}/storage", ['hostname' => 's3.host.example'])->assertJsonValidationErrors(['hostname' => 'This name is in use.']);
+    }
+
+    public function test_the_host_name_of_the_s3_endpoint_is_not_used_twice(): void
+    {
+        $this->actingWith($this->user());
+        config(['cloudfactory.panel_domain' => 'panel.host.example']);
+        $storage = $this->storageServer('s3-1', 's3.host.example');
+        $other = $this->server(['roles' => ['storage']]);
+        $url = "/api/v1/servers/{$other->id}/storage";
+        // The names of the panel, a mail cluster and a different storage server.
+        $this->putJson($url, ['hostname' => 'panel.host.example'])->assertJsonValidationErrors(['hostname' => 'This name is in use.']);
+        MailCluster::create(['name' => 'mx', 'hostname' => 'mx.host.example', 'status' => 'running', 'phase' => 'done', 'network' => '10.77.16', 'secrets' => []]);
+        $this->putJson($url, ['hostname' => 'mx.host.example'])->assertJsonValidationErrors(['hostname' => 'This name is in use.']);
+        $this->putJson($url, ['hostname' => 's3.host.example'])->assertJsonValidationErrors(['hostname' => 'This name is in use.']);
+        // A server keeps its own name.
+        $this->putJson("/api/v1/servers/{$storage->id}/storage", ['hostname' => 's3.host.example'])->assertAccepted();
+
+        // A mail server cannot get the name of an S3 endpoint. The name and the names in it are
+        // reserved: a website, a DNS zone or a certificate of a customer cannot have them.
+        $mail = $this->server(['roles' => ['email']]);
+        $this->putJson("/api/v1/servers/{$mail->id}/mail", ['hostname' => 's3.host.example'])->assertJsonValidationErrors(['hostname' => 'This name is in use.']);
+        $this->assertTrue(StorageServers::uses('S3.host.example'));
+        $this->assertContains('s3.host.example', (new DomainPolicy)->reserved());
+        $this->assertTrue((new DomainPolicy)->isReserved('bucket.s3.host.example'));
     }
 
     public function test_only_an_administrator_sets_up_storage(): void
@@ -158,8 +192,10 @@ class StorageTest extends TestCase
         $this->finish($change->json('job.id'), JobState::Failed);
         $this->assertSame(10 * self::GB, StorageInstance::findOrFail($id)->limits['diskBytes']);
         $this->assertSame('running', StorageInstance::findOrFail($id)->status);
-        // The same limits give no job.
+        // The same limits give no job. A request needs the limits.
         $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => StorageInstances::DEFAULT_LIMITS])->assertOk()->assertJsonPath('job', null);
+        $this->patchJson("/api/v1/storage-instances/{$id}", [])->assertUnprocessable()->assertJsonValidationErrors('limits');
+        $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => []])->assertUnprocessable()->assertJsonValidationErrors('limits');
         $this->assertSame(2, $server->fresh()->jobs()->where('action', AgentAction::SetStorageInstance->value)->where('state', JobState::Failed->value)->count());
     }
 

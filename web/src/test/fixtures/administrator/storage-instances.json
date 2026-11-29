@@ -16,11 +16,6 @@
                     "memoryBytes": 536870912,
                     "diskBytes": 21474836480
                 },
-                "usage": {
-                    "memoryBytes": 147849216,
-                    "diskBytes": 3650722201,
-                    "diskSizeBytes": 21045339750
-                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -36,7 +31,6 @@
                     "memoryBytes": 268435456,
                     "diskBytes": 5368709120
                 },
-                "usage": null,
                 "createdAt": "2026-11-14T10:00:00+00:00"
             }
         ]

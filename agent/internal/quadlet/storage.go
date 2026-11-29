@@ -83,8 +83,8 @@ func StorageVolumeMB(diskBytes int64) int64 {
 //   - The master, the volume server and the filer listen only on 127.0.0.1 in the container.
 //     The S3 API listens on all addresses of the container, and the container publishes only
 //     its port.
-//   - The IAM API, WebDAV, SFTP, the Iceberg and the Lance endpoints and the telemetry of the
-//     master are off. The values are in the command, also when they are the defaults of this
+//   - The IAM API, the embedded IAM API on the S3 port, WebDAV, SFTP, the Iceberg and the
+//     Lance endpoints and the telemetry of the master are off. The values are in the command, also when they are the defaults of this
 //     version, so that a new version of SeaweedFS with different defaults does not open them.
 //   - With "-s3.config", the S3 API refuses each request that has no key of s3.json.
 func StorageArgs(s StorageInstance) []string {
@@ -104,6 +104,7 @@ func StorageArgs(s StorageInstance) []string {
 		"-s3.config=" + StorageConfigDir + "/s3.json",
 		"-s3.port.iceberg=0",
 		"-s3.port.lance=0",
+		"-s3.iam=false",
 		"-iam=false",
 		"-webdav=false",
 		"-sftp=false",

@@ -305,6 +305,8 @@ check_arguments() {
 	*)
 		if [ "$SFTP_PORT" -gt 65535 ]; then
 			problem "--sftp-port $SFTP_PORT is not a port number."
+		elif [ "$SFTP_PORT" -ge 18000 ] && [ "$SFTP_PORT" -le 18999 ]; then
+			problem "--sftp-port $SFTP_PORT is in the range of the storage ports (18000 to 18999)."
 		elif [ "$SFTP_PORT" -ge 20000 ] && [ "$SFTP_PORT" -le 29999 ]; then
 			problem "--sftp-port $SFTP_PORT is in the range of the website ports (20000 to 29999)."
 		fi

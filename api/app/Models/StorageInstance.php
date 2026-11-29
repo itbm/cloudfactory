@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Only the S3 API of the process is open, on a port of the private service address of the
  * server. The edge proxy sends the requests for the storage host name of the server to it.
  */
-#[Fillable(['customer_id', 'server_id', 'port', 'limits', 'status', 'usage'])]
+#[Fillable(['customer_id', 'server_id', 'port', 'limits', 'status'])]
 class StorageInstance extends Model
 {
     use HasUlids;
@@ -25,9 +25,6 @@ class StorageInstance extends Model
     public const STARTING = 'starting';
 
     public const RUNNING = 'running';
-
-    /** The agent reports that the process does not operate. */
-    public const STOPPED = 'stopped';
 
     /** The agent could not make the storage instance. */
     public const FAILED = 'failed';
@@ -50,7 +47,7 @@ class StorageInstance extends Model
 
     protected function casts(): array
     {
-        return ['limits' => 'array', 'usage' => 'array', 'port' => 'integer'];
+        return ['limits' => 'array', 'port' => 'integer'];
     }
 
     public function customer(): BelongsTo
