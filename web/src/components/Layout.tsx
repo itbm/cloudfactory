@@ -1,8 +1,8 @@
-import { Bell, ChevronsUpDown, LogOut, Menu, Search } from "lucide-react";
+import { Bell, ChevronsUpDown, Menu, Search } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useStore } from "../api/hooks";
-import { markNotificationsRead, setContext, signOut } from "../api/store";
+import { markNotificationsRead, setContext } from "../api/store";
 import type { AccountContext, Tone } from "../api/types";
 import { relativeTime } from "../lib/format";
 import { jobActive } from "../lib/labels";
@@ -13,6 +13,7 @@ import { NAV_ICONS } from "./navIcons";
 import { SecurityNotices } from "./SecurityNotices";
 import { SupportSessionBanner } from "../features/SupportSession";
 import { Status } from "./ui";
+import { UserMenu } from "./UserMenu";
 
 interface LayoutState {
   openSearch: (placeholder?: string) => void;
@@ -162,7 +163,7 @@ function NavMark({ to }: { to: string }) {
   }
   // A dot, not a word: with a word, the name of the page does not fit on one line.
   if (to === "/jobs" && state.jobs.some(jobActive)) {
-    return <span className="live" title="A job is in progress" style={{ marginLeft: "auto", color: "#9cc0ff" }}><span className="visually-hidden">A job is in progress</span></span>;
+    return <span className="live" title="A job is in progress" style={{ marginLeft: "auto", color: "var(--nav-live)" }}><span className="visually-hidden">A job is in progress</span></span>;
   }
   return null;
 }
@@ -213,7 +214,6 @@ export function Layout() {
   }, []);
 
   const state = useStore();
-  const navigate = useNavigate();
   const user = state.session.user;
   const initials = user.name.split(" ").map((p) => p[0]).join("");
   const brand = useBrand();
@@ -245,18 +245,7 @@ export function Layout() {
               <span className="name" style={{ display: "block" }}>{user.name}</span>
               <span className="role">{ROLE_LABEL[user.role]}{user.teamRole !== "manager" && ` · ${TEAM_ROLE_LABEL[user.teamRole]}`}</span>
             </span>
-            <button
-              type="button"
-              className="btn btn-icon btn-ghost"
-              style={{ color: "var(--nav-muted)" }}
-              aria-label="Sign out"
-              onClick={() => {
-                signOut();
-                navigate("/login");
-              }}
-            >
-              <LogOut size={18} aria-hidden="true" />
-            </button>
+            <UserMenu />
           </div>
         </nav>
         <div className="main">

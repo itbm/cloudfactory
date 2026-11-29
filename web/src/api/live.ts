@@ -58,6 +58,7 @@ import type {
   MailCluster,
 } from "./types";
 import { jobFailure, openFailures } from "../lib/jobFailure";
+import type { InterfacePreferences } from "./interface";
 import { degradedReason } from "./selectors";
 
 /** The error of a request. store.ts makes an ApiError from it. */
@@ -219,6 +220,7 @@ interface ApiMe {
   id: number; name: string; email: string; role: User["role"]; teamRole: User["teamRole"]; scopes: User["scopes"]; limitedWebsites?: boolean; supportSession?: User["supportSession"]; customerId: string | null; totpEnabled: boolean; mustChangePassword?: boolean;
   totpSetupRequired?: boolean; securityNotices?: { action: string; target: string; actor: string; at: string | null }[];
   brand?: Brand;
+  interface?: InterfacePreferences;
 }
 interface ApiUser { id: number; name: string; email: string; role: User["role"]; teamRole: User["teamRole"]; customerId: string | null; totpEnabled: boolean; mustChangePassword: boolean; createdAt: string | null }
 interface ApiJob { id: string; title: string; ref: string | null; action?: string | null; state: Job["state"]; steps: string[]; step: number; error: string | null; result?: Job["result"] | null; websiteId: string | null; serverId: string | null; databaseServerId?: string | null; dnsZoneId?: string | null; createdAt: string; finishedAt: string | null }
@@ -556,12 +558,12 @@ export async function load(previous: State): Promise<State> {
   // Audit finding B5: with a temporary password, the API refuses each other request. The
   // panel shows only the form for a new password.
   if (me.mustChangePassword) {
-    return { ...previous, brand: me.brand ?? previous.brand, session: { signedIn: true, mustChangePassword: true, user, contextId: previous.session.contextId }, totpEnabled: me.totpEnabled };
+    return { ...previous, brand: me.brand ?? previous.brand, interface: me.interface, session: { signedIn: true, mustChangePassword: true, user, contextId: previous.session.contextId }, totpEnabled: me.totpEnabled };
   }
   // Second audit, finding F09: an administrator or a reseller must set up TOTP first. The API
   // refuses each other request until then.
   if (me.totpSetupRequired) {
-    return { ...previous, brand: me.brand ?? previous.brand, session: { signedIn: true, totpSetupRequired: true, user, contextId: previous.session.contextId }, totpEnabled: false };
+    return { ...previous, brand: me.brand ?? previous.brand, interface: me.interface, session: { signedIn: true, totpSetupRequired: true, user, contextId: previous.session.contextId }, totpEnabled: false };
   }
   const admin = me.role === "administrator";
   const optional = <T>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
@@ -679,6 +681,7 @@ export async function load(previous: State): Promise<State> {
     ...previous,
     session: { signedIn: true, user, contextId },
     brand: me.brand ?? previous.brand,
+    interface: me.interface,
     contexts,
     websites: websites.map(toWebsite),
     jobs: mappedJobs,
