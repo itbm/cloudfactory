@@ -18,10 +18,13 @@ export interface WordPressUser {
   roles: string[];
 }
 
-/** A one-time sign-in link. It works when the job is complete, one time, for 5 minutes. */
+/**
+ * A one-time sign-in link. It works when the job is complete, one time. The time starts when
+ * the agent writes the link to the site.
+ */
 export interface WordPressSignIn {
   url: string;
-  expiresAt: string;
+  expiresInSeconds: number;
   user: { id: number | null; login: string };
   job: Promise<Job>;
 }
@@ -44,9 +47,12 @@ const items = (websiteId: string, kind: WordPressItemKind) => `${base(websiteId)
 /** True when the source is the address of a ZIP file and not a slug from WordPress.org. */
 export const isPackageUrl = (source: string) => source.trim().startsWith("https://");
 
-/** Installs a plugin or a theme from WordPress.org or from the https address of a ZIP file. */
+/**
+ * Installs a plugin or a theme from WordPress.org or from the https address of a ZIP file. The
+ * promise resolves when the API accepts the job. Then job resolves when the job ends.
+ */
 export const installItem = (websiteId: string, kind: WordPressItemKind, source: string, activate: boolean) =>
-  call(() => live.request<{ job: live.ApiJob }>("POST", items(websiteId, kind), { source: source.trim(), activate })).then((r) => track(r.job));
+  call(() => live.request<{ job: live.ApiJob }>("POST", items(websiteId, kind), { source: source.trim(), activate })).then((r) => ({ job: track(r.job) }));
 
 /** Activates or deactivates a plugin, or activates a theme. */
 export const setItemActive = (websiteId: string, kind: WordPressItemKind, name: string, active: boolean) =>

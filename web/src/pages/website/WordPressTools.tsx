@@ -19,7 +19,8 @@ import {
   type WordPressSignIn,
 } from "../../api/wordpress";
 import { Card, ConfirmButton, Field, FormError, JobRow, Live, Modal, Status, TableWrap, Toggle } from "../../components/ui";
-import { clockTime, relativeTime } from "../../lib/format";
+import { relativeTime } from "../../lib/format";
+import { addressInList } from "../../lib/ip";
 import { CopyField } from "./AccessTab";
 
 // The WordPress tools on the WordPress tab (docs/wordpress.md). Each change is a job that runs
@@ -41,16 +42,21 @@ function FailedJob({ job }: { job: Job | null }) {
   return job ? <ul className="job-list" style={{ margin: "12px 0" }}><JobRow job={job} /></ul> : null;
 }
 
-const isActive = (item: WordPressItem) => item.status === "active" || item.status === "parent";
+const isActive = (item: WordPressItem) => item.status === "active";
+
+/** The active theme and the parent of the active child theme. The panel does not delete them. */
+const inUse = (item: WordPressItem) => item.status === "active" || item.status === "parent";
 
 /**
  * The button that opens wp-admin with a one-time sign-in link, with no password. The link
  * works when its job is complete, so the button opens a dialog with the link.
  */
-export function SignInButton({ website, userId, label = "Open WordPress admin", className = "btn btn-primary btn-sm", disabled }: {
+export function SignInButton({ website, userId, label = "Open WordPress admin", ariaLabel, className = "btn btn-primary btn-sm", disabled }: {
   website: Website;
   userId?: number;
   label?: string;
+  /** The name for screen readers, when the label is the same in each row. */
+  ariaLabel?: string;
   className?: string;
   disabled?: boolean;
 }) {
@@ -65,17 +71,19 @@ export function SignInButton({ website, userId, label = "Open WordPress admin", 
   const close = () => { setLink(null); setJob(null); };
   return (
     <>
-      <button type="button" className={className} disabled={disabled || start.busy} onClick={() => void start.run()}>
+      <button type="button" className={className} aria-label={ariaLabel} disabled={disabled || start.busy} onClick={() => void start.run()}>
         {start.busy && !link ? "Starting…" : label}
       </button>
       {start.error && !link && <FormError error={start.error} />}
       {link && (
         <Modal title="Sign in to WordPress" onClose={close} footer={<button type="button" className="btn" onClick={close}>Close</button>}>
           {!job ? (
-            <p aria-busy="true">The panel adds a sign-in link for <code>{link.user.login}</code> to the site. <Live /></p>
+            start.error
+              ? <FormError error={start.error} />
+              : <p aria-busy="true">The panel adds a sign-in link for <code>{link.user.login}</code> to the site. <Live /></p>
           ) : job.state === "succeeded" ? (
             <>
-              <p>The sign-in link for <code>{link.user.login}</code> is ready. It works one time, until {clockTime(link.expiresAt)}.</p>
+              <p>The sign-in link for <code>{link.user.login}</code> is ready. It works one time, for {minutes(link.expiresInSeconds)}.</p>
               <p style={{ marginTop: 14 }}>
                 <a className="btn btn-primary" href={link.url} target="_blank" rel="noreferrer" onClick={() => setTimeout(close, 0)}>
                   Open WordPress admin <ArrowUpRight size={14} aria-hidden="true" /><span className="visually-hidden">(opens in a new tab)</span>
@@ -94,6 +102,8 @@ export function SignInButton({ website, userId, label = "Open WordPress admin", 
     </>
   );
 }
+
+const minutes = (seconds: number) => (Math.round(seconds / 60) === 1 ? "1 minute" : `${Math.round(seconds / 60)} minutes`);
 
 /** The buttons of a plugin or a theme in the list: activate, deactivate and delete. */
 export function ItemActions({ website, kind, item, disabled, onFailed }: {
@@ -123,7 +133,7 @@ export function ItemActions({ website, kind, item, disabled, onFailed }: {
           Activate
         </button>
       )}
-      {!(kind === "theme" && active) && (
+      {!(kind === "theme" && inUse(item)) && (
         <ConfirmButton
           className="btn btn-sm btn-danger"
           label={`Delete ${item.title}`}
@@ -156,12 +166,12 @@ export function AddItemButton({ website, kind, disabled, onFailed }: {
   const url = isPackageUrl(source);
   const install = useAction(async () => {
     onFailed(null);
-    const job = installItem(website.id, kind, source, activate && !url);
-    // The dialog closes when the API accepts the job. The list shows the result.
+    // The dialog stays open with the error when the API refuses the request. It closes when the
+    // API accepts the job, and the card shows a job that fails.
+    const { job } = await installItem(website.id, kind, source, activate && !url);
     setOpen(false);
     setSource("");
-    const done = await job;
-    if (done.state === "failed") onFailed(done);
+    void job.then((done) => done.state === "failed" && onFailed(done), () => undefined);
   });
   const errors = install.error?.fields ?? {};
   const noun = kind === "plugin" ? "plugin" : "theme";
@@ -195,7 +205,7 @@ export function AddItemButton({ website, kind, disabled, onFailed }: {
             <p className="muted small" style={{ marginTop: 10 }}>
               {url
                 ? `A ${noun} from an address installs inactive. Activate it in the list after the install.`
-                : `After the activation, the agent loads WordPress. If WordPress does not load, the agent ${kind === "plugin" ? "deactivates the plugin" : "activates the theme that was active"} again.`}
+                : `After the activation, the agent loads WordPress. If WordPress does not load, the agent ${kind === "plugin" ? "deactivates the plugin again" : "activates the previous theme again"}.`}
             </p>
           </form>
         </Modal>
@@ -234,7 +244,7 @@ export function UsersCard({ website, site, disabled }: { website: Website; site:
                     <td>{u.roles.map(roleName).join(", ") || <span className="muted">None</span>}</td>
                     <td className="cell-actions">
                       <div className="btn-group" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
-                        <SignInButton website={website} userId={u.id} className="btn btn-sm" label="Sign in" disabled={disabled} />
+                        <SignInButton website={website} userId={u.id} className="btn btn-sm" label="Sign in" ariaLabel={`Sign in as ${u.login}`} disabled={disabled} />
                         <ConfirmButton
                           className="btn btn-sm"
                           label={`New password for ${u.login}`}
@@ -333,7 +343,7 @@ function AdminAccessForm({ website, allow, yourAddress, onSaved }: { website: We
   const [text, setText] = useState(allow.join("\n"));
   const values = valuesOf(text);
   const save = useAction((list: string[]) => setAdminAllow(website.id, list).then((s) => onSaved(s.wordpressAdmin.allow)));
-  const mine = values.includes(yourAddress);
+  const mine = addressInList(values, yourAddress);
   return (
     <Card title="WordPress admin access" actions={allow.length ? <Status tone="success">{allow.length === 1 ? "1 address" : `${allow.length} addresses`}</Status> : <Status tone="neutral">All addresses</Status>}>
       <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void save.run(values); }}>
@@ -346,7 +356,7 @@ function AdminAccessForm({ website, allow, yourAddress, onSaved }: { website: We
           {(p) => <textarea {...p} className="textarea" rows={3} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} autoCapitalize="none" />}
         </Field>
         <p className="muted small" style={{ marginTop: 10 }}>
-          The edge proxy gives the status 403 to the other addresses. The pages of the site still use admin-ajax.php and admin-post.php. The sign-in links of the panel also need an allowed address.
+          The edge proxy gives the status 403 to the other addresses. The pages of the site still use admin-ajax.php and admin-post.php. The sign-in links of the panel also need an allowed address. The visitors from other addresses cannot open the posts that have a password, because WordPress checks the password in wp-login.php.
         </p>
         {values.length > 0 && !mine && <p className="small" style={{ marginTop: 8 }}><Status tone="warning">Your address {yourAddress} is not in the list</Status></p>}
         <div className="btn-group" style={{ marginTop: 14 }}>

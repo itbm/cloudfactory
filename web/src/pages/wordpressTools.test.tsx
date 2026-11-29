@@ -11,9 +11,10 @@ afterEach(() => {
 });
 
 /** Signs in as the owner of Acme and opens the WordPress tab of the website of Acme. */
-async function open(): Promise<{ api: PanelApi; id: string }> {
+async function open(before?: (api: PanelApi, id: string) => void): Promise<{ api: PanelApi; id: string }> {
   const api = await signedIn("owner");
   const id = website("acme.example.com").id;
+  before?.(api, id);
   render(<MemoryRouter initialEntries={[`/websites/${id}/wordpress`]}><App /></MemoryRouter>);
   await screen.findByText("WordPress 6.8.3");
   return { api, id };
@@ -44,6 +45,19 @@ describe("the WordPress tools", () => {
     await waitFor(() => expect(api.changes.at(-1)?.body).toEqual({ source: "https://downloads.example.com/my-plugin.zip", activate: false }));
   });
 
+  it("keeps the dialog open with the error when the API refuses the plugin", async () => {
+    const { api, id } = await open();
+    api.on(`POST /websites/${id}/wordpress/plugins`, () => [422, { message: "x", errors: { source: ["Enter a slug from WordPress.org or the https:// address of a ZIP file."] } }]);
+
+    fireEvent.click(within(card("Plugins")).getByRole("button", { name: "Add plugin" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Plugin"), { target: { value: "not a slug" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Install plugin" }));
+    expect(await within(dialog).findByText(/Enter a slug from WordPress.org/)).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect((within(dialog).getByLabelText("Plugin") as HTMLInputElement).value).toBe("not a slug");
+  });
+
   it("activates, deactivates and deletes plugins and themes", async () => {
     const { api, id } = await open();
     api.on(`PATCH /websites/${id}/wordpress/*`, () => [202, job()]);
@@ -63,6 +77,21 @@ describe("the WordPress tools", () => {
     expect(screen.queryByRole("button", { name: "Delete Twenty Twenty-Five" })).toBeNull();
   });
 
+  it("activates the parent of the active child theme, but does not delete it", async () => {
+    const { api, id } = await open((a, websiteId) => a.change<{ wordpress: { themes: { name: string; title: string; status: string }[] } }>(`/websites/${websiteId}/wordpress`, (body) => {
+      body.wordpress.themes = [
+        { ...body.wordpress.themes[0], name: "acme-child", title: "Acme Child", status: "active" },
+        ...body.wordpress.themes.map((t) => (t.name === "twentytwentyfive" ? { ...t, status: "parent" } : t)),
+      ];
+    }));
+    api.on(`PATCH /websites/${id}/wordpress/*`, () => [202, job()]);
+
+    expect(screen.queryByRole("button", { name: "Delete Acme Child" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete Twenty Twenty-Five" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Activate Twenty Twenty-Five" }));
+    await waitFor(() => expect(api.changes.at(-1)).toEqual({ method: "PATCH", path: `/websites/${id}/wordpress/themes/twentytwentyfive`, body: { active: true } }));
+  });
+
   it("shows a change that failed with its error", async () => {
     const { api, id } = await open();
     api.on(`PATCH /websites/${id}/wordpress/plugins/wordfence`, () => [202, job({ state: "failed", step: 0, error: "WordPress does not load: PHP Fatal error: Uncaught Error in wordfence.php; the agent undid the change" })]);
@@ -73,20 +102,20 @@ describe("the WordPress tools", () => {
   it("opens wp-admin with a one-time sign-in link", async () => {
     const { api, id } = await open();
     const url = "https://acme.example.com/wp-login.php?cloudfactory-sign-in=abc";
-    api.on(`POST /websites/${id}/wordpress/sign-in`, () => [202, { url, expiresAt: "2026-11-29T12:05:00Z", user: { id: 1, login: "acme-admin" }, ...job() }]);
+    api.on(`POST /websites/${id}/wordpress/sign-in`, () => [202, { url, expiresInSeconds: 300, user: { id: 1, login: "acme-admin" }, ...job() }]);
 
     fireEvent.click(screen.getByRole("button", { name: "Open WordPress admin" }));
     const dialog = await screen.findByRole("dialog");
     expect(api.changes.at(-1)).toEqual({ method: "POST", path: `/websites/${id}/wordpress/sign-in`, body: {} });
     const link = await within(dialog).findByRole("link", { name: /Open WordPress admin/ });
     expect(link.getAttribute("href")).toBe(url);
-    expect(within(dialog).getByText(/It works one time/)).toBeTruthy();
+    expect(within(dialog).getByText(/It works one time, for 5 minutes/)).toBeTruthy();
   });
 
   it("lists the users and gives a new password one time", async () => {
     const { api, id } = await open();
     api.on(`POST /websites/${id}/wordpress/users/2/password`, () => [202, { password: "N3wPasswordFromThePanel1", ...job() }]);
-    api.on(`POST /websites/${id}/wordpress/sign-in`, () => [202, { url: "https://acme.example.com/wp-login.php?cloudfactory-sign-in=x", expiresAt: "2026-11-29T12:05:00Z", user: { id: 3, login: "tom" }, ...job() }]);
+    api.on(`POST /websites/${id}/wordpress/sign-in`, () => [202, { url: "https://acme.example.com/wp-login.php?cloudfactory-sign-in=x", expiresInSeconds: 300, user: { id: 3, login: "tom" }, ...job() }]);
 
     const users = await within(card("Users")).findByText("Maria Lopez");
     expect(users.closest("tr")?.textContent).toContain("Editor");
@@ -96,7 +125,7 @@ describe("the WordPress tools", () => {
     expect(within(dialog).getByLabelText("New password of maria").textContent).toBe("N3wPasswordFromThePanel1");
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 
-    fireEvent.click(within(screen.getByText("Tom Becker").closest("tr")!).getByRole("button", { name: "Sign in" }));
+    fireEvent.click(within(screen.getByText("Tom Becker").closest("tr")!).getByRole("button", { name: "Sign in as tom" }));
     await waitFor(() => expect(api.changes.at(-1)?.body).toEqual({ userId: 3 }));
   });
 
@@ -125,5 +154,19 @@ describe("the WordPress tools", () => {
 
     fireEvent.click(within(card("WordPress admin access")).getByRole("button", { name: "Allow all addresses" }));
     await waitFor(() => expect(api.changes.at(-1)?.body).toEqual({ wordpressAdmin: { allow: [] } }));
+  });
+
+  it("warns when the list does not have the address of the user, also in a range", async () => {
+    await open();
+    const access = await waitFor(() => {
+      const c = card("WordPress admin access");
+      expect(within(c).getByText("2 addresses")).toBeTruthy();
+      return c;
+    });
+    // The sample data gives the address 127.0.0.1 to the user.
+    expect(within(access).getByText("Your address 127.0.0.1 is not in the list")).toBeTruthy();
+    fireEvent.change(within(access).getByLabelText("Allowed addresses"), { target: { value: "192.0.2.10\n127.0.0.0/8" } });
+    expect(within(access).queryByText(/is not in the list/)).toBeNull();
+    expect(within(access).queryByRole("button", { name: /Allow my address/ })).toBeNull();
   });
 });
