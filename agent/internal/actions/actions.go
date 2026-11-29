@@ -399,6 +399,8 @@ type stateFile struct {
 	Network *mesh.Network `json:"network,omitempty"`
 	// Cron has the cron jobs of each website. The key is the ID of the website.
 	Cron map[string][]CronEntry `json:"cron,omitempty"`
+	// Storage has the storage host name and the storage instances (storage.go).
+	Storage *StorageState `json:"storage,omitempty"`
 }
 
 // DatabaseInstance is what the agent knows about the database servers of one customer. The

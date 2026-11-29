@@ -228,7 +228,7 @@ async function reload(): Promise<void> {
 }
 
 /** Follows a job that the API made. The promise resolves when the agent has finished it. */
-function track(job: live.ApiJob | null | undefined): Promise<Job> {
+export function track(job: live.ApiJob | null | undefined): Promise<Job> {
   if (!job) {
     void refresh();
     return Promise.resolve({ id: "", title: "", state: "succeeded", steps: [], step: 0, createdAt: now() });

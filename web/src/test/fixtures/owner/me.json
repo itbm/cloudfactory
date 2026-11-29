@@ -12,6 +12,8 @@
             "websites:write",
             "databases:read",
             "databases:write",
+            "storage:read",
+            "storage:write",
             "backups:read",
             "backups:write",
             "mail:read",

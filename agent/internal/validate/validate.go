@@ -63,6 +63,10 @@ func SftpPort(port int) error {
 	case 22, 80, 443, 3306, 5432, 6379, 7443, 8080, 8443, 19080, 19081, 19432, 19443, 19514:
 		return fmt.Errorf("the SFTP port %d is in use by a different service", port)
 	}
+	// The ports of the storage instances (quadlet.StorageFirstPort).
+	if port >= 18000 && port <= 18999 {
+		return fmt.Errorf("the SFTP port %d is in the range of the storage ports (18000 to 18999)", port)
+	}
 	// The ports of the website containers (actions.NewState).
 	if port >= 20000 && port <= 29999 {
 		return fmt.Errorf("the SFTP port %d is in the range of the website ports (20000 to 29999)", port)

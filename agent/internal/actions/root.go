@@ -789,6 +789,10 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 	for name, op := range d.scanRootOps() {
 		ops[name] = op
 	}
+	// The storage instances.
+	for name, op := range d.storageRootOps() {
+		ops[name] = op
+	}
 	return ops
 }
 

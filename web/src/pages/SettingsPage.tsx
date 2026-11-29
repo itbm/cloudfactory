@@ -41,6 +41,8 @@ const SCOPES: TokenScope[] = [
   "plugins:write",
   "servers:read",
   "servers:write",
+  "storage:read",
+  "storage:write",
   "team:read",
   "team:write",
   "tokens:read",

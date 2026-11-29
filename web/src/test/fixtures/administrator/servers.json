@@ -83,6 +83,7 @@
                         }
                     }
                 },
+                "storage": null,
                 "websites": 0,
                 "lastSeenAt": "2026-11-14T10:00:00+00:00"
             },
@@ -172,6 +173,7 @@
                     "diskPercent": 41
                 },
                 "mail": null,
+                "storage": null,
                 "websites": 8,
                 "lastSeenAt": "2026-11-14T10:00:00+00:00"
             },
@@ -182,7 +184,8 @@
                 "roles": [
                     "web",
                     "database",
-                    "dns"
+                    "dns",
+                    "storage"
                 ],
                 "state": "healthy",
                 "agentVersion": "0.1.9",
@@ -287,6 +290,11 @@
                     "diskPercent": 22
                 },
                 "mail": null,
+                "storage": {
+                    "hostname": "s3.panel.example",
+                    "status": "running",
+                    "instances": 2
+                },
                 "websites": 6,
                 "lastSeenAt": "2026-11-14T10:00:00+00:00"
             },
@@ -366,6 +374,7 @@
                     "diskPercent": 12
                 },
                 "mail": null,
+                "storage": null,
                 "websites": 1,
                 "lastSeenAt": "2026-11-14T10:00:00+00:00"
             }
