@@ -12,7 +12,8 @@ use App\Services\Dns\Zones;
 /**
  * CF-03 and CF-20: which domains a customer can use.
  *
- * - Nobody can use the panel domain, the host name of a server, or a sub-domain of one of these.
+ * - Nobody can use the panel domain, the host name of a server, a blocked domain name
+ *   (SecurityPolicy), or a sub-domain of one of these.
  * - Nobody else can use the panel domain of a reseller (R-03: only that exact name, not its zone).
  * - The edge proxy serves a domain only after the customer proves that they control it, with a
  *   DNS TXT record. A domain is verified at once when the user is an administrator, when it
@@ -47,6 +48,22 @@ class DomainPolicy
     }
 
     /**
+     * Session controls: true when the name is a blocked domain name or a sub-domain of one. The
+     * certificates do not use this list (Certificates::reserved), so the domains and the
+     * certificates that customers have now stay.
+     */
+    public function isBlocked(string $name): bool
+    {
+        foreach (self::normalise(SecurityPolicy::blockedDomains()) as $domain) {
+            if (self::within($name, $domain)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * R-03: the panel domains of resellers. Only the exact name is reserved, so that a brand
      * cannot block a whole zone such as "co.uk" for all other customers.
      */
@@ -60,9 +77,12 @@ class DomainPolicy
         return self::normalise($domains);
     }
 
-    /** True when the name is reserved for the panel, a server or a different reseller. */
+    /** True when the name is reserved for the panel, a server or a different reseller, or is blocked. */
     public function isReserved(string $name, ?string $exceptCustomerId = null): bool
     {
+        if ($this->isBlocked($name)) {
+            return true;
+        }
         foreach ($this->reserved() as $domain) {
             if (self::within($name, $domain)) {
                 return true;
