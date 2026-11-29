@@ -289,17 +289,19 @@ class AuthController extends Controller
         return $request->user();
     }
 
-    /** True when the request has the token of a sign-in, and not an API token. */
     /**
      * Adversarial review, finding A7-01: the user of a plugin is an administrator, and the
      * scopes of its token are its only limit. Some requests give a secret or make a path to a
-     * server, and a scope to read does not show that. No plugin can make these requests.
+     * server, and a scope to read does not show that. No plugin can make these requests, also
+     * not with the token of a page or an action that it gets for a user (AccessToken::PLUGIN).
      */
     public static function refusePlugin(Request $request): void
     {
-        abort_if($request->user()?->plugin_id !== null, 403, 'A plugin cannot make this request.');
+        $token = $request->user()?->currentAccessToken();
+        abort_if($request->user()?->plugin_id !== null || ($token instanceof AccessToken && $token->getAttribute('kind') === AccessToken::PLUGIN), 403, 'A plugin cannot make this request.');
     }
 
+    /** True when the request has the token of a sign-in, and not an API token. */
     public static function isSession(Request $request): bool
     {
         $token = $request->user()?->currentAccessToken();

@@ -982,8 +982,9 @@ token of the request does not have, so a role cannot make a token with more acce
 Obey these rules:
 
 - Only a token of the kind `session` is a sign-in session. An API token with all scopes is not
-  a sign-in session. It cannot change the password, TOTP or the passkeys. It can make and
-  delete API tokens only with the scope `tokens:write`, and only with its own scopes.
+  a sign-in session. It cannot change the password, TOTP or the passkeys. With the scope
+  `tokens:write`, it can make API tokens with its own scopes only, and it can delete each API
+  token of the user.
 - The token of a page or an action of a plugin has only the scopes of the plugin that the
   session of the user also has. A plugin does not give a member more access than its team
   role.
@@ -1034,7 +1035,9 @@ Such a member:
   the usage alerts of its websites, the runtime images, the database engines and the database
   servers.
 - Cannot add websites. The API also refuses a staging copy and a preview of a website in the
-  list, because they are new websites.
+  list, because they are new websites. The member cannot turn on the previews or change their
+  settings. When a manager turns on the previews of a website, a pull request in the repository
+  still makes a preview.
 - Gets 403 for all other routes, also for the routes that a later change adds
   (`api/app/Http/Middleware/EnsureWebsiteList.php`). The rule applies to the API tokens of the
   member too.
@@ -1049,7 +1052,8 @@ Each user sees its sign-in sessions in **Settings > Sessions** (`GET /v1/me/sess
 session shows the device and the client address of the sign-in. The user can sign out one
 session, or all sessions except the current session. A sign-out of all other sessions also
 ends the support sessions that the user started. A manager can sign out all sessions of a team
-member on the **Team** page. The API tokens stay. `GET /v1/tokens` lists only the API tokens.
+member on the **Team** page. Each of these sign-outs also deletes the tokens of the plugin pages
+and actions of the user. The API tokens stay. `GET /v1/tokens` lists only the API tokens.
 
 An administrator sets the session controls of the panel in **Settings > Session controls**
 (`/v1/security-policy`, scope `platform`):
@@ -1059,7 +1063,8 @@ An administrator sets the session controls of the panel in **Settings > Session 
   applies to each request, with a session or an API token. It does not apply to the users of
   plugins, resellers or website owners. It also does not apply to the 15-minute token of a
   page or an action of a plugin: the administrator made it from an allowed network, and the
-  plugin server uses it from its own address.
+  plugin server uses it from its own address. These tokens cannot make the requests that no
+  plugin can make (`AuthController::refusePlugin`).
 - **Blocked domain names**: nobody can add these names, or their sub-domains, as a website
   domain, a DNS zone or a mail domain (`DomainPolicy::isBlocked`). The rule applies to
   administrators too. A zone above a blocked name stays possible. The domains and the
@@ -1199,8 +1204,8 @@ agent or to the root helper.
   permits frames from `https:` only.
 - **Actions.** An action is a button of a plugin on a website, a server or a customer. Only a
   sign-in session runs an action, and only on a target that the user can see. The plugin gets
-  a token of that user for 15 minutes, with the scopes of the plugin, so the rights of the user
-  still apply. The token of an action cannot make a token or run an action. The web panel shows
+  a token of that user for 15 minutes, with only the scopes of the plugin that the team role of
+  the user also has, so the rights of the user still apply. The token of an action cannot make a token or run an action. The web panel shows
   a link from the answer only when the link is on the address of the plugin.
 - **Before hooks.** A before hook lets a plugin refuse a change. It cannot change the request.
   The panel waits 5 seconds or less for each plugin. The panel does not ask a plugin about its

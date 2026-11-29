@@ -46,7 +46,8 @@ class SessionController extends Controller
 
     /**
      * Signs out all sessions of the user, except the session of the request. It also ends the
-     * support sessions that the user started (SupportSession).
+     * support sessions that the user started (SupportSession), and removes the tokens of the
+     * plugin pages and actions of the user. The web panel gets a new page token when it needs one.
      */
     public function destroyOthers(Request $request): JsonResponse
     {
@@ -54,6 +55,7 @@ class SessionController extends Controller
         $count = $this->sessions($request)
             ->when($current instanceof AccessToken, fn ($q) => $q->where('id', '!=', $current->id))
             ->delete() + SupportSession::endStartedBy($request->user());
+        $request->user()->tokens()->where('kind', AccessToken::PLUGIN)->delete();
         Audit::record($request, 'Signed out other sessions', (string) $count);
 
         return response()->json(['signedOut' => $count]);

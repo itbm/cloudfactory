@@ -25,6 +25,15 @@ describe("a member with a list of websites", () => {
     expect(screen.queryByRole("menuitem", { name: "Make staging copy" })).toBeNull();
   });
 
+  it("chooses its own emails, but does not read the sent emails", async () => {
+    await signedIn("owner");
+    getState().session.user.limitedWebsites = true;
+    render(<MemoryRouter initialEntries={["/settings/notifications"]}><App /></MemoryRouter>);
+
+    expect(await screen.findByRole("switch", { name: "Email for Failed jobs" })).toBeTruthy();
+    expect(screen.queryByText("Emails to your account")).toBeNull();
+  });
+
   it("does not open the page of the account without the scope customers", () => {
     expect(canOpen("owner", "/account", ["websites:read", "tokens:read"])).toBe(false);
     expect(canOpen("owner", "/account", ["customers:read"])).toBe(true);
@@ -44,5 +53,16 @@ describe("support staff of the provider", () => {
     for (const admin of admins) expect(screen.queryByRole("button", { name: `Actions for ${admin.email}` })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add user" }));
     expect(screen.queryByRole("option", { name: "No customer: administrator" })).toBeNull();
+  });
+
+  it("cannot add a user when there is no customer", async () => {
+    await signedIn("administrator");
+    const state = getState();
+    state.session.user.scopes = state.session.user.scopes.filter((s) => !s.startsWith("team:"));
+    state.customers = [];
+    render(<MemoryRouter initialEntries={["/customers/users"]}><App /></MemoryRouter>);
+
+    expect(await screen.findByRole("heading", { name: "Users" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add user" })).toBeNull();
   });
 });

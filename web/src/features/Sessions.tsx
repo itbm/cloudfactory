@@ -20,7 +20,7 @@ export function SessionsCard() {
       actions={!support && rows.some((s) => !s.current) && (
         <ConfirmButton
           title="Sign out all other sessions?"
-          message="The panel signs out all sessions except this one. Your API tokens stay."
+          message="The panel signs out all sessions except this one, and ends the support sessions that you started. Your API tokens stay."
           confirm="Sign out other sessions"
           onConfirm={async () => { if ((await others.run()).ok) sessions.reload(); }}
         >

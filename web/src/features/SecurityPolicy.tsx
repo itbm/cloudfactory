@@ -46,7 +46,7 @@ export function SecurityPolicySettings() {
         </Field>
         <Field
           label="Blocked domain names"
-          hint="One domain name on each line. No customer can use these names, or their sub-domains, for a website, a DNS zone or a mail domain. The domains that customers have now stay."
+          hint="One domain name on each line. Nobody, administrators included, can add these names or their sub-domains as a website domain, a DNS zone or a mail domain. The domains and the certificates that customers have now stay."
           error={fieldError("blockedDomains")}
         >
           {(p) => <textarea {...p} className="input mono" rows={4} value={domains} onChange={(e) => setDomains(e.target.value)} />}

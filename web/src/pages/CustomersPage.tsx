@@ -220,7 +220,8 @@ function Users() {
   // Only a manager (the scope team:write) changes administrators (UserController::refuse).
   const manager = state.session.user.scopes.includes("team:write");
   const canChange = (u: ManagedUser) => !self(u) && (admin ? (!!u.customerId || manager) : role === "reseller" && customer(u.customerId)?.resellerId === state.session.contextId);
-  const canAdd = admin || (role === "reseller" && customers.length > 0);
+  // Without customers, a new user of an administrator is an administrator, which needs a manager.
+  const canAdd = (admin && (manager || customers.length > 0)) || (role === "reseller" && customers.length > 0);
   return (
     <Card title="Users" actions={canAdd && <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>Add user</button>}>
       <div className="card-body" style={{ paddingBottom: 12 }}>

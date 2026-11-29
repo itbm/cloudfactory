@@ -125,6 +125,9 @@ class TeamController extends Controller
         abort_if($member->id === $user->id, 403, 'Sign out your own sessions in the settings.');
         $this->refuseWider($request, $member->team_role);
         $count = $member->tokens()->whereIn('kind', [AccessToken::SESSION, AccessToken::SUPPORT])->delete() + SupportSession::endStartedBy($member);
+        // The tokens of the plugin pages and actions of the member are not sessions, but they
+        // come from a session.
+        $member->tokens()->where('kind', AccessToken::PLUGIN)->delete();
         Audit::record($request, 'Signed out team member', $member->email, $user->customer_id);
 
         return response()->json(['signedOut' => $count]);

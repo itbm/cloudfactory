@@ -442,7 +442,8 @@ class PluginController extends Controller
 
         $name = Actions::TOKEN_PREFIX.$plugin->id;
         $user->tokens()->where('name', $name)->delete();
-        $token = self::delegatedToken($user, $name, self::delegatedScopes($request, $plugin));
+        $scopes = self::delegatedScopes($request, $plugin);
+        $token = self::delegatedToken($user, $name, $scopes);
         $requestId = strtolower((string) Str::ulid());
         $result = $caller->post($plugin, $plugin->urlOf($action['path']), 'plugin.action', $requestId, [
             'id' => $requestId,
@@ -451,7 +452,7 @@ class PluginController extends Controller
             'user' => ['id' => $user->id, 'name' => $user->name, 'role' => $user->role->value, 'customerId' => $user->customer_id],
             'token' => $token->plainTextToken,
             'expiresAt' => $token->accessToken->expires_at?->toIso8601String(),
-            'scopes' => $plugin->scopes(),
+            'scopes' => $scopes,
             'apiBase' => rtrim((string) config('app.url'), '/').'/api/v1',
             'createdAt' => now()->toIso8601String(),
         ], Actions::TIMEOUT);
