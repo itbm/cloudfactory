@@ -88,7 +88,9 @@ type Deps struct {
 	DomainWait  time.Duration
 	DomainLimit time.Duration
 	Arch        string
-	// BlockDevice is the disk for the I/O limit of each website.
+	// BlockDevice is the disk for the I/O limits of each website with a directory. A website
+	// with a disk image has the mount point of the image for its I/O limits (ioDevice). Empty
+	// means that the agent found no block device for the directory of the websites.
 	BlockDevice string
 	// QuotaMount is the mount point of SitesDir when user quotas are on there. Empty means that
 	// the agent cannot apply the disk limit of a website.
@@ -121,6 +123,10 @@ type Deps struct {
 	// a server that has it gives each database server a disk image with the size of its disk
 	// limit. The default is "/dev/loop-control". Tests replace it.
 	LoopControl string
+	// IsMountPoint reports whether a directory is the top directory of a file system, for
+	// example the mount point of the disk image of a website. Nil means the kernel. Tests
+	// replace it.
+	IsMountPoint func(dir string) bool
 	// EdgeSocket is the path of the admin socket of the edge proxy. The root helper connects
 	// the worker to it (DialEdge).
 	EdgeSocket string

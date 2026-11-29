@@ -603,7 +603,7 @@ func (h *Host) BlockDevice(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	source := strings.TrimSpace(out)
+	source := subvolumeDevice(strings.TrimSpace(out))
 	if !strings.HasPrefix(source, "/dev/") {
 		return "", fmt.Errorf("host: the file system of %s is not on a block device (%s)", dir, source)
 	}
@@ -618,6 +618,15 @@ func (h *Host) BlockDevice(ctx context.Context, dir string) (string, error) {
 		return "/dev/" + p, nil
 	}
 	return source, nil
+}
+
+// subvolumeDevice removes the subvolume from the source of a btrfs mount: findmnt gives the
+// device and the subvolume, for example "/dev/sda2[/@]". lsblk needs only the device.
+func subvolumeDevice(source string) string {
+	if i := strings.IndexByte(source, '['); i > 0 && strings.HasSuffix(source, "]") {
+		return source[:i]
+	}
+	return source
 }
 
 // QuotaMount gives the mount point of dir when user quotas are on there, or "".

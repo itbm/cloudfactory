@@ -349,7 +349,7 @@ func (d *Deps) unit(w *agentv1.Website, port int, suffix string) quadlet.Website
 		DatabaseAddress: d.databaseAddress(w.GetId()),
 		HostsFile:       d.hostsFileOf(w.GetUnixUser()),
 		LogFile:         d.logFile(w.GetUnixUser()),
-		Limits:          quadlet.Limits{VCPUs: l.GetVcpus(), MemoryBytes: l.GetMemoryBytes(), Processes: l.GetProcesses(), DiskIOBytesPerSecond: l.GetDiskIoBytesPerSecond(), DiskIOPS: l.GetDiskIops(), BlockDevice: d.BlockDevice},
+		Limits:          quadlet.Limits{VCPUs: l.GetVcpus(), MemoryBytes: l.GetMemoryBytes(), Processes: l.GetProcesses(), DiskIOBytesPerSecond: l.GetDiskIoBytesPerSecond(), DiskIOPS: l.GetDiskIops(), Device: d.ioDevice(w.GetUnixUser())},
 	}
 }
 
@@ -548,7 +548,7 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 			}
 			// On a server with no user quotas, the new user gets a disk image with the size
 			// of the disk limit (sitedisk.go).
-			if err := d.ensureWebsiteUser(ctx, user, max(w.GetLimits().GetDiskBytes(), 0)); err != nil {
+			if err := d.ensureWebsiteUser(ctx, user, max(w.GetLimits().GetDiskBytes(), 0), max(w.GetLimits().GetInodes(), 0)); err != nil {
 				return err
 			}
 			if err := d.applyDiskQuota(ctx, user, w.GetLimits()); err != nil {

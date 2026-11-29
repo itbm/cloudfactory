@@ -8,6 +8,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
 
 // SetDatabaseQuota limits the disk space of the user of a database server on the file system
@@ -18,6 +20,23 @@ func (h *Host) SetDatabaseQuota(ctx context.Context, unixUser, mount string, byt
 		return err
 	}
 	return h.setQuota(ctx, unixUser, mount, bytes, 0)
+}
+
+// SetInodeQuota limits the files of a website user on the file system at mount: the file
+// system of the disk image of the website. The quota has no block limits, because the size of
+// the image is the disk limit. 0 inodes is the limit from the bytes (InodeLimit), and 0 bytes
+// with 0 inodes removes the limit. Only root calls this function (the root helper of the
+// agent), with the mount point of the disk image of the user.
+func (h *Host) SetInodeQuota(ctx context.Context, unixUser, mount string, bytes, inodes int64) error {
+	if err := validate.UnixUser(unixUser); err != nil {
+		return err
+	}
+	if inodes <= 0 {
+		inodes = InodeLimit(bytes)
+	}
+	_, err := h.Run.Run(ctx, "setquota", "--user", unixUser, "0", "0",
+		strconv.FormatInt(inodes*95/100, 10), strconv.FormatInt(inodes, 10), mount)
+	return err
 }
 
 // minInodes is the smallest inode limit of a user quota.

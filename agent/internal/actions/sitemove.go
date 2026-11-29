@@ -204,7 +204,7 @@ func (d *Deps) ReceiveWebsite(req *agentv1.ReceiveWebsiteRequest) (jobs.Job, err
 			}
 			// The disk of the website has the disk limit before the files arrive, as for a
 			// new website (sitedisk.go).
-			if err := d.ensureWebsiteUser(ctx, user, max(w.GetLimits().GetDiskBytes(), 0)); err != nil {
+			if err := d.ensureWebsiteUser(ctx, user, max(w.GetLimits().GetDiskBytes(), 0), max(w.GetLimits().GetInodes(), 0)); err != nil {
 				return err
 			}
 			if err := d.applyDiskQuota(ctx, user, w.GetLimits()); err != nil {

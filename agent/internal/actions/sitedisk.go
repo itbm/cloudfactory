@@ -25,6 +25,13 @@ import (
 //   - A server with no user quotas and no loop devices has no disk limits for its websites.
 //     The status report tells the panel (quotaService).
 //
+// The files limit (inodes) of a website is in the same user quota. A disk image has user
+// quotas in its own file system (the quota feature of ext4): the files limit of a website
+// with a disk image is a user quota in the image with no block limits (setSiteInodes), also
+// on a server with user quotas. An image from an earlier agent version has no quota feature,
+// and the status report tells the panel that the server does not apply its files limit
+// (limitsNotApplied).
+//
 // The files:
 //
 //	/srv/cloudfactory/sites/<user>       the directory of the website user: a directory, or
@@ -61,6 +68,8 @@ func (d *Deps) siteDisk(user string) loopDisk {
 		Owner: "the website user " + user, Kind: "website",
 		Description: "Disk of the Cloudfactory website user " + user,
 		Image:       filepath.Join(d.siteDisksDir(), user+".img"), Dir: d.Host.SiteRoot(user), Group: user,
+		// The files limit of the website is a user quota in the image.
+		Quota: true,
 		// The worker stops the website before the file system becomes smaller
 		// (shrinkSiteDisk). An open SFTP session has its root directory on the disk, and the
 		// unmount fails with it, so the root helper closes the sessions of the website.
@@ -77,17 +86,18 @@ func (d *Deps) SiteDiskLimits() bool { return d.QuotaMount != "" || d.loopDevice
 
 // ensureWebsiteUser makes the Unix user of a website, its disk and its directories, if the
 // server does not have them. diskBytes is the disk limit of the website, and 0 means no limit.
+// inodes is the files limit of a disk image, and 0 is the limit from diskBytes.
 //
 // The disk is there before the directories: the root helper makes the directory "app" on the
 // disk image, not below its mount point.
-func (d *Deps) ensureWebsiteUser(ctx context.Context, user string, diskBytes int64) error {
+func (d *Deps) ensureWebsiteUser(ctx context.Context, user string, diskBytes, inodes int64) error {
 	if d.Gate != nil {
-		return d.Gate.Call(ctx, opUserEnsure, ensureIn{User: user, DiskBytes: diskBytes}, nil)
+		return d.Gate.Call(ctx, opUserEnsure, ensureIn{User: user, DiskBytes: diskBytes, Inodes: inodes}, nil)
 	}
 	if err := d.Host.EnsureAccount(ctx, user); err != nil {
 		return err
 	}
-	if err := d.ensureSiteDisk(ctx, user, diskBytes); err != nil {
+	if err := d.ensureSiteDisk(ctx, user, diskBytes, inodes); err != nil {
 		return err
 	}
 	return d.Host.EnsureUser(ctx, user)
@@ -97,8 +107,9 @@ func (d *Deps) ensureWebsiteUser(ctx context.Context, user string, diskBytes int
 // one or must get one. The Unix user of the website exists. Only the root helper runs it.
 //
 // A new website gets a disk image when it has a disk limit, the file system of the websites
-// has no user quotas, and the server has loop devices.
-func (d *Deps) ensureSiteDisk(ctx context.Context, user string, bytes int64) error {
+// has no user quotas, and the server has loop devices. The image gets the files limit of the
+// website (setSiteInodes).
+func (d *Deps) ensureSiteDisk(ctx context.Context, user string, bytes, inodes int64) error {
 	k := d.siteDisk(user)
 	if _, err := os.Lstat(k.Image); os.IsNotExist(err) {
 		if d.QuotaMount != "" || bytes <= 0 {
@@ -116,19 +127,65 @@ func (d *Deps) ensureSiteDisk(ctx context.Context, user string, bytes int64) err
 		if err := os.MkdirAll(filepath.Dir(k.Image), 0o700); err != nil {
 			return err
 		}
-		if err := d.makeDisk(ctx, k.Image, user, bytes); err != nil {
+		if err := d.makeDisk(ctx, k, bytes); err != nil {
 			return err
 		}
 	} else if err != nil {
 		return err
 	}
-	return d.mountImage(ctx, k)
+	if err := d.mountImage(ctx, k); err != nil {
+		return err
+	}
+	return d.setSiteInodes(ctx, user, bytes, inodes)
+}
+
+// setSiteInodes sets the files limit of a website with a disk image: a user quota in the
+// file system of the image, with no block limits, because the size of the image is the disk
+// limit. inodes is the limit, and 0 is the limit from bytes (host.InodeLimit). A website with
+// a directory has nothing to set here: its files limit is in its user quota (applyDiskQuota).
+// An image with no quota feature, from an earlier agent version, gets no files limit
+// (imageQuota).
+//
+// The worker gives only the Unix user. The root helper makes the mount point from the name of
+// the user, and the mount point must be the top directory of the file system of the image.
+func (d *Deps) setSiteInodes(ctx context.Context, user string, bytes, inodes int64) error {
+	if d.Gate != nil {
+		return d.Gate.Call(ctx, opSiteInodes, quotaIn{User: user, Bytes: bytes, Inodes: inodes}, nil)
+	}
+	k := d.siteDisk(user)
+	if _, err := os.Lstat(k.Image); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if !d.mountPoint(k.Dir) {
+		return fmt.Errorf("the disk of %s is not mounted at %s", k.Owner, k.Dir)
+	}
+	if !d.imageQuota(ctx, k.Image) {
+		slog.Warn("the disk image of a website has no user quotas, so the website has no files limit", "user", user)
+		return nil
+	}
+	return d.Host.SetInodeQuota(ctx, user, k.Dir, max(bytes, 0), max(inodes, 0))
+}
+
+// ioDevice gives the device of the I/O limits of a website (quadlet.Limits.Device). The I/O of
+// a website with a disk image goes to the loop device of the image. Thus the limits name the
+// mount point of the image, and systemd finds the loop device, also after a restart of the
+// server gives the image a different loop device. The I/O of a website with a directory goes
+// to the disk of the directory of the websites (BlockDevice). "" means no I/O limits: the
+// status report tells the panel (limitsNotApplied).
+func (d *Deps) ioDevice(user string) string {
+	if root := d.Host.SiteRoot(user); d.mountPoint(root) {
+		return root
+	}
+	return d.BlockDevice
 }
 
 // siteDiskState gives the disk of a website. Known is true when the website has a disk image:
-// Size is then the size of the image, and Used is the disk space in use on its file system.
-// For a website with no disk image, measure makes the function measure the files of the
-// website: Used is then their size, and it is -1 when the function did not measure.
+// Size is then the size of the image, Used is the disk space in use on its file system, and
+// Quota tells whether the image has user quotas for the files limit (imageQuota). For a
+// website with no disk image, measure makes the function measure the files of the website:
+// Used is then their size, and it is -1 when the function did not measure.
 func (d *Deps) siteDiskState(ctx context.Context, user string, measure bool) diskOut {
 	out := diskOut{Used: -1}
 	if d.Gate != nil {
@@ -142,6 +199,7 @@ func (d *Deps) siteDiskState(ctx context.Context, user string, measure bool) dis
 		out.Known, out.Size = true, fi.Size()
 		// The kernel counts the blocks of a file system: the agent does not read the files.
 		out.Used, _ = imageUse(k.Dir)
+		out.Quota = d.imageQuota(ctx, k.Image)
 	} else if measure {
 		// The size of the files. It does not follow links.
 		out.Used = dirSize(d.Host.AppDir(user))
@@ -167,7 +225,8 @@ func (d *Deps) resizeSiteDisk(ctx context.Context, user string, bytes int64) err
 }
 
 // changeDiskLimit applies a new disk limit to a website that the server has: the size of its
-// disk image, and its user quota with the inode limit (0 is the limit from the bytes).
+// disk image and the files limit in the image, and its user quota with the inode limit (0 is
+// the limit from the bytes).
 //
 // A larger disk image needs no stop. For a smaller disk image, the function stops the website
 // for the time of the change, the root helper closes its SFTP sessions, and the function
@@ -178,7 +237,8 @@ func (d *Deps) changeDiskLimit(ctx context.Context, site *Site, bytes, inodes in
 	user := site.UnixUser
 	bytes = max(bytes, 0)
 	// A disk image with no limit keeps its size: a file system always has a size.
-	if st := d.siteDiskState(ctx, user, false); st.Known && bytes > 0 {
+	st := d.siteDiskState(ctx, user, false)
+	if st.Known && bytes > 0 {
 		want := imageSize(bytes)
 		switch {
 		case want >= st.Size:
@@ -192,6 +252,11 @@ func (d *Deps) changeDiskLimit(ctx context.Context, site *Site, bytes, inodes in
 			if err := d.shrinkSiteDisk(ctx, site, bytes); err != nil {
 				return err
 			}
+		}
+	}
+	if st.Known {
+		if err := d.setSiteInodes(ctx, user, bytes, max(inodes, 0)); err != nil {
+			return err
 		}
 	}
 	if d.QuotaMount == "" {

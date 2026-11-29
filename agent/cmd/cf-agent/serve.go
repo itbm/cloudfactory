@@ -592,12 +592,13 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	deps.PanelDownload = reporter.Download
 
 	h := deps.Host
-	// FR-202: the disk I/O limit needs the disk of the websites. The disk limit is a user
-	// quota on its file system, or the size of a disk image.
+	// FR-202: the disk I/O limits of a website with a directory need the disk of the websites.
+	// A website with a disk image has them on the loop device of the image. The disk limit is
+	// a user quota on the file system of the websites, or the size of a disk image.
 	if dev, err := h.BlockDevice(ctx, cfg.SitesDir); err == nil {
 		deps.BlockDevice = dev
 	} else {
-		slog.Warn("no disk I/O limits", "err", err)
+		slog.Warn("no disk I/O limits for the websites with a directory", "err", err)
 	}
 	if deps.QuotaMount = h.QuotaMount(ctx, cfg.SitesDir); deps.QuotaMount == "" {
 		if deps.SiteDiskLimits() {
