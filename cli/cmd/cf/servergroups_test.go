@@ -5,6 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -77,6 +80,30 @@ func TestServerGroupsList(t *testing.T) {
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("output:\n%s", out)
+	}
+}
+
+// A program cf-server-groups on the PATH does not replace the command, and does not get the token.
+func TestServerGroupsIsABuiltInCommand(t *testing.T) {
+	for _, name := range []string{"server-groups", "server-group"} {
+		if !builtin[name] {
+			t.Errorf("%s is not in the built-in commands", name)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "cf-server-groups"), []byte("#!/bin/sh\necho replaced\n"), 0o755)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	srv, _ := serverGroupPanel(t)
+	defer srv.Close()
+	a, out := testApp(srv)
+	if err := a.dispatch(context.Background(), []string{"server-groups", "list"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "replaced") || !strings.Contains(out.String(), "Europe") {
+		t.Errorf("a plugin replaced cf server-groups:\n%s", out)
 	}
 }
 
