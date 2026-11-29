@@ -11,6 +11,8 @@ syntax = "proto3";
 // lowerCamelCase, for example "jobId".
 package cloudfactory.agent.v1;
 
+import "cloudfactory/agent/v1/mail_logs.proto";
+
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
 
 // The messages of each area are in a file of the area. One import on each line, in alphabetical
@@ -176,6 +178,10 @@ service AgentService {
   // for the requests that are not for a website: the panel, the webmail and the mail host.
   // This method does not make a job.
   rpc SearchLogs(SearchLogsRequest) returns (LogSearchResult);
+  // Searches the delivery log of the mail server. The root helper reads the log of the mail
+  // server from the journal of the host. The agent gives only the entries of the domains of
+  // the request. This method does not make a job.
+  rpc SearchMailLogs(SearchMailLogsRequest) returns (MailLogSearchResult);
   rpc SetAutoresponder(SetAutoresponderRequest) returns (Autoresponder);
   rpc SetFileMode(SetFileModeRequest) returns (FileModeSet);
   rpc WriteFile(WriteFileRequest) returns (FileEntry);

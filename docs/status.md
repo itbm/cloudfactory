@@ -207,6 +207,15 @@ one feature. In the list **Where**, put one path on each line.
   - `images/mail`
   - `web/src/pages/MailSettings.tsx`
 
+- Delivery log: the agent reads the log of the mail server from the journal of the host and gives one entry for each step of a message: accepted, delivered, junk, deferred, bounced or refused. The owner of a mail domain searches the entries of the domain by address, status, words and time on the Email page (tab **Delivery log**) or with `cf mail logs`. An administrator searches the full mail server of a server. In a mail cluster, the panel merges the journals of the members
+
+  Where:
+
+  - `agent/internal/maillogs`
+  - `api/app/Services/MailLogs.php`
+  - `web/src/pages/MailLogs.tsx`
+  - `cli/cmd/cf/maillogs.go`
+
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
   Where: `api/app/Services/Uptime`, `api/app/Http/Controllers/Api/UptimeController.php`, `web/src/pages/website/UptimeTab.tsx`, `web/src/pages/UptimePage.tsx`, `cli/cmd/cf/uptime.go`
@@ -439,6 +448,8 @@ one feature. In the list **Where**, put one path on each line.
 - **Passkeys**: The `cf` CLI cannot add or use a passkey: it signs in with a password and TOTP. Passkeys do not work on a panel that has no domain, for example on an IP address. Nobody has tested the passkeys of Windows Hello and of Android on a real panel yet.
 
 - **Email on a real server**: The tests of the mail server use a Stalwart container with Docker, not the unit of the agent with Podman and gVisor. Nobody has turned on email on a real server yet. Test these items there: the first start in the recovery mode, the nftables redirect of the mail ports, the rules for the user `cf-mail`, the copy of the certificate from the edge proxy, and delivery to and from other mail servers. Also test the spam filter with real mail, and delivery through an outbound relay. A mail cluster has the default spam settings and no relay.
+
+- **Delivery log on a real server**: The tests use the lines of a real Stalwart 1.1.1 and a journal file. Nobody has read the journal of a real mail container with Podman and gVisor yet. Test that the journal has the lines of `cf-mail.service` with the user `cf-mail`. The spam filter, the milters and the hooks write some refusals with no sender and no recipients: the agent takes them from the earlier lines of the same SMTP connection, so a refusal can show no recipient when those lines are more than 500 lines before it. Entries of a mail server with much traffic can need several pages ("Load older entries"). The owner of a forwarder sees the delivery to a destination only when the destination is in a domain of the owner, and the owner of a mailbox does not see the replies of its autoresponder.
 
 - **Autoresponder**: A test with a Stalwart container showed that the mail server answers a message. Nobody has received an answer on a real server yet. When the autoresponder is on, the filter rules of the mailbox stop, and they do not start again when it is off (refer to [the autoresponder](architecture.md#autoresponder)).
 

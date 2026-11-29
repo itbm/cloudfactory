@@ -565,6 +565,10 @@
       "doc": "The types of DNS record that a user can make.",
       "values": ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"]
     },
+    "mailLogStatuses": {
+      "doc": "The states of an entry of the delivery log of a mail server.",
+      "values": ["accepted", "delivered", "junk", "deferred", "bounced", "refused"]
+    },
     "phpRuntimes": {
       "doc": "The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.",
       "values": ["frankenphp", "apache-php-fpm"]
@@ -693,6 +697,10 @@
       "doc": "The smallest sign-in limit of a website that is not 0.",
       "value": 3,
       "smallest": true
+    },
+    "mailLogDomains": {
+      "doc": "The largest number of mail domains in one search of the delivery log.",
+      "value": 100
     },
     "packImages": {
       "doc": "The largest number of images in one pack.",

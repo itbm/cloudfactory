@@ -380,6 +380,9 @@ final class InputRules
     /** The types of DNS record that a user can make. */
     public const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'];
 
+    /** The states of an entry of the delivery log of a mail server. */
+    public const MAIL_LOG_STATUSES = ['accepted', 'delivered', 'junk', 'deferred', 'bounced', 'refused'];
+
     /** The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them. */
     public const PHP_RUNTIMES = ['frankenphp', 'apache-php-fpm'];
 
@@ -472,6 +475,9 @@ final class InputRules
 
     /** The smallest sign-in limit of a website that is not 0. */
     public const MIN_LOW_SIGN_IN_LIMIT = 3;
+
+    /** The largest number of mail domains in one search of the delivery log. */
+    public const MAX_MAIL_LOG_DOMAINS = 100;
 
     /** The largest number of images in one pack. */
     public const MAX_PACK_IMAGES = 10;
