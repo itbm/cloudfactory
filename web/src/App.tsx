@@ -3,6 +3,7 @@ import { useStore } from "./api/hooks";
 import { retryLoad, signOut } from "./api/store";
 import { BrandTheme } from "./components/Brand";
 import { Layout } from "./components/Layout";
+import { PanelLanguage } from "./i18n/Language";
 import { HOME, canOpen } from "./lib/roles";
 import { AccountPage } from "./pages/AccountPage";
 import { AlertsPage } from "./pages/AlertsPage";
@@ -85,6 +86,7 @@ export function App() {
   return (
     <>
       <BrandTheme />
+      <PanelLanguage />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

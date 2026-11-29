@@ -8852,6 +8852,7 @@ components:
       type: string
       description: A language of the web panel, as a language tag (BCP 47). docs/interface.md lists the languages.
       enum:
+        - de
         - en
     ManagedUser:
       allOf:

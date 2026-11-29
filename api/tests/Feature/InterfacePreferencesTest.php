@@ -27,12 +27,12 @@ class InterfacePreferencesTest extends TestCase
         // A new user has no choice: the web panel uses the defaults of the brand.
         $auth()->getJson('/api/v1/me')->assertOk()->assertJsonPath('interface', ['theme' => null, 'locale' => null]);
 
-        $auth()->patchJson('/api/v1/me/interface', ['theme' => 'dark', 'locale' => 'en'])->assertOk()
-            ->assertExactJson(['theme' => 'dark', 'locale' => 'en']);
-        $auth()->getJson('/api/v1/me')->assertJsonPath('interface', ['theme' => 'dark', 'locale' => 'en']);
+        $auth()->patchJson('/api/v1/me/interface', ['theme' => 'dark', 'locale' => 'de'])->assertOk()
+            ->assertExactJson(['theme' => 'dark', 'locale' => 'de']);
+        $auth()->getJson('/api/v1/me')->assertJsonPath('interface', ['theme' => 'dark', 'locale' => 'de']);
 
         // A field that the request does not have stays the same.
-        $auth()->patchJson('/api/v1/me/interface', ['theme' => 'light'])->assertOk()->assertExactJson(['theme' => 'light', 'locale' => 'en']);
+        $auth()->patchJson('/api/v1/me/interface', ['theme' => 'light'])->assertOk()->assertExactJson(['theme' => 'light', 'locale' => 'de']);
         // A null value removes the choice.
         $auth()->patchJson('/api/v1/me/interface', ['locale' => null])->assertOk()->assertExactJson(['theme' => 'light', 'locale' => null]);
         $this->assertSame(['light', null], [$user->fresh()->theme, $user->fresh()->locale]);
@@ -49,7 +49,7 @@ class InterfacePreferencesTest extends TestCase
         $this->withToken($token)->patchJson('/api/v1/me/interface', ['theme' => 'blue'])
             ->assertJsonValidationErrors(['theme' => 'Select system, light or dark.']);
         $this->withToken($token)->patchJson('/api/v1/me/interface', ['locale' => 'xx'])
-            ->assertJsonValidationErrors(['locale' => 'Select a language of the panel: en.']);
+            ->assertJsonValidationErrors(['locale' => 'Select a language of the panel: de, en.']);
         $this->withToken($token)->patchJson('/api/v1/me/interface', ['theme' => ['dark']])->assertJsonValidationErrors('theme');
     }
 
