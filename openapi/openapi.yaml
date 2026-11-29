@@ -9068,8 +9068,10 @@ components:
         bandwidthBytes:
           type: integer
           description: >-
-            The traffic of a website in a calendar month. 0 or none means no limit. The panel
-            shows alerts near the limit. It does not stop the website.
+            The traffic of a website in a calendar month (UTC). 0 or none means no limit. The
+            panel shows alerts near the limit. At the limit, the edge proxy blocks the visitors
+            of the website until the next month (bandwidthBlocked of the website). The container
+            of the website keeps running.
     LogSearchResult:
       type: object
       required: [entries, next, summary]
@@ -9298,8 +9300,25 @@ components:
             supportEndsAt: { type: [string, 'null'], format: date }
         updateReady: { type: boolean }
         limits: { $ref: '#/components/schemas/Limits' }
+        limitsNotApplied:
+          type: [array, 'null']
+          items: { type: string, enum: [diskBytes, diskIoBytesPerSecond, diskIops, inodes] }
+          description: >-
+            The limits of the website that its server does not apply now, sorted. Each one is a
+            limit with a value above 0. For example, a server with no user quotas does not apply
+            the disk limit and the files limit of a website with no disk image. An empty list when
+            the server applies all limits. Null when the agent of the server did not report the
+            website yet.
         usage: { type: [object, 'null'] }
         bandwidthBytes: { type: integer, description: The traffic of the website in the current calendar month (UTC), in and out. }
+        bandwidthBlocked:
+          type: boolean
+          description: >-
+            True when the traffic of the website in the current calendar month (UTC) reached its
+            bandwidth limit. The edge proxy then answers each request for the domains of the
+            website with status 503 and a page that says that the website is not available. The
+            container of the website keeps running. The block ends when a new month starts, or
+            when the bandwidth limit becomes 0 or larger than the traffic.
         domains:
           type: array
           items: { $ref: '#/components/schemas/Domain' }
@@ -9314,14 +9333,6 @@ components:
             branch: { type: string }
             title: { type: string }
             url: { type: [string, 'null'] }
-        diskLimitApplied:
-          type: [boolean, 'null']
-          description: >-
-            False when the server of the website does not apply the disk limit of each of its
-            websites: the file system of the websites has no user quotas, and a website with a
-            disk limit has no disk image. True when the server applies the limits, with user
-            quotas or with a disk image for each website. Null when the agent of the server did
-            not report it.
         managedByTerraform: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -11241,7 +11252,7 @@ components:
               name: { type: string }
               state: { type: string, enum: [running, stopped, failed] }
               detail: { type: string, maxLength: 1000, description: The reason when the service does not run. }
-              optional: { type: boolean, description: 'The server can operate without this part. The panel also knows `disk-quotas` and `database-disk-limits` as optional parts.' }
+              optional: { type: boolean, description: 'The server can operate without this part. The panel also knows `disk-quotas`, `disk-io-limits` and `database-disk-limits` as optional parts.' }
         usage:
           type: object
           description: The use of the host in percent.
@@ -11263,6 +11274,15 @@ components:
               processes: { type: integer }
               bytesIn: { type: integer, description: The size of the requests to the domains of the website through the edge proxy since the last report. }
               bytesOut: { type: integer, description: The size of the answers since the last report. }
+              limitsNotApplied:
+                type: [array, 'null']
+                maxItems: 20
+                items: { type: string, maxLength: 64 }
+                description: >-
+                  The limits with a value above 0 that the server does not apply to the website
+                  now: diskBytes, diskIoBytesPerSecond, diskIops or inodes. An empty list when the
+                  server applies all limits. The panel ignores other values. The bandwidth limit is
+                  not in the list: the panel applies it (bandwidthBlocked of the website).
         domains:
           type: [array, 'null']
           description: The DNS and the certificate of each domain of the websites on the server.

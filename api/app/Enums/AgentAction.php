@@ -57,6 +57,7 @@ enum AgentAction: string
     case ScanWebsite = 'ScanWebsite';
     case SendDatabaseServer = 'SendDatabaseServer';
     case SendWebsite = 'SendWebsite';
+    case SetBandwidthBlock = 'SetBandwidthBlock';
     case SetCertificates = 'SetCertificates';
     case SetCronJobs = 'SetCronJobs';
     case SetDatabaseServer = 'SetDatabaseServer';
@@ -141,6 +142,9 @@ enum AgentAction: string
             self::ScanWebsite => ['Update malware signatures', 'Scan files'],
             self::SendDatabaseServer => ['Stop database server', 'Send data'],
             self::SendWebsite => ['Stop website', 'Send files'],
+            // The edge proxy answers the requests of a website that used its bandwidth of the
+            // month with a page (BandwidthBlocks). The container of the website keeps running.
+            self::SetBandwidthBlock => ['Set edge proxy routes'],
             self::SetCertificates => ['Load certificates', 'Check certificates'],
             self::SetCronJobs => ['Save the cron jobs'],
             self::SetDatabaseServer => ['Start database server'],

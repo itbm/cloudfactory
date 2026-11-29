@@ -102,6 +102,9 @@ class AgentController extends Controller
             'websites.*.processes' => ['integer', 'between:0,4194304'],
             'websites.*.bytesIn' => ['integer', 'between:0,1125899906842624'],
             'websites.*.bytesOut' => ['integer', 'between:0,1125899906842624'],
+            // The limits that the server does not apply to the website now (UsageRecorder).
+            'websites.*.limitsNotApplied' => ['nullable', 'array', 'max:20'],
+            'websites.*.limitsNotApplied.*' => ['string', 'max:64'],
             // FR-402 and FR-403: the DNS and the certificate of each domain on the server.
             'domains' => ['nullable', 'array', 'max:1000000'],
             'domains.*.name' => ['required', 'string', 'max:253'],
@@ -269,7 +272,7 @@ class AgentController extends Controller
         }
         // FR-203: the current resource use of each website.
         foreach ($data['websites'] ?? [] as $use) {
-            $server->websites()->whereKey($use['id'])->update(['usage' => json_encode(collect($use)->except(['id', 'bytesIn', 'bytesOut']))]);
+            $server->websites()->whereKey($use['id'])->update(['usage' => json_encode(collect($use)->except(['id', 'bytesIn', 'bytesOut', 'limitsNotApplied']))]);
         }
         // The usage history, and the alerts of the resources that are near their limits.
         app(UsageRecorder::class)->record($server, $data);

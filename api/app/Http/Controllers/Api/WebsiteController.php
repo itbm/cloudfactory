@@ -26,6 +26,7 @@ use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Services\Audit;
+use App\Services\BandwidthBlocks;
 use App\Services\ContainerImages;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseNames;
@@ -260,7 +261,8 @@ class WebsiteController extends Controller
             ...WebsiteLimits::rules(),
             'limits.processes' => ['required_with:limits', 'integer', 'gt:0'],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
-            // shows the traffic and alerts near the limit. It does not stop the website.
+            // shows the traffic and alerts near the limit. At the limit, the edge proxy blocks
+            // the visitors of the website until the next month (BandwidthBlocks).
             'limits.bandwidthBytes' => ['sometimes', 'integer', 'min:0'],
             'managedByTerraform' => ['sometimes', 'boolean'],
         ]);
@@ -296,6 +298,8 @@ class WebsiteController extends Controller
         }
         if (isset($data['limits'])) {
             $job = $this->jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
+            // A new bandwidth limit can start or end the bandwidth block.
+            app(BandwidthBlocks::class)->sync($website);
         }
         Audit::record($request, 'Changed website', $website->name, $website->customer_id);
 

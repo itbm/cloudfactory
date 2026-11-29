@@ -1,0 +1,266 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\AgentAction;
+use App\Enums\JobState;
+use App\Enums\Role;
+use App\Enums\WebsiteStatus;
+use App\Models\AgentJob;
+use App\Models\AuditEntry;
+use App\Models\NotificationDelivery;
+use App\Models\Plan;
+use App\Models\Server;
+use App\Models\User;
+use App\Models\Website;
+use App\Services\JobOutcome;
+use Illuminate\Support\Carbon;
+use Tests\TestCase;
+
+/**
+ * The bandwidth block: at the bandwidth limit of the month, the edge proxy blocks the visitors of
+ * a website (SetBandwidthBlock). The block ends at the start of the next month, or when the limit
+ * becomes 0 or larger than the traffic.
+ */
+class BandwidthBlockTest extends TestCase
+{
+    private const GB = 1024 ** 3;
+
+    private Server $srv;
+
+    private Plan $plan;
+
+    private Website $site;
+
+    private User $owner;
+
+    private User $resellerUser;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(Carbon::parse('2026-11-20 10:00:00', 'UTC'));
+        $this->srv = $this->server(['agent_token_hash' => hash('sha256', 'cfa_secret'), 'certificate_fingerprint' => self::LOCAL_FINGERPRINT, 'local' => true]);
+        $this->plan = $this->plan(['limits' => ['vcpus' => 2, 'memoryBytes' => 2 * self::GB, 'diskBytes' => 10 * self::GB, 'diskIoBytesPerSecond' => 1, 'processes' => 100, 'bandwidthBytes' => 100 * self::GB]]);
+        $reseller = $this->customer($this->plan, ['name' => 'Reseller Ltd', 'email' => 'it@reseller.example', 'role' => 'reseller']);
+        $customer = $this->customer($this->plan, ['reseller_id' => $reseller->id]);
+        $this->site = $this->website($customer, $this->srv, $this->image(), 'shop.example');
+        $this->owner = $this->user(Role::Owner, $customer);
+        $this->resellerUser = $this->user(Role::Reseller, $reseller);
+        $this->admin = $this->user();
+    }
+
+    /** A report of the agent with the traffic of the website since the last report. */
+    private function report(int $bytes = 1000): void
+    {
+        $this->asLocalAgent('cfa_secret')->postJson('/api/agent/v1/report', [
+            'agentVersion' => '0.1.0',
+            'websites' => [['id' => $this->site->id, 'cpuPercent' => 5, 'memoryBytes' => self::GB, 'diskBytes' => self::GB, 'processes' => 3, 'bytesIn' => intdiv($bytes, 10), 'bytesOut' => $bytes - intdiv($bytes, 10), 'limitsNotApplied' => []]],
+        ])->assertOk();
+    }
+
+    /** The traffic of the website in this month is $bytes. */
+    private function used(int $bytes): void
+    {
+        $this->site->update(['bandwidth_month' => now()->utc()->format('Y-m'), 'bandwidth_bytes' => $bytes]);
+    }
+
+    private function blockJobs()
+    {
+        return AgentJob::where('action', AgentAction::SetBandwidthBlock->value)->orderBy('id')->get();
+    }
+
+    /** The emails of the bandwidth block, by recipient. */
+    private function blockEmails(): array
+    {
+        return NotificationDelivery::where('event', 'usage.alert')->where('dedupe_key', 'like', 'bandwidth:%')->orderBy('id')->pluck('recipient')->all();
+    }
+
+    /** A blocked website, with the job, the audit entry and the emails of the block. */
+    private function blocked(): void
+    {
+        $this->used(100 * self::GB - 500);
+        $this->report();
+        $this->assertTrue($this->site->fresh()->bandwidth_blocked);
+    }
+
+    public function test_the_panel_blocks_a_website_at_its_bandwidth_limit(): void
+    {
+        $this->used(100 * self::GB - 5000);
+        $this->report();
+        $this->assertFalse($this->site->fresh()->bandwidth_blocked);
+        $this->assertCount(0, $this->blockJobs());
+
+        $this->report(4000);
+        $site = $this->site->fresh();
+        $this->assertTrue($site->bandwidth_blocked);
+        $job = $this->blockJobs()->sole();
+        $this->assertSame($this->srv->id, $job->server_id);
+        $this->assertSame($site->id, $job->website_id);
+        $this->assertSame(['websiteId' => $site->id, 'unixUser' => $site->unix_user, 'blocked' => true], $job->payload);
+        $this->assertSame('Block the web traffic of shop.example (bandwidth limit)', $job->title);
+        $this->assertSame(['Set edge proxy routes'], $job->steps);
+
+        $audit = AuditEntry::where('action', 'Blocked website traffic')->sole();
+        $this->assertSame([$site->customer_id, 'System'], [$audit->customer_id, $audit->actor]);
+        $this->assertSame('shop.example: 100 GB of 100 GB this month', $audit->target);
+
+        // The owner, its reseller and the administrators get the email.
+        $this->assertEqualsCanonicalizing([$this->owner->email, $this->resellerUser->email, $this->admin->email], $this->blockEmails());
+        $email = NotificationDelivery::where('recipient', $this->owner->email)->where('dedupe_key', 'like', 'bandwidth:%')->sole();
+        $this->assertStringContainsString('100% of its Bandwidth limit', $email->subject);
+        $this->assertStringContainsString('Visitors see a page that says that the website is not available. The block ends on 1 December 2026 (UTC)', $email->body);
+
+        // The next report does not block the website again.
+        $this->report();
+        $this->assertCount(1, $this->blockJobs());
+        $this->assertCount(3, $this->blockEmails());
+
+        $this->actingWith($this->owner);
+        $this->getJson("/api/v1/websites/{$site->id}")->assertOk()->assertJsonPath('data.bandwidthBlocked', true);
+    }
+
+    public function test_a_website_with_no_bandwidth_limit_is_not_blocked(): void
+    {
+        $this->site->update(['limits' => [...$this->site->limits, 'bandwidthBytes' => 0]]);
+        $this->used(1000 * self::GB);
+        $this->report();
+        $this->assertFalse($this->site->fresh()->bandwidth_blocked);
+        $this->assertCount(0, $this->blockJobs());
+        $this->assertSame(0, AuditEntry::where('action', 'Blocked website traffic')->count());
+    }
+
+    public function test_the_block_ends_when_a_new_month_starts(): void
+    {
+        $this->blocked();
+        // The traffic of the last month does not block the website in the new month.
+        $this->travelTo(Carbon::parse('2026-12-01 00:01:00', 'UTC'));
+        $this->report();
+
+        $site = $this->site->fresh();
+        $this->assertFalse($site->bandwidth_blocked);
+        $this->assertSame(['2026-12', 1000], [$site->bandwidth_month, (int) $site->bandwidth_bytes]);
+        $jobs = $this->blockJobs();
+        $this->assertCount(2, $jobs);
+        $this->assertSame(['websiteId' => $site->id, 'unixUser' => $site->unix_user, 'blocked' => false], $jobs[1]->payload);
+        $this->assertSame('Unblocked website traffic', AuditEntry::latest('id')->first()->action);
+        $this->assertSame('shop.example: A new month started.', AuditEntry::where('action', 'Unblocked website traffic')->sole()->target);
+        $this->assertCount(6, $this->blockEmails());
+        $this->assertStringContainsString('The bandwidth block ended. A new month started.', NotificationDelivery::where('dedupe_key', 'like', 'bandwidth:%:unblocked:%')->where('recipient', $this->owner->email)->sole()->body);
+    }
+
+    public function test_a_larger_limit_or_no_limit_of_the_website_ends_the_block(): void
+    {
+        $this->blocked();
+        $this->actingWith($this->admin);
+
+        $this->patchJson("/api/v1/websites/{$this->site->id}", ['limits' => [...$this->site->limits, 'bandwidthBytes' => 200 * self::GB]])->assertOk()
+            ->assertJsonPath('website.bandwidthBlocked', false);
+        $this->assertFalse($this->blockJobs()->last()->payload['blocked']);
+        $this->assertSame('shop.example: The bandwidth limit is larger than the traffic of this month now.', AuditEntry::where('action', 'Unblocked website traffic')->sole()->target);
+
+        // A limit below the traffic blocks the website again.
+        $this->patchJson("/api/v1/websites/{$this->site->id}", ['limits' => [...$this->site->limits, 'bandwidthBytes' => 50 * self::GB]])->assertOk()
+            ->assertJsonPath('website.bandwidthBlocked', true);
+        $this->assertTrue($this->blockJobs()->last()->payload['blocked']);
+
+        // No limit.
+        $this->patchJson("/api/v1/websites/{$this->site->id}", ['limits' => [...$this->site->limits, 'bandwidthBytes' => 0]])->assertOk()
+            ->assertJsonPath('website.bandwidthBlocked', false);
+        $this->assertFalse($this->blockJobs()->last()->payload['blocked']);
+        $this->assertCount(4, $this->blockJobs());
+        $this->assertSame('shop.example: The website has no bandwidth limit now.', AuditEntry::where('action', 'Unblocked website traffic')->latest('id')->first()->target);
+
+        // A change that does not change the state sends no job.
+        $this->patchJson("/api/v1/websites/{$this->site->id}", ['limits' => [...$this->site->fresh()->limits, 'processes' => 50]])->assertOk();
+        $this->assertCount(4, $this->blockJobs());
+    }
+
+    public function test_a_larger_limit_of_the_plan_ends_the_block(): void
+    {
+        $this->blocked();
+        $this->actingWith($this->admin);
+        $body = ['name' => 'Business', 'websites' => 10, 'mailboxes' => 10, 'databases' => 10, 'phpExtensions' => ['opcache'], 'limits' => ['bandwidthBytes' => 500 * self::GB] + $this->plan->limits];
+
+        $this->patchJson("/api/v1/plans/{$this->plan->id}", $body)->assertOk();
+        $this->assertFalse($this->site->fresh()->bandwidth_blocked);
+        $this->assertFalse($this->blockJobs()->last()->payload['blocked']);
+        $this->assertCount(2, $this->blockJobs());
+    }
+
+    public function test_a_different_plan_of_the_website_ends_the_block(): void
+    {
+        $this->blocked();
+        $larger = $this->plan(['name' => 'Agency', 'limits' => ['bandwidthBytes' => 1000 * self::GB] + $this->plan->limits]);
+        $this->actingWith($this->admin);
+
+        $this->patchJson("/api/v1/websites/{$this->site->id}", ['planId' => $larger->id])->assertOk()
+            ->assertJsonPath('website.bandwidthBlocked', false);
+        $this->assertFalse($this->blockJobs()->last()->payload['blocked']);
+    }
+
+    public function test_a_suspended_website_is_blocked_and_stays_blocked_after_the_suspension(): void
+    {
+        $this->actingWith($this->admin);
+        $customer = $this->site->customer;
+        $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => true])->assertOk();
+        $this->assertSame(WebsiteStatus::Stopping, $this->site->fresh()->status);
+
+        // The agent keeps the block. The edge proxy shows the page of the stopped website first.
+        $this->blocked();
+        $this->assertTrue($this->blockJobs()->sole()->payload['blocked']);
+
+        $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => false])->assertOk();
+        $this->assertTrue($this->site->fresh()->bandwidth_blocked);
+        $this->assertCount(1, $this->blockJobs());
+    }
+
+    public function test_a_move_sends_the_block_to_the_new_server(): void
+    {
+        $old = $this->moveServer($this->srv, 'web-1', '203.0.113.1');
+        $new = $this->moveServer($this->server(), 'web-2', '203.0.113.2');
+        $this->blocked();
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+        $this->actingWith($this->admin);
+
+        $this->postJson("/api/v1/websites/{$this->site->id}/move", ['serverId' => $new->id])->assertAccepted();
+        app(JobOutcome::class)->finish(AgentJob::where('action', AgentAction::ReceiveWebsite->value)->sole(), JobState::Succeeded, null, []);
+
+        $this->assertSame($new->id, $this->site->fresh()->server_id);
+        $job = $this->blockJobs()->last();
+        $this->assertSame([$new->id, true], [$job->server_id, $job->payload['blocked']]);
+        $this->assertCount(2, $this->blockJobs());
+        $this->assertSame($old->id, $this->blockJobs()->first()->server_id);
+    }
+
+    public function test_a_block_while_the_website_moves_waits_for_the_end_of_the_move(): void
+    {
+        $this->moveServer($this->srv, 'web-1', '203.0.113.1');
+        $new = $this->moveServer($this->server(), 'web-2', '203.0.113.2');
+        $this->actingWith($this->admin);
+        $this->postJson("/api/v1/websites/{$this->site->id}/move", ['serverId' => $new->id])->assertAccepted();
+
+        // The traffic reaches the limit while the website moves: the block waits for the end of the move.
+        $this->used(100 * self::GB - 500);
+        $this->report();
+        $this->assertFalse($this->site->fresh()->bandwidth_blocked);
+        $this->assertCount(0, $this->blockJobs());
+
+        app(JobOutcome::class)->finish(AgentJob::where('action', AgentAction::ReceiveWebsite->value)->sole(), JobState::Succeeded, null, []);
+        $this->assertTrue($this->site->fresh()->bandwidth_blocked);
+        $job = $this->blockJobs()->sole();
+        $this->assertSame([$new->id, true], [$job->server_id, $job->payload['blocked']]);
+    }
+
+    /** A server that can receive a website through the tunnel between the servers. */
+    private function moveServer(Server $server, string $name, string $address): Server
+    {
+        $server->update(['name' => $name, 'agent_url' => "https://{$address}:7443", 'addresses' => [$address], 'mesh_endpoint' => $address,
+            'mesh_public_key' => base64_encode(hash('sha256', $name, true)),
+            'mesh_networks' => true, 'mesh_websites' => true, 'mesh_moves' => true, 'database_engines' => ['mariadb', 'postgresql', 'valkey']]);
+
+        return $server;
+    }
+}

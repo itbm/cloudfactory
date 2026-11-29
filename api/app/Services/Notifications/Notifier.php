@@ -219,6 +219,18 @@ class Notifier
     }
 
     /**
+     * The panel blocked the web traffic of a website for its bandwidth limit, or the block
+     * ended (App\Services\BandwidthBlocks). The email is a usage alert. The users of the
+     * customer, of its reseller and the administrators get it.
+     *
+     * @param  array<string, scalar|null>  $values  resource, website, subject, used, limit, percent, level
+     */
+    public function bandwidthBlock(Website $website, array $values, string $key): int
+    {
+        return $this->send(NotificationEvent::UsageAlert, self::usersOf($website->customer, website: $website)->concat(self::administrators()), ['account' => $website->customer?->name ?? ''] + $values, $key);
+    }
+
+    /**
      * FR-1009: a deploy ran a database migration, and then the website failed its health check.
      * The website kept the new release. The users of the customer and of its reseller get the
      * email, one time for each release.

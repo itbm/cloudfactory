@@ -53,7 +53,7 @@ enum NotificationEvent: string
             self::AccountRestored => 'The suspension of the account is lifted.',
             self::NewDeviceSignIn => 'Someone signed in to your user from a device or browser that the panel does not know.',
             self::SupportSignIn => 'A member of the support team signed in to the panel as you.',
-            self::UsageAlert => 'A website, a database server or a mailbox uses almost all of its limit.',
+            self::UsageAlert => 'A website, a database server or a mailbox uses almost all of its limit, or the bandwidth block of a website starts or ends.',
             self::ServerOffline => 'A server did not report to the panel for 5 minutes.',
             self::DeployNeedsAttention => 'A deploy ran a database migration, and then the website failed its health check. The panel did not go back to the previous release.',
             self::UptimeDown => 'An uptime check of a website failed a number of times in a row.',

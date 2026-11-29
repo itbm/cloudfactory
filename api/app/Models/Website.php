@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'application',
+    'bandwidth_blocked',
     'bandwidth_bytes',
     'bandwidth_month',
     'command',
@@ -32,6 +33,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'install_command',
     'kind',
     'limits',
+    'limits_not_applied',
     'malware_scan_schedule',
     'managed_by_terraform',
     'moving_to_server_id',
@@ -121,6 +123,8 @@ class Website extends Model
             'php_ini' => 'array',
             'image_pin' => 'array',
             'limits' => 'array',
+            'limits_not_applied' => 'array',
+            'bandwidth_blocked' => 'boolean',
             'usage' => 'array',
             'managed_by_terraform' => 'boolean',
             'sftp_enabled' => 'boolean',

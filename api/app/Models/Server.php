@@ -81,7 +81,7 @@ class Server extends Model
      * The parts of a server that it can operate without. An agent of an earlier release does
      * not send "optional", so the panel also knows them by name.
      */
-    public const OPTIONAL_SERVICES = ['disk-quotas', 'database-disk-limits'];
+    public const OPTIONAL_SERVICES = ['disk-quotas', 'disk-io-limits', 'database-disk-limits'];
 
     /** The states of a server that can do work: a degraded server has a part that does not run. */
     public const WORKING = ['healthy', 'degraded'];

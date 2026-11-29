@@ -552,6 +552,8 @@ class JobOutcome
                 'files_only' => true,
             ]);
         }
+        // The new server has no bandwidth block: it gets the block of a blocked website again.
+        app(BandwidthBlocks::class)->moved($website);
         $this->changedWhileMoving($website, (array) ($p['website'] ?? []));
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
 
@@ -587,6 +589,8 @@ class JobOutcome
             "Remove the incomplete copy of {$website->name}", $website);
         Mesh::refreshLater();
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
+        // The old server keeps its bandwidth block. A change while the website moved reaches it now.
+        app(BandwidthBlocks::class)->sync($website);
 
         return true;
     }
