@@ -24,10 +24,13 @@ func init() {
 	for _, c := range []string{
 		"help", "version", "login", "use", "logout", "websites", "website", "domains", "domain", "runtime", "database-servers",
 		"database-server", "db-servers", "databases", "database", "database-users", "database-user", "db-users", "dns", "networks",
+		"certificates", "certificate", "certs",
 		"network", "backups", "backup", "jobs", "job", "servers", "server", "mesh", "panel-certificate", "images", "image", "sftp",
+		"exports", "export",
 		"server-groups", "server-group",
 		"customers", "customer", "users", "user", "plans", "plan", "audit", "account", "rollouts", "rollout", "tokens", "token",
 		"files", "file", "logs", "cron", "commands", "command", "deploys", "deploy", "security", "plugins", "plugin", "packs", "pack", "wordpress", "wp",
+		"previews", "preview",
 		// Adversarial review, finding C1-02: these commands were not in the list.
 		"env", "mail", "email", "mail-server", "notifications", "notification", "uptime-checks", "uptime-check",
 		"imports", "import",
