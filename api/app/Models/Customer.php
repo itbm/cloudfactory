@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -97,11 +98,76 @@ class Customer extends Model
 
     /**
      * Removes all tokens of the users of this customer and, for a reseller, of the users of
-     * its customers. Then a suspension takes effect at once.
+     * the customers below it. Then a suspension takes effect at once.
      */
     public function revokeTokens(): void
     {
-        $customerIds = Customer::where('id', $this->id)->orWhere('reseller_id', $this->id)->pluck('id');
-        User::whereIn('customer_id', $customerIds)->each(fn (User $user) => $user->tokens()->delete());
+        User::whereIn('customer_id', $this->treeIds())->each(fn (User $user) => $user->tokens()->delete());
+    }
+
+    /**
+     * The IDs of this customer and of all the customers below it, at all depths: the customers
+     * of a reseller, their customers, and so on. One recursive query. UNION keeps each customer
+     * one time, so a loop of resellers in bad data cannot make the query go on forever.
+     *
+     * @return list<string>
+     */
+    public function treeIds(): array
+    {
+        $rows = $this->getConnection()->select(
+            'WITH RECURSIVE tree_ids(id) AS ('
+            .' SELECT id FROM customers WHERE id = ?'
+            .' UNION'
+            .' SELECT customers.id FROM customers JOIN tree_ids ON customers.reseller_id = tree_ids.id'
+            .') SELECT id FROM tree_ids ORDER BY id',
+            [$this->id],
+        );
+
+        return array_map(fn (object $row) => (string) $row->id, $rows);
+    }
+
+    /**
+     * The resellers above this customer at all depths, nearest first: its reseller, the reseller
+     * of that reseller, and so on. One recursive query. UNION keeps each customer one time, and
+     * the walk stops at a customer that it found before, so a loop in bad data cannot go on
+     * forever.
+     *
+     * @return Collection<int, Customer>
+     */
+    public function ancestors(): Collection
+    {
+        $line = static::fromQuery(
+            'WITH RECURSIVE line_ids(id) AS ('
+            .' SELECT id FROM customers WHERE id = ?'
+            .' UNION'
+            .' SELECT customers.reseller_id FROM customers JOIN line_ids ON customers.id = line_ids.id WHERE customers.reseller_id IS NOT NULL'
+            .') SELECT customers.* FROM customers JOIN line_ids ON customers.id = line_ids.id',
+            [$this->id],
+        )->keyBy('id');
+        $ancestors = new Collection;
+        $seen = [$this->id => true];
+        for ($id = $line->get($this->id)?->reseller_id; $id !== null && $line->has($id) && ! isset($seen[$id]); $id = $line->get($id)->reseller_id) {
+            $seen[$id] = true;
+            $ancestors->push($line->get($id));
+        }
+
+        return $ancestors;
+    }
+
+    /**
+     * Locks the rows of the resellers above a customer, and then the row of the customer, for
+     * a check of the plan limits. The caller runs it in a transaction. Each request locks from
+     * the top of the tree down. Thus all requests lock the rows of a tree in the same order, and
+     * two requests cannot wait for each other at the same time (a deadlock). Gives the customer
+     * with its plan.
+     */
+    public static function lockForLimits(string $id): self
+    {
+        $customer = static::findOrFail($id);
+        foreach ($customer->ancestors()->reverse() as $reseller) {
+            static::whereKey($reseller->id)->lockForUpdate()->first();
+        }
+
+        return static::with('plan')->lockForUpdate()->findOrFail($id);
     }
 }

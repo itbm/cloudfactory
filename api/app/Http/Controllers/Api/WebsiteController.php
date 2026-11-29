@@ -619,26 +619,26 @@ class WebsiteController extends Controller
 
     /**
      * CF-09: the plan limits the number of websites of a customer. The caller runs this in a
-     * transaction. The lock on the customer row stops two requests from passing at the same time.
-     * A staging copy and a preview are websites of the plan too.
+     * transaction. The locks on the rows of the customer and of the resellers above it stop two
+     * requests from passing at the same time. A staging copy and a preview are websites of the
+     * plan too.
      *
      * @throws ValidationException
      */
     public static function checkWebsiteLimit(Customer $customer): void
     {
-        $customer = Customer::with('plan')->lockForUpdate()->findOrFail($customer->id);
+        $customer = Customer::lockForLimits($customer->id);
         if ($customer->websites()->count() >= $customer->plan->websites) {
             throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites."]);
         }
-        // R-07: the websites of the customers of a reseller count against the plan of the reseller.
-        // Audit finding R6: the same total applies when the reseller makes a website for itself.
-        if ($customer->reseller_id || $customer->role === 'reseller') {
-            $reseller = $customer->reseller_id ? Customer::with('plan')->lockForUpdate()->findOrFail($customer->reseller_id) : $customer;
-            $ids = Customer::where('id', $reseller->id)->orWhere('reseller_id', $reseller->id)->pluck('id');
-            if (Website::whereIn('customer_id', $ids)->count() >= $reseller->plan->websites) {
-                throw ValidationException::withMessages(['name' => $customer->reseller_id
-                    ? "The {$reseller->plan->name} plan of your provider allows {$reseller->plan->websites} websites in total."
-                    : "The {$reseller->plan->name} plan allows {$reseller->plan->websites} websites in total, for you and your customers."]);
+        // Audit finding R6: the total of a reseller applies when the reseller makes a website for itself.
+        if ($customer->role === 'reseller' && Website::whereIn('customer_id', $customer->treeIds())->count() >= $customer->plan->websites) {
+            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites in total, for you and your customers."]);
+        }
+        // R-07: the websites of the customers below a reseller count against the plan of the reseller.
+        foreach ($customer->ancestors()->load('plan') as $reseller) {
+            if (Website::whereIn('customer_id', $reseller->treeIds())->count() >= $reseller->plan->websites) {
+                throw ValidationException::withMessages(['name' => "The {$reseller->plan->name} plan of your provider allows {$reseller->plan->websites} websites in total."]);
             }
         }
     }

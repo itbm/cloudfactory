@@ -32,7 +32,7 @@ class PlanController extends Controller
 
     /**
      * Audit batch 3, finding 5: an administrator sees all plans. A reseller sees the plans that
-     * it can give, and the plans of its customers. An owner sees only its own plan.
+     * it can give, and the plans of the customers below it. An owner sees only its own plan.
      */
     public function index(Request $request): JsonResponse
     {
@@ -42,7 +42,7 @@ class PlanController extends Controller
             $customer = $user->customer;
             $ids = $customer ? $customer->allowedPlanIds() : [];
             if ($customer && $user->role === Role::Reseller) {
-                $ids = [...$ids, ...Customer::where('reseller_id', $customer->id)->pluck('plan_id')->all()];
+                $ids = [...$ids, ...Customer::whereIn('id', $customer->treeIds())->pluck('plan_id')->all()];
             } elseif ($customer) {
                 $ids = [$customer->plan_id];
             }

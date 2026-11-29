@@ -1,0 +1,179 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\Role;
+use App\Models\Customer;
+use App\Models\DnsZone;
+use App\Models\Network;
+use App\Services\DatabaseServers;
+use App\Services\Dns\Zones;
+use App\Services\Networks;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Tests\TestCase;
+
+/**
+ * The customer tree: a reseller, its customers, and the customers below them. The API cannot
+ * make a reseller below a reseller yet, so the tests make the tree in the database.
+ */
+class CustomerTreeTest extends TestCase
+{
+    private Customer $top;
+
+    private Customer $middle;
+
+    private Customer $bottom;
+
+    private Customer $sibling;
+
+    private Customer $stranger;
+
+    /** Top (reseller) > Middle (reseller) > Bottom (owner), and Top > Sibling (owner). Stranger is not in the tree. */
+    private function tree(array $topPlan = [], array $middlePlan = []): void
+    {
+        $this->top = $this->customer($this->plan(['name' => 'Top'] + $topPlan), ['name' => 'Top', 'role' => 'reseller']);
+        $this->middle = $this->customer($this->plan(['name' => 'Middle'] + $middlePlan), ['name' => 'Middle', 'role' => 'reseller', 'reseller_id' => $this->top->id]);
+        $this->bottom = $this->customer($this->plan(['name' => 'Bottom']), ['name' => 'Bottom', 'reseller_id' => $this->middle->id]);
+        $this->sibling = $this->customer($this->plan(['name' => 'Sibling']), ['name' => 'Sibling', 'reseller_id' => $this->top->id]);
+        $this->stranger = $this->customer($this->plan(['name' => 'Stranger']), ['name' => 'Stranger']);
+    }
+
+    /** @param  list<Customer>  $customers */
+    private static function ids(array $customers): array
+    {
+        $ids = array_map(fn (Customer $c) => $c->id, $customers);
+        sort($ids);
+
+        return $ids;
+    }
+
+    public function test_the_tree_of_a_customer_has_the_customers_below_it_at_all_depths(): void
+    {
+        $this->tree();
+
+        $this->assertSame(self::ids([$this->top, $this->middle, $this->bottom, $this->sibling]), $this->top->treeIds());
+        $this->assertSame(self::ids([$this->middle, $this->bottom]), $this->middle->treeIds());
+        $this->assertSame([$this->bottom->id], $this->bottom->treeIds());
+        $this->assertSame([$this->stranger->id], $this->stranger->treeIds());
+    }
+
+    public function test_the_ancestors_of_a_customer_are_the_resellers_above_it_nearest_first(): void
+    {
+        $this->tree();
+
+        $this->assertSame([$this->middle->id, $this->top->id], $this->bottom->ancestors()->pluck('id')->all());
+        $this->assertSame([$this->top->id], $this->middle->ancestors()->pluck('id')->all());
+        $this->assertSame([$this->top->id], $this->sibling->ancestors()->pluck('id')->all());
+        $this->assertCount(0, $this->top->ancestors());
+        $this->assertCount(0, $this->stranger->ancestors());
+    }
+
+    public function test_a_reseller_sees_the_customers_two_levels_down(): void
+    {
+        $this->tree();
+        $server = $this->server();
+        $image = $this->image();
+        $this->website($this->bottom, $server, $image, 'bottom.example');
+        $this->website($this->stranger, $server, $image, 'stranger.example');
+        $user = $this->user(Role::Reseller, $this->top);
+
+        $ids = $user->visibleCustomerIds();
+        sort($ids);
+        $this->assertSame(self::ids([$this->top, $this->middle, $this->bottom, $this->sibling]), $ids);
+        $this->assertTrue($user->canSeeCustomer($this->bottom->id));
+        $this->assertFalse($user->canSeeCustomer($this->stranger->id));
+
+        $this->actingWith($user);
+        $this->getJson('/api/v1/websites')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'bottom.example');
+        $this->getJson('/api/v1/account')->assertOk()->assertJsonPath('usage.customers', 3);
+    }
+
+    public function test_a_loop_of_resellers_in_the_data_does_not_stop_the_queries(): void
+    {
+        $a = $this->customer(null, ['name' => 'A', 'role' => 'reseller']);
+        $b = $this->customer(null, ['name' => 'B', 'role' => 'reseller', 'reseller_id' => $a->id]);
+        $c = $this->customer(null, ['name' => 'C', 'role' => 'reseller', 'reseller_id' => $b->id]);
+        // Bad data: A is below C, and D is below itself.
+        DB::table('customers')->where('id', $a->id)->update(['reseller_id' => $c->id]);
+        $d = $this->customer(null, ['name' => 'D', 'role' => 'reseller']);
+        DB::table('customers')->where('id', $d->id)->update(['reseller_id' => $d->id]);
+
+        $this->assertSame(self::ids([$a, $b, $c]), $a->treeIds());
+        $this->assertSame([$c->id, $b->id], $a->ancestors()->pluck('id')->all());
+        $this->assertSame([$b->id, $a->id], $c->ancestors()->pluck('id')->all());
+        $this->assertSame([$d->id], $d->treeIds());
+        $this->assertCount(0, $d->ancestors());
+        $this->assertSame($a->id, Customer::lockForLimits($a->id)->id);
+    }
+
+    public function test_the_limit_checks_lock_the_rows_from_the_top_of_the_tree_down(): void
+    {
+        $this->tree();
+
+        DB::enableQueryLog();
+        Customer::lockForLimits($this->bottom->id);
+        $locked = collect(DB::getQueryLog())
+            ->filter(fn (array $q) => str_starts_with($q['query'], 'select * from "customers" where "customers"."id" = ?'))
+            ->map(fn (array $q) => $q['bindings'][0])->values()->all();
+
+        $this->assertSame([$this->top->id, $this->middle->id, $this->bottom->id], array_slice($locked, -3));
+    }
+
+    public function test_a_reseller_two_levels_up_with_a_full_plan_refuses_a_new_website(): void
+    {
+        $this->tree(['websites' => 2]);
+        $server = $this->server();
+        $image = $this->image();
+        $this->website($this->sibling, $server, $image, 'sibling.example');
+        $this->actingWith($this->user(Role::Owner, $this->bottom));
+
+        $this->postJson('/api/v1/websites', ['name' => 'one.example', 'imageId' => $image->id, 'planId' => $this->bottom->plan_id])->assertAccepted();
+        $this->postJson('/api/v1/websites', ['name' => 'two.example', 'imageId' => $image->id, 'planId' => $this->bottom->plan_id])
+            ->assertJsonValidationErrors(['name' => 'The Top plan of your provider allows 2 websites in total.']);
+    }
+
+    public function test_a_reseller_below_a_reseller_has_its_own_total(): void
+    {
+        $this->tree([], ['websites' => 1]);
+        $server = $this->server();
+        $image = $this->image();
+        $this->website($this->bottom, $server, $image, 'bottom.example');
+
+        $this->actingWith($this->user(Role::Owner, $this->bottom));
+        $this->postJson('/api/v1/websites', ['name' => 'two.example', 'imageId' => $image->id, 'planId' => $this->bottom->plan_id])
+            ->assertJsonValidationErrors(['name' => 'The Middle plan of your provider allows 1 websites in total.']);
+
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($this->user(Role::Reseller, $this->middle));
+        $this->postJson('/api/v1/websites', ['name' => 'middle.example', 'imageId' => $image->id, 'planId' => $this->middle->plan_id])
+            ->assertJsonValidationErrors(['name' => 'The Middle plan allows 1 websites in total, for you and your customers.']);
+    }
+
+    public function test_the_other_totals_of_a_reseller_count_the_whole_tree(): void
+    {
+        $this->tree(['database_servers' => 1, 'dns_zones' => 1, 'networks' => 1]);
+        $this->databaseServerOf($this->website($this->sibling, $this->server(), $this->image(), 'sibling.example'));
+        DnsZone::create(['customer_id' => $this->sibling->id, 'name' => 'sibling.example', 'serial' => 1, 'status' => DnsZone::ACTIVE]);
+        Network::create(['customer_id' => $this->sibling->id, 'name' => 'office', 'is_default' => false]);
+        $bottom = $this->bottom->fresh()->load('plan');
+        $bottom->plan->update(['networks' => 5]);
+        $this->middle->plan->update(['networks' => 5]);
+
+        $this->assertSame(1, DatabaseServers::countFor($this->top));
+        $this->assertSame(1, Zones::countFor($this->top));
+        $this->assertSame(1, Networks::countFor($this->top));
+        foreach ([
+            'The Top plan of your provider allows 1 database server in total.' => fn () => DatabaseServers::checkLimit($bottom),
+            'The Top plan of your provider allows 1 DNS zone in total.' => fn () => Zones::checkLimit($bottom),
+            'The Top plan of your provider allows 1 named network in total.' => fn () => Networks::checkLimit($bottom),
+        ] as $message => $check) {
+            try {
+                $check();
+                $this->fail("No error: {$message}");
+            } catch (ValidationException $e) {
+                $this->assertSame($message, collect($e->errors())->flatten()->first());
+            }
+        }
+    }
+}
