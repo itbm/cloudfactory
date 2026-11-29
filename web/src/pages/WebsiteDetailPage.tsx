@@ -192,7 +192,7 @@ function BackupsCard({ website }: { website: Website }) {
   const last = state.snapshots.find((s) => s.websiteId === website.id);
   const p = state.backupPolicy;
   const backup = useAction(backupNow);
-  // Audit item U5: with no object storage, a backup can only fail. The card says so, and has no buttons.
+  // Audit item U5: with no backup storage, a backup can only fail. The card says so, and has no buttons.
   if (!backupsReady(state)) {
     const admin = state.session.user.role === "administrator";
     return (
@@ -201,10 +201,10 @@ function BackupsCard({ website }: { website: Website }) {
           <p><Status tone="warning">Backups are not set up</Status></p>
           <p className="muted" style={{ marginTop: 8 }}>
             {admin
-              ? "The panel has no object storage for backups, so it makes no backup of this website."
+              ? "The panel has no backup storage, so it makes no backup of this website."
               : "Your provider has not set up backups on this panel, so the panel makes no backup of this website. Keep your own copy of the files and the databases."}
           </p>
-          {admin && <div className="btn-group" style={{ marginTop: 14 }}><Link className="btn btn-primary" to="/backups">Set the object storage</Link></div>}
+          {admin && <div className="btn-group" style={{ marginTop: 14 }}><Link className="btn btn-primary" to="/backups">Set the backup storage</Link></div>}
         </div>
       </Card>
     );
@@ -214,7 +214,7 @@ function BackupsCard({ website }: { website: Website }) {
       <div className="card-body">
         <p className="muted">
           {last ? <>Last snapshot {relativeTime(last.at)} ({bytes(last.sizeBytes)}). </> : "No snapshot yet. "}
-          Kept: {p.daily} daily, {p.weekly} weekly, {p.monthly} monthly. Stored in object storage, not on the server of the website.
+          Kept: {p.daily} daily, {p.weekly} weekly, {p.monthly} monthly. Stored in backup storage, not on the server of the website.
         </p>
         <div className="btn-group" style={{ marginTop: 14 }}>
           <Link className="btn" to={`/websites/${website.id}/backups`}>Restore…</Link>

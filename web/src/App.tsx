@@ -33,6 +33,8 @@ import { PluginsPage } from "./pages/PluginsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
 import { SsoPage } from "./pages/SsoPage";
+import { StoragePage } from "./pages/StoragePage";
+import { TeamPage } from "./pages/TeamPage";
 import { UpdatesPage } from "./pages/UpdatesPage";
 import { UptimePage } from "./pages/UptimePage";
 import { WebsiteDetailPage } from "./pages/WebsiteDetailPage";
@@ -68,9 +70,9 @@ function RequireSignIn({ children }: { children: React.ReactNode }) {
 
 /** Each console has only its own pages. A different page sends the user to the first page of the console. */
 function RoleGuard() {
-  const role = useStore().session.user.role;
+  const { role, scopes, limitedWebsites } = useStore().session.user;
   const { pathname } = useLocation();
-  if (!canOpen(role, pathname)) return <Navigate to={HOME[role]} replace />;
+  if (!canOpen(role, pathname, scopes, limitedWebsites)) return <Navigate to={HOME[role]} replace />;
   return <Outlet />;
 }
 
@@ -107,6 +109,7 @@ export function App() {
             <Route path="websites/:id/:tab" element={<WebsiteDetailPage />} />
             <Route path="files" element={<FilesPage />} />
             <Route path="databases" element={<DatabasesPage />} />
+            <Route path="storage" element={<StoragePage />} />
             <Route path="email" element={<EmailPage />} />
             <Route path="dns" element={<DnsPage />} />
             <Route path="dns/:id" element={<DnsPage />} />
@@ -122,6 +125,7 @@ export function App() {
             <Route path="brand" element={<BrandPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="settings/:tab" element={<SettingsPage />} />
+            <Route path="team" element={<TeamPage />} />
             <Route path="packs" element={<PacksPage />} />
             <Route path="plugins" element={<PluginsPage />} />
             <Route path="plugin/:pluginId/:pageId" element={<PluginFramePage />} />

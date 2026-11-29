@@ -91,6 +91,47 @@ function writeToken(token: string | null) {
 let token = readToken();
 export const hasSession = () => token !== null;
 
+/**
+ * Sign in as a customer: during a support session, the browser keeps the session of the staff
+ * member here. The panel goes back to it when the support session ends.
+ */
+const RETURN_KEY = "cloudfactory.returnToken";
+
+function takeReturnToken(): string | null {
+  try {
+    const saved = sessionStorage.getItem(RETURN_KEY);
+    sessionStorage.removeItem(RETURN_KEY);
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+/** Starts to use the token of a support session, and keeps the session of the staff member. */
+export function beginSupportSession(supportToken: string) {
+  try {
+    if (token) sessionStorage.setItem(RETURN_KEY, token);
+  } catch {
+    // The browser keeps no data. The staff member signs in again after the support session.
+  }
+  token = supportToken;
+  writeToken(token);
+}
+
+/** Ends the support session, and goes back to the session of the staff member. */
+export function endSupportSession() {
+  logout(token);
+  token = takeReturnToken();
+  writeToken(token);
+}
+
+/** Deletes a token in the API. The panel does not wait for the answer. */
+function logout(old: string | null) {
+  if (old) {
+    void fetch(`${BASE}/auth/logout`, { method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${old}` }, keepalive: true }).catch(() => {});
+  }
+}
+
 /** Called when the session token is no longer valid. store.ts signs the user out. */
 let onUnauthorised: () => void = () => {};
 export function setUnauthorisedHandler(fn: () => void) {
@@ -109,7 +150,8 @@ export async function sendBytes<T>(method: string, path: string, bytes: Blob): P
 async function send<T>(method: string, path: string, body: BodyInit | undefined, contentType: string | undefined): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (contentType) headers["Content-Type"] = contentType;
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const sent = token;
+  if (sent) headers.Authorization = `Bearer ${sent}`;
   let res: Response;
   try {
     res = await fetch(BASE + path, { method, headers, body });
@@ -119,9 +161,11 @@ async function send<T>(method: string, path: string, body: BodyInit | undefined,
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data as T;
-  if (res.status === 401 && token) {
-    token = null;
-    writeToken(null);
+  // A 401 of a request that the panel sent with an earlier token does not change the token in use.
+  if (res.status === 401 && token && token === sent) {
+    // When a support session ends, the panel goes back to the session of the staff member.
+    token = takeReturnToken();
+    writeToken(token);
     onUnauthorised();
   }
   const fields: Record<string, string> = {};
@@ -172,11 +216,11 @@ const shown = new Set<string>();
 // Shapes of the API (openapi/openapi.yaml, components/schemas).
 
 interface ApiMe {
-  id: number; name: string; email: string; role: User["role"]; customerId: string | null; totpEnabled: boolean; mustChangePassword?: boolean;
+  id: number; name: string; email: string; role: User["role"]; teamRole: User["teamRole"]; scopes: User["scopes"]; limitedWebsites?: boolean; supportSession?: User["supportSession"]; customerId: string | null; totpEnabled: boolean; mustChangePassword?: boolean;
   totpSetupRequired?: boolean; securityNotices?: { action: string; target: string; actor: string; at: string | null }[];
   brand?: Brand;
 }
-interface ApiUser { id: number; name: string; email: string; role: User["role"]; customerId: string | null; totpEnabled: boolean; mustChangePassword: boolean; createdAt: string | null }
+interface ApiUser { id: number; name: string; email: string; role: User["role"]; teamRole: User["teamRole"]; customerId: string | null; totpEnabled: boolean; mustChangePassword: boolean; createdAt: string | null }
 interface ApiJob { id: string; title: string; ref: string | null; action?: string | null; state: Job["state"]; steps: string[]; step: number; error: string | null; result?: Job["result"] | null; websiteId: string | null; serverId: string | null; databaseServerId?: string | null; dnsZoneId?: string | null; createdAt: string; finishedAt: string | null }
 interface ApiWebsite {
   id: string; name: string; application: string; customerId: string; serverId: string; movingToServerId?: string | null; planId: string; unixUser: string; networkHost?: string | null; networkPort?: number | null; kind?: Website["kind"]; command?: string | null; installCommand?: string | null; environment?: string[]; status: Website["status"];
@@ -190,7 +234,7 @@ interface ApiWebsite {
 interface ApiServer {
   id: string; name: string; location: string; roles: Server["roles"]; state: Server["state"]; agentVersion: string | null; os: string | null; kernel: string | null; arch: string | null;
   podmanVersion: string | null; gvisorVersion: string | null; gvisorPlatform: Server["gvisorPlatform"]; bareMetal: boolean; updatePolicy: Server["updatePolicy"]; maintenanceWindow: string;
-  pendingUpdates: Server["pendingUpdates"]; lastUpdateAt: string | null; rebootRequired: boolean; agentUpdateAvailable?: boolean; agentAddress?: string | null; connectionError?: string | null; panel?: boolean; databaseEngines?: Database["engine"][]; databaseInstances?: boolean; services: Server["services"]; sftpPort?: number | null; dnsName?: string | null; dns?: boolean; addresses?: string[]; mail?: Server["mail"] | null;
+  pendingUpdates: Server["pendingUpdates"]; lastUpdateAt: string | null; rebootRequired: boolean; agentUpdateAvailable?: boolean; agentAddress?: string | null; connectionError?: string | null; panel?: boolean; databaseEngines?: Database["engine"][]; databaseInstances?: boolean; services: Server["services"]; sftpPort?: number | null; dnsName?: string | null; dns?: boolean; addresses?: string[]; mail?: Server["mail"] | null; storage?: Server["storage"] | null;
   usage: { cpuPercent?: number; memoryPercent?: number; diskPercent?: number } | null;
 }
 interface ApiImage {
@@ -329,6 +373,7 @@ export function toServer(s: ApiServer): Server {
     databaseInstances: s.databaseInstances ?? false,
     dnsName: s.dnsName ?? undefined, dns: s.dns ?? false, addresses: s.addresses ?? [],
     mail: s.mail ?? undefined,
+    storage: s.storage ?? undefined,
     stateDetail: s.state === "degraded" ? (s.connectionError ? "Degraded: the panel cannot connect" : degradedReason(s.services ?? [])) : undefined,
   };
 }
@@ -461,7 +506,7 @@ const toCustomer = (c: ApiCustomer): Customer => ({
 });
 
 export const toUser = (u: ApiUser): ManagedUser => ({
-  id: String(u.id), name: u.name, email: u.email, role: u.role, customerId: u.customerId ?? undefined, totpEnabled: u.totpEnabled, mustChangePassword: u.mustChangePassword, createdAt: u.createdAt ?? "",
+  id: String(u.id), name: u.name, email: u.email, role: u.role, teamRole: u.teamRole, customerId: u.customerId ?? undefined, totpEnabled: u.totpEnabled, mustChangePassword: u.mustChangePassword, createdAt: u.createdAt ?? "",
 });
 
 const toToken = (t: ApiToken_): ApiToken => ({
@@ -510,7 +555,7 @@ async function allNamed<T extends object>(promises: T): Promise<{ [K in keyof T]
 /** Loads the full state for the signed-in user from the API. */
 export async function load(previous: State): Promise<State> {
   const me = await request<ApiMe>("GET", "/me");
-  const user: User = { id: String(me.id), name: me.name, email: me.email, role: me.role };
+  const user: User = { id: String(me.id), name: me.name, email: me.email, role: me.role, teamRole: me.teamRole, scopes: me.scopes, limitedWebsites: me.limitedWebsites ?? false, supportSession: me.supportSession ?? null };
   // Audit finding B5: with a temporary password, the API refuses each other request. The
   // panel shows only the form for a new password.
   if (me.mustChangePassword) {
@@ -894,9 +939,9 @@ export async function listIdentityProviders(): Promise<{ providers: IdentityProv
  * after the sign-out. The panel does not wait for the answer.
  */
 export function signOut() {
-  if (token) {
-    void fetch(`${BASE}/auth/logout`, { method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${token}` }, keepalive: true }).catch(() => {});
-  }
+  logout(token);
+  // A sign-out in a support session also signs out the staff member.
+  logout(takeReturnToken());
   token = null;
   writeToken(null);
 }

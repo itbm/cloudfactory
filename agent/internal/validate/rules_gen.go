@@ -28,6 +28,19 @@ var ruleAutoresponderText = rule{
 // The text of the answer of an autoresponder. It can have line breaks and tabs, but no other control characters. The mail server accepts a text of less than 2048 bytes.
 func AutoresponderText(s string) error { return ruleAutoresponderText.check(s) }
 
+var ruleBackupTarget = rule{
+	what:      "backup target",
+	pattern:   regexp.MustCompile(`^(s3:\S+|(b2|azure|gs):\S+|rest:https?://([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(:(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*)?/?|sftp:([A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?:/?[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*/?|sftp://([A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(:(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?//?[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*/?)$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`(^|[/:])\.\.?(/|$)`)},
+	maxLength: 1000,
+	echo:      true,
+}
+
+// BackupTarget checks a value with the rule "backupTarget" of schema/input-rules.json.
+//
+// The restic repository of the backups. It is S3 or compatible storage, Backblaze B2, Azure Blob Storage, Google Cloud Storage, an SFTP server or a restic REST server. The address has no user name or password of the REST server: they are credentials. The host of an SFTP server starts with a letter or a digit, so that ssh cannot read it as an option.
+func BackupTarget(s string) error { return ruleBackupTarget.check(s) }
+
 var ruleCommandArgument = rule{
 	what:      "argument of the start command",
 	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
@@ -673,6 +686,28 @@ var ruleSSHKey = rule{
 // One public key in the format of authorized_keys, with no options.
 func SSHKey(s string) error { return ruleSSHKey.check(s) }
 
+var ruleSSHKnownHosts = rule{
+	what:      "known hosts of the SFTP server",
+	pattern:   regexp.MustCompile(`^((@cert-authority |@revoked )?[!-~]+ [A-Za-z0-9@.-]{1,64} [A-Za-z0-9+/]+={0,3}( [ -~]{0,200})?(\n|$))+$`),
+	maxLength: 8192,
+}
+
+// SSHKnownHosts checks a value with the rule "sshKnownHosts" of schema/input-rules.json.
+//
+// The public host keys of an SFTP server, in the format of known_hosts: one key on each line, for example the output of ssh-keyscan. It has no comments and no empty lines.
+func SSHKnownHosts(s string) error { return ruleSSHKnownHosts.check(s) }
+
+var ruleSSHPrivateKey = rule{
+	what:      "private SSH key",
+	pattern:   regexp.MustCompile(`^-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----\n([A-Za-z0-9+/=]{1,76}\n)+-----END (OPENSSH |RSA |EC )?PRIVATE KEY-----\n?$`),
+	maxLength: 8192,
+}
+
+// SSHPrivateKey checks a value with the rule "sshPrivateKey" of schema/input-rules.json.
+//
+// A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree.
+func SSHPrivateKey(s string) error { return ruleSSHPrivateKey.check(s) }
+
 var ruleTSIGName = rule{
 	what:      "TSIG key name",
 	pattern:   regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`),
@@ -785,6 +820,7 @@ var rules = map[string]*rule{}
 func init() {
 	rules["autoresponderSubject"] = &ruleAutoresponderSubject
 	rules["autoresponderText"] = &ruleAutoresponderText
+	rules["backupTarget"] = &ruleBackupTarget
 	rules["commandArgument"] = &ruleCommandArgument
 	rules["commandLine"] = &ruleCommandLine
 	rules["cronSchedule"] = &ruleCronSchedule
@@ -841,6 +877,8 @@ func init() {
 	rules["securityPath"] = &ruleSecurityPath
 	rules["sha256"] = &ruleSHA256
 	rules["sshKey"] = &ruleSSHKey
+	rules["sshKnownHosts"] = &ruleSSHKnownHosts
+	rules["sshPrivateKey"] = &ruleSSHPrivateKey
 	rules["tsigName"] = &ruleTSIGName
 	rules["tsigSecret"] = &ruleTSIGSecret
 	rules["unixUser"] = &ruleUnixUser

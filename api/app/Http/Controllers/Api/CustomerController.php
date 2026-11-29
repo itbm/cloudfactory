@@ -240,7 +240,7 @@ class CustomerController extends Controller
     private function checkBrand(array $brand, Customer $reseller, User $user): array
     {
         $before = $reseller->branding ?? [];
-        $brand = array_intersect_key($brand, array_flip(['name', 'colour', 'logo', 'supportEmail', 'panelDomain', 'nameServers', 'mailHost']));
+        $brand = array_intersect_key($brand, array_flip(['name', 'colour', 'logo', 'supportEmail', 'theme', 'locale', 'panelDomain', 'nameServers', 'mailHost']));
         foreach (['panelDomain', 'mailHost'] as $field) {
             if (isset($brand[$field])) {
                 $brand[$field] = strtolower($brand[$field]);

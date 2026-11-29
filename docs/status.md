@@ -18,6 +18,14 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `web/src/api/live.ts`
 
+- Theme and language of each user: each user chooses a theme (system, light or dark) and a language. The default brand and the brand of each reseller give the defaults. The sign-in page gets the defaults of the brand of its domain. The web panel does not show these choices yet
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/InterfacePreferenceController.php`
+  - `api/app/Services/InterfacePreferences.php`
+  - `docs/interface.md`
+
 - One console for each role: an administrator console, a reseller console and an owner console, each with its own menu and first page
 
   Where: `web/src/lib/roles.ts`, `web/src/App.tsx`
@@ -29,6 +37,23 @@ one feature. In the list **Where**, put one path on each line.
 - Account page for owners and resellers: plan, use, provider and users
 
   Where: `api/app/Http/Controllers/Api/AccountController.php`, `web/src/pages/AccountPage.tsx`
+
+- Plan switches for DNS hosting, email, Git deploys, restore by owners, staging copies, the web terminal and commands, and WordPress. The plan of the reseller of a customer must also allow each switch. The account page shows the features of the plan. Refer to [plans.md](plans.md#features)
+
+  Where:
+
+  - `api/app/Plans/Features`
+  - `api/app/Plans/PlanFeatures.php`
+  - `web/src/features/PlanFeatureFields.tsx`
+  - `docs/plans.md`
+
+- Limits of the disk operations (IOPS) and of the files (inodes) of each website, in the plan and for one website. Not tested on a real server: the cgroup IOPS limit and the inode limit of the user quota
+
+  Where:
+
+  - `api/app/Plans/WebsiteLimits.php`
+  - `agent/internal/quadlet/quadlet.go`
+  - `agent/internal/host/quota.go`
 
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
@@ -66,6 +91,38 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Http/Controllers/Api/UserController.php`, `web/src/pages/CustomersPage.tsx`, `cli/cmd/cf/admin.go`
 
+- Team roles: each user has a team role in its account: manager, support, operator, collaborator or viewer. A sign-in session has the scopes of the role. The settings of the panel that apply to all customers need the scope `platform`, and a request that shows a secret needs the write scope. The web panel shows only the pages of the scopes of the session. A manager adds members to the team of the own account, changes their roles and removes them. A new role signs the member out. Each account keeps at least one manager. A collaborator or a viewer of a website owner can have a list of websites: the member then sees and changes only those websites
+
+  Where:
+
+  - `api/app/Enums/TeamRole.php`
+  - `api/app/Http/Controllers/Api/AuthController.php`
+  - `api/app/Http/Controllers/Api/TeamController.php`
+  - `api/app/Http/Middleware/EnsureScope.php`
+  - `api/app/Http/Middleware/EnsureWebsiteList.php`
+  - `api/app/Models/AccessToken.php`
+  - `cli/cmd/cf/team.go`
+  - `web/src/lib/roles.ts`
+  - `web/src/pages/TeamPage.tsx`
+
+- Session controls: each user sees its sign-in sessions, with the device and the address, and signs out one session or all other sessions. A manager signs out all sessions of a team member. An administrator sets the networks that administrators use the panel from, and the domain names that nobody can add
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/SecurityPolicyController.php`
+  - `api/app/Http/Controllers/Api/SessionController.php`
+  - `api/app/Services/SecurityPolicy.php`
+  - `web/src/features/SecurityPolicy.tsx`
+  - `web/src/features/Sessions.tsx`
+
+- Sign in as a customer: an administrator, or a reseller for its own customers, starts a support session as a user of a customer. The session ends after 60 minutes, and needs a reason, the password and a TOTP code. The user gets an email, sees the session and can end it. The audit log records each change with the staff member
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/SupportSessionController.php`
+  - `api/app/Services/SupportSession.php`
+  - `web/src/features/SupportSession.tsx`
+
 - A PostgreSQL database for the panel, and HTTPS with a pinned certificate between the panel and the agent on the panel server
 
   Where: `agent/internal/quadlet`, `install/install.sh`
@@ -81,6 +138,22 @@ one feature. In the list **Where**, put one path on each line.
 - Database servers: a customer makes database servers as it makes websites. The plan of the customer gives their number. The plan of a database server gives its limits and the number of its databases. Each database server has its own Unix user, and the user quota of that user applies its disk limit. On a file system with no user quotas, a disk image applies the limit
 
   Where: `api/app/Services/DatabaseServers.php`, `api/app/Http/Controllers/Api/DatabaseServerController.php`, `agent/internal/actions/dbserver.go`, `agent/internal/actions/dbdisk.go`, `web/src/features/DatabaseServersPanel.tsx`, `cli/cmd/cf/dbservers.go`
+
+- Storage servers (part 1 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. An administrator makes one storage instance for a customer: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The page **Storage**, `cf storage` and `/v1/storage-instances`. Not done yet: the buckets, the keys, the website variables, the presigned links, the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor and the memory use
+
+  Where:
+
+  - `api/app/Services/Storage`
+  - `api/app/Http/Controllers/Api/StorageInstanceController.php`
+  - `api/app/Http/Controllers/Api/StorageServerController.php`
+  - `agent/internal/actions/storage.go`
+  - `agent/internal/actions/storageroot.go`
+  - `agent/internal/quadlet/storage.go`
+  - `images/seaweedfs`
+  - `web/src/pages/StoragePage.tsx`
+  - `web/src/features/StorageServerCard.tsx`
+  - `cli/cmd/cf/storage.go`
+  - `docs/storage.md`
 
 - Email: an administrator turns on a mail server (Stalwart) for a server. A customer adds mail domains with their DNS records, mailboxes with a size limit, aliases and forwarders. The email page shows the mailboxes that are 90% full or more. The plan gives the number and the total size of the mailboxes
 
@@ -286,6 +359,15 @@ one feature. In the list **Where**, put one path on each line.
 - Backups each night at the policy time, with retention and a weekly prune, in one repository with its own password for each server. Updates in the maintenance window. Checks for jobs and servers that stop answering
 
   Where: `api/app/Console/Commands/`
+
+- Backup storage on an SFTP server (for example a storage box) and on a restic REST server, as well as S3, B2, Azure and Google Cloud Storage. ssh gets the key and the host keys of the SFTP server in a new directory for each restic command, and no key or configuration of root. Not tested on a real server: a real storage box and a real REST server (a restic backup over SFTP to a local OpenSSH server works)
+
+  Where:
+
+  - `schema/input-rules.json` (`backupTarget`)
+  - `agent/internal/actions/backup_targets.go`
+  - `api/app/Services/Backups/SftpCredentials.php`
+  - `web/src/pages/BackupsPage.tsx`
 
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 

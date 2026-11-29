@@ -16,6 +16,7 @@ option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v
 // The messages of each area are in a file of the area. One import on each line, in alphabetical
 // order (docs/development.md#agent-protocol).
 import "cloudfactory/agent/v1/edge.proto";
+import "cloudfactory/agent/v1/storage.proto";
 
 service AgentService {
   // The methods that make a job, in alphabetical order. Keep the order: then two pull requests
@@ -40,6 +41,7 @@ service AgentService {
   rpc DeleteMailAlias(MailAddressRequest) returns (JobAccepted);
   rpc DeleteMailDomain(MailDomainRequest) returns (JobAccepted);
   rpc DeleteMailbox(MailAddressRequest) returns (JobAccepted);
+  rpc DeleteStorageInstance(DeleteStorageInstanceRequest) returns (JobAccepted);
   rpc DeleteWebsite(DeleteWebsiteRequest) returns (JobAccepted);
   rpc Deploy(DeployRequest) returns (JobAccepted);
   // Account export (docs/account-export.md): the agent sends the files and the database dumps
@@ -125,6 +127,9 @@ service AgentService {
   rpc SetPanelCertificate(SetPanelCertificateRequest) returns (JobAccepted);
   rpc SetRuntime(WebsiteRequest) returns (JobAccepted);
   rpc SetSftp(SetSftpRequest) returns (JobAccepted);
+  // Storage servers (storage.proto).
+  rpc SetStorageInstance(SetStorageInstanceRequest) returns (JobAccepted);
+  rpc SetStorageServer(SetStorageServerRequest) returns (JobAccepted);
   // Sets the settings of a website in the edge proxy that are not its protection: the
   // maintenance mode and the page of a stopped website (WebsiteEdge). The agent keeps the value
   // with the website and changes only the edge route. The container does not restart.
@@ -187,6 +192,11 @@ message Limits {
   int64 disk_bytes = 3;
   int64 disk_io_bytes_per_second = 4;
   int64 processes = 5;
+  // The read and the write operations of each second on the disk. 0 is no limit.
+  int64 disk_iops = 6;
+  // The files and directories of the user quota. 0 is 1 for each 4 KiB of disk_bytes
+  // (host.InodeLimit).
+  int64 inodes = 7;
 }
 
 message Domain {

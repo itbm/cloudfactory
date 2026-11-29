@@ -183,6 +183,17 @@ Usage:
                                                        It keeps its name and its network name. It does not operate while its
                                                        data moves through the tunnel between the two servers.
   cf database-servers delete DATABASE_SERVER           Remove a database server that has no databases.
+  cf storage list [--customer ID] [--server SERVER]    The storage instances: S3-compatible storage of each customer.
+  cf storage get STORAGE_INSTANCE
+  cf storage create --customer ID [--server SERVER] [--vcpus N --memory-mb N --disk-gb N]
+                                                       One SeaweedFS process for the customer on a storage server.
+                                                       Only an administrator.
+  cf storage set STORAGE_INSTANCE [--vcpus N] [--memory-mb N] [--disk-gb N]
+                                                       New limits restart the storage instance.
+  cf storage retry STORAGE_INSTANCE                    Start a storage instance again after its first job failed.
+  cf storage delete STORAGE_INSTANCE                   Remove a storage instance with all its buckets and files.
+  cf storage setup SERVER --hostname HOST              Set the host name of the S3 endpoint of a server with the
+                                                       storage role. The server gets a TLS certificate for it.
   cf databases list WEBSITE
   cf databases create WEBSITE --engine ENGINE --name NAME [--no-user] [--database-server DATABASE_SERVER]
                                                        A Valkey database has a database number, and always a user with the same name.
@@ -315,8 +326,9 @@ Usage:
   cf backups policy
   cf backups policy password   Show the restic repository and its password for each server. Keep a copy in a safe place.
   cf backups policy set [--daily N] [--weekly N] [--monthly N] [--time HH:MM] [--target REPOSITORY]
-                        [--credentials-from-env | --remove-credentials]
+                        [--credentials-from-env] [--ssh-key FILE --known-hosts FILE] [--remove-credentials]
                        The credentials come from AWS_ACCESS_KEY_ID, B2_ACCOUNT_ID and the other restic variables.
+                       An SFTP server needs --ssh-key and --known-hosts (the output of ssh-keyscan).
   cf exports list [--customer ID]
   cf exports create [--customer ID] [--no-files] [--no-databases]   Export an account: settings, files, databases and DNS zones.
   cf exports get|delete EXPORT
@@ -387,7 +399,19 @@ Usage:
   cf users delete USER [--totp CODE]
                        A change to an administrator needs a sign-in (cf login), your password from
                        CF_PASSWORD or stdin, and --totp when your TOTP is on.
+  cf team list                             The members of your own account and their team roles.
+  cf team add --name NAME --email EMAIL --role ROLE [--website WEBSITE]... [--totp CODE]
+                       The command shows a temporary password once. ROLE is manager, support,
+                       operator, collaborator or viewer. The panel gives the roles of your account.
+                       With --website, a collaborator or a viewer of a website owner sees only
+                       these websites.
+  cf team set-role MEMBER ROLE [--totp CODE]   A MEMBER is an email address or an ID.
+  cf team set-websites MEMBER (--all | --website WEBSITE...)
+  cf team remove MEMBER [--totp CODE]
+                       A change to the administrators needs your password from CF_PASSWORD or
+                       stdin, and --totp when your TOTP is on.
   cf plans list
+  cf plans features                        The switches and the limits that a plan can set.
   cf audit list [--limit N | --all]
   cf account password [--totp CODE]   The passwords come from CF_PASSWORD and CF_NEW_PASSWORD, or stdin.
   cf account totp setup
@@ -598,6 +622,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.databases(ctx, sub, rest)
 	case "database-users", "database-user", "db-users":
 		return a.databaseUsers(ctx, sub, rest)
+	case "storage":
+		return a.storage(ctx, sub, rest)
 	case "dns":
 		return a.dns(ctx, sub, rest)
 	case "certificates", "certificate", "certs":
@@ -640,6 +666,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.account(ctx, sub, rest)
 	case "rollouts", "rollout":
 		return a.rollouts(ctx, sub, rest)
+	case "team":
+		return a.team(ctx, sub, rest)
 	case "tokens", "token":
 		return a.tokens(ctx, sub, rest)
 	case "files", "file":

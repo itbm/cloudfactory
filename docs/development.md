@@ -466,10 +466,12 @@ code. Do these steps:
 
 1. Make a class that extends `App\Plans\PlanSwitch` or `App\Plans\PlanLimit`.
 2. Give the key, the label, the description and the default value. A limit can also give its
-   unit (`count`, `bytes` or `per-second`) and its largest value.
-3. Check the feature where the customer uses it, for example
-   `PlanFeatures::require($customer->plan, 'terminal', 'The plan has no web terminal.')`, or
-   `$plan->limit('buckets')`.
+   unit (`count`, `bytes` or `per-second`) and its largest value. A switch can also give the
+   words for the feature in a sentence (`noun()`), for the message of a refusal.
+3. Check the feature where the customer uses it. For a switch, use
+   `PlanFeatures::requireFor($website, 'terminal')` or `PlanFeatures::requireFor($customer, 'email')`.
+   This check also uses the plan of the reseller of the customer. For a limit, use
+   `$plan->limit('buckets')`. The list of the switches is in [plans.md](plans.md).
 4. Make the default the behaviour of the panel before the feature, so that the sample data and
    the fixtures do not change.
 

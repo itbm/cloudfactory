@@ -8,7 +8,25 @@ export interface User {
   name: string;
   email: string;
   role: Role;
+  /** The role of the user in the team of its account. */
+  teamRole: TeamRole;
+  /** The scopes of the session. The panel shows only the pages of these scopes. */
+  scopes: TokenScope[];
+  /** The user sees only the websites of its list. The panel shows only the pages of websites. */
+  limitedWebsites?: boolean;
+  /** Sign in as a customer: a staff member uses the panel as this user. The panel shows a banner. */
+  supportSession?: SupportSession | null;
 }
+
+/** A support session (docs/security.md#support-sessions). */
+export interface SupportSession {
+  /** The name of the staff member. */
+  by: string;
+  expiresAt: string | null;
+}
+
+/** The role of a user in the team of its account (api/app/Enums/TeamRole.php). */
+export type TeamRole = "manager" | "support" | "operator" | "collaborator" | "viewer";
 
 /** Audit finding B5: a user who can sign in, as an administrator or a reseller sees it. */
 export interface ManagedUser {
@@ -16,6 +34,7 @@ export interface ManagedUser {
   name: string;
   email: string;
   role: Role;
+  teamRole: TeamRole;
   /** Not set for an administrator. */
   customerId?: string;
   totpEnabled: boolean;
@@ -149,6 +168,10 @@ export interface Limits {
   memoryBytes: number;
   diskBytes: number;
   diskIoBytesPerSecond: number;
+  /** The read and the write operations of each second on the disk (IOPS). 0 or none: no limit. */
+  diskIops?: number;
+  /** The files and directories of the website. 0 or none: 1 for each 4 KiB of the disk limit. */
+  inodes?: number;
   processes: number;
   /** The traffic of a website in a calendar month. 0 or none: no limit. */
   bandwidthBytes?: number;
@@ -361,7 +384,7 @@ export interface RuntimeImage {
   command?: string[];
 }
 
-export type ServerRole = "web" | "database" | "email" | "dns" | "backup";
+export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
 
 export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining";
 
@@ -413,6 +436,8 @@ export interface Server {
   agentUpdateAvailable?: boolean;
   /** The mail server of this server. Undefined when email is off. */
   mail?: ServerMail;
+  /** S3-compatible storage on this server (docs/storage.md). Undefined until an administrator sets it up. */
+  storage?: ServerStorage;
   /** The host and the port that the panel uses to connect to the agent. */
   agentAddress?: string;
   /** The reason when the panel could not connect to the agent. The jobs of the server then fail. */
@@ -794,6 +819,15 @@ export interface ServerMail {
   settings: MailSettings;
 }
 
+/** The storage of a server with the storage role (docs/storage.md). */
+export interface ServerStorage {
+  /** The S3 clients connect to https://<hostname>. */
+  hostname: string;
+  status: "starting" | "running" | "failed";
+  /** The number of storage instances on the server. */
+  instances: number;
+}
+
 /** The spam filter and the outbound relay of a mail server. An administrator sets them. */
 export interface MailSettings {
   /** True: the mail server gives each new message a spam score. */
@@ -1111,20 +1145,41 @@ export interface BrandStatus {
 }
 
 export type TokenScope =
-  | "websites:read" | "websites:write"
-  | "dns:read" | "dns:write"
-  | "mail:read" | "mail:write"
-  | "databases:read" | "databases:write"
-  | "backups:read" | "backups:write"
-  | "tokens:read" | "tokens:write"
-  | "plugins:read" | "plugins:write"
-  | "servers:read" | "servers:write"
-  | "images:read" | "images:write"
-  | "customers:read" | "customers:write"
-  | "users:read" | "users:write"
   | "audit:read"
-  | "notifications:read" | "notifications:write"
-  | "exports:read" | "exports:write";
+  | "backups:read"
+  | "backups:write"
+  | "customers:read"
+  | "customers:write"
+  | "databases:read"
+  | "databases:write"
+  | "dns:read"
+  | "dns:write"
+  | "exports:read"
+  | "exports:write"
+  | "images:read"
+  | "images:write"
+  | "mail:read"
+  | "mail:write"
+  | "notifications:read"
+  | "notifications:write"
+  | "packs:read"
+  | "packs:write"
+  | "platform:read"
+  | "platform:write"
+  | "plugins:read"
+  | "plugins:write"
+  | "servers:read"
+  | "servers:write"
+  | "storage:read"
+  | "storage:write"
+  | "team:read"
+  | "team:write"
+  | "tokens:read"
+  | "tokens:write"
+  | "users:read"
+  | "users:write"
+  | "websites:read"
+  | "websites:write";
 
 /**
  * An account export (docs/account-export.md): an archive of the account of a customer with the

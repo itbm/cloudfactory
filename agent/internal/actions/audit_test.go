@@ -418,6 +418,29 @@ func TestLimitsSetTheQuotaAndTheIOLimit(t *testing.T) {
 	}
 }
 
+// The plan can set the IOPS limit and the inode limit. With 0 inodes, the quota has the inode
+// limit from the disk limit (host.InodeLimit).
+func TestLimitsSetTheIOPSAndTheInodeLimits(t *testing.T) {
+	d, f, _ := deps(t)
+	both(d, func(d *Deps) { d.QuotaMount, d.BlockDevice = "/srv", "/dev/vda" })
+	run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")}))
+	l := &agentv1.Limits{Vcpus: 2, MemoryBytes: 1 << 30, Processes: 50, DiskBytes: 10 << 30, DiskIoBytesPerSecond: 50 << 20, DiskIops: 800, Inodes: 200000}
+	if err := run(t)(d.SetLimits(&agentv1.SetLimitsRequest{JobId: jobID2, WebsiteId: websiteID, Limits: l})); err != nil {
+		t.Fatal(err)
+	}
+	if !f.Called("setquota --user acme_x7k2 9961472 10485760 190000 200000 /srv") {
+		t.Errorf("no inode limit: %v", f.Calls)
+	}
+	if !f.Called("systemctl --user --machine=acme_x7k2@ set-property --runtime cf-acme_x7k2.service CPUQuota=200% MemoryMax=1073741824 MemorySwapMax=0 TasksMax=50 IOReadBandwidthMax=/dev/vda 52428800 IOWriteBandwidthMax=/dev/vda 52428800 IOReadIOPSMax=/dev/vda 800 IOWriteIOPSMax=/dev/vda 800") {
+		t.Errorf("no IOPS limit: %v", f.Calls)
+	}
+	// A negative limit is not valid.
+	l.Inodes = -1
+	if _, err := d.SetLimits(&agentv1.SetLimitsRequest{JobId: "01JBQ3Z5K8N6T4W2X9Y7R5P3M4", WebsiteId: websiteID, Limits: l}); err == nil {
+		t.Error("a negative inode limit was accepted")
+	}
+}
+
 // A website with no disk limit has no user quota. The agent removes the limit of an earlier
 // plan, and the limit of an earlier user with the same UID.
 func TestAWebsiteWithNoDiskLimitHasNoQuota(t *testing.T) {

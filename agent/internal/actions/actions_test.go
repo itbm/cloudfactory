@@ -162,7 +162,7 @@ func settings(dir string, run *execx.Fake, edge *fakeEdge) *Deps {
 
 // testUID gives the UID and the GID of each user in the tests. The user of a database server
 // has an ID in the range of these users: 10000 and the last digit of the ID of the database
-// server. A service user (mail, webmail, scan) has a system ID. Each other user has the ID of a
+// server. The user of a storage instance has an ID in the same range. A service user (mail, webmail, scan) has a system ID. Each other user has the ID of a
 // website user.
 func testUID(name string) (int, error) {
 	if name == host.MailUser || name == host.WebmailUser || name == host.ScanUser {
@@ -170,6 +170,10 @@ func testUID(name string) (int, error) {
 	}
 	if id, ok := strings.CutPrefix(name, host.DatabaseUserPrefix); ok && id != "" {
 		return host.DatabaseIDMin + int(id[len(id)-1]-'0'), nil
+	}
+	// The user of a storage instance: 10500 and the last digit of the ID.
+	if id, ok := strings.CutPrefix(name, host.StorageInstanceUserPrefix); ok && id != "" {
+		return host.DatabaseIDMin + 500 + int(id[len(id)-1]-'0'), nil
 	}
 	return 20001, nil
 }
