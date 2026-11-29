@@ -75,6 +75,7 @@ enum AgentAction: string
     case SetPanelCertificate = 'SetPanelCertificate';
     case SetRuntime = 'SetRuntime';
     case SetSftp = 'SetSftp';
+    case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
     case StageWordPress = 'StageWordPress';
@@ -155,6 +156,7 @@ enum AgentAction: string
             self::SetPanelCertificate => ['Change certificate method', 'Get TLS certificate'],
             self::SetRuntime => ['Check image signature', 'Start new container on a copy', 'Health check', 'Switch traffic', 'Stop old container'],
             self::SetSftp => ['Set SFTP access'],
+            self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],
             // FR-205: the WordPress site of a new staging copy gets the address of the copy.

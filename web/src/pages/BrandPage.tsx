@@ -9,6 +9,7 @@ import type { Brand, BrandFields, Customer } from "../api/types";
 import { BrandMark, BUILT_IN, brandColours } from "../components/Brand";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, PageHeader, Status } from "../components/ui";
+import { EdgePagesCard } from "../features/EdgePages";
 import { longDate, relativeTime } from "../lib/format";
 import { CopyField } from "./website/AccessTab";
 
@@ -156,6 +157,7 @@ export function DefaultBrandSettings() {
         description="The administrators and the customers of the panel see this brand. Each reseller can set its own brand: its customers see only the brand of the reseller."
         onSave={async (change) => { setSaved(await saveDefaultBrand(change)); return { ok: true }; }}
       />
+      <EdgePagesCard />
     </div>
   );
 }
@@ -189,6 +191,7 @@ function ResellerBrand({ reseller }: { reseller: Customer }) {
       <PanelDomainCard reseller={reseller} />
       {(reseller.brandStatus?.panelNameServers.length ?? 0) > 0 && <NameServersCard reseller={reseller} />}
       <MailHostCard reseller={reseller} />
+      <EdgePagesCard />
     </div>
   );
 }

@@ -1765,6 +1765,76 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
         '503': { description: The panel cannot connect to the server of the website. }
 
+  /v1/websites/{websiteId}/maintenance:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the maintenance mode of a website
+      description: >-
+        The maintenance mode of the website in the edge proxy, and the IP address of the user. The
+        edge proxy compares the address that connects to it, so use `yourAddress` to let the user
+        see the website.
+      responses:
+        '200':
+          description: The maintenance mode.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  maintenance: { $ref: '#/components/schemas/WebsiteMaintenance' }
+                  yourAddress: { type: string, example: 203.0.113.7 }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change the maintenance mode of a website
+      description: >-
+        Changes the parts of the maintenance mode that the request has. A part that the request
+        does not have keeps its value. In maintenance mode, the edge proxy gives the maintenance
+        page with the status 503 and the header `Retry-After` to each visitor. The allowed
+        addresses see the website, and the protection of the website applies to them. The agent
+        changes only the route of the website in the edge proxy (a job `SetWebsiteEdge`): the
+        container does not restart. Only a website with domains has a maintenance mode.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebsiteMaintenanceChange' }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  maintenance: { $ref: '#/components/schemas/WebsiteMaintenance' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/maintenance/page:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the maintenance page of a website
+      description: >-
+        The HTML of the maintenance page that the visitors see, with the brand of the customer and
+        the message of the website. Show it in a sandboxed frame.
+      parameters:
+        - { name: message, in: query, schema: { type: string, maxLength: 1000 }, description: A message to show in place of the saved message, for a preview. An empty value is the message of the brand. }
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EdgePageHtml' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /v1/websites/{websiteId}/malware-scans:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -6238,6 +6308,74 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BrandInput' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/edge-pages:
+    get:
+      tags: [Customers]
+      summary: Read the texts of the website pages of the brand
+      description: >-
+        Only an administrator or a reseller. The pages that the visitors of a website see in
+        place of the website: `maintenance`, `suspended` (the customer is suspended), `stopped` (the
+        owner stopped the website) and `newWebsite` (the first page of a new PHP website). An
+        administrator reads the texts of the default brand. A reseller reads the texts of its own
+        brand. A null text is the built-in text in `defaults`. A reseller that changed no text gets
+        the built-in texts, never the texts of the default brand.
+      responses:
+        '200':
+          description: The texts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EdgePages' }
+        '403': { description: The user is not an administrator or a reseller. }
+    put:
+      tags: [Customers]
+      summary: Change the texts of the website pages of the brand
+      description: >-
+        Changes the texts that the request has. A null or empty text goes back to the built-in
+        text. The texts are plain text: the panel escapes each character, and an empty line starts
+        a new paragraph. The page also has the name and the colour of the brand, a link to the
+        panel and the support email. The websites of the brand that show a page now (stopped
+        websites and websites in maintenance mode) get the new page at once, at most 500 websites.
+        The other websites get the new page with their next job.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EdgePagesChange' }
+      responses:
+        '200':
+          description: The texts, and the number of jobs that send the new pages.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/EdgePages' }
+                  - { type: object, properties: { jobs: { type: integer } } }
+        '403': { description: The user is not an administrator or a reseller. }
+        '422': { $ref: '#/components/responses/Invalid' }
+  /v1/edge-pages/preview:
+    post:
+      tags: [Customers]
+      summary: Show a website page with texts that are not saved
+      description: Only an administrator or a reseller. The HTML of one page, with the brand of the user and the texts of the request. A missing text is the saved text.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [page]
+              properties:
+                page: { $ref: '#/components/schemas/EdgePageName' }
+                title: { type: [string, 'null'], maxLength: 120 }
+                message: { type: [string, 'null'], maxLength: 1000 }
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EdgePageHtml' }
+        '403': { description: The user is not an administrator or a reseller. }
+        '422': { $ref: '#/components/responses/Invalid' }
   /v1/plan-features:
     get:
       tags: [Customers]
@@ -8344,6 +8482,7 @@ components:
           items: { type: string }
           description: The names of the environment variables of the website. The API never gives the values.
         status: { $ref: '#/components/schemas/WebsiteStatus' }
+        maintenance: { type: boolean, description: True when the edge proxy gives the maintenance page to the visitors. }
         runtime:
           type: object
           properties:
@@ -8780,6 +8919,66 @@ components:
               id: { type: integer, example: 942100 }
               message: { type: string }
               data: { type: string, description: The part of the request that the rule found. }
+    WebsiteMaintenance:
+      type: object
+      description: The maintenance mode of a website in the edge proxy.
+      properties:
+        enabled: { type: boolean }
+        allow: { type: array, maxItems: 200, items: { type: string }, description: 'The IP addresses and ranges that see the website in maintenance mode, for example 203.0.113.0/24.' }
+        message: { type: [string, 'null'], maxLength: 1000, description: The message of this website on the maintenance page. Null is the message of the brand. }
+        since: { type: [string, 'null'], format: date-time, description: The start of the maintenance mode. Null when it is off. }
+    WebsiteMaintenanceChange:
+      type: object
+      description: The parts of the maintenance mode to change.
+      properties:
+        enabled: { type: boolean }
+        allow: { type: array, maxItems: 200, items: { type: string, maxLength: 64 }, description: All allowed addresses. }
+        message: { type: [string, 'null'], maxLength: 1000, description: Null or an empty text is the message of the brand. }
+      example:
+        enabled: true
+        allow: [203.0.113.7]
+        message: The shop opens again at 14:00.
+    EdgePageName:
+      type: string
+      enum: [maintenance, suspended, stopped, newWebsite]
+    EdgePageText:
+      type: object
+      properties:
+        title: { type: [string, 'null'], maxLength: 120 }
+        message: { type: [string, 'null'], maxLength: 1000 }
+    EdgePages:
+      type: object
+      properties:
+        pages:
+          type: object
+          description: The texts that the brand changed. Null is the built-in text.
+          properties:
+            maintenance: { $ref: '#/components/schemas/EdgePageText' }
+            suspended: { $ref: '#/components/schemas/EdgePageText' }
+            stopped: { $ref: '#/components/schemas/EdgePageText' }
+            newWebsite: { $ref: '#/components/schemas/EdgePageText' }
+        defaults:
+          type: object
+          description: The built-in texts of each page.
+          additionalProperties: { $ref: '#/components/schemas/EdgePageText' }
+    EdgePagesChange:
+      type: object
+      required: [pages]
+      properties:
+        pages:
+          type: object
+          properties:
+            maintenance: { $ref: '#/components/schemas/EdgePageText' }
+            suspended: { $ref: '#/components/schemas/EdgePageText' }
+            stopped: { $ref: '#/components/schemas/EdgePageText' }
+            newWebsite: { $ref: '#/components/schemas/EdgePageText' }
+      example:
+        pages:
+          maintenance: { title: Back soon, message: We are updating this website. }
+    EdgePageHtml:
+      type: object
+      properties:
+        html: { type: string, description: 'The page, with the doctype. It has no script.' }
     MalwareScans:
       type: object
       properties:

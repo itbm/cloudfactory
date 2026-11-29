@@ -19,6 +19,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000003",
                     "family": "apache-php-fpm",
@@ -118,6 +119,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "failed",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000002",
                     "family": "frankenphp",
@@ -202,6 +204,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000001",
                     "family": "frankenphp",
@@ -286,6 +289,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000002",
                     "family": "frankenphp",
@@ -373,6 +377,7 @@
                     "DJANGO_SETTINGS_MODULE"
                 ],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000009",
                     "family": "python",

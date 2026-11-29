@@ -242,15 +242,18 @@ class CompletenessTest extends TestCase
         $this->actingWith($this->user());
 
         $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => true])->assertOk();
-        $this->assertSame(1, AgentJob::where('action', AgentAction::SetWebsitePower->value)->count());
-        $this->assertSame('stop', AgentJob::sole()->payload['power']);
-        $this->finish(AgentJob::sole()->id);
+        $power = fn () => AgentJob::where('action', AgentAction::SetWebsitePower->value);
+        $this->assertSame('stop', $power()->sole()->payload['power']);
+        $this->finish($power()->sole()->id);
 
         $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => false])->assertOk();
-        $start = AgentJob::latest('id')->first();
+        $start = $power()->latest('id')->first();
         $this->assertSame(['start', $running->id], [$start->payload['power'], $start->website_id]);
-        $this->assertSame(2, AgentJob::count());
+        $this->assertSame(2, $power()->count());
         $this->assertSame('stopped', $stopped->fresh()->status->value);
+        // The website that the owner stopped gets the page of the suspension, then its own page again.
+        $this->assertSame(2, AgentJob::where('action', AgentAction::SetWebsiteEdge->value)->where('website_id', $stopped->id)->count());
+        $this->assertSame(4, AgentJob::count());
     }
 
     public function test_a_gvisor_platform_change_and_container_tools_go_to_the_agent(): void

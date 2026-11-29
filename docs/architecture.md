@@ -517,6 +517,12 @@ available" to all visitors.
 - An event of the mode `detect` has no host, because Coraza writes the host only in the line
   that it writes when it blocks a request.
 
+### Maintenance mode and the pages of the brand
+
+The edge proxy can give a maintenance page in place of a website, and it gives a page of the
+brand for a stopped or a suspended website. The panel makes the pages with the brand of the
+customer. Refer to [edge.md](edge.md).
+
 ## Malware scan
 
 The agent can scan the files of a website for malware with ClamAV. The user starts a scan

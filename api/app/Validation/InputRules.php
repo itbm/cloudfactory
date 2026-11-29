@@ -63,6 +63,12 @@ final class InputRules
     /** A domain name in lower case. Each label has 1 to 63 characters. The last label is not a number, so that the name is not an IP address (audit finding R5). */
     public const DOMAIN = '/^(?=[\\s\\S]{0,253}\\z)(?![\\s\\S]*?(?:\\.[0-9]+$))(?:^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$)/D';
 
+    /** The message of a page that the edge proxy gives for a website: the maintenance page, the page of a suspended or a stopped website, or the first page of a new website. It can have line breaks, but no other control characters. The panel puts the text in the page as plain text, never as HTML. */
+    public const EDGE_PAGE_MESSAGE = '/^(?=[\\s\\S]{0,1000}\\z)(?:^[^\\x00-\\x09\\x0b\\x0c\\x0e-\\x1f\\x7f]+$)/D';
+
+    /** The title of a page that the edge proxy gives for a website (edgePageMessage). It is on one line and has no control characters. The panel puts the text in the page as plain text, never as HTML. */
+    public const EDGE_PAGE_TITLE = '/^(?=[\\s\\S]{0,120}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
+
     /** The name of an environment variable of a website container. PORT, HOST, HOME, PATH, PWD, SERVER_NAME and the names that start with CF_, FRANKENPHP_, CADDY_, XDG_ or APACHE_ are for the agent and the image: they change the web server of the container. */
     public const ENV_NAME = '/^(?![\\s\\S]*?(?:^(PORT|HOST|HOME|PATH|PWD|SERVER_NAME)$))(?![\\s\\S]*?(?:^(CF|FRANKENPHP|CADDY|XDG|APACHE)_))(?:^[A-Za-z_][A-Za-z0-9_]{0,63}$)/D';
 
@@ -224,6 +230,8 @@ final class InputRules
         'dnssecKey' => self::DNSSEC_KEY,
         'documentRoot' => self::DOCUMENT_ROOT,
         'domain' => self::DOMAIN,
+        'edgePageMessage' => self::EDGE_PAGE_MESSAGE,
+        'edgePageTitle' => self::EDGE_PAGE_TITLE,
         'envName' => self::ENV_NAME,
         'envValue' => self::ENV_VALUE,
         'environmentValue' => self::ENVIRONMENT_VALUE,
@@ -293,6 +301,8 @@ final class InputRules
         'dnssecKey' => 'Enter a private key in the PKCS #8 PEM format.',
         'documentRoot' => 'Enter a directory in /app, for example public or web/htdocs. Use letters, digits, dots, underscores and hyphens, and at most 8 parts.',
         'domain' => 'Enter a domain name in lower-case letters, for example shop.example.com.',
+        'edgePageMessage' => 'Enter a message of up to 1000 characters. A letter with an accent counts as two characters.',
+        'edgePageTitle' => 'Enter a title of up to 120 characters on one line.',
         'envName' => 'Use 1 to 64 letters, digits and underscores. Do not start with a digit. PORT, HOST, HOME, PATH, PWD, SERVER_NAME and names that start with CF_, FRANKENPHP_, CADDY_, XDG_ or APACHE_ are not available.',
         'envValue' => 'Enter a value of up to 4096 characters on one line.',
         'environmentValue' => 'Use 1 to 1024 letters, digits and the characters _ . , : / | @ + = ~ -.',
@@ -410,6 +420,9 @@ final class InputRules
 
     /** The largest number of DNS zones in one job of the agent. */
     public const MAX_DNS_ZONES_PER_JOB = 100;
+
+    /** The largest size of a page that the edge proxy gives for a website, in bytes: the maintenance page, the page of a stopped website and the first page of a new website. The panel makes the pages. */
+    public const MAX_EDGE_PAGE_BYTES = 32768;
 
     /** The largest number of environment variables of a website. */
     public const MAX_ENVIRONMENT_VARIABLES = 50;
