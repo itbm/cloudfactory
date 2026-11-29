@@ -179,8 +179,7 @@ class Fixtures
     {
         $query = Website::query()->orderBy('name');
         if (! $user->isAdministrator()) {
-            $own = $user->customer_id;
-            $query->whereHas('customer', fn ($q) => $q->where('id', $own)->orWhere('reseller_id', $own));
+            $query->whereIn('customer_id', $user->customer?->treeIds() ?? []);
         }
 
         return $query->pluck('id')->all();

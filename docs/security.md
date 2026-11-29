@@ -968,9 +968,12 @@ directory with mode 0700:
 - A reseller can give its customers only its own plan and the plans that an administrator sets
   for it (`allowedPlanIds`). The websites of all customers of a reseller also count against the
   website limit of the plan of the reseller.
+- Only an administrator or the direct reseller of a customer can change the plan or the
+  suspension of the customer. A reseller further up suspends the reseller between them. Thus a
+  reseller below cannot lift a suspension that a reseller above set.
 - When an administrator suspends a customer, the panel deletes the API tokens of the customer.
   A suspended user cannot use the API. Only an administrator can lift a suspension that an
-  administrator set. No request starts a website while its customer, or the reseller of its
+  administrator set. No request starts a website while its customer, or a reseller above its
   customer, is suspended.
 - A customer or a reseller does not see the address of the backup storage, the name and the
   client address of an administrator in the audit log, or the command line and the output of
