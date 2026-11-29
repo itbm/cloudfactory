@@ -8224,7 +8224,7 @@ components:
           additionalProperties: { type: array, items: { type: string } }
     Scope:
       type: string
-      enum: [websites:read, websites:write, databases:read, databases:write, dns:read, dns:write, backups:read, backups:write, mail:read, mail:write, servers:read, servers:write, images:read, images:write, customers:read, customers:write, users:read, users:write, audit:read, tokens:read, tokens:write, plugins:read, plugins:write, packs:read, packs:write]
+      enum: [websites:read, websites:write, databases:read, databases:write, storage:read, storage:write, dns:read, dns:write, backups:read, backups:write, mail:read, mail:write, servers:read, servers:write, images:read, images:write, customers:read, customers:write, users:read, users:write, audit:read, tokens:read, tokens:write, plugins:read, plugins:write, packs:read, packs:write]
     User:
       type: object
       properties:

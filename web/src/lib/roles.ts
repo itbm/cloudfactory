@@ -34,6 +34,7 @@ const hosting = (websites: string, jobs: string): NavEntry[] => [
   { to: "/websites", label: websites, icon: "websites" },
   { to: "/files", label: "Files", icon: "files" },
   { to: "/databases", label: "Databases", icon: "databases" },
+  { to: "/storage", label: "Storage", icon: "storage" },
   { to: "/email", label: "Email", icon: "email" },
   { to: "/dns", label: "DNS", icon: "dns" },
   { to: "/certificates", label: "Certificates", icon: "certificates" },

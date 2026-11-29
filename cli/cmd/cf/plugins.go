@@ -30,6 +30,7 @@ func init() {
 		// Adversarial review, finding C1-02: these commands were not in the list.
 		"env", "mail", "email", "mail-server", "notifications", "notification", "uptime-checks", "uptime-check",
 		"imports", "import",
+		"storage",
 	} {
 		builtin[c] = true
 	}

@@ -33,6 +33,7 @@ import { PluginsPage } from "./pages/PluginsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
 import { SsoPage } from "./pages/SsoPage";
+import { StoragePage } from "./pages/StoragePage";
 import { UpdatesPage } from "./pages/UpdatesPage";
 import { UptimePage } from "./pages/UptimePage";
 import { WebsiteDetailPage } from "./pages/WebsiteDetailPage";
@@ -107,6 +108,7 @@ export function App() {
             <Route path="websites/:id/:tab" element={<WebsiteDetailPage />} />
             <Route path="files" element={<FilesPage />} />
             <Route path="databases" element={<DatabasesPage />} />
+            <Route path="storage" element={<StoragePage />} />
             <Route path="email" element={<EmailPage />} />
             <Route path="dns" element={<DnsPage />} />
             <Route path="dns/:id" element={<DnsPage />} />

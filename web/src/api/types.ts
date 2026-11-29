@@ -359,7 +359,7 @@ export interface RuntimeImage {
   command?: string[];
 }
 
-export type ServerRole = "web" | "database" | "email" | "dns" | "backup";
+export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
 
 export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining";
 
@@ -411,6 +411,8 @@ export interface Server {
   agentUpdateAvailable?: boolean;
   /** The mail server of this server. Undefined when email is off. */
   mail?: ServerMail;
+  /** S3-compatible storage on this server (docs/storage.md). Undefined until an administrator sets it up. */
+  storage?: ServerStorage;
   /** The host and the port that the panel uses to connect to the agent. */
   agentAddress?: string;
   /** The reason when the panel could not connect to the agent. The jobs of the server then fail. */
@@ -782,6 +784,15 @@ export interface MailAlias {
 }
 
 /** The mail server of a server. An administrator turns it on. */
+/** The storage of a server with the storage role (docs/storage.md). */
+export interface ServerStorage {
+  /** The S3 clients connect to https://<hostname>. */
+  hostname: string;
+  status: "starting" | "running" | "failed";
+  /** The number of storage instances on the server. */
+  instances: number;
+}
+
 export interface ServerMail {
   hostname: string;
   status: "starting" | "running" | "failed";
@@ -1113,6 +1124,7 @@ export type TokenScope =
   | "dns:read" | "dns:write"
   | "mail:read" | "mail:write"
   | "databases:read" | "databases:write"
+  | "storage:read" | "storage:write"
   | "backups:read" | "backups:write"
   | "tokens:read" | "tokens:write"
   | "plugins:read" | "plugins:write"

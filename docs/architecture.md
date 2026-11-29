@@ -186,6 +186,9 @@ container, so a website cannot connect to a different website.
 The database servers are not on this address. Each customer has its own database servers on
 an address of the database network. Refer to [Databases](#databases).
 
+The storage instances publish their S3 API on this address, on the ports 18000 to 18999. The
+edge proxy connects to them. Refer to [Storage](#storage).
+
 ### Shared runtime images
 
 All websites on a server share one read-only copy of each runtime image. A new website with an
@@ -2067,6 +2070,32 @@ Adminer:
   `JobOutcome::withoutPasswords` removes it from the payload when the job is complete.
 - The payload key `hostedPlugin` lets `Hosting::jobFinished` set the state of the container:
   `running`, `stopped` or `failed`.
+
+## Storage
+
+A server with the role `storage` runs one storage instance for each customer that has
+storage on it. A storage instance is one SeaweedFS process (`weed server` with the S3 API)
+in its own gVisor sandbox, with its own Unix user (`s3-<id>`) and its own limits, as a
+database server has. The full description is in [storage.md](storage.md).
+
+The flow of a storage instance:
+
+1. An administrator turns on storage on a server with the host name of the S3 endpoint.
+   The panel sends `SetStorageServer`. The agent checks the SeaweedFS image, adds the route
+   `cf-storage` for the host name to the edge proxy, and gets the TLS certificate.
+2. An administrator makes a storage instance for a customer. The panel gives it a free port
+   from 18000 to 18999 and sends `SetStorageInstance`.
+3. The root helper makes the Unix user, the disk (a user quota or a disk image), the data
+   directory, an empty identity file and the unit. It starts the unit.
+4. The worker waits until the S3 API answers on the port. A request with no key gets the
+   status 403, so a status below 500 shows that SeaweedFS operates.
+5. `DeleteStorageInstance` stops the unit, removes the Unix user and removes the files.
+
+The agent keeps the host name and the storage instances in its state file. When the agent
+starts, it gives the host name to the edge proxy again and starts each storage instance with
+the image and the unit of this agent version (`RefreshStorage`).
+
+> Not tested on a real server.
 
 ## The mesh between servers
 

@@ -116,7 +116,7 @@ Options:
                        panel CA. Give it when the panel uses the "internal" certificate. The
                        panel shows the full command in Servers > Add server.
   --name NAME          The name of this server in the panel. The default is the host name.
-  --roles ROLES        The roles of this server: web, database, email, dns, backup.
+  --roles ROLES        The roles of this server: web, database, email, dns, backup, storage.
                        The default is "web" for --join, and all roles for a new panel.
   --address HOST       The host name or IP address that the panel uses to reach this server.
   --panel-ip IP        Accept the agent port only from this IP address (the panel).
@@ -1259,7 +1259,7 @@ ENV
 	[ "${#PANEL_PIN}" -eq 64 ] || fail "could not read the fingerprint of $CF_DATA/panel/pki/panel.crt."
 	# pasta maps this address in the panel containers to 127.0.0.1 on the host.
 	[ -n "$ADDRESS" ] || ADDRESS=169.254.1.3
-	[ -n "$ROLES" ] || ROLES=web,database,email,dns,backup
+	[ -n "$ROLES" ] || ROLES=web,database,email,dns,backup,storage
 fi
 
 step "Join the panel and start the agent"

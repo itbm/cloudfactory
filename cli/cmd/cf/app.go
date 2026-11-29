@@ -176,6 +176,17 @@ Usage:
                                                        It keeps its name and its network name. It does not operate while its
                                                        data moves through the tunnel between the two servers.
   cf database-servers delete DATABASE_SERVER           Remove a database server that has no databases.
+  cf storage list [--customer ID] [--server SERVER]    The storage instances: S3-compatible storage of each customer.
+  cf storage get STORAGE_INSTANCE
+  cf storage create --customer ID [--server SERVER] [--vcpus N --memory-mb N --disk-gb N]
+                                                       One SeaweedFS process for the customer on a storage server.
+                                                       Only an administrator.
+  cf storage set STORAGE_INSTANCE [--vcpus N] [--memory-mb N] [--disk-gb N]
+                                                       New limits restart the storage instance.
+  cf storage retry STORAGE_INSTANCE                    Start a storage instance again after its first job failed.
+  cf storage delete STORAGE_INSTANCE                   Remove a storage instance with all its buckets and files.
+  cf storage setup SERVER --hostname HOST              Set the host name of the S3 endpoint of a server with the
+                                                       storage role. The server gets a TLS certificate for it.
   cf databases list WEBSITE
   cf databases create WEBSITE --engine ENGINE --name NAME [--no-user] [--database-server DATABASE_SERVER]
                                                        A Valkey database has a database number, and always a user with the same name.
@@ -591,6 +602,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.databases(ctx, sub, rest)
 	case "database-users", "database-user", "db-users":
 		return a.databaseUsers(ctx, sub, rest)
+	case "storage":
+		return a.storage(ctx, sub, rest)
 	case "dns":
 		return a.dns(ctx, sub, rest)
 	case "certificates", "certificate", "certs":

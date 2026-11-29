@@ -74,6 +74,7 @@ class Fixtures
         '/runtime-images',
         '/servers',
         '/setup',
+        '/storage-instances',
         '/tokens',
         '/trusted-keys',
         '/uptime-checks?perPage=100&page=1',
