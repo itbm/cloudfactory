@@ -58,7 +58,9 @@ export function PlansPage() {
   const me = state.session.contextId;
   const ownPlan = reseller ? parentPlan(state, { resellerId: me }) : undefined;
   const canEdit = (p: Plan) => admin || (reseller && p.resellerId === me);
-  const madeBy = (p: Plan) => admin ? p.resellerId && `Made by ${p.resellerName ?? "a reseller"}` : reseller && (p.resellerId === me ? "Your plan" : "From your provider");
+  // For a reseller: a plan of a reseller below it has the name of that reseller. Each other plan is from its provider.
+  const below = (id: string | null | undefined) => !!id && id !== me && state.customers.some((c) => c.id === id);
+  const madeBy = (p: Plan) => (admin || below(p.resellerId)) ? p.resellerId && `Made by ${p.resellerName ?? "a reseller"}` : reseller && (p.resellerId === me ? "Your plan" : "From your provider");
   const customers = (id: string) => state.customers.filter((c) => c.planId === id).length;
   // A plan of a reseller must fit in the plan of the reseller.
   const fitHint = (p: Plan) => {
@@ -108,7 +110,7 @@ export function PlansPage() {
           footer={<><button type="button" className="btn" onClick={() => setDeleting(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={remove.busy} onClick={async () => { if ((await remove.run(deleting.id)).ok) setDeleting(null); }}>Delete plan</button></>}
         >
           <FormError error={remove.error} />
-          <p>The panel deletes a plan only when no customer, website or database server has it, and no reseller can give it.</p>
+          <p>The panel deletes a plan only when no customer, website or database server has it, and an administrator does not let a reseller give it.</p>
         </Modal>
       )}
     </Card>

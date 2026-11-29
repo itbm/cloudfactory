@@ -5,12 +5,14 @@ namespace Tests\Feature;
 use App\Enums\Role;
 use App\Models\AuditEntry;
 use App\Models\Customer;
+use App\Models\Import;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
 use App\Models\Plan;
 use App\Models\Server;
 use App\Plans\PlanFeatures;
 use App\Plans\PlanLimit;
+use App\Services\Imports\Planner;
 use Tests\TestCase;
 
 /**
@@ -115,6 +117,28 @@ class ResellerPlansTest extends TestCase
         $this->postJson('/api/v1/plans', $this->body(['features' => ['terminal' => false]], ['diskIops' => 1000, 'inodes' => 100000, 'bandwidthBytes' => 50 * self::GB]))->assertCreated();
     }
 
+    public function test_the_files_of_a_plan_fit_in_the_limit_from_the_disk_space_of_the_reseller(): void
+    {
+        // The Agency plan has 20 GB of disk space and 0 files: 5,242,880 files for each website.
+        $this->northwind();
+        $this->actingWith($this->user(Role::Reseller, $this->reseller));
+
+        $this->postJson('/api/v1/plans', $this->body([], ['inodes' => 2000000000]))
+            ->assertJsonValidationErrors(['limits.inodes' => 'Your plan allows 5,242,880 files for each website (the limit from its disk space).']);
+        $this->postJson('/api/v1/plans', $this->body(['name' => 'Most files'], ['inodes' => 5242880]))->assertCreated();
+        // 0 is the limit from the disk space of the plan, which is not larger.
+        $this->postJson('/api/v1/plans', $this->body(['name' => 'Disk files'], ['inodes' => 0]))->assertCreated();
+    }
+
+    public function test_the_message_gives_the_exact_vcpus_of_the_plan_of_the_reseller(): void
+    {
+        $this->northwind(['limits' => ['vcpus' => 0.125] + self::LIMITS]);
+        $this->actingWith($this->user(Role::Reseller, $this->reseller));
+
+        $response = $this->postJson('/api/v1/plans', $this->body([], ['vcpus' => 0.13]))->assertUnprocessable();
+        $this->assertSame('Your plan allows 0.125 vCPU for each website.', $response->json('errors')['limits.vcpus'][0]);
+    }
+
     public function test_a_change_checks_the_values_that_the_plan_keeps(): void
     {
         $this->northwind(['dns_zones' => 2]);
@@ -177,11 +201,42 @@ class ResellerPlansTest extends TestCase
         $this->patchJson("/api/v1/plans/{$agency->id}", $this->body())->assertForbidden()
             ->assertJsonPath('message', 'Your provider made this plan. You can change and delete only the plans that you made.');
         $this->deleteJson("/api/v1/plans/{$agency->id}")->assertForbidden();
-        // A plan of a different reseller is not visible.
+        // A plan of a different reseller is not visible, as a plan that does not exist.
         $this->patchJson("/api/v1/plans/{$theirs->id}", $this->body())->assertNotFound();
         $this->deleteJson("/api/v1/plans/{$theirs->id}")->assertNotFound();
+        $this->patchJson('/api/v1/plans/01JZZZZZZZZZZZZZZZZZZZZZZZ', $this->body())->assertNotFound();
         $this->assertSame('Agency', $agency->fresh()->name);
         $this->assertNotNull($theirs->fresh());
+    }
+
+    public function test_a_reseller_cannot_change_a_plan_that_a_reseller_below_it_made(): void
+    {
+        // Top (reseller) > Middle (reseller, made the Mid Small plan) > Bottom (owner with Mid Small).
+        $top = $this->customer($this->plan(['name' => 'Top']), ['name' => 'Top', 'role' => 'reseller']);
+        $middle = $this->customer($top->plan, ['name' => 'Middle', 'role' => 'reseller', 'reseller_id' => $top->id]);
+        $small = $this->planOf($middle, 'Mid Small');
+        $this->customer($small, ['name' => 'Bottom', 'reseller_id' => $middle->id]);
+        $this->actingWith($this->user(Role::Reseller, $top));
+
+        $this->patchJson("/api/v1/plans/{$small->id}", $this->body())->assertForbidden()
+            ->assertJsonPath('message', 'Middle made this plan. You can change and delete only the plans that you made.');
+        $this->deleteJson("/api/v1/plans/{$small->id}")->assertForbidden();
+        $this->assertNotNull($small->fresh());
+    }
+
+    public function test_a_reseller_changes_plans_60_times_in_one_hour(): void
+    {
+        $this->northwind();
+        $this->actingWith($this->user(Role::Reseller, $this->reseller));
+
+        for ($i = 0; $i < 60; $i++) {
+            $this->deleteJson('/api/v1/plans/01JZZZZZZZZZZZZZZZZZZZZZZZ')->assertNotFound();
+        }
+        $this->postJson('/api/v1/plans', $this->body())->assertStatus(429);
+        $this->assertSame(1, Plan::count());
+        // An administrator has no limit.
+        $this->actingWith($this->user());
+        $this->postJson('/api/v1/plans', $this->body())->assertCreated();
     }
 
     public function test_an_owner_cannot_make_or_change_a_plan(): void
@@ -192,7 +247,14 @@ class ResellerPlansTest extends TestCase
         $this->postJson('/api/v1/plans', $this->body())->assertForbidden();
         $this->patchJson("/api/v1/plans/{$customer->plan_id}", $this->body())->assertForbidden();
         $this->deleteJson("/api/v1/plans/{$customer->plan_id}")->assertForbidden();
-        $this->assertSame(1, Plan::count());
+        // The answer is the same for a plan that does not exist and for a plan of a reseller: it
+        // does not tell which plans exist.
+        $theirs = $this->planOf($this->customer($this->plan(['name' => 'Other Agency']), ['name' => 'Other Hosting', 'role' => 'reseller']), 'Other Small');
+        foreach (['01JZZZZZZZZZZZZZZZZZZZZZZZ', $theirs->id] as $id) {
+            $this->patchJson("/api/v1/plans/{$id}", $this->body())->assertForbidden();
+            $this->deleteJson("/api/v1/plans/{$id}")->assertForbidden();
+        }
+        $this->assertSame(3, Plan::count());
     }
 
     public function test_an_administrator_changes_a_plan_of_a_reseller_in_the_limits_of_the_reseller(): void
@@ -252,6 +314,34 @@ class ResellerPlansTest extends TestCase
         $this->actingWith($this->user(Role::Owner, $customer));
         $this->assertSame(['Northwind Small'], $names());
         $this->assertNotNull($agency);
+    }
+
+    public function test_an_owner_does_not_see_a_reseller_above_its_provider(): void
+    {
+        // Top (reseller) > Middle (reseller) > Bottom (owner with Top Small, a plan of Top), and
+        // Middle > Corner (owner with Mid Small, a plan of Middle).
+        $top = $this->customer($this->plan(['name' => 'Top']), ['name' => 'Top Wholesale', 'role' => 'reseller']);
+        $middle = $this->customer($top->plan, ['name' => 'Middle Brand', 'role' => 'reseller', 'reseller_id' => $top->id]);
+        $topSmall = $this->planOf($top, 'Top Small');
+        $bottom = $this->customer($topSmall, ['name' => 'Bottom', 'reseller_id' => $middle->id]);
+        $corner = $this->customer($this->planOf($middle, 'Mid Small'), ['name' => 'Corner', 'reseller_id' => $middle->id]);
+
+        $this->actingWith($this->user(Role::Owner, $bottom));
+        $this->getJson('/api/v1/plans')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Top Small')
+            ->assertJsonPath('data.0.resellerId', null)->assertJsonPath('data.0.resellerName', null);
+        $this->getJson('/api/v1/account')->assertOk()->assertJsonPath('provider.name', 'Middle Brand')
+            ->assertJsonPath('plan.resellerId', null)->assertJsonPath('plan.resellerName', null);
+        // The own provider of the owner made the plan.
+        $this->actingWith($this->user(Role::Owner, $corner));
+        $this->getJson('/api/v1/account')->assertOk()->assertJsonPath('plan.resellerName', 'Middle Brand');
+        // Middle sees Top, its own provider. Top sees the plans of its tree with their makers.
+        $this->actingWith($this->user(Role::Reseller, $middle));
+        $plans = collect($this->getJson('/api/v1/plans')->assertOk()->json('data'))->keyBy('name');
+        $this->assertSame('Top Wholesale', $plans['Top Small']['resellerName']);
+        $this->assertSame($middle->id, $plans['Mid Small']['resellerId']);
+        $this->actingWith($this->user(Role::Reseller, $top));
+        $plans = collect($this->getJson('/api/v1/plans')->assertOk()->json('data'))->keyBy('name');
+        $this->assertSame(['Middle Brand', 'Top Wholesale'], [$plans['Mid Small']['resellerName'], $plans['Top Small']['resellerName']]);
     }
 
     public function test_a_reseller_gives_its_plan_to_its_customers_and_their_websites(): void
@@ -376,6 +466,41 @@ class ResellerPlansTest extends TestCase
         $this->newMailbox($bottom, 'info', 2 * self::GB)->assertJsonValidationErrors(['quotaBytes' => 'The Top plan of your provider allows 3 GB of mail storage in total. 1 GB is free.']);
         $this->newMailbox($bottom, 'info', self::GB)->assertAccepted();
         $this->assertSame(3, Mailbox::count());
+    }
+
+    public function test_a_larger_mailbox_counts_against_the_plan_of_each_reseller_above(): void
+    {
+        [$top, $middle, $bottom, $sibling] = $this->mailTree(['mailboxes' => 50, 'mail_storage_bytes' => 3 * self::GB]);
+        $this->mailboxOf($sibling, 'info');
+        $this->mailboxOf($middle, 'info');
+        $this->mailboxOf($bottom, 'info');
+        $mailbox = Mailbox::where('customer_id', $bottom->id)->sole();
+        $this->actingWith($this->user(Role::Owner, $bottom));
+
+        // The check leaves out the old size of the mailbox, and does not count it as a new mailbox.
+        $this->patchJson("/api/v1/mail/mailboxes/{$mailbox->id}", ['quotaBytes' => 2 * self::GB])
+            ->assertJsonValidationErrors(['quotaBytes' => 'The Top plan of your provider allows 3 GB of mail storage in total. 1 GB is free.']);
+        $this->patchJson("/api/v1/mail/mailboxes/{$mailbox->id}", ['quotaBytes' => self::GB])->assertOk();
+        $this->assertSame(self::GB, $mailbox->fresh()->quota_bytes);
+        $top->plan->update(['mail_storage_bytes' => 4 * self::GB]);
+        $this->patchJson("/api/v1/mail/mailboxes/{$mailbox->id}", ['quotaBytes' => 2 * self::GB])->assertAccepted();
+        $this->assertSame(2 * self::GB, $mailbox->fresh()->quota_bytes);
+    }
+
+    public function test_the_mail_space_of_an_import_uses_the_plan_of_each_reseller_above(): void
+    {
+        [$top, , $bottom, $sibling] = $this->mailTree(['mailboxes' => 3, 'mail_storage_bytes' => 3 * self::GB]);
+        $this->mailboxOf($sibling, 'info');
+        $this->mailboxOf($sibling, 'sales', 512 * self::MB);
+        $import = fn (Customer $customer) => Import::create(['customer_id' => $customer->id, 'server_id' => Server::value('id'), 'source' => Import::UPLOAD, 'file_name' => 'a.tar.gz', 'size_bytes' => 10, 'status' => Import::UPLOADING]);
+
+        // Bottom has 50 mailboxes and 50 GB in its own plan, but the Top plan has 1 mailbox and 1.5 GB free.
+        $this->assertSame(['mailboxes' => 1, 'bytes' => (int) (1.5 * self::GB)], Planner::plan($import($bottom))['mailSpace']);
+        // The reseller itself: its own plan, and the total of its tree.
+        $this->assertSame(['mailboxes' => 1, 'bytes' => (int) (1.5 * self::GB)], Planner::plan($import($top))['mailSpace']);
+        // A customer with no reseller: only its own plan.
+        $direct = $this->customer($this->plan(['name' => 'Direct', 'mailboxes' => 2, 'mail_storage_bytes' => 2 * self::GB]), ['name' => 'Direct']);
+        $this->assertSame(['mailboxes' => 2, 'bytes' => 2 * self::GB], Planner::plan($import($direct))['mailSpace']);
     }
 
     public function test_the_mail_limits_of_a_customer_with_no_reseller_do_not_change(): void

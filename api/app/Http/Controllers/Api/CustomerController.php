@@ -11,6 +11,7 @@ use App\Models\Domain;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\MailTotals;
 use App\Plans\PlanAccess;
 use App\Plans\ResellerPlanFit;
 use App\Services\Audit;
@@ -19,7 +20,6 @@ use App\Services\DatabaseServers;
 use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
-use App\Services\Mail;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelCertificate;
 use App\Services\Plugins\Hooks;
@@ -369,11 +369,11 @@ class CustomerController extends Controller
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->database_servers} database servers. {$customer->name} has {$databaseServers}."]);
         }
         // The mailboxes that count against the plan: for a reseller, also those of the customers below it.
-        $mailboxes = Mail::countFor($customer);
+        $mailboxes = MailTotals::countFor($customer);
         if ($mailboxes > $plan->mailboxes) {
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->mailboxes} mailboxes. {$customer->name} has {$mailboxes}."]);
         }
-        if (Mail::storageFor($customer) > $plan->mail_storage_bytes) {
+        if (MailTotals::storageFor($customer) > $plan->mail_storage_bytes) {
             throw ValidationException::withMessages(['planId' => "The mailboxes of {$customer->name} are larger than the mail storage of the {$plan->name} plan."]);
         }
         // The plans that a reseller made must fit in its new plan.

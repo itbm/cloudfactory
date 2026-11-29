@@ -31,13 +31,14 @@ class PlanController extends Controller
 {
     public function __construct(private JobDispatcher $jobs) {}
 
-    /** The plans that the user sees (PlanAccess::visibleIds). */
+    /** The plans that the user sees (PlanAccess::visibleIds), each with the maker that the user can know. */
     public function index(Request $request): JsonResponse
     {
         $ids = PlanAccess::visibleIds($request->user());
+        $makers = PlanAccess::knownMakers($request->user());
         $plans = Plan::with('reseller')->orderBy('name')->when($ids !== null, fn ($q) => $q->whereIn('id', $ids));
 
-        return response()->json(['data' => $plans->get()->map(fn (Plan $p) => self::present($p))]);
+        return response()->json(['data' => $plans->get()->map(fn (Plan $p) => PlanAccess::hideMaker(self::present($p), $makers))]);
     }
 
     /** The switches and limits that a plan can set (app/Plans/Features). */

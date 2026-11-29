@@ -53,7 +53,7 @@ one feature. In the list **Where**, put one path on each line.
 
   - `api/app/Plans/ResellerPlanFit.php`
   - `api/app/Http/Controllers/Api/PlanController.php`
-  - `api/app/Services/Mail.php`
+  - `api/app/Plans/MailTotals.php`
   - `web/src/pages/PlansPage.tsx`
   - `docs/plans.md`
 

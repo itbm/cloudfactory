@@ -906,7 +906,7 @@ paths:
                 installCommand: { type: [string, 'null'], maxLength: 1000, description: 'Only for a Node.js or Python image: the command that installs the dependencies, for example "npm ci --omit=dev". The default for Node.js is "npm install --omit=dev", and for Python "python -m venv .venv && .venv/bin/pip install -r requirements.txt". An empty value or null means no install step.' }
                 application: { type: string, maxLength: 100 }
                 imageId: { type: string }
-                planId: { type: string, description: The plan of the customer when you do not give it. Only an administrator or the reseller of the customer can give a different plan. }
+                planId: { type: string, description: The plan of the customer when you do not give it. Only an administrator or the reseller of the customer can give a different plan. A plan of a reseller is only for the customers below that reseller. }
                 serverId: { type: string }
                 customerId: { type: string, description: Necessary for administrators and resellers. }
                 wordpress:
@@ -952,7 +952,7 @@ paths:
     patch:
       tags: [Websites]
       summary: Change a website
-      description: Only administrators can set `limits` (FR-202). Only an administrator or the reseller of the customer can change `planId`.
+      description: Only administrators can set `limits` (FR-202). Only an administrator or the reseller of the customer can change `planId`. A plan of a reseller is only for the customers below that reseller.
       requestBody:
         required: true
         content:
@@ -3268,7 +3268,7 @@ paths:
                   pattern: '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$'
                   description: A name for the customer, for example "shop". With none, the name is the engine and a number, for example "mariadb-1".
                 customerId: { type: [string, 'null'], description: Default is the customer of the user. }
-                planId: { type: [string, 'null'], description: Default is the plan of the customer. }
+                planId: { type: [string, 'null'], description: Default is the plan of the customer. A plan of a reseller is only for the customers below that reseller. }
                 serverId: { type: [string, 'null'], description: An administrator can select each server with the web role. Other users can select a server that has a website of the customer. }
                 limits: { $ref: '#/components/schemas/DatabaseLimits' }
       responses:
@@ -3304,9 +3304,10 @@ paths:
       description: >-
         Changes the name, the plan or the limits. A new plan gives the database server the
         limits of that plan. Only an administrator, or the reseller of the customer, can select
-        the plan, and only an administrator can set `limits`. The response is 422 when the
-        database server has more databases than the new plan allows, and when a change of the
-        database server is in progress.
+        the plan, and only an administrator can set `limits`. A plan of a reseller is only for
+        the customers below that reseller. The response is 422 when the database server has more
+        databases than the new plan allows, and when a change of the database server is in
+        progress.
 
 
         New limits restart the database server. The agent makes the disk larger while the
@@ -6280,8 +6281,12 @@ paths:
         the plan of the reseller. Each count, each limit of a website and of a database server,
         each PHP extension and each feature must not be more than the plan of the reseller
         gives. When the plan of the reseller has a limit of diskIops, inodes or bandwidthBytes,
-        the new plan must have a limit too (not 0). The check uses the values that the plan gets,
-        also the defaults of the fields that the request omits. A website owner gets 403.
+        the new plan must have a limit too (not 0). When the plan of the reseller has 0 inodes
+        (the limit from the disk space), the inodes of the new plan cannot be more than that
+        limit: one file for each 4 KiB of the disk space of the plan of the reseller, and not
+        less than 65536. The check uses the values that the plan gets, also the defaults of the
+        fields that the request omits. A website owner gets 403. A reseller can make, change and
+        delete plans 60 times in one hour.
       requestBody:
         required: true
         content:
@@ -6295,6 +6300,7 @@ paths:
               schema: { $ref: '#/components/schemas/Plan' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { description: 'A field is not correct, or a value of a plan of a reseller does not fit in the plan of the reseller. The error is on the field, for example limits.vcpus or features.terminal.', content: { application/json: { schema: { $ref: '#/components/schemas/ValidationError' } } } }
+        '429': { description: Too many plan changes in one hour. }
 
   /v1/plans/{id}:
     parameters:
@@ -6307,7 +6313,8 @@ paths:
         plan of a reseller must fit in the plan of the reseller, also when an administrator
         changes it (refer to POST /v1/plans). The check uses the values that the plan keeps for
         the fields that the request omits. The panel also refuses a change of a plan that a
-        reseller has, when a plan that the reseller made does not fit in it any more.
+        reseller has, when a plan that the reseller made does not fit in it any more. A website
+        owner gets 403 for each ID. A reseller gets 404 for a plan that it cannot see.
       requestBody:
         required: true
         content:
@@ -6319,21 +6326,23 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Plan' }
-        '403': { description: 'A website owner, or a reseller and a plan of its provider. A reseller can see the plans of its provider, but not change them.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'A website owner, or a reseller and a plan that it did not make. A reseller can see the plans of its provider, but not change them.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many plan changes in one hour. }
     delete:
       tags: [Customers]
       summary: Delete a plan
       description: >-
         The rights are the rights of a change. The panel refuses a plan that is in use: a
-        customer, a website or a database server has the plan, or a reseller can give it
-        (allowedPlanIds). The message gives the number of the users of the plan.
+        customer, a website or a database server has the plan, or an administrator lets a
+        reseller give it (allowedPlanIds). The message gives the number of the users of the plan.
       responses:
         '204': { description: Deleted. }
-        '403': { description: 'A website owner, or a reseller and a plan of its provider.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'A website owner, or a reseller and a plan that it did not make.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { description: 'The plan is in use. The error is on "plan".', content: { application/json: { schema: { $ref: '#/components/schemas/ValidationError' } } } }
+        '429': { description: Too many plan changes in one hour. }
 
   /v1/users:
     get:
@@ -6503,8 +6512,8 @@ paths:
                       dnsZones: { type: integer, description: The number of DNS zones. For a reseller, the zones of its customers count too. }
                       networks: { type: integer, description: The number of named networks. For a reseller, the named networks of its customers count too. }
                       diskBytes: { type: integer }
-                      mailboxes: { type: integer, description: The number of mailboxes of the customer. }
-                      mailStorageBytes: { type: integer, description: The total of the sizes of the mailboxes. }
+                      mailboxes: { type: integer, description: The number of mailboxes. For a reseller, the mailboxes of its customers count too. }
+                      mailStorageBytes: { type: integer, description: The total of the sizes of the mailboxes. For a reseller, the mailboxes of its customers count too. }
                       bandwidthBytes: { type: integer, description: The traffic of the websites in the current calendar month (UTC). }
                       customers: { type: [integer, 'null'], description: Only for a reseller. The number of its customers. }
                   backups:
@@ -9999,7 +10008,7 @@ components:
               type: object
               description: The public addresses of each name server of the panel. Each host name that the reseller gives to a name server needs the same A and AAAA records.
               additionalProperties: { type: array, items: { type: string } }
-        allowedPlanIds: { type: [array, 'null'], items: { type: string }, description: For a reseller, the plans that it can give to its customers. }
+        allowedPlanIds: { type: [array, 'null'], items: { type: string }, description: For a reseller, its own plan and the plans that an administrator lets it give to its customers. The reseller can also give the plans that it made (the Plan field resellerId), which are not in this list. }
         suspended: { type: boolean }
         suspendedBy: { type: [string, 'null'], enum: [administrator, reseller, null] }
         websites: { type: [integer, 'null'] }
@@ -10087,7 +10096,7 @@ components:
         - type: object
           properties:
             id: { type: string }
-            resellerId: { type: [string, 'null'], description: The reseller that made the plan. Only the customers below that reseller can have it. Null for a plan of the provider. }
+            resellerId: { type: [string, 'null'], description: The reseller that made the plan. Only the customers below that reseller can have it. Null for a plan of the provider, and for a plan of a reseller that the user must not know (a reseller above its own provider). }
             resellerName: { type: [string, 'null'], description: The name of that reseller. }
     NotificationEvent:
       type: string

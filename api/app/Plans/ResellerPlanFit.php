@@ -142,6 +142,10 @@ final class ResellerPlanFit
             $value = (int) ($limits[$key] ?? 0);
             if ($allowed > 0 && ($value === 0 || $value > $allowed)) {
                 $errors["limits.{$key}"] = "{$whose} allows ".self::value($key, $allowed)." {$words}.".($value === 0 ? " Enter a limit: {$zero}." : '');
+            } elseif ($key === 'inodes' && $allowed === 0 && $value > self::inodesFromDisk($parentLimits)) {
+                // The plan of the reseller has the limit from its disk space. A plan with 0 has
+                // the limit from a disk space that is not larger, and fits.
+                $errors['limits.inodes'] = "{$whose} allows ".number_format(self::inodesFromDisk($parentLimits))." {$words} (the limit from its disk space).";
             }
         }
 
@@ -174,10 +178,20 @@ final class ResellerPlanFit
     private static function value(string $key, int|float $value): string
     {
         return match ($key) {
-            'vcpus' => rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.'),
+            // No rounding: the message must give the exact limit, for example 0.125.
+            'vcpus' => rtrim(rtrim(number_format((float) $value, 10, '.', ''), '0'), '.'),
             'memoryBytes', 'diskBytes', 'diskIoBytesPerSecond', 'bandwidthBytes' => self::size((int) $value),
             default => number_format((int) $value),
         };
+    }
+
+    /**
+     * The file limit of a website with 0 files in its limits: one file for each 4 KiB of the disk
+     * limit, and not less than 65536. The agent uses the same rule (host.InodeLimit).
+     */
+    private static function inodesFromDisk(array $limits): int
+    {
+        return max(intdiv((int) ($limits['diskBytes'] ?? 0), 4096), 65536);
     }
 
     private static function featureValue(PlanLimit $feature, int $value): string

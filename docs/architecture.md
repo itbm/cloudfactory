@@ -668,7 +668,8 @@ when the user asks (`POST /v1/mail/domains/{id}/check`) and shows which records 
 
 The status report of the agent has the state of the mail server and the size of the messages
 of each mailbox. The plan of a customer gives the number of its mailboxes and the total size
-of these mailboxes.
+of these mailboxes. The mailboxes of the customers below a reseller also count against the plan
+of each reseller above them ([plans.md](plans.md#plans-of-a-reseller)).
 
 When a mailbox uses 90% of its size limit, the panel opens a usage alert (FR-603). At 98%, the
 alert becomes critical. When the mailbox uses less than 85%, the panel closes the alert. These

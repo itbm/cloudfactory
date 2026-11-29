@@ -3,9 +3,9 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { plansUnder } from "../api/resellerPlans";
-import { getState } from "../api/store";
-import type { Role } from "../api/types";
-import { reset, signedIn, type PanelApi } from "../test/panelApi";
+import { getState, signIn } from "../api/store";
+import type { Plan, Role } from "../api/types";
+import { EMAIL, panelApi, reset, signedIn, type PanelApi } from "../test/panelApi";
 
 afterEach(() => {
   cleanup();
@@ -32,6 +32,21 @@ describe("the plans of a reseller", () => {
       expect(row(name).textContent).toContain("From your provider");
       expect(within(row(name)).queryByRole("button", { name: "Edit" })).toBeNull();
     }
+  });
+
+  it("names the reseller below the reseller that made a plan", async () => {
+    const api = panelApi("reseller");
+    // Harbour Books is below Northwind Agency. The sample data has one level of resellers.
+    api.change<{ data: Plan[] }>("/plans", (body) => {
+      const small = body.data.find((p) => p.name === "Northwind Small")!;
+      body.data.push({ ...small, id: "harbour-mini", name: "Harbour Mini", resellerId: "01m7cqzs80h56kh10000000003", resellerName: "Harbour Books" });
+    });
+    await signIn(EMAIL.reseller, "password");
+    render(<MemoryRouter initialEntries={["/plans"]}><App /></MemoryRouter>);
+    expect(row("Harbour Mini").textContent).toContain("Made by Harbour Books");
+    expect(row("Harbour Mini").textContent).not.toContain("From your provider");
+    expect(within(row("Harbour Mini")).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(row("Agency").textContent).toContain("From your provider");
   });
 
   it("makes a new plan of a reseller with a hint about its own plan", async () => {
@@ -65,6 +80,7 @@ describe("the plans of a reseller", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     const confirm = screen.getByRole("dialog");
     expect(confirm.textContent).toContain("Delete the Northwind Small plan?");
+    expect(confirm.textContent).toContain("no customer, website or database server has it, and an administrator does not let a reseller give it.");
     // Nothing is sent before the reseller confirms.
     expect(api.changes.filter((c) => c.method === "DELETE")).toEqual([]);
     fireEvent.click(within(confirm).getByRole("button", { name: "Delete plan" }));

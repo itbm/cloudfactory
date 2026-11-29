@@ -86,8 +86,12 @@ To see the switches and the limits that a plan can set, use `GET /v1/plan-featur
 
 A reseller makes plans for the customers below it in **Plans**. The panel shows "Your plan"
 below the name of each plan that the reseller made, and "From your provider" below the name of
-each other plan. An administrator sees all plans. The panel shows "Made by" and the name of the
+each plan of its provider. A plan that a reseller below it made has "Made by" and the name of
+that reseller. An administrator sees all plans. The panel shows "Made by" and the name of the
 reseller below the name of a plan of a reseller.
+
+A website owner does not see the name of a reseller above its own provider. For such a plan,
+the API gives no `resellerId` and no `resellerName`.
 
 Who can do what:
 
@@ -95,6 +99,8 @@ Who can do what:
   delete a plan of its provider, also not its own plan.
 - An administrator changes and deletes each plan, also a plan of a reseller.
 - A website owner cannot make, change or delete a plan.
+- A reseller can make, change and delete plans 60 times in one hour. A change of a plan sends
+  the new limits to each website of the plan.
 
 A plan of a reseller must fit in the plan of the reseller. The panel refuses a value that is
 more than the plan of the reseller gives, with an error on the field. The rule applies to:
@@ -104,6 +110,9 @@ more than the plan of the reseller gives, with an error on the field. The rule a
 - Each limit of a website: CPU, memory, disk space, disk I/O and processes.
 - The disk operations (IOPS), the files and the bandwidth of each website. When the plan of the
   reseller has a limit, the plan must also have a limit: 0 (no limit) is more than a limit.
+- The files of each website when the plan of the reseller has 0 files. Then the plan of the
+  reseller has the limit from its disk space: one file for each 4 KiB, and not less than 65536.
+  The plan can have 0 files, or a limit that is not more than that limit.
 - Each limit of a database server: CPU, memory and disk space.
 - The PHP extensions: only the extensions of the plan of the reseller.
 - The features: a switch can be on only when the plan of the reseller has it on. A limit of a
@@ -114,8 +123,8 @@ the panel checks the value that the plan keeps, or the default value of a new pl
 
 The rule also applies in the other direction. The panel refuses a change of the plan of a
 reseller when a plan that the reseller made does not fit in it any more. It also refuses to
-give a reseller a different plan when a plan that the reseller made does not fit in it. Change
-the plan of the reseller first.
+give a reseller a different plan when a plan that the reseller made does not fit in it. Make
+the plan that the reseller made smaller first. Then change the plan of the reseller.
 
 Who can get a plan of a reseller:
 
@@ -124,8 +133,8 @@ Who can get a plan of a reseller:
   rule applies also to an administrator.
 
 The panel refuses to delete a plan that a customer, a website or a database server has, or that
-a reseller can give. The message gives the number of the users of the plan. Give them a
-different plan first.
+an administrator lets a reseller give (`allowedPlanIds`). The message gives the number of the
+users of the plan. Give them a different plan first.
 
 The use of all the customers below a reseller counts against the plan of the reseller: the
 websites, the database servers, the mailboxes, the mail storage, the DNS zones and the named

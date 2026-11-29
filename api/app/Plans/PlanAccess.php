@@ -59,19 +59,56 @@ final class PlanAccess
     /**
      * The plan that the user changes or deletes. An administrator can change each plan. A
      * reseller can change only the plans that it made: a plan that it cannot see gives 404, and
-     * a plan of its provider gives 403.
+     * a plan that it sees but did not make gives 403. Other users get 403 before the panel looks
+     * for the plan, so that the answer does not tell which plans exist.
      */
     public static function findToChange(User $user, string $id): Plan
     {
-        $plan = Plan::findOrFail($id);
         if ($user->isAdministrator()) {
-            return $plan;
+            return Plan::findOrFail($id);
         }
         abort_unless($user->role === Role::Reseller && $user->customer_id !== null, 403, 'Only administrators and resellers can change plans.');
-        abort_unless(in_array($plan->id, self::visibleIds($user), true), 404);
-        abort_unless($plan->reseller_id === $user->customer_id, 403, 'Your provider made this plan. You can change and delete only the plans that you made.');
+        $plan = Plan::with('reseller')->whereKey($id)->whereIn('id', self::visibleIds($user))->firstOrFail();
+        if ($plan->reseller_id !== $user->customer_id) {
+            $maker = $plan->reseller_id === null || $user->customer->ancestors()->contains('id', $plan->reseller_id) ? 'Your provider' : ($plan->reseller->name ?? 'A different reseller');
+            abort(403, "{$maker} made this plan. You can change and delete only the plans that you made.");
+        }
 
         return $plan;
+    }
+
+    /**
+     * The resellers that a user can know as the maker of a plan, or null for all: the user
+     * itself, the customers below it and its own provider. An owner below a reseller of a
+     * reseller does not learn the name of the reseller at the top (white label).
+     *
+     * @return list<string>|null
+     */
+    public static function knownMakers(User $user): ?array
+    {
+        if ($user->isAdministrator()) {
+            return null;
+        }
+        $customer = $user->customer;
+
+        return $customer === null ? [] : array_values(array_filter([...$customer->treeIds(), $customer->reseller_id]));
+    }
+
+    /**
+     * Removes the reseller that made a plan from the answer, when the user must not know it.
+     *
+     * @param  array<string, mixed>  $presented  The plan of PlanController::present().
+     * @param  list<string>|null  $makers  The resellers of knownMakers().
+     * @return array<string, mixed>
+     */
+    public static function hideMaker(array $presented, ?array $makers): array
+    {
+        if ($makers !== null && $presented['resellerId'] !== null && ! in_array($presented['resellerId'], $makers, true)) {
+            $presented['resellerId'] = null;
+            $presented['resellerName'] = null;
+        }
+
+        return $presented;
     }
 
     /**

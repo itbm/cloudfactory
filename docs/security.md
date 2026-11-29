@@ -941,6 +941,10 @@ directory with mode 0700:
   plan of the reseller, and only the customers below that reseller can have it. The websites,
   database servers, mailboxes, mail storage, DNS zones and named networks of all customers
   below a reseller also count against the plan of the reseller.
+- A change of a plan sends the new limits to each website of the plan. Thus the panel limits a
+  reseller to 60 plan changes in one hour. A website owner gets the status 403 for each plan ID,
+  so the answer does not tell which plans exist. An owner does not see the name of a reseller
+  above its own provider.
 - When an administrator suspends a customer, the panel deletes the API tokens of the customer.
   A suspended user cannot use the API. Only an administrator can lift a suspension that an
   administrator set. No request starts a website while its customer, or the reseller of its
