@@ -13,8 +13,8 @@ use Symfony\Component\HttpFoundation\IpUtils;
  *
  * - The networks that administrators sign in from. An empty list allows all networks. The rule
  *   applies to each request of an administrator, with a session or an API token. It does not
- *   apply to the users of plugins.
- * - The domain names that no customer can use (DomainPolicy::isBlocked).
+ *   apply to the users of plugins and to the tokens of plugin pages and actions.
+ * - The domain names that nobody can add (DomainPolicy::isBlocked).
  */
 class SecurityPolicy
 {

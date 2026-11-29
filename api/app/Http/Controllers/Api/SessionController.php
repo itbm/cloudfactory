@@ -39,6 +39,11 @@ class SessionController extends Controller
     {
         $session = $this->sessions($request)->findOrFail($id);
         $session->delete();
+        // A sign-in session can have made plugin page and action tokens. The panel does not keep
+        // the session of each token, so it removes all of them, as for a sign-out of the others.
+        if ($session->kind === AccessToken::SESSION) {
+            $request->user()->tokens()->where('kind', AccessToken::PLUGIN)->delete();
+        }
         Audit::record($request, 'Signed out a session', $session->kind === AccessToken::SUPPORT ? SupportSession::NAME : trim("{$session->device} {$session->ip}"));
 
         return response()->json(null, 204);
@@ -47,7 +52,8 @@ class SessionController extends Controller
     /**
      * Signs out all sessions of the user, except the session of the request. It also ends the
      * support sessions that the user started (SupportSession), and removes the tokens of the
-     * plugin pages and actions of the user. The web panel gets a new page token when it needs one.
+     * plugin pages and actions of the user. An open plugin page gets a new token at the next
+     * renewal of the web panel, or when the user opens the page again.
      */
     public function destroyOthers(Request $request): JsonResponse
     {

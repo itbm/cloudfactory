@@ -848,7 +848,7 @@ paths:
     delete:
       tags: [Auth]
       summary: Sign out one session
-      description: Needs the tokens:write scope.
+      description: Signs out one of your sign-in sessions, or ends a support session as you. The sign-out of a sign-in session also deletes the tokens of your plugin pages and actions. Needs the tokens:write scope.
       responses:
         '204': { description: Signed out. }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -6599,7 +6599,7 @@ paths:
     post:
       tags: [Users]
       summary: Sign out a team member
-      description: Signs out all sign-in sessions of the member, for example after the loss of a laptop. It also ends the support sessions that the member started, and the support sessions as the member. The API tokens of the member stay. Needs the scope team:write.
+      description: Signs out all sign-in sessions of the member, for example after the loss of a laptop. It also ends the support sessions that the member started, and the support sessions as the member, and deletes the tokens of the plugin pages and actions of the member. The API tokens of the member stay. Needs the scope team:write.
       responses:
         '200':
           description: Signed out.

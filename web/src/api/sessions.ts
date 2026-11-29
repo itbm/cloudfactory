@@ -23,7 +23,7 @@ export interface Session {
 export interface SecurityPolicy {
   /** IP addresses and networks in CIDR form. Empty: all networks. */
   administratorNetworks: string[];
-  /** Domain names that no customer can use, with all of their sub-domains. */
+  /** Domain names that nobody can add, with all of their sub-domains. */
   blockedDomains: string[];
   /** The address of this browser, as the panel sees it. */
   yourAddress: string;

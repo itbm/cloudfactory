@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { getState } from "../api/store";
 import { canOpen } from "../lib/roles";
-import { reset, signedIn, website } from "../test/panelApi";
+import { fixture, reset, signedIn, website } from "../test/panelApi";
 
 afterEach(() => {
   cleanup();
@@ -53,6 +53,18 @@ describe("support staff of the provider", () => {
     for (const admin of admins) expect(screen.queryByRole("button", { name: `Actions for ${admin.email}` })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add user" }));
     expect(screen.queryByRole("option", { name: "No customer: administrator" })).toBeNull();
+  });
+
+  it("with the read scope of the emails cannot send an email again", async () => {
+    const api = await signedIn("administrator");
+    const user = getState().session.user;
+    user.scopes = user.scopes.filter((s) => s !== "notifications:write");
+    const sent = fixture<{ data: Record<string, unknown>[] }>("administrator", "GET /notifications?perPage=50").body;
+    api.on("GET /notifications?perPage=50", () => ({ ...sent, data: [{ ...sent.data[0], state: "failed", error: "The server refused the email." }] }));
+    render(<MemoryRouter initialEntries={["/settings/notifications"]}><App /></MemoryRouter>);
+
+    expect(await screen.findByText("The server refused the email.", { exact: false })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
   });
 
   it("cannot add a user when there is no customer", async () => {

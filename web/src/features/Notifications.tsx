@@ -62,7 +62,7 @@ export function NotificationSettings() {
           </table>
         </TableWrap>
       </Card>
-      {sentEmails && <SentEmails canRetry={user.role !== "owner"} everyone={user.role !== "owner"} />}
+      {sentEmails && <SentEmails canRetry={user.role !== "owner" && user.scopes.includes("notifications:write")} everyone={user.role !== "owner"} />}
     </div>
   );
 }

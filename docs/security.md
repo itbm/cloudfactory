@@ -1053,7 +1053,8 @@ session shows the device and the client address of the sign-in. The user can sig
 session, or all sessions except the current session. A sign-out of all other sessions also
 ends the support sessions that the user started. A manager can sign out all sessions of a team
 member on the **Team** page. Each of these sign-outs also deletes the tokens of the plugin pages
-and actions of the user. The API tokens stay. `GET /v1/tokens` lists only the API tokens.
+and actions of the user. An open plugin page gets a new token at the next renewal (each 12
+minutes), or when the user opens the page again. The API tokens stay. `GET /v1/tokens` lists only the API tokens.
 
 An administrator sets the session controls of the panel in **Settings > Session controls**
 (`/v1/security-policy`, scope `platform`):

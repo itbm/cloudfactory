@@ -8,7 +8,7 @@ const lines = (text: string) => text.split(/[\n,]/).map((l) => l.trim()).filter(
 
 /**
  * Session controls of the panel: the networks that administrators use the panel from, and the
- * domain names that no customer can use (docs/security.md#session-controls).
+ * domain names that nobody can add (docs/security.md#session-controls).
  */
 export function SecurityPolicySettings() {
   const policy = useLoad(getSecurityPolicy, []);

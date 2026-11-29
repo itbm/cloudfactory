@@ -80,7 +80,7 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/lib/roles.ts`
   - `web/src/pages/TeamPage.tsx`
 
-- Session controls: each user sees its sign-in sessions, with the device and the address, and signs out one session or all other sessions. A manager signs out all sessions of a team member. An administrator sets the networks that administrators use the panel from, and the domain names that no customer can use
+- Session controls: each user sees its sign-in sessions, with the device and the address, and signs out one session or all other sessions. A manager signs out all sessions of a team member. An administrator sets the networks that administrators use the panel from, and the domain names that nobody can add
 
   Where:
 

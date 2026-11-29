@@ -257,9 +257,15 @@ class PluginTest extends TestCase
         // The requests that no plugin can make stay closed to the page token.
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50'])->withToken($adminPage)->postJson('/api/v1/servers/join-tokens', ['name' => 'web-9'])->assertForbidden()
             ->assertJsonPath('message', 'A plugin cannot make this request.');
-        // A sign-out of the other sessions also stops the page token.
+        // A sign-out of the other sessions, or of one session, also stops the page token.
         $this->app['auth']->forgetGuards();
         $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])->withToken($adminSession)->deleteJson('/api/v1/me/sessions')->assertOk();
+        $this->assertNull(PersonalAccessToken::findToken($adminPage));
+        $laptop = AuthController::sessionToken($admin)->plainTextToken;
+        $this->app['auth']->forgetGuards();
+        $adminPage = $this->withToken($laptop)->postJson("/api/v1/plugin-pages/{$pluginId}/status/session")->assertCreated()->json('token');
+        $this->app['auth']->forgetGuards();
+        $this->withToken($adminSession)->deleteJson('/api/v1/me/sessions/'.PersonalAccessToken::findToken($laptop)->id)->assertNoContent();
         $this->assertNull(PersonalAccessToken::findToken($adminPage));
     }
 
