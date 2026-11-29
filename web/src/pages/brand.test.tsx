@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { getState, signIn } from "../api/store";
+import { brandColours } from "../components/Brand";
 import { contrastWithWhite } from "./BrandPage";
 import { panelApi, reset, signedIn } from "../test/panelApi";
 
@@ -11,6 +12,8 @@ afterEach(() => {
   cleanup();
   reset();
   document.documentElement.removeAttribute("style");
+  document.documentElement.removeAttribute("data-theme");
+  localStorage.clear();
 });
 
 const nav = () => within(screen.getByRole("navigation", { name: "Main" }));
@@ -83,6 +86,26 @@ describe("white label", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Hostco" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.changes.find((c) => c.method === "PUT")?.body).toMatchObject({ name: "Hostco", colour: null, logo: null }));
+  });
+
+  it("sets the default theme of a brand and shows the brand in the two themes", async () => {
+    const api = await signedIn("administrator");
+    api.on("GET /brand/default", () => ({ name: "Cloudfactory", colour: "#1d5fd6", logo: null, supportEmail: null, theme: "dark", locale: null }));
+    api.on("PUT /brand/default", (body) => ({ name: "Cloudfactory", colour: "#1d5fd6", logo: null, supportEmail: null, ...(body as object) }));
+    render(<MemoryRouter initialEntries={["/settings/brand"]}><App /></MemoryRouter>);
+    await waitFor(() => expect((screen.getByLabelText("Default theme") as HTMLSelectElement).value).toBe("dark"));
+
+    // The dark preview has the colours of the brand for the dark theme.
+    fireEvent.change(screen.getByLabelText("Colour"), { target: { value: "#7c2d12" } });
+    const light = document.querySelector<HTMLElement>(".brand-preview-panel[data-theme='light']")!;
+    const dark = document.querySelector<HTMLElement>(".brand-preview-panel[data-theme='dark']")!;
+    expect(light.style.getPropertyValue("--primary")).toBe("#7c2d12");
+    expect(dark.style.getPropertyValue("--primary")).toBe(brandColours("#7c2d12", "dark")["--primary"]);
+
+    // System is the built-in default: the form removes the value.
+    fireEvent.change(screen.getByLabelText("Default theme"), { target: { value: "system" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.changes.find((c) => c.method === "PUT")?.body).toMatchObject({ colour: "#7c2d12", theme: null }));
   });
 
   it("measures the contrast of white text as WCAG does", () => {

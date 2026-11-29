@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
 use App\Models\TerminalSession;
 use App\Models\Website;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\TerminalTickets;
@@ -77,6 +78,7 @@ class TerminalSessionController extends Controller
             'rows' => ['required', 'integer', 'between:2,500'],
         ]);
         WebsiteController::refuseFailed($website);
+        PlanFeatures::requireFor($website, 'terminal');
         abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension before you open a terminal.');
         abort_if($website->status !== WebsiteStatus::Running, 409, 'The website does not run. Start it before you open a terminal.');
 

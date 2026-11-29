@@ -227,6 +227,28 @@ var ruleDomain = rule{
 // A domain name in lower case. Each label has 1 to 63 characters. The last label is not a number, so that the name is not an IP address (audit finding R5).
 func Domain(s string) error { return ruleDomain.check(s) }
 
+var ruleEdgePageMessage = rule{
+	what:      "text of the page",
+	pattern:   regexp.MustCompile(`^[^\x00-\x09\x0b\x0c\x0e-\x1f\x7f]+$`),
+	maxLength: 1000,
+}
+
+// EdgePageMessage checks a value with the rule "edgePageMessage" of schema/input-rules.json.
+//
+// The message of a page that the edge proxy gives for a website: the maintenance page, the page of a suspended or a stopped website, or the first page of a new website. It can have line breaks, but no other control characters. The panel puts the text in the page as plain text, never as HTML.
+func EdgePageMessage(s string) error { return ruleEdgePageMessage.check(s) }
+
+var ruleEdgePageTitle = rule{
+	what:      "title of the page",
+	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
+	maxLength: 120,
+}
+
+// EdgePageTitle checks a value with the rule "edgePageTitle" of schema/input-rules.json.
+//
+// The title of a page that the edge proxy gives for a website (edgePageMessage). It is on one line and has no control characters. The panel puts the text in the page as plain text, never as HTML.
+func EdgePageTitle(s string) error { return ruleEdgePageTitle.check(s) }
+
 var ruleEnvName = rule{
 	what:    "name of an environment variable",
 	pattern: regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`),
@@ -583,6 +605,29 @@ var rulePHPVersion = rule{
 // The version of PHP in one image of a PHP pack (cf-php/1): the major version and the minor version, for example "8.3".
 func PHPVersion(s string) error { return rulePHPVersion.check(s) }
 
+var ruleRegistryPassword = rule{
+	what:      "registry password",
+	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
+	maxLength: 4096,
+}
+
+// RegistryPassword checks a value with the rule "registryPassword" of schema/input-rules.json.
+//
+// The password or the access token of a user of a private container registry. It is on one line and has no control characters.
+func RegistryPassword(s string) error { return ruleRegistryPassword.check(s) }
+
+var ruleRegistryUser = rule{
+	what:      "registry user name",
+	pattern:   regexp.MustCompile(`^[^\x00-\x20\x7f:]+$`),
+	maxLength: 255,
+	echo:      true,
+}
+
+// RegistryUser checks a value with the rule "registryUser" of schema/input-rules.json.
+//
+// The user name of a private container registry. It has no space, no control characters and no ":".
+func RegistryUser(s string) error { return ruleRegistryUser.check(s) }
+
 var ruleRestorePath = rule{
 	what:      "path",
 	pattern:   regexp.MustCompile(`^(/|(/[^/\x00]+)+)$`),
@@ -815,6 +860,8 @@ func init() {
 	rules["dnssecKey"] = &ruleDNSSECKey
 	rules["documentRoot"] = &ruleDocumentRoot
 	rules["domain"] = &ruleDomain
+	rules["edgePageMessage"] = &ruleEdgePageMessage
+	rules["edgePageTitle"] = &ruleEdgePageTitle
 	rules["envName"] = &ruleEnvName
 	rules["envValue"] = &ruleEnvValue
 	rules["environmentValue"] = &ruleEnvironmentValue
@@ -846,6 +893,8 @@ func init() {
 	rules["pathUser"] = &rulePathUser
 	rules["phpExtension"] = &ruleExtension
 	rules["phpVersion"] = &rulePHPVersion
+	rules["registryPassword"] = &ruleRegistryPassword
+	rules["registryUser"] = &ruleRegistryUser
 	rules["restorePath"] = &ruleRestorePath
 	rules["routePath"] = &ruleRoutePath
 	rules["secretName"] = &ruleSecretName
@@ -868,6 +917,9 @@ func init() {
 
 // The types of DNS record that a user can make.
 var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"}
+
+// The states of an entry of the delivery log of a mail server.
+var mailLogStatuses = []string{"accepted", "delivered", "junk", "deferred", "bounced", "refused"}
 
 // The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.
 var phpRuntimes = []string{"frankenphp", "apache-php-fpm"}
@@ -892,6 +944,12 @@ const MaxArchivePaths = 2000
 
 // MaxBuildCommands: The largest number of build commands of a deploy.
 const MaxBuildCommands = 10
+
+// MaxCacheExcludePaths: The largest number of paths that the page cache of a website does not keep.
+const MaxCacheExcludePaths = 50
+
+// MaxCacheTtl: The longest time in seconds that the page cache keeps a page of a website.
+const MaxCacheTtl = 86400
 
 // MaxCertificateBytes: The largest size of a certificate chain or of a private key in PEM format, in bytes.
 const MaxCertificateBytes = 65536
@@ -935,6 +993,9 @@ const MaxDnsTtl = 604800
 // MaxDnsZonesPerJob: The largest number of DNS zones in one job of the agent.
 const MaxDnsZonesPerJob = 100
 
+// MaxEdgePageBytes: The largest size of a page that the edge proxy gives for a website, in bytes: the maintenance page, the page of a stopped website and the first page of a new website. The panel makes the pages.
+const MaxEdgePageBytes = 32768
+
 // MaxEnvironmentVariables: The largest number of environment variables of a website.
 const MaxEnvironmentVariables = 50
 
@@ -956,8 +1017,14 @@ const MaxLogEntries = 1000
 // MaxLogFilters: The largest number of status codes or of methods in a search in the logs.
 const MaxLogFilters = 10
 
+// MinLowCacheTtl: The shortest time in seconds that the page cache keeps a page of a website.
+const MinLowCacheTtl = 60
+
 // MinLowSignInLimit: The smallest sign-in limit of a website that is not 0.
 const MinLowSignInLimit = 3
+
+// MaxMailLogDomains: The largest number of mail domains in one search of the delivery log.
+const MaxMailLogDomains = 100
 
 // MaxPackImages: The largest number of images in one pack.
 const MaxPackImages = 10

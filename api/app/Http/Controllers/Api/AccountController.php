@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
-use App\Models\Customer;
 use App\Models\Database;
 use App\Models\User;
 use App\Models\Website;
@@ -59,8 +58,8 @@ class AccountController extends Controller
                 'mailStorageBytes' => (int) $customer->mailboxes()->sum('quota_bytes'),
                 // The traffic of the websites in the current calendar month.
                 'bandwidthBytes' => (int) $websites->sum(fn (Website $w) => $w->bandwidth_month === $month ? $w->bandwidth_bytes : 0),
-                // Only for a reseller: the number of its customers.
-                'customers' => $user->role === Role::Reseller ? Customer::where('reseller_id', $customer->id)->count() : null,
+                // Only for a reseller: the number of the customers below it, at all depths.
+                'customers' => $user->role === Role::Reseller ? count($customer->treeIds()) - 1 : null,
             ],
             'backups' => self::backups(),
             // Adversarial review, finding A1-09: the list of the users is for a token with the

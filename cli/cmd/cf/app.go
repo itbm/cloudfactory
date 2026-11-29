@@ -152,6 +152,21 @@ Usage:
                                                        is 1 when the scan finds malware.
   cf security scans WEBSITE                            The malware scan schedule and the last scans.
   cf security scan-schedule WEBSITE weekly|off
+  cf cache show WEBSITE                                The page cache of the website in the edge proxy.
+  cf cache on WEBSITE [--ttl TIME]                     The edge proxy keeps the pages for the visitors who did not sign in.
+                                                       TIME: seconds, or a time such as 10m. The website does not restart.
+  cf cache off WEBSITE
+  cf cache ttl WEBSITE TIME                            The time that the edge proxy keeps a page, from 60 seconds to 24h.
+  cf cache exclude WEBSITE [--add PATH]... [--remove PATH]... [--none]
+                                                       The paths that the cache does not keep, for example /members/.
+  cf cache purge WEBSITE                               Remove the pages of the website from the cache now.
+  cf maintenance show WEBSITE                          The maintenance mode of the website in the edge proxy.
+  cf maintenance on WEBSITE [--allow RANGE]... [--allow-me] [--message TEXT]
+                                                       The visitors get the maintenance page with the status 503. The
+                                                       allowed addresses see the website. The website does not restart.
+  cf maintenance off WEBSITE
+  cf maintenance allow WEBSITE [--add RANGE]... [--remove RANGE]... [--me] [--none]
+  cf maintenance message WEBSITE TEXT | --brand        The message on the page. --brand: the message of the brand.
   cf previews list WEBSITE                             The settings and the preview websites of the pull requests.
   cf previews set WEBSITE [--on | --off] [--domain DOMAIN] [--limit N] [--copy-environment | --no-copy-environment]
                                                        Each preview is a website pr-NUMBER.DOMAIN. Use a sub-domain of a
@@ -176,6 +191,17 @@ Usage:
                                                        It keeps its name and its network name. It does not operate while its
                                                        data moves through the tunnel between the two servers.
   cf database-servers delete DATABASE_SERVER           Remove a database server that has no databases.
+  cf storage list [--customer ID] [--server SERVER]    The storage instances: S3-compatible storage of each customer.
+  cf storage get STORAGE_INSTANCE
+  cf storage create --customer ID [--server SERVER] [--vcpus N --memory-mb N --disk-gb N]
+                                                       One SeaweedFS process for the customer on a storage server.
+                                                       Only an administrator.
+  cf storage set STORAGE_INSTANCE [--vcpus N] [--memory-mb N] [--disk-gb N]
+                                                       New limits restart the storage instance.
+  cf storage retry STORAGE_INSTANCE                    Start a storage instance again after its first job failed.
+  cf storage delete STORAGE_INSTANCE                   Remove a storage instance with all its buckets and files.
+  cf storage setup SERVER --hostname HOST              Set the host name of the S3 endpoint of a server with the
+                                                       storage role. The server gets a TLS certificate for it.
   cf databases list WEBSITE
   cf databases create WEBSITE --engine ENGINE --name NAME [--no-user] [--database-server DATABASE_SERVER]
                                                        A Valkey database has a database number, and always a user with the same name.
@@ -196,6 +222,11 @@ Usage:
   cf mail domains check DOMAIN             Read the DNS records of the domain now.
   cf mail domains retry DOMAIN             Add a mail domain again after the first job failed.
   cf mail domains remove DOMAIN            Remove a mail domain that has no mailboxes and no addresses.
+  cf mail logs DOMAIN [--address ADDRESS] [--status STATUS,...] [--search WORDS] [--since 15m|2h|7d|TIME]
+               [--until TIME] [--limit N]
+                                           The delivery log of the domain: one entry for each step of a message. The
+                                           oldest entry comes first. STATUS is accepted, delivered, junk, deferred,
+                                           bounced or refused. "<>" is the sender of a bounce message.
   cf mail mailboxes list [--domain DOMAIN] [--customer ID]
   cf mail mailboxes create ADDRESS [--quota-mb N] [--encrypt]
                                            The panel shows the password one time. With --encrypt, the panel
@@ -282,6 +313,15 @@ Usage:
   cf certificates replace CERTIFICATE --cert FILE --key FILE   Replace an uploaded certificate.
   cf certificates renew CERTIFICATE                    Start a new order now. The panel also renews by itself.
   cf certificates delete CERTIFICATE                   Its domains get a different certificate.
+  cf container-images list [--customer ID]             The container images of the customers, with the digest that the panel pinned.
+  cf container-images add NAME --image IMAGE [--tag TAG] [--port N] [--arg ARG]... [--user USER] [--customer ID]
+                                                       The panel pins the digest of the tag. With --user, cf reads the password
+                                                       or the token from CF_REGISTRY_PASSWORD or stdin.
+  cf container-images get IMAGE                        IMAGE is the ID or the name.
+  cf container-images update IMAGE [--tag TAG]         Get the latest digest of the tag. Each website of the image gets it.
+  cf container-images set IMAGE [--name NAME] [--port N] [--arg ARG]... [--no-command]
+                         [--user USER | --password | --no-sign-in]
+  cf container-images remove IMAGE                     Only an image that no website uses.
   cf networks list [--customer ID]                     The private networks. Each customer has the network "default".
   cf networks create NAME [--customer ID] [--website WEBSITE]... [--database-server DATABASE_SERVER]...
                                                        The plan of the customer gives the number of named networks.
@@ -331,6 +371,10 @@ Usage:
                         [--relay HOST:PORT [--relay-user USER [--new-relay-password]] | --no-relay]
                        The spam filter and the outbound relay of the mail server. Only the given values change.
                        A new user, or --new-relay-password, reads the password from CF_RELAY_PASSWORD or stdin.
+  cf servers mail-logs SERVER [--domain DOMAIN] [--address ADDRESS] [--status STATUS,...] [--search WORDS]
+                              [--since 15m|2h|7d|TIME] [--until TIME] [--limit N]
+                                           The delivery log of the mail server: all its mail domains, or only the
+                                           domain of --domain. The oldest entry comes first.
   cf servers reboot SERVER
   cf servers update-agent SERVER [--version VERSION] [--allow-downgrade]
   cf servers join-token
@@ -395,6 +439,7 @@ Usage:
                        A change to the administrators needs your password from CF_PASSWORD or
                        stdin, and --totp when your TOTP is on.
   cf plans list
+  cf plans features                        The switches and the limits that a plan can set.
   cf audit list [--limit N | --all]
   cf account password [--totp CODE]   The passwords come from CF_PASSWORD and CF_NEW_PASSWORD, or stdin.
   cf account totp setup
@@ -605,10 +650,14 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.databases(ctx, sub, rest)
 	case "database-users", "database-user", "db-users":
 		return a.databaseUsers(ctx, sub, rest)
+	case "storage":
+		return a.storage(ctx, sub, rest)
 	case "dns":
 		return a.dns(ctx, sub, rest)
 	case "certificates", "certificate", "certs":
 		return a.certificates(ctx, sub, rest)
+	case "container-images", "container-image":
+		return a.containerImages(ctx, sub, rest)
 	case "networks", "network":
 		return a.networks(ctx, sub, rest)
 	case "notifications", "notification":
@@ -668,6 +717,10 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.deploys(ctx, sub, rest)
 	case "security":
 		return a.security(ctx, sub, rest)
+	case "cache":
+		return a.cache(ctx, sub, rest)
+	case "maintenance":
+		return a.maintenance(ctx, sub, rest)
 	case "previews", "preview":
 		return a.previews(ctx, sub, rest)
 	case "plugins", "plugin":
@@ -1717,7 +1770,7 @@ func (a *app) servers(ctx context.Context, sub string, args []string) error {
 	switch sub {
 	case "list", "ls":
 		return a.simpleList(ctx, "/servers", []string{"name", "state", "roles", "agentVersion", "rebootRequired", "id"})
-	case "get", "set", "mail", "mail-settings", "update", "reboot", "update-agent", "check", "remove", "rm", "access-log":
+	case "get", "set", "mail", "mail-settings", "mail-logs", "update", "reboot", "update-agent", "check", "remove", "rm", "access-log":
 		return a.server(ctx, sub, args)
 	case "join-token":
 		var out struct {

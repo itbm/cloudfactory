@@ -14,6 +14,7 @@ import { bytes, GB, MB } from "../lib/format";
 import { MAILBOX_CRITICAL_PERCENT, MAILBOX_WARNING_PERCENT, MAIL_STATUS } from "../lib/labels";
 import { AutoresponderDialog } from "./Autoresponder";
 import { MailboxBackupsDialog } from "./MailboxBackups";
+import { MailLogsCard } from "./MailLogs";
 import { CopyField } from "./website/AccessTab";
 
 const PURPOSE: Record<string, string> = {
@@ -106,7 +107,7 @@ function DomainFilter({ domains, value, onChange }: { domains: MailDomain[]; val
   );
 }
 
-type Tab = "mailboxes" | "forwarders" | "domains";
+type Tab = "mailboxes" | "forwarders" | "domains" | "logs";
 
 /**
  * Email: the mailboxes with their aliases, the forwarders, and the mail domains of the customers.
@@ -157,11 +158,13 @@ export function EmailPage() {
             { id: "mailboxes", label: `Mailboxes (${boxes.length})` },
             { id: "forwarders", label: `Forwarders (${forwarders.length})` },
             { id: "domains", label: `Domains (${domains.length})` },
+            { id: "logs", label: "Delivery log" },
           ]}
         />
         {tab === "mailboxes" && <MailboxesCard boxes={boxes} aliases={aliases} domains={domains} domainId={filter} onDomain={setDomainId} search={wanted} />}
         {tab === "forwarders" && <ForwardersCard forwarders={forwarders} domains={domains} domainId={filter} onDomain={setDomainId} />}
-        {tab === "domains" && <DomainsCard domains={domains} onShowMailboxes={(id) => { setDomainId(id); setTab("mailboxes"); }} />}
+        {tab === "domains" && <DomainsCard domains={domains} onShowMailboxes={(id) => { setDomainId(id); setTab("mailboxes"); }} onShowLogs={(id) => { setDomainId(id); setTab("logs"); }} />}
+        {tab === "logs" && <MailLogsCard domains={domains} domainId={filter} onDomain={setDomainId} />}
       </main>
     </>
   );
@@ -175,7 +178,7 @@ function dnsState(d: MailDomain): { label: string; tone: "success" | "warning" |
   return { label: `${found} of ${d.records.length} records found`, tone: "warning" };
 }
 
-function DomainsCard({ domains, onShowMailboxes }: { domains: MailDomain[]; onShowMailboxes: (domainId: string) => void }) {
+function DomainsCard({ domains, onShowMailboxes, onShowLogs }: { domains: MailDomain[]; onShowMailboxes: (domainId: string) => void; onShowLogs: (domainId: string) => void }) {
   const state = useStore();
   const customers = contextCustomers(state);
   const [creating, setCreating] = useState(false);
@@ -230,6 +233,7 @@ function DomainsCard({ domains, onShowMailboxes }: { domains: MailDomain[]; onSh
                       <RowMenu label={`Actions for the mail domain ${d.name}`} actions={[
                         ...(d.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(d.id) }] : []),
                         ...(d.records.length > 0 ? [{ label: "Show DNS records", onSelect: () => setShowing(d.id) }, { label: "Check DNS now", onSelect: () => void check.run(d.id) }] : []),
+                        { label: "Show the delivery log", onSelect: () => onShowLogs(d.id) },
                         { label: "Remove", danger: true, onSelect: () => setRemoving(d) },
                       ]} />
                     )}

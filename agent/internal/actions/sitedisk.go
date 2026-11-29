@@ -167,14 +167,14 @@ func (d *Deps) resizeSiteDisk(ctx context.Context, user string, bytes int64) err
 }
 
 // changeDiskLimit applies a new disk limit to a website that the server has: the size of its
-// disk image, and its user quota.
+// disk image, and its user quota with the inode limit (0 is the limit from the bytes).
 //
 // A larger disk image needs no stop. For a smaller disk image, the function stops the website
 // for the time of the change, the root helper closes its SFTP sessions, and the function
 // starts the website again. The change
 // fails when the files of the website need more space than the new limit, and the website
 // then keeps its disk (errDiskKeepsSize).
-func (d *Deps) changeDiskLimit(ctx context.Context, site *Site, bytes int64) error {
+func (d *Deps) changeDiskLimit(ctx context.Context, site *Site, bytes, inodes int64) error {
 	user := site.UnixUser
 	bytes = max(bytes, 0)
 	// A disk image with no limit keeps its size: a file system always has a size.
@@ -197,7 +197,7 @@ func (d *Deps) changeDiskLimit(ctx context.Context, site *Site, bytes int64) err
 	if d.QuotaMount == "" {
 		return nil
 	}
-	return d.Host.SetDiskQuota(ctx, user, d.QuotaMount, bytes)
+	return d.Host.SetDiskQuota(ctx, user, d.QuotaMount, bytes, max(inodes, 0))
 }
 
 // shrinkSiteDisk makes the disk image of a website smaller. A file system cannot become

@@ -13,6 +13,7 @@ use App\Models\Plan;
 use App\Models\Website;
 use App\Plans\PlanFeature;
 use App\Plans\PlanFeatures;
+use App\Plans\WebsiteLimits;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
@@ -32,7 +33,7 @@ class PlanController extends Controller
 
     /**
      * Audit batch 3, finding 5: an administrator sees all plans. A reseller sees the plans that
-     * it can give, and the plans of its customers. An owner sees only its own plan.
+     * it can give, and the plans of the customers below it. An owner sees only its own plan.
      */
     public function index(Request $request): JsonResponse
     {
@@ -42,7 +43,7 @@ class PlanController extends Controller
             $customer = $user->customer;
             $ids = $customer ? $customer->allowedPlanIds() : [];
             if ($customer && $user->role === Role::Reseller) {
-                $ids = [...$ids, ...Customer::where('reseller_id', $customer->id)->pluck('plan_id')->all()];
+                $ids = [...$ids, ...Customer::whereIn('id', $customer->treeIds())->pluck('plan_id')->all()];
             } elseif ($customer) {
                 $ids = [$customer->plan_id];
             }
@@ -113,6 +114,8 @@ class PlanController extends Controller
             'limits.memoryBytes' => ['required', 'integer', 'gt:0'],
             'limits.diskBytes' => ['required', 'integer', 'gt:0'],
             'limits.diskIoBytesPerSecond' => ['required', 'integer', 'gt:0'],
+            // The disk operations of each second (IOPS) and the files of each website.
+            ...WebsiteLimits::rules(),
             'limits.processes' => ['required', 'integer', 'gt:0'],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
             // shows the traffic and alerts near the limit. It does not stop the website.

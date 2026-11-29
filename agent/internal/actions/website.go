@@ -79,7 +79,7 @@ func CheckWebsite(w *agentv1.Website) error {
 			}
 		}
 	}
-	errs = append(errs, checkLimits(w.GetLimits()), checkSecurity(w.GetSecurity()))
+	errs = append(errs, checkLimits(w.GetLimits()), checkSecurity(w.GetSecurity()), checkEdge(w.GetEdge()), checkContainerImage(w))
 	_, err := instanceKey(w.GetDatabaseInstance())
 	return errors.Join(append(errs, err)...)
 }
@@ -98,7 +98,7 @@ func checkLimits(l *agentv1.Limits) error {
 	if !(v > 0 && v <= maxVCPUs) || l.GetMemoryBytes() <= 0 || l.GetMemoryBytes() > maxMemoryBytes || l.GetProcesses() <= 0 || l.GetProcesses() > maxProcesses {
 		return errors.New("the limits of CPU, memory and processes must be more than zero")
 	}
-	if l.GetDiskBytes() < 0 || l.GetDiskIoBytesPerSecond() < 0 {
+	if l.GetDiskBytes() < 0 || l.GetDiskIoBytesPerSecond() < 0 || l.GetDiskIops() < 0 || l.GetInodes() < 0 {
 		return errors.New("the limits of the disk must not be negative")
 	}
 	return nil
@@ -141,6 +141,9 @@ func (d *Deps) shared(w *agentv1.Website) bool {
 // image goes in the shared store once for all websites. A new website with an image that the
 // server has already starts with no pull (NFR-03).
 func (d *Deps) pullImage(ctx context.Context, w *agentv1.Website) error {
+	if w.GetContainerImage() != nil {
+		return d.pullContainerImage(ctx, w)
+	}
 	if d.shared(w) {
 		return d.Images.Ensure(ctx, imageRef(w))
 	}
@@ -346,7 +349,7 @@ func (d *Deps) unit(w *agentv1.Website, port int, suffix string) quadlet.Website
 		DatabaseAddress: d.databaseAddress(w.GetId()),
 		HostsFile:       d.hostsFileOf(w.GetUnixUser()),
 		LogFile:         d.logFile(w.GetUnixUser()),
-		Limits:          quadlet.Limits{VCPUs: l.GetVcpus(), MemoryBytes: l.GetMemoryBytes(), Processes: l.GetProcesses(), DiskIOBytesPerSecond: l.GetDiskIoBytesPerSecond(), BlockDevice: d.BlockDevice},
+		Limits:          quadlet.Limits{VCPUs: l.GetVcpus(), MemoryBytes: l.GetMemoryBytes(), Processes: l.GetProcesses(), DiskIOBytesPerSecond: l.GetDiskIoBytesPerSecond(), DiskIOPS: l.GetDiskIops(), BlockDevice: d.BlockDevice},
 	}
 }
 
@@ -367,6 +370,7 @@ func (d *Deps) site(w *agentv1.Website, port int) caddy.Site {
 			s.Hosts = append(s.Hosts, dom.GetName())
 		}
 	}
+	applyEdge(&s, w.GetEdge())
 	return s
 }
 
@@ -524,7 +528,7 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 			return jobs.Job{}, err
 		}
 	}
-	if err := checkCopies(req); err != nil {
+	if err := errors.Join(checkCopies(req), checkDefaultPage(req.GetDefaultPage())); err != nil {
 		return jobs.Job{}, err
 	}
 	if err := d.checkOwner(w.GetId(), w.GetUnixUser()); err != nil {
@@ -551,7 +555,7 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 				return err
 			}
 			if req.GetCopyFrom() == "" {
-				d.writeDefaultPage(ctx, w)
+				d.writeDefaultPage(ctx, w, req.GetDefaultPage())
 				return nil
 			}
 			// A staging copy (FR-205) starts with the files of the source website. CF-05: the
@@ -634,15 +638,16 @@ header('Content-Type: text/html; charset=utf-8');
 `
 
 // writeDefaultPage puts the default page in the document root of a new PHP website, when the
-// directory is empty. The website user writes the file: root does not write in a directory
+// directory is empty: the page from the panel (defaultPageFile), or the built-in page. The
+// website user writes the file: root does not write in a directory
 // that a tenant controls (CF-05). A website can operate with no page, so an error is only in
 // the log.
-func (d *Deps) writeDefaultPage(ctx context.Context, w *agentv1.Website) {
+func (d *Deps) writeDefaultPage(ctx context.Context, w *agentv1.Website, page string) {
 	if !isPHP(w) || (w.GetDocumentRoot() != "" && w.GetDocumentRoot() != "public") {
 		return
 	}
 	dir := filepath.Join(d.Host.AppDir(w.GetUnixUser()), "public")
-	if _, err := d.Run.RunInput(ctx, defaultPage, "runuser", "-u", w.GetUnixUser(), "--", "sh", "-c",
+	if _, err := d.Run.RunInput(ctx, defaultPageFile(page), "runuser", "-u", w.GetUnixUser(), "--", "sh", "-c",
 		`[ -n "$(ls -A "$1" 2>/dev/null)" ] || cat >"$1/index.php"`, "sh", dir); err != nil {
 		slog.Warn("no default page for the new website", "website", w.GetId(), "err", err)
 	}
@@ -1073,6 +1078,9 @@ func (d *Deps) SetWebsitePower(req *agentv1.SetWebsitePowerRequest) (jobs.Job, e
 	if action != "start" && action != "stop" && action != "restart" {
 		return jobs.Job{}, fmt.Errorf("the power action %q is not valid", action)
 	}
+	if err := checkEdge(req.GetEdge()); err != nil {
+		return jobs.Job{}, err
+	}
 	var site *Site
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: []jobs.Step{
 		{Name: "Change container state", Do: func(ctx context.Context) error {
@@ -1082,6 +1090,11 @@ func (d *Deps) SetWebsitePower(req *agentv1.SetWebsitePowerRequest) (jobs.Job, e
 			}
 			if site == nil {
 				return errors.New("the agent does not know this website")
+			}
+			// The panel sends the current pages: a stop for a suspension gets the page of a
+			// suspension (edge.go).
+			if req.GetEdge() != nil {
+				site.Website = withEdge(site.Website, req.GetEdge())
 			}
 			return d.power(ctx, site, action)
 		}},
@@ -1140,7 +1153,7 @@ func (d *Deps) SetLimits(req *agentv1.SetLimitsRequest) (jobs.Job, error) {
 			}
 			// The disk limit is first: a disk image that cannot become smaller stops the job
 			// before a different limit changes.
-			if err := d.changeDiskLimit(ctx, site, l.GetDiskBytes()); err != nil {
+			if err := d.changeDiskLimit(ctx, site, l.GetDiskBytes(), l.GetInodes()); err != nil {
 				return err
 			}
 			w := proto.Clone(site.Website).(*agentv1.Website)
@@ -1178,7 +1191,7 @@ func (d *Deps) applyDiskQuota(ctx context.Context, unixUser string, l *agentv1.L
 	if d.QuotaMount == "" {
 		return nil
 	}
-	return d.Host.SetDiskQuota(ctx, unixUser, d.QuotaMount, max(l.GetDiskBytes(), 0))
+	return d.Host.SetDiskQuota(ctx, unixUser, d.QuotaMount, max(l.GetDiskBytes(), 0), max(l.GetInodes(), 0))
 }
 
 // AddDomain and RemoveDomain change the domains of a website (FR-401 to FR-403).

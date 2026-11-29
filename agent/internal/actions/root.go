@@ -138,6 +138,8 @@ type (
 	quotaIn struct {
 		User  string
 		Bytes int64
+		// Inodes is the inode limit of a user quota. 0 is the limit from Bytes.
+		Inodes int64
 	}
 	unitIn struct {
 		User, Name, Content string
@@ -425,13 +427,13 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			if err := d.existingWebsiteUser(in.User); err != nil {
 				return err
 			}
-			if in.Bytes < 0 {
+			if in.Bytes < 0 || in.Inodes < 0 {
 				return errors.New("the disk limit is less than 0")
 			}
 			if d.QuotaMount == "" {
 				return errors.New("user quotas are off on the file system of the websites")
 			}
-			return h.SetDiskQuota(ctx, in.User, d.QuotaMount, in.Bytes)
+			return h.SetDiskQuota(ctx, in.User, d.QuotaMount, in.Bytes, in.Inodes)
 		}),
 		// The unit of a website is for a rootless container of the user of the website. It
 		// cannot give more rights than that user has. The helper makes the units of the
@@ -791,6 +793,10 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 	for name, op := range d.panelRootOps() {
 		ops[name] = op
 	}
+	// The storage instances.
+	for name, op := range d.storageRootOps() {
+		ops[name] = op
+	}
 	return ops
 }
 
@@ -833,8 +839,8 @@ func (r hostRoot) RemoveUnit(unixUser, name string) error {
 }
 
 // SetDiskQuota does not send the mount point: the helper knows the file system of the websites.
-func (r hostRoot) SetDiskQuota(ctx context.Context, unixUser, _ string, bytes int64) error {
-	return r.g.Call(ctx, opUserQuota, quotaIn{User: unixUser, Bytes: bytes}, nil)
+func (r hostRoot) SetDiskQuota(ctx context.Context, unixUser, _ string, bytes, inodes int64) error {
+	return r.g.Call(ctx, opUserQuota, quotaIn{User: unixUser, Bytes: bytes, Inodes: inodes}, nil)
 }
 
 func (r hostRoot) BlockDevice(ctx context.Context, _ string) (dev string, err error) {
