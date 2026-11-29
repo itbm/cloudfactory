@@ -23,6 +23,7 @@ use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Services\Audit;
@@ -129,6 +130,7 @@ class WebsiteController extends Controller
         if ($planId !== $customer->plan_id && ! self::canChoosePlan($user, $customer, $planId)) {
             throw ValidationException::withMessages(['planId' => 'Only an administrator or your reseller can select the plan.']);
         }
+        PlanAccess::refuseOutside($planId, $customer->reseller_id, 'planId');
 
         $image = Image::findOrFail($data['imageId']);
         // Adversarial review, finding X1-12: the images of the panel itself are not for websites.
@@ -278,6 +280,7 @@ class WebsiteController extends Controller
         if (isset($data['planId']) && $data['planId'] !== $website->plan_id) {
             // The plan of a website does not limit its databases: the plan of each database
             // server gives the number of the databases in it.
+            PlanAccess::refuseOutside($data['planId'], $website->customer->reseller_id, 'planId');
             $plan = Plan::findOrFail($data['planId']);
             $changes['plan_id'] = $plan->id;
         }
@@ -664,12 +667,13 @@ class WebsiteController extends Controller
 
     /**
      * CF-07: an administrator, or the reseller of the customer, can select the plan. R-07: a
-     * reseller can select only the plans that the administrator set for it.
+     * reseller can select only the plans that the administrator set for it, and the plans that
+     * it made.
      */
     public static function canChoosePlan(User $user, Customer $customer, string $planId): bool
     {
         return $user->isAdministrator() || ($user->role === Role::Reseller && $customer->reseller_id !== null && $customer->reseller_id === $user->customer_id
-            && in_array($planId, $user->customer->allowedPlanIds(), true));
+            && in_array($planId, $user->customer->givablePlanIds(), true));
     }
 
     /** A Unix user name: up to 8 letters from the domain, then 4 random characters. */

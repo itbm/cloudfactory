@@ -424,11 +424,12 @@ Route::prefix('v1')->group(function () {
             Route::patch('customers/{id}', [CustomerController::class, 'update'])->middleware('throttle:customer-changes');
             Route::get('plan-features', [PlanController::class, 'features']);
             Route::get('plans', [PlanController::class, 'index']);
-            Route::post('plans', [PlanController::class, 'store'])->middleware('admin');
+            Route::post('plans', [PlanController::class, 'store']);
             // White label: the default brand of the panel.
             Route::get('brand/default', [BrandController::class, 'showDefault'])->middleware('admin');
             Route::put('brand/default', [BrandController::class, 'updateDefault'])->middleware('admin');
-            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware('admin');
+            Route::patch('plans/{id}', [PlanController::class, 'update']);
+            Route::delete('plans/{id}', [PlanController::class, 'destroy']);
         });
 
         // Audit finding B5: the users who can sign in.

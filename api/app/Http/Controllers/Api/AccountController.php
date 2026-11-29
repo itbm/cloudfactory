@@ -8,6 +8,7 @@ use App\Models\Database;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Dns\Zones;
+use App\Services\Mail;
 use App\Services\Networks;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -53,9 +54,10 @@ class AccountController extends Controller
                 // The named networks that count against the plan: for a reseller, also those of its customers.
                 'networks' => Networks::countFor($customer),
                 'diskBytes' => (int) $websites->sum(fn (Website $w) => $w->usage['diskBytes'] ?? 0),
-                // The mailboxes of the customer, and the total of their sizes.
-                'mailboxes' => $customer->mailboxes()->count(),
-                'mailStorageBytes' => (int) $customer->mailboxes()->sum('quota_bytes'),
+                // The mailboxes that count against the plan, and the total of their sizes: for a
+                // reseller, also those of its customers.
+                'mailboxes' => Mail::countFor($customer),
+                'mailStorageBytes' => Mail::storageFor($customer),
                 // The traffic of the websites in the current calendar month.
                 'bandwidthBytes' => (int) $websites->sum(fn (Website $w) => $w->bandwidth_month === $month ? $w->bandwidth_bytes : 0),
                 // Only for a reseller: the number of the customers below it, at all depths.

@@ -152,6 +152,21 @@ class PlanSwitchesTest extends TestCase
         $this->refused($this->postJson("/api/v1/websites/{$website->id}/terminal-sessions", ['cols' => 80, 'rows' => 24]), 'The plan of the reseller does not include the web terminal and commands.');
     }
 
+    public function test_the_plan_of_each_reseller_above_the_customer_must_allow_the_switch(): void
+    {
+        // Top (reseller) > Middle (reseller) > the owner. The API cannot make a reseller below
+        // a reseller yet, so the test makes the second level in the database.
+        $top = $this->customer($this->plan(['name' => 'Top', 'features' => ['staging' => false]]), ['name' => 'Top', 'role' => 'reseller']);
+        $middle = $this->customer($this->plan(['name' => 'Middle']), ['name' => 'Middle', 'role' => 'reseller', 'reseller_id' => $top->id]);
+        $website = $this->site([], $middle);
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+
+        $this->assertSame(['Business', 'Middle', 'Top'], array_map(fn ($p) => $p->name, PlanFeatures::plansOf($website)));
+        $this->assertTrue(PlanFeatures::allows($website, 'terminal'));
+        $this->refused($this->postJson("/api/v1/websites/{$website->id}/staging"), 'The plan of the reseller does not include staging copies.');
+        $this->assertSame(1, Website::count());
+    }
+
     public function test_a_plan_sets_the_limits_of_the_disk_operations_and_of_the_files(): void
     {
         $plan = $this->plan();

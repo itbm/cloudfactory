@@ -80,7 +80,9 @@ class Mail
 
     /**
      * Refuses a mailbox that is not in the limits of the plan of the customer: the number of
-     * mailboxes, and the total size of all mailboxes.
+     * mailboxes, and the total size of all mailboxes. As for websites, the mailboxes of the
+     * customers below a reseller count against the plan of the reseller, with the mailboxes of
+     * the reseller itself. The caller holds the locks of Customer::lockForLimits() (locked()).
      *
      * @throws ValidationException
      */
@@ -89,20 +91,65 @@ class Mail
         $plan = $customer->plan;
         $others = $customer->mailboxes()->when($except, fn ($q) => $q->where('id', '!=', $except->id));
         if (! $except && $others->count() >= $plan->mailboxes) {
-            throw ValidationException::withMessages(['localPart' => "The {$plan->name} plan allows {$plan->mailboxes} ".($plan->mailboxes === 1 ? 'mailbox' : 'mailboxes').'. Remove a mailbox, or ask for a larger plan.']);
+            throw ValidationException::withMessages(['localPart' => "The {$plan->name} plan allows {$plan->mailboxes} ".self::mailboxes($plan->mailboxes).'. Remove a mailbox, or ask for a larger plan.']);
         }
         $free = $plan->mail_storage_bytes - (int) $others->sum('quota_bytes');
         if ($quotaBytes > $free) {
             throw ValidationException::withMessages(['quotaBytes' => 'The '.$plan->name.' plan allows '.self::size($plan->mail_storage_bytes).' for all mailboxes. '.self::size(max(0, $free)).' is free.']);
         }
+        if ($customer->role === 'reseller') {
+            self::checkTotal($customer, $quotaBytes, $except, 'in total, for you and your customers');
+        }
+        if ($customer->reseller_id !== null) {
+            foreach ($customer->ancestors()->load('plan') as $reseller) {
+                self::checkTotal($reseller, $quotaBytes, $except, 'in total', ' of your provider');
+            }
+        }
+    }
+
+    /**
+     * Refuses a mailbox that is not in the limits of the plan of a reseller, for the mailboxes of
+     * the reseller and of all the customers below it.
+     *
+     * @throws ValidationException
+     */
+    private static function checkTotal(Customer $reseller, int $quotaBytes, ?Mailbox $except, string $scope, string $whose = ''): void
+    {
+        $plan = $reseller->plan;
+        $others = Mailbox::whereIn('customer_id', $reseller->treeIds())->when($except, fn ($q) => $q->where('id', '!=', $except->id));
+        if (! $except && $others->count() >= $plan->mailboxes) {
+            throw ValidationException::withMessages(['localPart' => "The {$plan->name} plan{$whose} allows {$plan->mailboxes} ".self::mailboxes($plan->mailboxes)." {$scope}."]);
+        }
+        $free = $plan->mail_storage_bytes - (int) $others->sum('quota_bytes');
+        if ($quotaBytes > $free) {
+            throw ValidationException::withMessages(['quotaBytes' => "The {$plan->name} plan{$whose} allows ".self::size($plan->mail_storage_bytes)." of mail storage {$scope}. ".self::size(max(0, $free)).' is free.']);
+        }
+    }
+
+    /** The number of mailboxes that count against the plan of a customer: for a reseller, also those of the customers below it. */
+    public static function countFor(Customer $customer): int
+    {
+        return Mailbox::whereIn('customer_id', $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id])->count();
+    }
+
+    /** The total size of the mailboxes that count against the plan of a customer, as countFor(). */
+    public static function storageFor(Customer $customer): int
+    {
+        return (int) Mailbox::whereIn('customer_id', $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id])->sum('quota_bytes');
+    }
+
+    private static function mailboxes(int $count): string
+    {
+        return $count === 1 ? 'mailbox' : 'mailboxes';
     }
 
     /** The number of private keys that a mailbox keeps: the current key and the keys before it. */
     public const MAX_KEYS = 8;
 
     /**
-     * Runs the checks and the creation of an address in one transaction, with a lock on the
-     * customer. The function gets the customer with its plan.
+     * Runs the checks and the creation of an address in one transaction, with the locks on the
+     * customer and on the resellers above it (Customer::lockForLimits()). The function gets the
+     * customer with its plan.
      *
      * @template T
      *
@@ -111,7 +158,7 @@ class Mail
      */
     public static function locked(Customer $customer, callable $make): mixed
     {
-        return DB::transaction(fn () => $make(Customer::with('plan')->lockForUpdate()->findOrFail($customer->id)));
+        return DB::transaction(fn () => $make(Customer::lockForLimits($customer->id)));
     }
 
     /** The newest private keys of a text of private key blocks. The newest block is first. */

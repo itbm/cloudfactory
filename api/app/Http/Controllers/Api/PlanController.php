@@ -4,15 +4,15 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\AgentAction;
 use App\Enums\JobState;
-use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Models\AgentJob;
-use App\Models\Customer;
 use App\Models\DatabaseServer;
 use App\Models\Plan;
 use App\Models\Website;
+use App\Plans\PlanAccess;
 use App\Plans\PlanFeature;
 use App\Plans\PlanFeatures;
+use App\Plans\ResellerPlanFit;
 use App\Plans\WebsiteLimits;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
@@ -31,24 +31,11 @@ class PlanController extends Controller
 {
     public function __construct(private JobDispatcher $jobs) {}
 
-    /**
-     * Audit batch 3, finding 5: an administrator sees all plans. A reseller sees the plans that
-     * it can give, and the plans of the customers below it. An owner sees only its own plan.
-     */
+    /** The plans that the user sees (PlanAccess::visibleIds). */
     public function index(Request $request): JsonResponse
     {
-        $user = $request->user();
-        $plans = Plan::orderBy('name');
-        if (! $user->isAdministrator()) {
-            $customer = $user->customer;
-            $ids = $customer ? $customer->allowedPlanIds() : [];
-            if ($customer && $user->role === Role::Reseller) {
-                $ids = [...$ids, ...Customer::whereIn('id', $customer->treeIds())->pluck('plan_id')->all()];
-            } elseif ($customer) {
-                $ids = [$customer->plan_id];
-            }
-            $plans->whereIn('id', array_unique($ids));
-        }
+        $ids = PlanAccess::visibleIds($request->user());
+        $plans = Plan::with('reseller')->orderBy('name')->when($ids !== null, fn ($q) => $q->whereIn('id', $ids));
 
         return response()->json(['data' => $plans->get()->map(fn (Plan $p) => self::present($p))]);
     }
@@ -59,20 +46,25 @@ class PlanController extends Controller
         return response()->json(['data' => array_values(array_map(fn (PlanFeature $f) => $f->present(), PlanFeatures::all()))]);
     }
 
+    /** An administrator makes a plan of the provider. A reseller makes a plan for its customers. */
     public function store(Request $request): JsonResponse
     {
-        $plan = Plan::create(self::validated($request));
-        Audit::record($request, 'Created plan', $plan->name);
+        $resellerId = PlanAccess::resellerOfNew($request->user());
+        $plan = new Plan([...self::validated($request), 'reseller_id' => $resellerId]);
+        ResellerPlanFit::check($plan, $request->user()->isAdministrator());
+        $plan->save();
+        Audit::record($request, 'Created plan', $plan->name, $plan->reseller_id);
 
         return response()->json(self::present($plan), 201);
     }
 
     public function update(Request $request, string $id): JsonResponse
     {
-        $plan = Plan::findOrFail($id);
+        $plan = PlanAccess::findToChange($request->user(), $id);
         $oldLimits = $plan->limits;
         $oldDatabaseLimits = $plan->database_limits;
         $new = self::validated($request, $plan);
+        ResellerPlanFit::check((clone $plan)->fill($new), $request->user()->isAdministrator());
         // The database servers that get the new limits: those with the limits of the plan. A
         // database server with limits that an administrator set for it keeps them.
         $databaseServers = isset($new['database_limits']) && $new['database_limits'] != $oldDatabaseLimits
@@ -85,7 +77,7 @@ class PlanController extends Controller
             throw ValidationException::withMessages(['databaseLimits' => "A change of the database server {$databaseServers->firstWhere('id', $busy)->name} is in progress. Wait until it is complete, then change the limits of the plan."]);
         }
         $plan->update($new);
-        Audit::record($request, 'Changed plan', $plan->name);
+        Audit::record($request, 'Changed plan', $plan->name, $plan->reseller_id);
         // Batch 1, finding 8: the websites of the plan get the new limits and extensions. A
         // website with limits that an administrator set for it keeps them.
         foreach ($plan->websites()->with(['image', 'domains', 'server'])->get() as $website) {
@@ -98,6 +90,17 @@ class PlanController extends Controller
         }
 
         return response()->json(self::present($plan));
+    }
+
+    /** Deletes a plan that nobody has. The rights are the rights of a change. */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        $plan = PlanAccess::findToChange($request->user(), $id);
+        PlanAccess::refuseInUse($plan);
+        $plan->delete();
+        Audit::record($request, 'Deleted plan', $plan->name, $plan->reseller_id);
+
+        return response()->json(null, 204);
     }
 
     private static function validated(Request $request, ?Plan $plan = null): array
@@ -204,6 +207,9 @@ class PlanController extends Controller
         return [
             'id' => $p->id,
             'name' => $p->name,
+            // The reseller that made the plan. Null: a plan of the provider.
+            'resellerId' => $p->reseller_id,
+            'resellerName' => $p->reseller?->name,
             'limits' => $p->limits,
             'websites' => $p->websites,
             'mailboxes' => $p->mailboxes,

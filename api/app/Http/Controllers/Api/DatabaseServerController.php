@@ -14,6 +14,7 @@ use App\Models\DatabaseServer;
 use App\Models\Plan;
 use App\Models\Server;
 use App\Models\Website;
+use App\Plans\PlanAccess;
 use App\Services\Audit;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseServers;
@@ -95,6 +96,7 @@ class DatabaseServerController extends Controller
         if ($planId !== $customer->plan_id && ! WebsiteController::canChoosePlan($user, $customer, $planId)) {
             throw ValidationException::withMessages(['planId' => 'Only an administrator or your reseller can select the plan.']);
         }
+        PlanAccess::refuseOutside($planId, $customer->reseller_id, 'planId');
         if (isset($data['limits']) && ! $user->isAdministrator()) {
             return response()->json(['message' => 'Only administrators can set resource limits.'], 403);
         }
@@ -177,6 +179,7 @@ class DatabaseServerController extends Controller
         $changes = array_filter(['name' => $data['name'] ?? null], fn ($v) => $v !== null);
         $plan = null;
         if (isset($data['planId']) && $data['planId'] !== $server->plan_id) {
+            PlanAccess::refuseOutside($data['planId'], $server->customer->reseller_id, 'planId');
             $plan = Plan::findOrFail($data['planId']);
             // The database server must be in the limits of the new plan.
             if ($server->databases_count > $plan->databases) {

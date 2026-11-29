@@ -11,12 +11,14 @@ use App\Models\Domain;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\PlanAccess;
 use App\Services\Audit;
 use App\Services\Branding;
 use App\Services\DatabaseServers;
 use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
+use App\Services\Mail;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelCertificate;
 use App\Services\Plugins\Hooks;
@@ -65,7 +67,7 @@ class CustomerController extends Controller
             }
             $request->validate(['email' => ['max:255', Rule::unique('users', 'email')]], ['email.unique' => 'A user with this email exists already.']);
         }
-        self::checkPlan($user, $data['planId']);
+        self::checkPlan($user, $data['planId'], $user->role === Role::Reseller ? $user->customer_id : null);
         app(Hooks::class)->check('customer.creating', [
             'name' => $data['name'], 'email' => $data['email'], 'role' => $data['role'], 'planId' => $data['planId'],
             'resellerId' => $user->role === Role::Reseller ? $user->customer_id : null,
@@ -128,8 +130,11 @@ class CustomerController extends Controller
         if (isset($data['allowedPlanIds']) && (! $user->isAdministrator() || $customer->role !== 'reseller')) {
             return response()->json(['message' => 'Only an administrator can set the plans of a reseller.'], 403);
         }
+        foreach ($data['allowedPlanIds'] ?? [] as $i => $planId) {
+            PlanAccess::refuseOutside($planId, $customer->id, "allowedPlanIds.{$i}");
+        }
         if (isset($data['planId']) && $data['planId'] !== $customer->plan_id) {
-            self::checkPlan($user, $data['planId']);
+            self::checkPlan($user, $data['planId'], $customer->reseller_id);
             self::checkPlanHasSpace($customer, Plan::findOrFail($data['planId']));
         }
         // R-06: a reseller cannot lift a suspension that an administrator set.
@@ -331,21 +336,24 @@ class CustomerController extends Controller
     }
 
     /**
-     * R-07: a reseller gives its customers only the plans that the administrator set for it.
+     * R-07: a reseller gives its customers only the plans that the administrator set for it, and
+     * the plans that it made. A plan of a reseller is only for the customers below that reseller,
+     * also when an administrator selects it. $resellerId is the reseller of the customer.
      *
      * @throws ValidationException
      */
-    private static function checkPlan(User $user, string $planId): void
+    private static function checkPlan(User $user, string $planId, ?string $resellerId): void
     {
-        if ($user->role === Role::Reseller && ! in_array($planId, $user->customer->allowedPlanIds(), true)) {
-            throw ValidationException::withMessages(['planId' => 'Select a plan that your provider gives you.']);
+        if ($user->role === Role::Reseller && ! in_array($planId, $user->customer->givablePlanIds(), true)) {
+            throw ValidationException::withMessages(['planId' => 'Select a plan that your provider gives you, or a plan that you made.']);
         }
+        PlanAccess::refuseOutside($planId, $resellerId, 'planId');
     }
 
     /**
-     * Audit finding R6: a customer cannot move to a plan that allows fewer websites, or fewer
-     * database servers, than the customer has. For a reseller, those of the customers below it
-     * count too.
+     * Audit finding R6: a customer cannot move to a plan that allows fewer websites, database
+     * servers or mailboxes, or less mail storage, than the customer has. For a reseller, those of
+     * the customers below it count too.
      *
      * @throws ValidationException
      */
@@ -359,12 +367,12 @@ class CustomerController extends Controller
         if ($databaseServers > $plan->database_servers) {
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->database_servers} database servers. {$customer->name} has {$databaseServers}."]);
         }
-        // The mailboxes of the customer itself: each customer of a reseller has its own plan.
-        $mailboxes = $customer->mailboxes()->count();
+        // The mailboxes that count against the plan: for a reseller, also those of the customers below it.
+        $mailboxes = Mail::countFor($customer);
         if ($mailboxes > $plan->mailboxes) {
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->mailboxes} mailboxes. {$customer->name} has {$mailboxes}."]);
         }
-        if ((int) $customer->mailboxes()->sum('quota_bytes') > $plan->mail_storage_bytes) {
+        if (Mail::storageFor($customer) > $plan->mail_storage_bytes) {
             throw ValidationException::withMessages(['planId' => "The mailboxes of {$customer->name} are larger than the mail storage of the {$plan->name} plan."]);
         }
     }

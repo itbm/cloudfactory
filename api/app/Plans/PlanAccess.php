@@ -1,0 +1,132 @@
+<?php
+
+namespace App\Plans;
+
+use App\Enums\Role;
+use App\Models\Customer;
+use App\Models\Plan;
+use App\Models\User;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Who sees, makes, changes and gets a plan (docs/plans.md).
+ *
+ * - An administrator makes the plans of the provider, and can change each plan.
+ * - A reseller makes plans for the customers below it. It can change and delete only the plans
+ *   that it made. Each plan of a reseller must fit in the plan of the reseller (ResellerPlanFit).
+ * - A plan of a reseller is only for the customers below that reseller, and for their websites
+ *   and database servers. Not for the reseller itself, and not for a different customer.
+ */
+final class PlanAccess
+{
+    /**
+     * Audit batch 3, finding 5: the IDs of the plans that a user sees, or null for all plans. An
+     * administrator sees all plans. A reseller sees the plans that it can give, and the plans of
+     * the customers below it. An owner sees only its own plan.
+     *
+     * @return list<string>|null
+     */
+    public static function visibleIds(User $user): ?array
+    {
+        if ($user->isAdministrator()) {
+            return null;
+        }
+        $customer = $user->customer;
+        if (! $customer) {
+            return [];
+        }
+        if ($user->role !== Role::Reseller) {
+            return [$customer->plan_id];
+        }
+
+        return array_values(array_unique([...$customer->givablePlanIds(), ...Customer::whereIn('id', $customer->treeIds())->pluck('plan_id')->all()]));
+    }
+
+    /**
+     * The reseller of a new plan: null for an administrator, the customer of a reseller. Other
+     * users cannot make plans.
+     */
+    public static function resellerOfNew(User $user): ?string
+    {
+        if ($user->isAdministrator()) {
+            return null;
+        }
+        abort_unless($user->role === Role::Reseller && $user->customer_id !== null, 403, 'Only administrators and resellers can make plans.');
+
+        return $user->customer_id;
+    }
+
+    /**
+     * The plan that the user changes or deletes. An administrator can change each plan. A
+     * reseller can change only the plans that it made: a plan that it cannot see gives 404, and
+     * a plan of its provider gives 403.
+     */
+    public static function findToChange(User $user, string $id): Plan
+    {
+        $plan = Plan::findOrFail($id);
+        if ($user->isAdministrator()) {
+            return $plan;
+        }
+        abort_unless($user->role === Role::Reseller && $user->customer_id !== null, 403, 'Only administrators and resellers can change plans.');
+        abort_unless(in_array($plan->id, self::visibleIds($user), true), 404);
+        abort_unless($plan->reseller_id === $user->customer_id, 403, 'Your provider made this plan. You can change and delete only the plans that you made.');
+
+        return $plan;
+    }
+
+    /**
+     * True when a customer below the reseller $resellerId can have the plan, or a website or a
+     * database server of that customer: a plan of the provider, or a plan of that reseller or of
+     * a reseller above it. $resellerId is null for a customer of the provider.
+     */
+    public static function allowedBelow(Plan $plan, ?string $resellerId): bool
+    {
+        if ($plan->reseller_id === null || $plan->reseller_id === $resellerId) {
+            return true;
+        }
+        $reseller = $resellerId === null ? null : Customer::find($resellerId);
+
+        return $reseller !== null && $reseller->ancestors()->contains('id', $plan->reseller_id);
+    }
+
+    /**
+     * Refuses a plan of a reseller for a customer that is not below that reseller. Also for an
+     * administrator. $resellerId is the reseller of the customer, or null.
+     *
+     * @throws ValidationException
+     */
+    public static function refuseOutside(string $planId, ?string $resellerId, string $field): void
+    {
+        $plan = Plan::with('reseller')->find($planId);
+        if ($plan !== null && ! self::allowedBelow($plan, $resellerId)) {
+            $owner = $plan->reseller->name ?? 'a reseller';
+            throw ValidationException::withMessages([$field => "{$owner} made the {$plan->name} plan. Only the customers of {$owner} can have it."]);
+        }
+    }
+
+    /**
+     * Refuses to delete a plan that a customer, a website or a database server has, or that a
+     * reseller can give (the plans that an administrator sets for a reseller).
+     *
+     * @throws ValidationException
+     */
+    public static function refuseInUse(Plan $plan): void
+    {
+        $users = array_filter([
+            'customers' => Customer::where('plan_id', $plan->id)->count(),
+            'resellers' => Customer::whereJsonContains('plan_ids', $plan->id)->count(),
+            'websites' => $plan->websites()->count(),
+            'database servers' => $plan->databaseServers()->count(),
+        ]);
+        if ($users === []) {
+            return;
+        }
+        $parts = [];
+        foreach ($users as $noun => $count) {
+            $parts[] = $count.' '.($count === 1 ? rtrim($noun, 's') : $noun).($noun === 'resellers' ? ' can give it' : '');
+        }
+        $list = count($parts) > 1 ? implode(', ', array_slice($parts, 0, -1)).' and '.end($parts) : $parts[0];
+        $total = array_sum($users);
+        throw ValidationException::withMessages(['plan' => "The {$plan->name} plan has {$total} ".($total === 1 ? 'user' : 'users').": {$list}. Give them a different plan, and then delete this plan."]);
+    }
+}

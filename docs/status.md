@@ -47,6 +47,16 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/quadlet/quadlet.go`
   - `agent/internal/host/quota.go`
 
+- Plans that resellers make for the customers below them. Each plan must fit in the plan of the reseller, and only the customers below the reseller can have it. The reseller or an administrator can delete a plan that nobody has. The mailboxes and the mail storage of all customers below a reseller count against the plan of the reseller, and the plan of each reseller above a customer must allow a switch. Refer to [plans.md](plans.md#plans-of-a-reseller)
+
+  Where:
+
+  - `api/app/Plans/ResellerPlanFit.php`
+  - `api/app/Http/Controllers/Api/PlanController.php`
+  - `api/app/Services/Mail.php`
+  - `web/src/pages/PlansPage.tsx`
+  - `docs/plans.md`
+
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
   Where: `api/app/Http/Controllers/Api/PasswordResetController.php`, `web/src/pages/PasswordResetPages.tsx`
