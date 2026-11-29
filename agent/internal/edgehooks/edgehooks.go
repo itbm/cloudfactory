@@ -1,6 +1,6 @@
 // Package edgehooks answers the calls of the edge proxy to the agent on the private service
-// address (quadlet.EdgeHookPort). Now it has one call: the purge of the page cache of a website
-// from the website (docs/edge.md#page-cache).
+// address (quadlet.EdgeHookPort): the purge of the page cache of a website from the website
+// (docs/edge.md#page-cache), and the access cookie of a panel-only website (access.go).
 //
 // The must-use plugin of a WordPress site sends PURGE to the purge path on the domain of the
 // website (caddy.CachePurgePath), with the token of the website. The route of the website in the
@@ -43,10 +43,14 @@ type Server struct {
 	// purge in the interval waits for its end: thus a change always gets a purge after it.
 	Interval time.Duration
 	Now      func() time.Time
+	// Access gives the panel-only mode of a website: ErrNotPanelOnly for a website for all visitors, and
+	// ErrUnknownWebsite for a website that the agent does not know.
+	Access func(ctx context.Context, websiteID string) (Access, error)
 
 	mu      sync.Mutex
 	last    map[string]time.Time
 	waiting map[string]bool
+	nonces  nonces
 }
 
 // keyBytes is the size of the secret.
@@ -113,16 +117,28 @@ func (s *Server) Run(ctx context.Context) {
 	}
 }
 
-// ServeHTTP answers a purge: 204 when the pages are removed, 202 when the purge waits for the
-// end of the interval, 403 for a wrong token and 404 for a website that the agent does not know.
+// ServeHTTP answers the calls of the edge proxy. The edge proxy sets the ID of the website.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "PURGE" || r.URL.Path != "/purge" {
-		http.NotFound(w, r)
-		return
-	}
 	id := r.Header.Get(caddy.HookWebsiteHeader)
-	if validate.ID(id) != nil {
+	switch {
+	case validate.ID(id) != nil:
 		http.Error(w, "no website", http.StatusBadRequest)
+	case r.Method == "PURGE" && r.URL.Path == "/purge":
+		s.purge(w, r, id)
+	case r.Method == http.MethodGet && r.URL.Path == "/sign-in":
+		s.signIn(w, r, id)
+	case r.Method == http.MethodGet && r.URL.Path == "/verify":
+		s.verify(w, r, id)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// purge answers a purge: 204 when the pages are removed, 202 when the purge waits for the end of
+// the interval, 403 for a wrong token and 404 for a website that the agent does not know.
+func (s *Server) purge(w http.ResponseWriter, r *http.Request, id string) {
+	if len(s.Key) == 0 {
+		http.Error(w, "the agent has no secret for the purge tokens", http.StatusServiceUnavailable)
 		return
 	}
 	want := Token(s.Key, id)

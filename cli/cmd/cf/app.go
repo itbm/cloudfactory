@@ -167,6 +167,12 @@ Usage:
   cf maintenance off WEBSITE
   cf maintenance allow WEBSITE [--add RANGE]... [--remove RANGE]... [--me] [--none]
   cf maintenance message WEBSITE TEXT | --brand        The message on the page. --brand: the message of the brand.
+  cf panel-only show WEBSITE                           Who can open the website: all visitors, or only the users of the panel.
+  cf panel-only on WEBSITE                             Only the users of the panel who can see the website can open it. The
+                                                       edge proxy sends each other visitor to the sign-in page of the panel.
+  cf panel-only off WEBSITE                            All visitors can open the website again.
+  cf panel-only open WEBSITE [PATH]                    An address that signs you in to the website, for 60 seconds.
+  cf panel-only sign-out WEBSITE                       Sign out all users of the website. They open it from the panel again.
   cf previews list WEBSITE                             The settings and the preview websites of the pull requests.
   cf previews set WEBSITE [--on | --off] [--domain DOMAIN] [--limit N] [--copy-environment | --no-copy-environment]
                                                        Each preview is a website pr-NUMBER.DOMAIN. Use a sub-domain of a
@@ -733,6 +739,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.cache(ctx, sub, rest)
 	case "maintenance":
 		return a.maintenance(ctx, sub, rest)
+	case "panel-only":
+		return a.panelOnly(ctx, sub, rest)
 	case "previews", "preview":
 		return a.previews(ctx, sub, rest)
 	case "plugins", "plugin":

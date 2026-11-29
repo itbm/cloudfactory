@@ -55,6 +55,7 @@ class WebsiteCacheTest extends TestCase
         $this->getJson("/api/v1/websites/{$website->id}/cache")->assertOk()->assertExactJson([
             'cache' => ['enabled' => false, 'ttlSeconds' => 600, 'exclude' => []],
             'planAllows' => true,
+            'panelOnly' => false,
         ]);
         // The same value makes no job.
         $this->patchJson("/api/v1/websites/{$website->id}/cache", ['enabled' => false, 'ttlSeconds' => 600])->assertOk()->assertJsonPath('job', null);

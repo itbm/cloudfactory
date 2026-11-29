@@ -1,7 +1,7 @@
 syntax = "proto3";
 
 // The settings of a website in the edge proxy that are not its protection (docs/edge.md):
-// the maintenance mode, the page of a stopped website and the page cache.
+// the maintenance mode, the page of a stopped website, the page cache and the panel-only mode.
 package cloudfactory.agent.v1;
 
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
@@ -19,6 +19,19 @@ message WebsiteEdge {
   string stopped_page = 2;
   // The page cache. No value: the edge proxy keeps no page of the website.
   WebsiteCache cache = 3;
+  // The panel-only mode. No value: all visitors can open the website.
+  WebsiteAccess access = 4;
+}
+
+// The panel-only mode of a website (docs/edge.md#panel-users-only). The edge proxy lets a request
+// through only with the access cookie of the website. The agent gives the cookie for a one-time
+// ticket that the panel signs with the key. A panel-only website has no page cache.
+message WebsiteAccess {
+  // The secret of the tickets and the cookies, 32 bytes. A new key signs out all users.
+  bytes key = 1;
+  // The page of the panel that gives a ticket, with https. The edge proxy sends a visitor with
+  // no cookie there, with the address of the request in the parameter "to".
+  string sign_in_url = 2;
 }
 
 // The page cache of a website (docs/edge.md#page-cache). The edge proxy keeps the answers of the

@@ -8,6 +8,7 @@ use App\Http\Resources\JobResource;
 use App\Models\Website;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
+use App\Services\WebsiteAccess;
 use App\Services\WebsiteCache;
 use App\Services\WebsiteEdge;
 use Illuminate\Http\JsonResponse;
@@ -76,10 +77,10 @@ class CacheController extends Controller
         return $website;
     }
 
-    /** @return array{cache: array{enabled: bool, ttlSeconds: int, exclude: list<string>}, planAllows: bool} */
+    /** @return array{cache: array{enabled: bool, ttlSeconds: int, exclude: list<string>}, planAllows: bool, panelOnly: bool} */
     private static function present(Website $website): array
     {
-        return ['cache' => WebsiteCache::of($website), 'planAllows' => WebsiteCache::planAllows($website)];
+        return ['cache' => WebsiteCache::of($website), 'planAllows' => WebsiteCache::planAllows($website), 'panelOnly' => WebsiteAccess::on($website)];
     }
 
     /**

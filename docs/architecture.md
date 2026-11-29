@@ -553,6 +553,29 @@ does not empty the cache, because the store stays when Caddy loads a new configu
 
 Refer to [edge.md](edge.md#page-cache).
 
+### Panel users only
+
+The edge proxy can let only the users of the panel open a website. The edge route sends each
+request to the agent on `169.254.77.1:19515` first (`edgehooks`), as `forward_auth` does. The
+agent checks the access cookie of the website with the key of the website, and the panel is not
+part of each request.
+
+```text
+ Visitor ──► edge route ──► agent /verify ──► 204: protection ─► website
+                               │
+                               └─► 302 to panel /websites/{id}/open ──► ticket (HMAC, 60 s)
+                                     ──► website /.cloudfactory/sign-in ──► agent sets cookie
+```
+
+- The panel makes a key of 32 bytes for each website, and keeps it encrypted. The job
+  `SetWebsiteEdge` gives the key and the sign-in page of the panel to the agent.
+- A ticket and a cookie have a signature: an HMAC-SHA256 with the key of the ID of the website,
+  the expiry and the ID of the user. A ticket also has a nonce. The agent keeps the nonces of
+  the tickets in memory until they expire, so a ticket works one time only.
+- The website has no page cache in this mode.
+
+Refer to [edge.md](edge.md#panel-users-only).
+
 ## Malware scan
 
 The agent can scan the files of a website for malware with ClamAV. The user starts a scan

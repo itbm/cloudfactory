@@ -33,6 +33,7 @@ func (a *app) cache(ctx context.Context, sub string, args []string) error {
 	var state struct {
 		Cache      cacheState `json:"cache"`
 		PlanAllows bool       `json:"planAllows"`
+		PanelOnly  bool       `json:"panelOnly"`
 	}
 	read := func() error { return a.api.Do(ctx, http.MethodGet, base, nil, nil, &state) }
 	switch sub {
@@ -43,7 +44,7 @@ func (a *app) cache(ctx context.Context, sub string, args []string) error {
 		if a.json {
 			return a.printJSON(state)
 		}
-		a.printCache(state.Cache, state.PlanAllows)
+		a.printCache(state.Cache, state.PlanAllows, state.PanelOnly)
 		return nil
 	case "on":
 		fs := flag.NewFlagSet("on", flag.ContinueOnError)
@@ -110,13 +111,15 @@ func cacheSeconds(v string) (int, error) {
 	return int(d / time.Second), nil
 }
 
-func (a *app) printCache(c cacheState, planAllows bool) {
+func (a *app) printCache(c cacheState, planAllows, panelOnly bool) {
 	state := "off"
 	if c.Enabled {
 		state = "on"
 	}
 	if !planAllows {
 		state += " (the plan of the website has no page cache)"
+	} else if panelOnly && c.Enabled {
+		state += " (only panel users can open the website, so the edge proxy keeps no pages)"
 	}
 	fmt.Fprintf(a.out, "Page cache: %s\n", state)
 	fmt.Fprintf(a.out, "Time in the cache: %s\n", time.Duration(c.TTLSeconds)*time.Second)

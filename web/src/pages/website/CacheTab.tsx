@@ -58,7 +58,7 @@ export function CacheTab({ website }: { website: Website }) {
 function CacheForm({ website, answer, onSaved }: { website: Website; answer: CacheAnswer; onSaved: (a: CacheAnswer) => void }) {
   const state = useStore();
   const id = website.id;
-  const { cache, planAllows } = answer;
+  const { cache, planAllows, panelOnly } = answer;
   const [ttl, setTtl] = useState(String(cache.ttlSeconds));
   const [exclude, setExclude] = useState(cache.exclude.join("\n"));
   const excludeValues = valuesOf(exclude);
@@ -66,7 +66,7 @@ function CacheForm({ website, answer, onSaved }: { website: Website; answer: Cac
   const purge = useAction(() => purgeCache(id));
   const last = state.jobs.find((j) => j.websiteId === id && JOB_TITLES.includes(j.title));
   const suspended = state.customers.find((c) => c.id === website.customerId)?.suspended ?? false;
-  const on = cache.enabled && planAllows;
+  const on = cache.enabled && planAllows && !panelOnly;
   const times = CACHE_TIMES.some(([s]) => s === cache.ttlSeconds) ? CACHE_TIMES : [...CACHE_TIMES, [cache.ttlSeconds, timeLabel(cache.ttlSeconds)] as [number, string]];
   const busy = save.busy || purge.busy || suspended;
 
@@ -77,6 +77,11 @@ function CacheForm({ website, answer, onSaved }: { website: Website; answer: Cac
         <p className="muted" style={{ marginBottom: 14 }}>
           The edge proxy keeps the pages of the website in the memory of the server, and gives them to the visitors who did not sign in. The pages open faster, and the website does less work. The website does not restart.
         </p>
+        {panelOnly && (
+          <div className="alert alert-info" role="status" style={{ marginBottom: 14 }}>
+            <p>Only panel users can open this website, so the edge proxy keeps no pages. The settings apply again when all visitors can open the website.</p>
+          </div>
+        )}
         {!planAllows && (
           <div className="alert alert-info" role="status" style={{ marginBottom: 14 }}>
             <p>The plan of this website has no page cache. {cache.enabled ? "The edge proxy does not keep the pages now." : "Ask your provider for a plan with a page cache."}</p>

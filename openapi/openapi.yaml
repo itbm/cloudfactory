@@ -1848,6 +1848,117 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
         '503': { description: The panel cannot connect to the server of the website. }
 
+  /v1/websites/{websiteId}/access:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read who can open a website
+      description: >-
+        True in `panelOnly` when only the users of the panel who can see the website can open it.
+        The edge proxy then sends each other visitor to the sign-in page of the panel.
+      responses:
+        '200':
+          description: The access of the website.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access: { $ref: '#/components/schemas/WebsiteAccess' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change who can open a website
+      description: >-
+        With `panelOnly` true, the edge proxy lets a request through to the website only with the
+        access cookie of the website. A visitor with no cookie goes to the page
+        `/websites/{websiteId}/open` of the panel. A user who can see the website gets a one-time
+        ticket there, and the agent changes the ticket for a cookie for 12 hours. A website for
+        panel users only has no page cache, and an uptime check gets a redirect (302). The agent
+        changes only the route of the website in the edge proxy (a job `SetWebsiteEdge`). The
+        container does not restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [panelOnly]
+              properties:
+                panelOnly: { type: boolean }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access: { $ref: '#/components/schemas/WebsiteAccess' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/access/sign-out:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Sign out all users of a website for panel users only
+      description: >-
+        Makes a new access key for the website (a job `SetWebsiteEdge`). The cookies and the
+        tickets of the old key are not valid, so each user must open the website from the panel
+        again.
+      responses:
+        '202':
+          description: The job gives the new key to the agent.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+
+  /v1/websites/{websiteId}/access/ticket:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Open a website for panel users only
+      description: >-
+        Gives the address that signs the user in to the website: the path
+        `/.cloudfactory/sign-in` on a domain of the website, with a one-time ticket for 60
+        seconds. Send the browser there at once. The agent sets the access cookie and sends the
+        browser to the path of `to`. An address on a host that is not a domain of the website
+        opens the home page of the primary domain. The panel records each ticket in the audit
+        log.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to: { type: [string, 'null'], maxLength: 2048, description: 'The https address on the website to open, for example https://example.com/wp-admin/.' }
+      responses:
+        '200':
+          description: The sign-in address.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string, format: uri }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many tickets. Try again after one minute. }
+
   /v1/websites/{websiteId}/cache:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -1866,7 +1977,8 @@ paths:
                 type: object
                 properties:
                   cache: { $ref: '#/components/schemas/WebsiteCache' }
-                  planAllows: { type: boolean, description: True when the plan of the website permits a page cache (the plan feature `page_cache`). }
+                  planAllows: { type: boolean, description: True when the plans of the website and of its reseller permit a page cache (the plan feature `page_cache`). }
+                  panelOnly: { type: boolean, description: True when only panel users can open the website. Such a website has no page cache. }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Websites]
@@ -1897,6 +2009,7 @@ paths:
                 properties:
                   cache: { $ref: '#/components/schemas/WebsiteCache' }
                   planAllows: { type: boolean }
+                  panelOnly: { type: boolean }
                   job: { $ref: '#/components/schemas/Job' }
         '200': { description: Nothing changed. `job` is null. }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1924,7 +2037,7 @@ paths:
                 properties:
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The page cache of the website is off, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '409': { description: The page cache of the website is off, only panel users can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
         '429': { description: Too many purges. Try again after one minute. }
 
   /v1/websites/{websiteId}/maintenance:
@@ -10013,6 +10126,11 @@ components:
               id: { type: integer, example: 942100 }
               message: { type: string }
               data: { type: string, description: The part of the request that the rule found. }
+    WebsiteAccess:
+      type: object
+      description: Who can open a website.
+      properties:
+        panelOnly: { type: boolean, description: True when only the users of the panel who can see the website can open it. }
     WebsiteCache:
       type: object
       description: The page cache of a website in the edge proxy.
