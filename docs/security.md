@@ -1701,6 +1701,13 @@ These items stay open in release 0.1:
   `disk-quotas` or `database-disk-limits` as a part of the server that is off, with the
   number of these websites or database servers. To give them a limit, turn on the user
   quotas.
+- **Servers with no disk I/O limits.** When the agent does not find the disk of the websites,
+  for example on ZFS, a website with a directory gets no disk I/O and disk operations limits.
+  Such a website can use all of the disk speed of the server, and the other websites become
+  slow. The panel shows `disk-io-limits` as a part of the server that is off.
+- **Disk images from an earlier release.** A disk image that an earlier release made has no
+  user quotas, so its website has no files limit. The size of the image still limits the disk
+  space of the website. The panel shows "Not applied on this server" next to the files limit.
 - **Home directory of a website with a disk image.** The disk image limits the files of the
   website. It does not limit the home directory of the website user, which has the files of
   Podman, the log file of the website (10 MB at most) and, for a custom image, the copy of

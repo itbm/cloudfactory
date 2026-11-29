@@ -42,6 +42,10 @@ Who gets the email of an event:
   email has the reason. Refer to [security.md](security.md#support-sessions).
 - **Usage alert:** the users of the customer and of its reseller. The usage alerts feature
   makes the alert. A mailbox that is 90% full also gets an alert. The email names the mailbox.
+  The bandwidth block of a website also sends this email when it starts and when it ends, to
+  the users of the customer, the users of its reseller and the administrators. The value
+  `{{level}}` is then `blocked` or `unblocked`, and `{{subject}}` tells what the visitors see
+  and when the block ends. Refer to [plans.md](plans.md#bandwidth-block).
 - **Server offline:** the administrators, when a server does not report for 5 minutes.
 - **Deploy that needs attention:** the users of the customer of the website and of its
   reseller. A deploy ran the migration command, and then the website failed its health check.

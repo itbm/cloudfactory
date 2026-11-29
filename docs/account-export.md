@@ -169,7 +169,7 @@ changes a field gets a new format name, for example `cf-account/2`.
 | `application` | The application, for example `WordPress`, or an empty text. |
 | `diskBytes` | The disk space of the files at the last report of the server. |
 | `runtime` | `family`, `name`, `image` (the reference and the tag), `custom`, `phpVersion`, `version`, `extensions`, `phpIni`, `workerMode`, `documentRoot`, `command` and `installCommand`. |
-| `limits` | The limits of the website: `vcpus`, `memoryBytes`, `diskBytes`, `diskIoBytesPerSecond`, `processes` and `bandwidthBytes`. |
+| `limits` | The limits of the website: `vcpus`, `memoryBytes`, `diskBytes`, `diskIoBytesPerSecond`, `diskIops`, `inodes`, `processes` and `bandwidthBytes`. |
 | `domains` | The name and the kind (`primary`, `alias` or `redirect`) of each domain. |
 | `environment` | The environment variables: an object of names and values. |
 | `cronJobs` | The `schedule`, the `command` and `enabled` of each cron job. |

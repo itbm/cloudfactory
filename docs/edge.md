@@ -25,6 +25,10 @@ because a logo can be 256 KB and the agent keeps each page in its state.
 The page has the header `Cache-Control: no-store` and the tag `<meta name="robots"
 content="noindex">`.
 
+The edge proxy also has a built-in page for a website with a bandwidth block, with the status
+503. The panel does not make this page, and the page has no brand. Refer to
+[plans.md](plans.md#bandwidth-block).
+
 ### Texts of the pages
 
 Each page has a title and a message. The panel has a built-in text for each one.
@@ -115,13 +119,15 @@ The route of a website has these handlers, in this order:
 
 1. `log_append`, for the access log.
 2. A stopped website: the stopped page with the status 503. The route has no other handler.
-3. The maintenance mode: a request from an allowed address goes to the next handler. Each other
+3. A website with a bandwidth block: the bandwidth page with the status 503. The route has no
+   other handler.
+4. The maintenance mode: a request from an allowed address goes to the next handler. Each other
    request gets the maintenance page with the status 503.
-4. The protection of the website.
-5. The website.
+5. The protection of the website.
+6. The website.
 
-The agent keeps the value with the website in its state file. A start of the agent makes the
-routes again with the value.
+The agent keeps the value and the bandwidth block with the website in its state file. A start
+of the agent makes the routes again with them.
 
 The agent writes the `newWebsite` page to `public/index.php` of a new PHP website, when the
 document root is `public` and the directory is empty. The file starts with a PHP comment that

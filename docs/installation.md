@@ -1556,8 +1556,10 @@ limit comes from the file system:
 With a user quota, each website and each database server has its own Unix user, and the file
 system counts the disk space of each user. When a website or a database server is at its
 limit, a write to its files fails with the error `Disk quota exceeded`. The other websites
-and database servers continue to operate. A website or a database server with no disk limit
-has no user quota: the agent removes the user quota when you remove the limit.
+and database servers continue to operate. The user quota of a website also limits the number
+of its files and directories: the files limit of the plan. A website or a database server
+with no disk limit has no user quota: the agent removes the user quota when you remove the
+limit.
 
 The script turns on the user quotas of the file system of `/srv/cloudfactory`, which has the
 files of the websites. It does the same for the file system of `/var/lib/cf-db`, which has the
@@ -1621,6 +1623,15 @@ which the server mounts as a loop device. You do not configure this.
 - The disk limit of a website with a disk image applies to the files of the website. It does
   not apply to the home directory of the website user, which has the files of Podman, the log
   file of the website and, for a custom image, the copy of the image.
+- The disk image of a website has its own user quotas (the ext4 feature `quota`), and the
+  server mounts it with the option `usrquota`. The agent sets the files limit of the website
+  in the image, with a user quota that has only a files limit. This user quota does not need
+  the user quotas of the file system of the server.
+- A disk image that an earlier release made has no user quotas. The website then has no
+  files limit, and the panel shows "Not applied on this server" next to the files limit. The
+  agent does not change the file system of the image. To give the website a files limit,
+  move the website to a different server that applies the limits. The new server gives the
+  website a new disk image or a user quota.
 - The directory of a website with a disk image has the directory `lost+found`, which only
   root can open. An SFTP user sees its name next to `app`.
 - The disk image needs the device `/dev/loop-control`. A virtual machine and a physical
@@ -1642,11 +1653,36 @@ The panel shows the part `disk-quotas` of a server as on when the server applies
 limit of each website: with user quotas, or when each website with a disk limit has a disk
 image. If not, the part is an optional part that is off, and its text gives the cause. This
 does not make the server degraded. The setup checklist of the panel then has the item
-"Turn on disk limits on each server", and the pages of each website of that server show
-"Not applied on this server" next to the disk limit. The part `database-disk-limits` has the
-same rule for the database servers. To correct this, turn on the user quotas: run the
-installation script on the server again, or do the steps for your file system in the table
-above.
+"Turn on disk limits on each server". The pages of each website that does not get its disk
+limit show "Not applied on this server" next to the disk limit and next to the files limit.
+The part `database-disk-limits` has the same rule for the database servers. To correct this,
+turn on the user quotas: run the installation script on the server again, or do the steps for
+your file system in the table above.
+
+#### Disk I/O limits
+
+The server applies the disk I/O limit and the disk operations (IOPS) limit of a website with
+the I/O controller of cgroup v2. The limit needs a block device:
+
+- A website with a disk image gets the limits on the loop device of its image.
+- A website with a directory gets the limits on the disk of `/srv/cloudfactory/sites`. At its
+  start, the agent finds this disk with `findmnt` and `lsblk`. It uses the whole disk or the
+  device-mapper volume (for example an LVM volume), not the partition. For btrfs, it removes
+  the subvolume from the source of the mount.
+
+The agent does not find a block device for some file systems, for example ZFS, a network file
+system, or a file system of a container host. On such a server, a website with a directory
+gets no disk I/O and disk operations limits. The panel shows "Not applied on this server"
+next to these limits of each such website.
+
+The panel shows the part `disk-io-limits` of a server as on when each website with one of
+these limits gets it. If not, the part is an optional part that is off, and its text gives
+the cause and the number of websites. The part is also off when a new website gets no disk
+image on such a server. This does not make the server degraded. To correct this, do these
+steps:
+
+1. Put `/srv/cloudfactory/sites` on a file system of a disk or of an LVM volume.
+2. Restart the agent: `systemctl restart cf-agent`.
 
 #### A server that already has websites
 
@@ -1682,9 +1718,9 @@ The `firewall` check looks for the table `inet cloudfactory`. If the table is no
 `nft -f /etc/nftables.d-cloudfactory.nft` as root.
 
 The page of the server also shows the optional parts: the disk limits of the websites
-(`disk-quotas`), the disk limits of the database servers (`database-disk-limits`) and the two
-processes of the agent (`agent-root-helper`). An optional part that is off does not make the
-server degraded.
+(`disk-quotas`), the disk I/O limits of the websites (`disk-io-limits`), the disk limits of the
+database servers (`database-disk-limits`) and the two processes of the agent
+(`agent-root-helper`). An optional part that is off does not make the server degraded.
 
 ### Ports
 
