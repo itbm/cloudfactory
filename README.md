@@ -92,6 +92,7 @@ the script before you run it.
 - [Security model](docs/security.md)
 - [Packs: runtimes from publishers](docs/packs.md)
 - [Installation](docs/installation.md)
+- [Server groups and the placement of new websites](docs/server-groups.md)
 - [Private networks: a guide for customers](docs/private-networks.md)
 - [Import an account from a different panel](docs/imports.md)
 - [Email notifications](docs/email-notifications.md)

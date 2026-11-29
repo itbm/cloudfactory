@@ -30,6 +30,18 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Http/Controllers/Api/AccountController.php`, `web/src/pages/AccountPage.tsx`
 
+- Server groups and the placement of new websites: an administrator puts servers in groups and gives a plan a group. A plan with a group puts its new websites only on the servers of the group. Only the plans with a reserved group can use its servers. Each group has a placement policy (fewest websites, least load in the last 30 minutes, or random), and the plans with no group use the default policy. The switch **Accept new websites** of a server stops new websites, database servers and mail domains on the server. The join token of a new server can give its group and its location. The page **Server groups**, `cf server-groups` and `/v1/server-groups`. Not tested on a real server: the policy least load with the load numbers of real agents
+
+  Where:
+
+  - `api/app/Services/Placement.php`
+  - `api/app/Http/Controllers/Api/ServerGroupController.php`
+  - `api/routes/api/server-groups.php`
+  - `web/src/pages/ServerGroupsPage.tsx`
+  - `web/src/api/serverGroups.ts`
+  - `cli/cmd/cf/servergroups.go`
+  - `docs/server-groups.md`
+
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
   Where: `api/app/Http/Controllers/Api/PasswordResetController.php`, `web/src/pages/PasswordResetPages.tsx`
