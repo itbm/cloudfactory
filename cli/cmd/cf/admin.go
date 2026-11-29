@@ -674,7 +674,8 @@ func (a *app) plans(ctx context.Context, sub string) error {
 		return a.list(ctx, "/plan-features", nil, []string{"key", "kind", "label", "default"})
 	case "list", "ls":
 		// "databases" is the number of databases of each database server with the plan.
-		return a.list(ctx, "/plans", nil, []string{"name", "websites", "mailboxes", "databaseServers", "databases", "dnsZones", "networks", "id"})
+		// "resellerName" is the reseller that made the plan, or "-" for a plan of the provider.
+		return a.list(ctx, "/plans", nil, []string{"name", "resellerName", "websites", "mailboxes", "databaseServers", "databases", "dnsZones", "networks", "id"})
 	}
 	return fmt.Errorf("unknown command plans %s", sub)
 }

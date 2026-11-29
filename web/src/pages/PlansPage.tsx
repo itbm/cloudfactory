@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { listPlanFeatures } from "../api/planFeatures";
-import { savePlan } from "../api/store";
+import { parentPlan } from "../api/resellerPlans";
+import { deletePlan, savePlan } from "../api/store";
 import type { Plan } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, TableWrap } from "../components/ui";
@@ -43,12 +44,30 @@ const ALL_EXTENSIONS = [
   "apcu",
 ];
 
-/** The plans. Only an administrator makes and changes plans. A reseller sees the plans that it can give. */
+/**
+ * The plans. An administrator makes and changes all plans. A reseller sees the plans that it can
+ * give, and makes and changes plans for its customers (docs/plans.md#plans-of-a-reseller).
+ */
 export function PlansPage() {
   const state = useStore();
   const [editing, setEditing] = useState<Plan | null>(null);
+  const [deleting, setDeleting] = useState<Plan | null>(null);
+  const remove = useAction(deletePlan);
   const admin = state.session.user.role === "administrator";
+  const reseller = state.session.user.role === "reseller";
+  const me = state.session.contextId;
+  const ownPlan = reseller ? parentPlan(state, { resellerId: me }) : undefined;
+  const canEdit = (p: Plan) => admin || (reseller && p.resellerId === me);
+  const madeBy = (p: Plan) => admin ? p.resellerId && `Made by ${p.resellerName ?? "a reseller"}` : reseller && (p.resellerId === me ? "Your plan" : "From your provider");
   const customers = (id: string) => state.customers.filter((c) => c.planId === id).length;
+  // A plan of a reseller must fit in the plan of the reseller.
+  const fitHint = (p: Plan) => {
+    if (!p.resellerId) return undefined;
+    const parent = parentPlan(state, p)?.name;
+    return p.resellerId === me
+      ? `Each value must fit in your own plan${parent ? `, ${parent}` : ""}.`
+      : `${p.resellerName ?? "A reseller"} made this plan. Each value must fit in the ${parent ? `${parent} plan` : "plan"} of the reseller.`;
+  };
   return (
     <>
       <Topbar placeholder={admin ? "Search servers, images, customers and jobs" : undefined} />
@@ -57,16 +76,16 @@ export function PlansPage() {
           title="Plans"
           description={admin
             ? "A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server."
-            : "The plans that you can give to your customers. A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server. Your provider makes the plans."}
+            : `The plans that you can give to your customers. A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server. You can make plans for your customers. Each plan that you make must fit in your own plan${ownPlan ? `, ${ownPlan.name}` : ""}.`}
         />
-    <Card title="Plans" actions={admin && <button type="button" className="btn btn-primary" onClick={() => setEditing(EMPTY_PLAN)}>New plan</button>}>
+    <Card title="Plans" actions={(admin || reseller) && <button type="button" className="btn btn-primary" onClick={() => setEditing({ ...EMPTY_PLAN, resellerId: reseller ? me : null })}>New plan</button>}>
       <TableWrap>
         <table>
-          <thead><tr><th scope="col">Plan</th><th scope="col">Customers</th><th scope="col">Websites</th><th scope="col">Limits of each website</th><th scope="col">Database servers</th><th scope="col">Limits of each database server</th><th scope="col">Email</th><th scope="col">DNS zones</th><th scope="col">Named networks</th>{admin && <th scope="col"><span className="visually-hidden">Actions</span></th>}</tr></thead>
+          <thead><tr><th scope="col">Plan</th><th scope="col">Customers</th><th scope="col">Websites</th><th scope="col">Limits of each website</th><th scope="col">Database servers</th><th scope="col">Limits of each database server</th><th scope="col">Email</th><th scope="col">DNS zones</th><th scope="col">Named networks</th>{(admin || reseller) && <th scope="col"><span className="visually-hidden">Actions</span></th>}</tr></thead>
           <tbody>
             {state.plans.map((p) => (
               <tr key={p.id}>
-                <td><strong>{p.name}</strong><span className="cell-sub">{p.phpExtensions.length} PHP extensions</span></td>
+                <td><strong>{p.name}</strong>{madeBy(p) && <span className="cell-sub">{madeBy(p)}</span>}<span className="cell-sub">{p.phpExtensions.length} PHP extensions</span></td>
                 <td>{customers(p.id)}</td>
                 <td>{p.websites}</td>
                 <td>{p.limits.vcpus} vCPU · {bytes(p.limits.memoryBytes)} memory · {bytes(p.limits.diskBytes)} disk<span className="cell-sub">{bytes(p.limits.diskIoBytesPerSecond)}/s disk I/O{p.limits.diskIops ? ` · ${p.limits.diskIops} IOPS` : ""}{p.limits.inodes ? ` · ${p.limits.inodes.toLocaleString("en-GB")} files` : ""} · {p.limits.processes} processes · {p.limits.bandwidthBytes ? `${bytes(p.limits.bandwidthBytes)} bandwidth a month` : "no bandwidth limit"}</span></td>
@@ -75,20 +94,30 @@ export function PlansPage() {
                 <td>{p.mailboxes} {p.mailboxes === 1 ? "mailbox" : "mailboxes"}<span className="cell-sub">{bytes(p.mailStorageBytes)} of mail storage</span></td>
                 <td>{p.dnsZones}</td>
                 <td>{p.networks ? p.networks : <span className="muted">Off</span>}</td>
-                {admin && <td className="cell-actions" style={{ width: 100 }}><button type="button" className="btn btn-sm" onClick={() => setEditing(p)}>Edit</button></td>}
+                {(admin || reseller) && <td className="cell-actions" style={{ width: 100 }}>{canEdit(p) && <button type="button" className="btn btn-sm" onClick={() => setEditing(p)}>Edit</button>}</td>}
               </tr>
             ))}
           </tbody>
         </table>
       </TableWrap>
-      {editing && <PlanDialog plan={editing} onClose={() => setEditing(null)} />}
+      {editing && <PlanDialog plan={editing} fit={fitHint(editing)} onClose={() => setEditing(null)} onDelete={() => { setEditing(null); remove.clear(); setDeleting(editing); }} />}
+      {deleting && (
+        <Modal
+          title={`Delete the ${deleting.name} plan?`}
+          onClose={() => setDeleting(null)}
+          footer={<><button type="button" className="btn" onClick={() => setDeleting(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={remove.busy} onClick={async () => { if ((await remove.run(deleting.id)).ok) setDeleting(null); }}>Delete plan</button></>}
+        >
+          <FormError error={remove.error} />
+          <p>The panel deletes a plan only when no customer, website or database server has it, and no reseller can give it.</p>
+        </Modal>
+      )}
     </Card>
       </main>
     </>
   );
 }
 
-function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
+function PlanDialog({ plan, fit, onClose, onDelete }: { plan: Plan; fit?: string; onClose: () => void; onDelete: () => void }) {
   const [f, setF] = useState({
     name: plan.name, websites: String(plan.websites), databases: String(plan.databases), mailboxes: String(plan.mailboxes), mailStorage: String(+((plan.mailStorageBytes ?? 0) / GB).toFixed(2)),
     vcpus: String(plan.limits.vcpus), memory: String(plan.limits.memoryBytes / MB), disk: String(plan.limits.diskBytes / GB), io: String(plan.limits.diskIoBytesPerSecond / MB), processes: String(plan.limits.processes), bandwidth: String((plan.limits.bandwidthBytes ?? 0) / GB),
@@ -113,13 +142,14 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
     <Field key={k} label={label} error={save.error?.fields[api]}>{(p) => <input {...p} className="input" type="number" min={0} step="any" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>
   ));
   return (
-    <Modal wide title={plan.id ? `Edit ${plan.name}` : "New plan"} onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="plan" className="btn btn-primary">Save plan</button></>}>
+    <Modal wide title={plan.id ? `Edit ${plan.name}` : "New plan"} onClose={onClose} footer={<>{plan.id && <button type="button" className="btn btn-danger" style={{ marginRight: "auto" }} onClick={onDelete}>Delete</button>}<button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="plan" className="btn btn-primary">Save plan</button></>}>
       <form id="plan" noValidate onSubmit={async (e) => {
         e.preventDefault();
         const r = await save.run({ id: plan.id, name: f.name, websites: +f.websites, mailboxes: +f.mailboxes, mailStorageBytes: Math.round(+f.mailStorage * GB), databases: +f.databases, phpExtensions: f.ext, limits: { vcpus: +f.vcpus, memoryBytes: +f.memory * MB, diskBytes: +f.disk * GB, diskIoBytesPerSecond: +f.io * MB, diskIops: Math.round(+f.iops), inodes: Math.round(+f.inodes), processes: +f.processes, bandwidthBytes: Math.round(+f.bandwidth * GB) }, databaseServers: +f.databaseServers, databaseLimits: { vcpus: +f.dbVcpus, memoryBytes: Math.round(+f.dbMemory * MB), diskBytes: Math.round(+f.dbDisk * GB) }, dnsZones: +f.dnsZones, networks: +f.networks, features: featureValues });
         if (r.ok) onClose();
       }}>
-        <FormError error={save.error} shown={["name", ...websiteFields.map((x) => x[2]), ...databaseFields.map((x) => x[2]), ...mailFields.map((x) => x[2]), "dnsZones", "networks", ...(features.data ?? []).map((x) => `features.${x.key}`)]} />
+        <FormError error={save.error} shown={["name", ...websiteFields.map((x) => x[2]), ...databaseFields.map((x) => x[2]), ...mailFields.map((x) => x[2]), "dnsZones", "networks", "phpExtensions", ...(features.data ?? []).map((x) => `features.${x.key}`)]} />
+        {fit && <p className="hint" style={{ marginBottom: 12 }}>{fit}</p>}
         {plan.id && <p className="muted" style={{ marginBottom: 12 }}>The websites of this plan get the new limits and extensions. A website with its own limits keeps them.</p>}
         <Field label="Name" error={save.error?.fields.name}>{(p) => <input {...p} className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
         <fieldset className="form-section">
@@ -154,6 +184,7 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
           {ALL_EXTENSIONS.map((x) => (
             <label key={x} className="check"><input type="checkbox" checked={f.ext.includes(x)} onChange={(e) => setF({ ...f, ext: e.target.checked ? [...f.ext, x] : f.ext.filter((y) => y !== x) })} /><code>{x}</code></label>
           ))}
+          {save.error?.fields.phpExtensions && <div className="field field-error"><p className="error" role="alert">{save.error.fields.phpExtensions}</p></div>}
         </fieldset>
       </form>
     </Modal>

@@ -2222,6 +2222,11 @@ export function savePlan(plan: Plan) {
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());
 }
 
+/** Deletes a plan. The API refuses a plan that a customer, a website or a database server has. */
+export function deletePlan(planId: string) {
+  return call(() => live.request<void>("DELETE", `/plans/${planId}`)).then(() => refresh());
+}
+
 // Settings (FR-103, FR-104, FR-1303, FR-1813)
 
 /** CF-02: a new token needs the password of the user and, if set, a TOTP code. */

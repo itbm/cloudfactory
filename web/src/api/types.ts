@@ -1005,6 +1005,10 @@ export interface PanelCertificate {
 export interface Plan {
   id: string;
   name: string;
+  /** The reseller that made the plan. Only the customers below it can have the plan. Null: a plan of the provider. */
+  resellerId?: string | null;
+  /** The name of that reseller. */
+  resellerName?: string | null;
   limits: Limits;
   websites: number;
   /** The number of mailboxes of a customer with the plan. */

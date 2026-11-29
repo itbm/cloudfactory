@@ -1,0 +1,109 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App";
+import { plansUnder } from "../api/resellerPlans";
+import { getState } from "../api/store";
+import type { Role } from "../api/types";
+import { reset, signedIn, type PanelApi } from "../test/panelApi";
+
+afterEach(() => {
+  cleanup();
+  reset();
+});
+
+async function open(role: Role, path = "/plans"): Promise<PanelApi> {
+  const api = await signedIn(role);
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  return api;
+}
+
+const row = (name: string) => within(screen.getByRole("main")).getByText(name).closest("tr")!;
+
+describe("the plans of a reseller", () => {
+  it("lets a reseller make plans and change only its own plans", async () => {
+    await open("reseller");
+    const main = screen.getByRole("main");
+    expect(main.textContent).toContain("You can make plans for your customers. Each plan that you make must fit in your own plan, Agency.");
+    expect(within(main).getByRole("button", { name: "New plan" })).toBeTruthy();
+    expect(row("Northwind Small").textContent).toContain("Your plan");
+    expect(within(row("Northwind Small")).getByRole("button", { name: "Edit" })).toBeTruthy();
+    for (const name of ["Agency", "Business", "Starter"]) {
+      expect(row(name).textContent).toContain("From your provider");
+      expect(within(row(name)).queryByRole("button", { name: "Edit" })).toBeNull();
+    }
+  });
+
+  it("makes a new plan of a reseller with a hint about its own plan", async () => {
+    const api = await open("reseller");
+    api.on("POST /plans", (body) => [201, { id: "new-plan", ...(body as object) }]);
+    fireEvent.click(screen.getByRole("button", { name: "New plan" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Each value must fit in your own plan, Agency.");
+    expect(within(dialog).queryByRole("button", { name: "Delete" })).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Northwind Tiny" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(api.changes.some((c) => c.method === "POST" && c.path === "/plans")).toBe(true));
+    expect((api.changes.find((c) => c.path === "/plans")!.body as { name: string }).name).toBe("Northwind Tiny");
+  });
+
+  it("shows the errors of a plan that does not fit on the fields", async () => {
+    const api = await open("reseller");
+    api.on("PATCH /plans/*", () => [422, { message: "Your plan allows 4 vCPU for each website.", errors: { "limits.vcpus": ["Your plan allows 4 vCPU for each website."], phpExtensions: ["Your plan does not include the PHP extension xdebug."] } }]);
+    fireEvent.click(within(row("Northwind Small")).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(dialog.textContent).toContain("Your plan allows 4 vCPU for each website."));
+    expect(dialog.textContent).toContain("Your plan does not include the PHP extension xdebug.");
+  });
+
+  it("deletes a plan after a confirmation, and shows why the panel refuses a plan in use", async () => {
+    const api = await open("reseller");
+    const plan = getState().plans.find((p) => p.name === "Northwind Small")!;
+    api.on("DELETE /plans/*", () => [422, { message: "The Northwind Small plan has 1 user: 1 customer. Give them a different plan, and then delete this plan.", errors: { plan: ["The Northwind Small plan has 1 user: 1 customer. Give them a different plan, and then delete this plan."] } }]);
+    fireEvent.click(within(row("Northwind Small")).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    const confirm = screen.getByRole("dialog");
+    expect(confirm.textContent).toContain("Delete the Northwind Small plan?");
+    // Nothing is sent before the reseller confirms.
+    expect(api.changes.filter((c) => c.method === "DELETE")).toEqual([]);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Delete plan" }));
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain("The Northwind Small plan has 1 user: 1 customer."));
+
+    api.on("DELETE /plans/*", () => [204, null]);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete plan" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual([`/plans/${plan.id}`, `/plans/${plan.id}`]);
+  });
+
+  it("names the reseller of a plan for an administrator", async () => {
+    await open("administrator");
+    expect(row("Northwind Small").textContent).toContain("Made by Northwind Agency");
+    expect(row("Agency").textContent).not.toContain("Made by");
+    fireEvent.click(within(row("Northwind Small")).getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Northwind Agency made this plan. Each value must fit in the Agency plan of the reseller.");
+  });
+
+  it("offers a plan of a reseller only for the customers of that reseller", async () => {
+    await open("administrator", "/customers");
+    const state = getState();
+    const names = (resellerId?: string) => plansUnder(state, resellerId).map((p) => p.name);
+    const northwind = state.customers.find((c) => c.name === "Northwind Agency")!;
+    expect(names(northwind.id)).toContain("Northwind Small");
+    expect(names(undefined)).not.toContain("Northwind Small");
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Corner Bakery" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change plan…" }));
+    expect(within(screen.getByRole("dialog")).getByRole("combobox").textContent).toContain("Northwind Small");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Acme Ltd" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change plan…" }));
+    expect(within(screen.getByRole("dialog")).getByRole("combobox").textContent).not.toContain("Northwind Small");
+  });
+
+  it("offers a reseller its own plans for a new customer", async () => {
+    await open("reseller", "/customers");
+    fireEvent.click(screen.getByRole("button", { name: "Add customer" }));
+    expect(within(screen.getByRole("dialog")).getByRole("combobox").textContent).toContain("Northwind Small");
+  });
+});
