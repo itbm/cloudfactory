@@ -289,6 +289,8 @@ names that start with `CF_`. A value is on one line and has a maximum of 4096 ch
   switches. If the health check fails, the old container continues with the old values.
 - The install command and the build commands of a deploy also get the variables. The secrets of
   the Git source replace a variable with the same name.
+- A website in a project also gets the shared variables of the project and of its environment.
+  The 50 variables include them. Refer to [projects.md](projects.md).
 
 ### Runtimes from packs
 
