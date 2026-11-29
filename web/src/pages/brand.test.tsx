@@ -108,6 +108,17 @@ describe("white label", () => {
     await waitFor(() => expect(api.changes.find((c) => c.method === "PUT")?.body).toMatchObject({ colour: "#7c2d12", theme: null }));
   });
 
+  it("sets the default language of the brand of a reseller", async () => {
+    const api = await signedIn("reseller");
+    const me = getState().customers.find((c) => c.role === "reseller")!;
+    api.on("PATCH /customers/*", (body) => ({ id: me.id, ...(body as object) }));
+    render(<MemoryRouter initialEntries={["/brand"]}><App /></MemoryRouter>);
+    expect((screen.getByLabelText("Default language") as HTMLSelectElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Default language"), { target: { value: "de" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await waitFor(() => expect((api.changes.find((c) => c.method === "PATCH")?.body as { branding: object }).branding).toMatchObject({ locale: "de" }));
+  });
+
   it("measures the contrast of white text as WCAG does", () => {
     expect(contrastWithWhite("#000000")).toBeCloseTo(21, 0);
     expect(contrastWithWhite("#1d5fd6")).toBeGreaterThan(4.5);
