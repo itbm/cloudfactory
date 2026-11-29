@@ -1,6 +1,9 @@
 // Types for the panel API. They follow the schemas in openapi/openapi.yaml.
 // live.ts maps the answers of the API to these types.
 
+import type { ThemeChoice } from "../lib/theme";
+import type { InterfacePreferences } from "./interface";
+
 export type Role = "administrator" | "reseller" | "owner";
 
 export interface User {
@@ -1105,6 +1108,10 @@ export interface Brand {
   /** A data URL of a PNG, JPEG or WebP image, or null. */
   logo: string | null;
   supportEmail: string | null;
+  /** The default theme of the users of the brand (docs/interface.md). */
+  theme?: ThemeChoice;
+  /** The default language of the users of the brand. Null: the language of the browser. */
+  locale?: string | null;
   /** True when the panel has the built-in brand: the panel shows the built-in logo. */
   builtIn: boolean;
   source?: "panel" | "reseller";
@@ -1119,6 +1126,8 @@ export interface BrandFields {
   colour?: string;
   logo?: string;
   supportEmail?: string;
+  theme?: ThemeChoice;
+  locale?: string;
 }
 
 export interface ResellerBranding extends BrandFields {
@@ -1366,6 +1375,8 @@ export interface State {
   /** The account exports that the user can see. A token with no exports scope sees none. */
   exports: AccountExport[];
   images: RuntimeImage[];
+  /** The theme and the language that the user chose (api/interface.ts). */
+  interface?: InterfacePreferences;
   jobs: Job[];
   /** The fingerprint of the panel CA for the join command. */
   joinCaSha256?: string;
