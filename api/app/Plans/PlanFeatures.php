@@ -2,7 +2,11 @@
 
 namespace App\Plans;
 
+use App\Enums\Role;
+use App\Models\Customer;
 use App\Models\Plan;
+use App\Models\User;
+use App\Models\Website;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -86,6 +90,71 @@ final class PlanFeatures
         }
 
         return $values;
+    }
+
+    /**
+     * The plans that must allow a switch of a website or of a customer: the plan of the website
+     * (or of the customer), then the plan of the reseller of the customer. A reseller cannot give
+     * a feature that its own plan does not have. $plan replaces the first plan, for a new
+     * website of the customer with that plan.
+     *
+     * @return list<Plan>
+     */
+    public static function plansOf(Website|Customer $subject, ?Plan $plan = null): array
+    {
+        $customer = $subject instanceof Website ? $subject->customer : $subject;
+        $plans = [$plan ?? $subject->plan];
+        if ($customer?->reseller_id !== null) {
+            $plans[] = $customer->reseller?->plan;
+        }
+
+        return array_values(array_filter($plans));
+    }
+
+    /** True when each plan of the website or of the customer allows the switch (plansOf). */
+    public static function allows(Website|Customer $subject, string $key, ?Plan $plan = null): bool
+    {
+        self::get($key);
+        foreach (self::plansOf($subject, $plan) as $each) {
+            if (! $each->allows($key)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Refuses a request when a plan of the website or of the customer does not allow the switch
+     * (plansOf). The switches of a website use the plan of the website. The switches of a
+     * customer, for example "email", use the plan of the customer.
+     *
+     * @throws ValidationException
+     */
+    public static function requireFor(Website|Customer $subject, string $key, ?Plan $plan = null): void
+    {
+        $feature = self::get($key);
+        $noun = $feature instanceof PlanSwitch ? $feature->noun() : $feature->label();
+        foreach (self::plansOf($subject, $plan) as $i => $each) {
+            if (! $each->allows($key)) {
+                throw ValidationException::withMessages(['plan' => $i === 0
+                    ? "The {$each->name} plan does not include {$noun}. Ask your provider for a different plan."
+                    : "The plan of the reseller does not include {$noun}. Ask your provider."]);
+            }
+        }
+    }
+
+    /**
+     * Refuses a request of an owner when a plan of the website or of the customer does not allow
+     * the switch, for example "self_restore". Administrators and resellers are not limited.
+     *
+     * @throws ValidationException
+     */
+    public static function requireForOwner(?User $user, Website|Customer $subject, string $key): void
+    {
+        if ($user === null || $user->role === Role::Owner) {
+            self::requireFor($subject, $key);
+        }
     }
 
     /** Refuses a request when the switch of the plan is off. */

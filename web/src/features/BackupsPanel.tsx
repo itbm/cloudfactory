@@ -78,8 +78,8 @@ export function BackupsPanel({ websiteId }: { websiteId?: string }) {
           {/* Audit finding R8: the retention policy does not remove manual backups. */}
           The panel keeps the newest {state.backupPolicy.manual ?? 10} manual backups of each website. The retention policy applies to the nightly backups only.{" "}
           {!backupsReady(state)
-            ? (admin ? "No object storage is set for backups, so the panel makes no backups. Set it in the backup policy on this page." : "Your provider has not set up backups on this panel, so the panel makes no backups.")
-            : admin ? <>Snapshots are encrypted with restic and kept in object storage on a different server: <code>{state.backupPolicy.target}</code>.</> : "Snapshots are encrypted and kept in object storage, not on the server of the website."}
+            ? (admin ? "No backup storage is set, so the panel makes no backups. Set it in the backup policy on this page." : "Your provider has not set up backups on this panel, so the panel makes no backups.")
+            : admin ? <>Snapshots are encrypted with restic and kept in storage on a different server: <code>{state.backupPolicy.target}</code>.</> : "Snapshots are encrypted and kept in backup storage, not on the server of the website."}
         </p>
       </Card>
       {restoring && <RestoreDialog snapshot={restoring} onClose={() => setRestoring(null)} />}

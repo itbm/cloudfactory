@@ -13,6 +13,7 @@ use App\Models\Plan;
 use App\Models\Website;
 use App\Plans\PlanFeature;
 use App\Plans\PlanFeatures;
+use App\Plans\WebsiteLimits;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
@@ -113,6 +114,8 @@ class PlanController extends Controller
             'limits.memoryBytes' => ['required', 'integer', 'gt:0'],
             'limits.diskBytes' => ['required', 'integer', 'gt:0'],
             'limits.diskIoBytesPerSecond' => ['required', 'integer', 'gt:0'],
+            // The disk operations of each second (IOPS) and the files of each website.
+            ...WebsiteLimits::rules(),
             'limits.processes' => ['required', 'integer', 'gt:0'],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
             // shows the traffic and alerts near the limit. It does not stop the website.

@@ -393,6 +393,7 @@ a.cell-title:hover { text-decoration: underline; }
 .alert-stack > * + * { margin-top: 8px; }
 .alert-stack .cause { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; padding: 8px 10px; border-radius: var(--radius-sm); background: rgb(255 255 255 / 60%); }
 .load-error { margin: 16px 32px 0; }
+.support-banner { margin: 16px 32px 0; }
 .security-notices { margin-bottom: 16px; }
 .notice-list { margin: 8px 0 0; padding-left: 20px; }
 .notice-list li + li { margin-top: 4px; }
@@ -450,6 +451,9 @@ a.cell-title:hover { text-decoration: underline; }
 .kv tbody tr:hover { background: none; }
 /* A table with a copy field: the field shrinks with the screen and does not widen the table. */
 .kv-fixed { table-layout: fixed; }
+/* A table with a long text on each row: the text wraps, and the value is on the right. */
+.kv.kv-wrap th { width: auto; padding-right: 16px; white-space: normal; color: var(--text); }
+.kv.kv-wrap td { text-align: right; white-space: nowrap; }
 
 .toggle { display: inline-flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 14px; }
 .toggle button {
@@ -576,6 +580,7 @@ a.cell-title:hover { text-decoration: underline; }
   .topbar-actions .btn-primary { width: var(--target); padding: 0; }
   .content { padding: 20px 16px; }
   .load-error { margin-left: 16px; margin-right: 16px; }
+  .support-banner { margin-left: 16px; margin-right: 16px; }
   h1 { font-size: 24px; }
   .stats { gap: 10px; }
   .stat { padding: 14px; }

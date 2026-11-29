@@ -1,0 +1,83 @@
+# Plans
+
+A plan sets the limits and the features of the customers that have it. An administrator makes
+the plans in **Plans**. A reseller gives its customers the plans that the administrator allows.
+
+Each customer has a plan. Each website and each database server also has a plan. A new
+website gets the plan of its customer. An administrator or the reseller of the customer can
+give a website a different plan.
+
+## Counts of a customer
+
+A plan sets the largest number of these items of a customer:
+
+- Websites. A staging copy and a preview of a pull request are also websites.
+- Database servers.
+- Mailboxes, and the total size of the mailboxes.
+- DNS zones.
+- Named networks, in addition to the network "default".
+
+The use of the customers of a reseller also counts against the plan of the reseller.
+
+## Limits of each website
+
+The plan of a website sets these limits of the container of the website:
+
+- CPU, in vCPU.
+- Memory. The website cannot use swap.
+- Disk space.
+- Disk I/O: the bytes of each second that the website reads and writes.
+- Disk operations (IOPS): the read and the write operations of each second. 0 is no limit.
+- Files: the number of files and directories (inodes). 0 is one file for each 4 KiB of the disk
+  limit, and not less than 65,536 files. A limit that is not 0 must be 10,000 files or more.
+- Processes.
+- Bandwidth: the traffic of each calendar month. 0 is no limit. The panel shows the traffic and
+  sends an alert near the limit. It does not stop the website.
+
+An administrator can give one website its own limits on the **Settings** tab of the website.
+When the plan changes, a website with its own limits keeps them.
+
+The agent applies the disk I/O and the IOPS limits only when it knows the disk of the websites.
+It applies the file limit with the user quota of the website user. A website with a disk image
+in place of a user quota has its own file system, and the file limit does not apply. Refer to
+[architecture.md](architecture.md#disk-limit-of-a-website).
+
+## Features
+
+A plan has a switch for each of these features. Each switch is on in a new plan. Each item
+gives what occurs when the switch is off.
+
+- **DNS hosting** (`dns`): the customer cannot make a DNS zone or change a zone. The panel
+  still changes the records of the websites in the zones.
+
+- **Email** (`email`): the customer cannot add a mail domain, a mailbox or an alias. The
+  mailboxes that it has continue to operate.
+
+- **Git deploys** (`git_deploys`): a website cannot connect a repository, start a deploy or
+  change its previews. The webhook and the branch checks do not start a deploy.
+
+- **Restore by owners** (`self_restore`): an owner cannot restore a website or a mailbox from
+  a backup. Administrators and resellers can always restore.
+
+- **Staging copies** (`staging`): nobody can make a staging copy of a website.
+
+- **Web terminal and commands** (`terminal`): nobody can open the web terminal or run a
+  command in the container of a website.
+
+- **WordPress** (`wordpress`): the panel does not install WordPress, and the WordPress tools
+  of a website do not operate.
+
+A switch of a website uses the plan of the website. A switch of a customer (`dns`, `email`)
+uses the plan of the customer. For a customer of a reseller, the plan of the reseller must also
+have the switch on: a reseller cannot give a feature that its own plan does not have.
+
+The switches apply to all users, also to administrators, because they are a part of the plan of
+the website. To use a feature that the plan does not have, give the website or the customer a
+different plan. The switch `self_restore` is different: it applies only to owners.
+
+To see the switches and the limits that a plan can set, use `GET /v1/plan-features` or
+`cf plans features`. The customer sees the features of its plan on the **My account** page.
+
+## Add a switch or a limit
+
+Refer to [development.md](development.md#plan-features).

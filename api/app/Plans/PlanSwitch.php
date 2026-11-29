@@ -7,6 +7,15 @@ abstract class PlanSwitch extends PlanFeature
 {
     abstract public function default(): bool;
 
+    /**
+     * The words for the feature in a sentence, for example "the web terminal". The message of a
+     * refusal uses them (PlanFeatures::requireFor).
+     */
+    public function noun(): string
+    {
+        return $this->label();
+    }
+
     public function kind(): string
     {
         return 'switch';

@@ -136,7 +136,7 @@ export function emptyState(): State {
     rollout: undefined,
     securityNotices: [],
     servers: [],
-    session: { signedIn: false, user: { id: "", name: "", email: "", role: "owner" }, contextId: "" },
+    session: { signedIn: false, user: { id: "", name: "", email: "", role: "owner", teamRole: "viewer", scopes: [] }, contextId: "" },
     snapshots: [],
     tokens: [],
     totpEnabled: false,
@@ -263,6 +263,11 @@ live.setUnauthorisedHandler(() => {
   session++;
   loading = null;
   replace(emptyState());
+  // A support session ended: the panel goes back to the session of the staff member.
+  if (live.hasSession()) {
+    replace({ ...state, session: { ...state.session, signedIn: true, loading: true } });
+    void refresh();
+  }
 });
 
 /**
@@ -336,6 +341,31 @@ export function completeSignOn(ticket: string, totp = "") {
     replace({ ...state, session: { ...state.session, signedIn: true, loading: true } });
     await refresh();
   });
+}
+
+/**
+ * Sign in as a customer (docs/security.md#support-sessions): starts a support session as the
+ * user, with a reason, the password and, when TOTP is on, a code. The panel then loads the data
+ * of the user.
+ */
+export function signInAs(userId: string, reason: string, confirm: Confirmation) {
+  return call(async () => {
+    const r = await live.request<{ token: string }>("POST", `/users/${userId}/support-session`, { reason: reason.trim(), ...confirmation(confirm) });
+    live.beginSupportSession(r.token);
+    session++;
+    loading = null;
+    replace({ ...emptyState(), session: { ...emptyState().session, signedIn: true, loading: true } });
+    await refresh();
+  });
+}
+
+/** Ends the support session, and loads the data of the staff member again. */
+export function endSupportSession() {
+  live.endSupportSession();
+  session++;
+  loading = null;
+  replace(live.hasSession() ? { ...emptyState(), session: { ...emptyState().session, signedIn: true, loading: true } } : emptyState());
+  return refresh();
 }
 
 export const listIdentities = () => call(() => live.listIdentities());

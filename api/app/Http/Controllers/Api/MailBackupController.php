@@ -11,6 +11,7 @@ use App\Models\Mailbox;
 use App\Models\MailboxSnapshot;
 use App\Models\MailDomain;
 use App\Models\Server;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\Mail;
@@ -54,6 +55,7 @@ class MailBackupController extends Controller
     public function restore(Request $request, string $id, string $snapshotId): JsonResponse
     {
         $mailbox = $this->mailbox($request, $id);
+        PlanFeatures::requireForOwner($request->user(), $mailbox->customer, 'self_restore');
         $snapshot = MailboxSnapshot::where('mailbox_id', $mailbox->id)->findOrFail($snapshotId);
         // A restore changes the mailbox.
         abort_unless($request->user()->tokenCan('mail:write'), 403, 'This restore needs a token with the scope mail:write.');

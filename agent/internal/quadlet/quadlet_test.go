@@ -71,6 +71,24 @@ func TestDiskLimitNeedsADevice(t *testing.T) {
 	}
 }
 
+// The limit of the disk operations of each second (IOPS) also needs the disk.
+func TestIOPSLimitNeedsADevice(t *testing.T) {
+	w := website()
+	w.Limits.DiskIOPS = 500
+	if strings.Contains(ContainerUnit(w), "IOPSMax") {
+		t.Error("IOPS limit with no device")
+	}
+	w.Limits.BlockDevice = "/dev/vda"
+	u := ContainerUnit(w)
+	if !strings.Contains(u, "IOReadIOPSMax=/dev/vda 500\n") || !strings.Contains(u, "IOWriteIOPSMax=/dev/vda 500\n") {
+		t.Errorf("no IOPS limit:\n%s", u)
+	}
+	w.Limits.DiskIOPS = 0
+	if strings.Contains(ContainerUnit(w), "IOPSMax") {
+		t.Error("IOPS limit of 0")
+	}
+}
+
 func TestPHPIni(t *testing.T) {
 	if strings.Contains(PHPIni("8.5", []string{"opcache"}, nil), "opcache") {
 		t.Error("PHP 8.5 loads OPcache itself")

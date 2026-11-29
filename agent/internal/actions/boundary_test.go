@@ -466,6 +466,7 @@ func TestTheRootHelperRefusesValuesOutsideTheLimits(t *testing.T) {
 		"storage of a user that is not there":      {opUserStorage, userIn{User: "ghost_ab12"}},
 		"a quota for root":                         {opUserQuota, quotaIn{User: "root", Bytes: 1}},
 		"a quota less than 0":                      {opUserQuota, quotaIn{User: "acme_x7k2", Bytes: -1}},
+		"an inode limit less than 0":               {opUserQuota, quotaIn{User: "acme_x7k2", Bytes: 1, Inodes: -1}},
 		"a new user with a disk limit less than 0": {opUserEnsure, ensureIn{User: "acme_x7k2", DiskBytes: -1}},
 
 		"a unit of the old database user": {opUnitWrite, unitIn{User: oldDBUser, Name: mariaName + ".container", Content: "[Container]\n"}},

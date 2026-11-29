@@ -204,7 +204,7 @@ var (
 	// serviceUnitRE is the name of a service of a user manager.
 	serviceUnitRE = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9@_.-]{0,200}\.service$`)
 	// limitPropertyRE is one limit of a website (quadlet.LimitProperties).
-	limitPropertyRE = regexp.MustCompile(`^(CPUQuota=[0-9]{1,9}%|(MemoryMax|MemorySwapMax|TasksMax)=[0-9]{1,19}|IO(Read|Write)BandwidthMax=/dev/[A-Za-z0-9/_.-]{1,100} [0-9]{1,19})$`)
+	limitPropertyRE = regexp.MustCompile(`^(CPUQuota=[0-9]{1,9}%|(MemoryMax|MemorySwapMax|TasksMax)=[0-9]{1,19}|IO(Read|Write)(Bandwidth|IOPS)Max=/dev/[A-Za-z0-9/_.-]{1,100} [0-9]{1,19})$`)
 )
 
 // allowUserSystemctl checks a systemctl command for the user manager of a website user, of
@@ -260,7 +260,7 @@ var (
 // restore job. The policy lets restic read and write no other path. The backup of a mailbox
 // reads stdin, and its restore writes to stdout (Deps.resticStream): they use no path.
 //
-//	restic --repo <target> [--password-file <key file>] --json --retry-lock 30m <command>
+//	restic --repo <target> [--password-file <key file>] [-o sftp.args=<ssh options>] --json --retry-lock 30m <command>
 func (d *Deps) allowRestic(args, env []string) error {
 	c, err := d.checkRestic(args, env)
 	if err != nil {
@@ -293,9 +293,12 @@ func (d *Deps) allowJail(args, env []string) error {
 	if c.command != "backup" || c.stdin {
 		return errors.New("only a backup of files runs in a jail")
 	}
-	shown := c.paths
+	shown := slices.Clone(c.paths)
 	if c.keyFile && d.ResticPasswordFile != "" {
-		shown = append(slices.Clone(shown), d.ResticPasswordFile)
+		shown = append(shown, d.ResticPasswordFile)
+	}
+	if c.sshDir != "" {
+		shown = append(shown, c.sshDir)
 	}
 	if !slices.Equal(o.ReadOnly, shown) || o.Tmp != d.resticTmp() {
 		return errors.New("the jail of a backup shows only the paths of the backup")
@@ -312,6 +315,8 @@ type resticCommand struct {
 	keyFile bool
 	// stdin is true for a backup of the data on stdin: the backup of a mailbox.
 	stdin bool
+	// sshDir is the directory of the SSH files of a command on an SFTP target.
+	sshDir string
 }
 
 // checkRestic checks a restic command against the forms of the policy (resticArgs).
@@ -329,9 +334,10 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 			return err
 		}
 	}
-	if len(args) < 2 || args[0] != "--repo" || !targetRE.MatchString(args[1]) {
+	if len(args) < 2 || args[0] != "--repo" || validate.BackupTarget(args[1]) != nil {
 		return errors.New("restic needs a valid backup target")
 	}
+	sftp := isSFTP(args[1])
 	args = args[2:]
 	if len(args) >= 2 && args[0] == "--password-file" {
 		if args[1] != d.ResticPasswordFile {
@@ -339,6 +345,18 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		}
 		c.keyFile = true
 		args = args[2:]
+	}
+	// An SFTP target: ssh gets only the fixed options with the SSH files of this command, not
+	// the keys and the configuration of root (backup_targets.go).
+	if len(args) >= 2 && args[0] == "-o" {
+		dir, ok := d.sftpArgsDir(args[1])
+		if !ok || !sftp {
+			return errors.New("restic can have only the ssh options of the agent, for an SFTP target")
+		}
+		c.sshDir = dir
+		args = args[2:]
+	} else if sftp {
+		return errors.New("restic needs the SSH files of the agent for an SFTP target")
 	}
 	if len(args) < 4 || !slices.Equal(args[:3], []string{"--json", "--retry-lock", "30m"}) {
 		return errors.New("the policy of the root helper does not have this restic command")

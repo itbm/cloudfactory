@@ -15,6 +15,9 @@ final class InputRules
     /** The text of the answer of an autoresponder. It can have line breaks and tabs, but no other control characters. The mail server accepts a text of less than 2048 bytes. */
     public const AUTORESPONDER_TEXT = '/^(?:\\z|(?=[\\s\\S]{0,2000}\\z)(?:^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]+$))/D';
 
+    /** The restic repository of the backups. It is S3 or compatible storage, Backblaze B2, Azure Blob Storage, Google Cloud Storage, an SFTP server or a restic REST server. The address has no user name or password of the REST server: they are credentials. The host of an SFTP server starts with a letter or a digit, so that ssh cannot read it as an option. */
+    public const BACKUP_TARGET = '/^(?=[\\s\\S]{0,1000}\\z)(?![\\s\\S]*?(?:(^|[\\/:])\\.\\.?(\\/|$)))(?:^(s3:\\S+|(b2|azure|gs):\\S+|rest:https?:\\/\\/([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(\\/[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)*)?\\/?|sftp:([A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?:\\/?[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)*\\/?|sftp:\\/\\/([A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?\\/\\/?[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)*\\/?)$)/D';
+
     /** One argument of the start command of a custom image. It has no control characters. */
     public const COMMAND_ARGUMENT = '/^(?=[\\s\\S]{0,1024}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
 
@@ -177,6 +180,12 @@ final class InputRules
     /** One public key in the format of authorized_keys, with no options. */
     public const SSH_KEY = '/^(?=[\\s\\S]{0,8192}\\z)(?:^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh\\.com|sk-ecdsa-sha2-nistp256@openssh\\.com) [A-Za-z0-9+\\/]+={0,3}( [ -~]{0,200})?$)/D';
 
+    /** The public host keys of an SFTP server, in the format of known_hosts: one key on each line, for example the output of ssh-keyscan. It has no comments and no empty lines. */
+    public const SSH_KNOWN_HOSTS = '/^(?=[\\s\\S]{0,8192}\\z)(?:^((@cert-authority |@revoked )?[!-~]+ [A-Za-z0-9@.-]{1,64} [A-Za-z0-9+\\/]+={0,3}( [ -~]{0,200})?(\\n|$))+$)/D';
+
+    /** A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree. */
+    public const SSH_PRIVATE_KEY = '/^(?=[\\s\\S]{0,8192}\\z)(?:^-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n([A-Za-z0-9+\\/=]{1,76}\\n)+-----END (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n?$)/D';
+
     /** The name of a TSIG key (RFC 8945) for zone transfers: a DNS name in lower case, with no dot at the end. Both servers of a transfer use the same name. */
     public const TSIG_NAME = '/^(?=[\\s\\S]{0,253}\\z)(?:^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$)/D';
 
@@ -208,6 +217,7 @@ final class InputRules
     public const PATTERNS = [
         'autoresponderSubject' => self::AUTORESPONDER_SUBJECT,
         'autoresponderText' => self::AUTORESPONDER_TEXT,
+        'backupTarget' => self::BACKUP_TARGET,
         'commandArgument' => self::COMMAND_ARGUMENT,
         'commandLine' => self::COMMAND_LINE,
         'cronSchedule' => self::CRON_SCHEDULE,
@@ -262,6 +272,8 @@ final class InputRules
         'securityPath' => self::SECURITY_PATH,
         'sha256' => self::SHA256,
         'sshKey' => self::SSH_KEY,
+        'sshKnownHosts' => self::SSH_KNOWN_HOSTS,
+        'sshPrivateKey' => self::SSH_PRIVATE_KEY,
         'tsigName' => self::TSIG_NAME,
         'tsigSecret' => self::TSIG_SECRET,
         'unixUser' => self::UNIX_USER,
@@ -277,6 +289,7 @@ final class InputRules
     public const MESSAGES = [
         'autoresponderSubject' => 'Enter a subject of up to 200 characters on one line.',
         'autoresponderText' => 'Enter a text of up to 2000 characters. A letter with an accent counts as two characters.',
+        'backupTarget' => 'Enter a restic repository, for example s3:s3.amazonaws.com/bucket/path, sftp:user@host:/path or rest:https://host:8000/path.',
         'commandArgument' => 'Each argument must have 1 to 1024 characters and no control characters.',
         'commandLine' => 'Enter a command of 1 to 1000 characters on one line.',
         'cronSchedule' => 'Enter 5 fields: minute, hour, day of the month, month and day of the week. For example */5 * * * * or 0 3 * * 1.',
@@ -331,6 +344,8 @@ final class InputRules
         'securityPath' => 'Enter a path that starts with /, for example /wp-login.php or /admin/. Use letters, digits and . _ ~ @ : + , = -. Do not use "//", "." or ".." parts.',
         'sha256' => 'Enter 64 hexadecimal digits in lower case.',
         'sshKey' => 'Enter one public SSH key on one line, for example: ssh-ed25519 AAAA... name. Do not put options before the key.',
+        'sshKnownHosts' => 'Paste the public host keys of the SFTP server, one key on each line, for example the output of ssh-keyscan -p PORT HOST.',
+        'sshPrivateKey' => 'Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----.',
         'tsigName' => 'Enter a key name in lower-case letters, digits, "-" and ".", for example cf-transfer.example.net.',
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',
         'unixUser' => 'Use a name such as acme_x7k2: a letter, at most 15 letters or digits, an underscore, and 4 letters or digits.',

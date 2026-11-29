@@ -41,7 +41,15 @@
                 "dnsZones": 50,
                 "networks": 10,
                 "serverGroupId": null,
-                "features": []
+                "features": {
+                    "dns": true,
+                    "email": true,
+                    "git_deploys": true,
+                    "self_restore": true,
+                    "staging": true,
+                    "terminal": true,
+                    "wordpress": true
+                }
             },
             {
                 "id": "01m7cqzs80tpf66h0000000002",
@@ -81,7 +89,15 @@
                 "dnsZones": 10,
                 "networks": 3,
                 "serverGroupId": null,
-                "features": []
+                "features": {
+                    "dns": true,
+                    "email": true,
+                    "git_deploys": true,
+                    "self_restore": true,
+                    "staging": true,
+                    "terminal": true,
+                    "wordpress": true
+                }
             },
             {
                 "id": "01m7cqzs80tpf66h0000000001",
@@ -117,7 +133,15 @@
                 "dnsZones": 2,
                 "networks": 0,
                 "serverGroupId": null,
-                "features": []
+                "features": {
+                    "dns": true,
+                    "email": true,
+                    "git_deploys": true,
+                    "self_restore": true,
+                    "staging": true,
+                    "terminal": true,
+                    "wordpress": true
+                }
             }
         ]
     }

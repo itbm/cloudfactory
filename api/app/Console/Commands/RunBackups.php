@@ -37,7 +37,7 @@ class RunBackups extends Command
     public function handle(JobDispatcher $jobs): int
     {
         $policy = BackupController::policy();
-        if (! preg_match(BackupController::TARGET, (string) ($policy['target'] ?? ''))) {
+        if (! BackupController::hasTarget()) {
             $this->line('No backup target is set.');
 
             return self::SUCCESS;

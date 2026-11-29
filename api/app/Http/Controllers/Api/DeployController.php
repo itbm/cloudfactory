@@ -9,6 +9,7 @@ use App\Models\AgentJob;
 use App\Models\GitSource;
 use App\Models\Release;
 use App\Models\Website;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\Deploys\Deploys;
 use App\Services\Deploys\PullRequest;
@@ -57,6 +58,7 @@ class DeployController extends Controller
     {
         $website = $this->changeable($request, $websiteId);
         Previews::refuseChange($website);
+        PlanFeatures::requireFor($website, 'git_deploys');
         $data = $request->validate([
             'repository' => ['required', 'string', Input::rule('gitRepository')],
             'branch' => ['required', 'string', Input::rule('gitBranch')],
@@ -180,6 +182,7 @@ class DeployController extends Controller
     {
         $website = $this->changeable($request, $websiteId);
         $this->refuseSuspended($website->customer);
+        PlanFeatures::requireFor($website, 'git_deploys');
         // The agent keeps the SSH host key of the Git server from the first deploy, and refuses
         // a different key. After a real change of the key, the user tells the agent to forget
         // the old key (adversarial review, finding A2-04).
@@ -244,6 +247,9 @@ class DeployController extends Controller
     {
         if (! $source->previews) {
             return response()->json(['status' => 'ignored', 'message' => 'The previews of this website are off.']);
+        }
+        if (! PlanFeatures::allows($source->website, 'git_deploys')) {
+            return response()->json(['status' => 'ignored', 'message' => 'The plan of this website does not include Git deploys.']);
         }
         [$status, $answer] = app(Previews::class)->hook($source, PullRequest::from($request), $request);
 

@@ -132,7 +132,7 @@ type Root interface {
 	RemoveUser(ctx context.Context, unixUser string) error
 	WriteUnit(unixUser, name, content string) (bool, error)
 	RemoveUnit(unixUser, name string) error
-	SetDiskQuota(ctx context.Context, unixUser, mount string, bytes int64) error
+	SetDiskQuota(ctx context.Context, unixUser, mount string, bytes, inodes int64) error
 	BlockDevice(ctx context.Context, dir string) (string, error)
 	QuotaMount(ctx context.Context, dir string) string
 }
@@ -639,14 +639,15 @@ func (h *Host) QuotaMount(ctx context.Context, dir string) string {
 	return ""
 }
 
-// SetDiskQuota limits the disk space of a website user on the file system at mount (FR-202).
-// The hard limit is the plan limit. The soft limit is 95% of it.
-func (h *Host) SetDiskQuota(ctx context.Context, unixUser, mount string, bytes int64) error {
+// SetDiskQuota limits the disk space and the files of a website user on the file system at
+// mount (FR-202). The hard limits are the plan limits. The soft limits are 95% of them. 0 inodes
+// is the limit from the bytes (InodeLimit).
+func (h *Host) SetDiskQuota(ctx context.Context, unixUser, mount string, bytes, inodes int64) error {
 	if err := validate.UnixUser(unixUser); err != nil {
 		return err
 	}
 	if h.Root != nil {
-		return h.Root.SetDiskQuota(ctx, unixUser, mount, bytes)
+		return h.Root.SetDiskQuota(ctx, unixUser, mount, bytes, inodes)
 	}
-	return h.setQuota(ctx, unixUser, mount, bytes)
+	return h.setQuota(ctx, unixUser, mount, bytes, inodes)
 }

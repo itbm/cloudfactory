@@ -15,6 +15,8 @@ export function SettingsTab({ website }: { website: Website }) {
     memory: String(website.limits.memoryBytes / MB),
     disk: String(website.limits.diskBytes / GB),
     io: String(website.limits.diskIoBytesPerSecond / MB),
+    iops: String(website.limits.diskIops ?? 0),
+    inodes: String(website.limits.inodes ?? 0),
     processes: String(website.limits.processes),
   });
   const save = useAction(async () => {
@@ -23,6 +25,8 @@ export function SettingsTab({ website }: { website: Website }) {
       memoryBytes: Number(form.memory) * MB,
       diskBytes: Number(form.disk) * GB,
       diskIoBytesPerSecond: Number(form.io) * MB,
+      diskIops: Math.round(Number(form.iops)),
+      inodes: Math.round(Number(form.inodes)),
       processes: Number(form.processes),
       // The form has no field for the bandwidth: the website keeps the limit of its plan.
       ...(website.limits.bandwidthBytes ? { bandwidthBytes: website.limits.bandwidthBytes } : {}),
@@ -36,6 +40,8 @@ export function SettingsTab({ website }: { website: Website }) {
     ["memory", "Memory (MB)"],
     ["disk", "Disk (GB)", diskHint],
     ["io", "Disk I/O (MB/s)"],
+    ["iops", "Disk operations (IOPS, 0 is no limit)"],
+    ["inodes", "Files (0 is from the disk limit)", diskHint],
     ["processes", "Processes"],
   ];
   return (
@@ -66,7 +72,7 @@ export function SettingsTab({ website }: { website: Website }) {
               <select {...p} className="select" value={website.planId} onChange={(e) => {
                 void setWebsitePlan(website.id, e.target.value);
                 const plan = state.plans.find((x) => x.id === e.target.value)!;
-                setForm({ vcpus: String(plan.limits.vcpus), memory: String(plan.limits.memoryBytes / MB), disk: String(plan.limits.diskBytes / GB), io: String(plan.limits.diskIoBytesPerSecond / MB), processes: String(plan.limits.processes) });
+                setForm({ vcpus: String(plan.limits.vcpus), memory: String(plan.limits.memoryBytes / MB), disk: String(plan.limits.diskBytes / GB), io: String(plan.limits.diskIoBytesPerSecond / MB), iops: String(plan.limits.diskIops ?? 0), inodes: String(plan.limits.inodes ?? 0), processes: String(plan.limits.processes) });
               }}>
                 {state.plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
               </select>
