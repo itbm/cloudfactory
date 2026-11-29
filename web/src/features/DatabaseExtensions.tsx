@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { extensionsError, extensionsJobRef, POSTGRES_EXTENSIONS, setDatabaseExtensions } from "../api/database-extensions";
 import { useAction, useStore } from "../api/hooks";
 import type { Database } from "../api/types";
@@ -43,6 +43,14 @@ export function ExtensionsInfo({ database }: { database: Database }) {
 export function ExtensionsDialog({ database, onClose }: { database: Database; onClose: () => void }) {
   const [extensions, setExtensions] = useState(database.extensions ?? []);
   const save = useAction(setDatabaseExtensions);
+  // A save that ends after the user closed this dialog does not close the next dialog.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   return (
     <Modal
       wide
@@ -52,7 +60,7 @@ export function ExtensionsDialog({ database, onClose }: { database: Database; on
     >
       <form id="database-extensions" noValidate onSubmit={async (e) => {
         e.preventDefault();
-        if ((await save.run(database.id, extensions)).ok) onClose();
+        if ((await save.run(database.id, extensions)).ok && open.current) onClose();
       }}>
         <FormError error={save.error} />
         <p>An extension adds data types, functions and indexes to PostgreSQL. The server makes the extensions that you select. It removes only the extensions that you clear: an extension that the app of the website made itself stays.</p>

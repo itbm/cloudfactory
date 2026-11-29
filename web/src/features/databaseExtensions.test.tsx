@@ -108,6 +108,36 @@ describe("the extensions of a PostgreSQL database", () => {
     expect(row(app()).textContent).toContain("Extensions: pg_trgm, vector");
   });
 
+  it("does not close the next dialog when a save ends after the user closed its dialog", async () => {
+    open();
+    fireEvent.click(within(row(app())).getByRole("button", { name: "Extensions" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("checkbox", { name: /^vector/ }));
+    let done = false;
+    let polled = false;
+    const job = apiJob({ action: "SetDatabaseExtensions", state: "running", step: 0, steps: ["Set extensions"], finishedAt: null, websiteId: apiSite().id });
+    api.on(`PATCH ${path()}/*`, () => [202, { database: {}, job }]);
+    api.on("GET /jobs/job-1", () => {
+      polled = done;
+      return { data: done ? { ...job, state: "succeeded", step: 1, finishedAt: "2026-11-14T10:00:05+00:00" } : job };
+    });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save extensions" }));
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("status").textContent).toContain("You can close this window"));
+    fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // The user opens the dialog again and selects an extension. Then the first save ends.
+    fireEvent.click(within(row(app())).getByRole("button", { name: "Extensions" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("checkbox", { name: /^postgis/ }));
+    api.change<{ databases: { name: string; extensions: string[] }[] }>(path(), (answer) => {
+      answer.databases.find((d) => d.name === app())!.extensions = ["pg_trgm"];
+    });
+    done = true;
+    await waitFor(() => expect(polled).toBe(true), { timeout: 5000 });
+    await waitFor(() => expect(row(app()).textContent).not.toContain("vector"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(checked(screen.getByRole("dialog"))).toEqual(["pg_trgm", "postgis", "vector"]);
+  }, 10000);
+
   it("shows the error of the API, for example while a different change runs", async () => {
     open();
     fireEvent.click(within(row(app())).getByRole("button", { name: "Extensions" }));

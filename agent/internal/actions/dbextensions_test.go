@@ -2,7 +2,11 @@ package actions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -131,24 +135,39 @@ func TestCreateDatabaseMakesTheExtensions(t *testing.T) {
 	}
 }
 
+// transcript gives each command of the fake with its stdin, in the order of the calls.
+func transcript(f *execx.Fake) string {
+	var b strings.Builder
+	for i, c := range f.Calls {
+		b.WriteString("$ " + c + "\n" + f.Inputs[i])
+	}
+	return b.String()
+}
+
+// pgExtensionsQuery is the query of the extensions that a dump does not have.
+const pgExtensionsQuery = "SELECT extname FROM pg_extension WHERE extname IN ('postgis', 'vector')"
+
 // A dump does not have PostGIS and pgvector: the user of a restore cannot make them. The
-// restore keeps them: the superuser makes them again after it empties the database, before
-// the load.
-func TestRestoreMakesTheExtensionsOfTheDatabaseFirst(t *testing.T) {
+// superuser makes them again after the restore empties the database, before the load: those
+// of the database now, and those that the dump needs.
+func TestRestoreMakesTheExtensionsOfTheDatabaseAndOfTheDumpFirst(t *testing.T) {
 	d, f, _ := deps(t)
 	customerServers(t, d, "postgresql")
-	f.Rules = []execx.Rule{{Prefix: execOf("postgresql", pgServerKey) + "psql", Input: "SELECT extname FROM pg_extension", Output: "SET\nYou are now connected to database \"acme_x7k2_shop\" as user \"postgres\".\nSET\npostgis\nvector\n"}}
-	err := d.restoreDump(context.Background(), testServer("postgresql"), "acme_x7k2_shop", func(ctx context.Context, client []string) error {
+	f.Rules = []execx.Rule{{Prefix: execOf("postgresql", pgServerKey) + "psql", Input: pgExtensionsQuery, Output: "SET\nYou are now connected to database \"acme_x7k2_shop\" as user \"postgres\".\nSET\nvector\n"}}
+	err := d.restoreDump(context.Background(), testServer("postgresql"), "acme_x7k2_shop", []string{"postgis", "vector"}, func(ctx context.Context, client []string) error {
 		return d.Run.Stream(ctx, strings.NewReader("PGDMP"), nil, client[0], client[1:]...)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	all := strings.Join(f.Inputs, "")
-	query, empty := strings.Index(all, "SELECT extname FROM pg_extension WHERE extname IN ('postgis', 'vector')"), strings.Index(all, "DROP SCHEMA IF EXISTS public CASCADE;")
-	postgis, vector, load := strings.Index(all, `CREATE EXTENSION IF NOT EXISTS "postgis" WITH SCHEMA public;`), strings.Index(all, `CREATE EXTENSION IF NOT EXISTS "vector" WITH SCHEMA public;`), strings.Index(all, "PGDMP")
-	if query < 0 || empty < query || postgis < empty || vector < postgis || load < vector {
+	query, empty := strings.Index(all, pgExtensionsQuery), strings.Index(all, "DROP SCHEMA IF EXISTS public CASCADE;")
+	made, load := strings.Index(all, "BEGIN;\nCREATE EXTENSION IF NOT EXISTS \"postgis\" WITH SCHEMA public;\nCREATE EXTENSION IF NOT EXISTS \"vector\" WITH SCHEMA public;\nCOMMIT;\n"), strings.Index(all, "PGDMP")
+	if query < 0 || empty < query || made < empty || load < made {
 		t.Errorf("the restore does not make the extensions between the empty database and the load:\n%s", all)
+	}
+	if strings.Count(all, `CREATE EXTENSION IF NOT EXISTS "vector"`) != 1 {
+		t.Errorf("the restore makes an extension two times:\n%s", all)
 	}
 	if strings.Contains(all, "SET LOCAL ROLE") {
 		t.Errorf("a restore makes a trusted extension: the dump has it:\n%s", all)
@@ -157,11 +176,82 @@ func TestRestoreMakesTheExtensionsOfTheDatabaseFirst(t *testing.T) {
 	// MariaDB has no extensions.
 	d, f, _ = deps(t)
 	customerServers(t, d, "mariadb")
-	if err := d.restoreDump(context.Background(), testServer("mariadb"), "acme_x7k2_shop", func(context.Context, []string) error { return nil }); err != nil {
+	if err := d.restoreDump(context.Background(), testServer("mariadb"), "acme_x7k2_shop", nil, func(context.Context, []string) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if all := strings.Join(f.Inputs, ""); strings.Contains(all, "EXTENSION") || strings.Contains(all, "pg_extension") {
 		t.Errorf("inputs:\n%s", all)
+	}
+}
+
+// The result of a backup has the extensions that each dump does not have. The panel keeps them
+// with the snapshot.
+func TestBackupRecordsTheExtensionsOfEachDump(t *testing.T) {
+	d, f, _ := deps(t)
+	customerServers(t, d, "mariadb", "postgresql")
+	os.MkdirAll(d.Host.AppDir("acme_x7k2"), 0o755)
+	f.Rules = []execx.Rule{
+		{Prefix: "/usr/local/bin/cf-agent jail --ro ", Output: `{"message_type":"summary","snapshot_id":"1a2b3c4d","total_bytes_processed":2048}`},
+		{Prefix: execOf("postgresql", pgServerKey) + "psql", Input: "\\connect \"acme_x7k2_shop\"\nSET search_path = pg_catalog, pg_temp;\n" + pgExtensionsQuery, Output: "postgis\nvector\n"},
+	}
+	job, err := d.Backup(&agentv1.BackupRequest{JobId: jobID, WebsiteId: websiteID, UnixUser: "acme_x7k2", Kind: "manual", Target: "s3:b/c", Databases: []*agentv1.DatabaseRef{
+		{Engine: "mariadb", Name: "acme_x7k2_blog", DatabaseServer: mariaServerID},
+		{Engine: "postgresql", Name: "acme_x7k2_shop", DatabaseServer: pgServerID},
+		{Engine: "postgresql", Name: "acme_x7k2_app", DatabaseServer: pgServerID},
+	}})
+	if err := run(t)(job, err); err != nil {
+		t.Fatal(err)
+	}
+	got := job.Result()["extensions"].(map[string]any)
+	if len(got) != 1 || !slices.Equal(got["postgresql:acme_x7k2_shop"].([]string), []string{"postgis", "vector"}) {
+		t.Errorf("extensions = %v", got)
+	}
+	// The query comes after the dump: the service runs then.
+	all := transcript(f)
+	if dump, query := strings.Index(all, "pg_dump --username=postgres --format=custom --no-owner --no-privileges --exclude-extension=postgis --exclude-extension=vector acme_x7k2_shop"), strings.Index(all, "\\connect \"acme_x7k2_shop\"\nSET search_path = pg_catalog, pg_temp;\n"+pgExtensionsQuery); dump < 0 || query < dump {
+		t.Errorf("calls:\n%s", all)
+	}
+}
+
+func restoreRequest(item string, sum [32]byte, extensions []string) *agentv1.RestoreRequest {
+	return &agentv1.RestoreRequest{JobId: jobID, WebsiteId: websiteID, UnixUser: "acme_x7k2", SnapshotId: "1a2b3c4d", Scope: "database", Item: item, Target: "s3:b/c",
+		DumpSha256: hex.EncodeToString(sum[:]), DatabaseServer: pgServerID, Extensions: extensions}
+}
+
+// A database that the user made again after the backup has no extensions. The restore makes
+// the extensions of the backup before it loads the dump (review of PR 4 of stream L).
+func TestRestoreOfADatabaseMakesTheExtensionsOfTheBackup(t *testing.T) {
+	d, f, _ := deps(t)
+	customerServers(t, d, "postgresql")
+	dump := []byte("PGDMP-places")
+	file := filepath.Join(d.DataDir, "restore", jobID, d.DataDir, "dumps", "acme_x7k2", "postgresql-acme_x7k2_shop.dump")
+	f.Rules = []execx.Rule{ownSnapshot, {Prefix: "restic --repo s3:b/c --password-file  --json --retry-lock 30m restore", Do: func() error { return writeFile(file, dump) }}}
+	if err := run(t)(d.Restore(restoreRequest("postgresql:acme_x7k2_shop", sha256.Sum256(dump), []string{"postgis", "vector"}))); err != nil {
+		t.Fatal(err)
+	}
+	all := transcript(f)
+	empty := strings.Index(all, "DROP SCHEMA IF EXISTS public CASCADE;")
+	made := strings.Index(all, "BEGIN;\nCREATE EXTENSION IF NOT EXISTS \"postgis\" WITH SCHEMA public;\nCREATE EXTENSION IF NOT EXISTS \"vector\" WITH SCHEMA public;\nCOMMIT;\n")
+	load := strings.Index(all, "pg_restore --host=127.0.0.1 --username=cfrestore_")
+	if empty < 0 || made < empty || load < made {
+		t.Errorf("the restore does not make the extensions of the backup before the load:\n%s", all)
+	}
+}
+
+func TestRestoreRefusesBadExtensions(t *testing.T) {
+	d, _, _ := deps(t)
+	customerServers(t, d, "postgresql", "mariadb")
+	sum := sha256.Sum256([]byte("PGDMP"))
+	for name, req := range map[string]*agentv1.RestoreRequest{
+		"a name with a quote":          restoreRequest("postgresql:acme_x7k2_shop", sum, []string{`vector"; DROP DATABASE postgres; --`}),
+		"an extension not in the list": restoreRequest("postgresql:acme_x7k2_shop", sum, []string{"dblink"}),
+		"a name two times":             restoreRequest("postgresql:acme_x7k2_shop", sum, []string{"vector", "vector"}),
+		"MariaDB":                      restoreRequest("mariadb:acme_x7k2_shop", sum, []string{"vector"}),
+		"a full website":               {JobId: jobID, WebsiteId: websiteID, UnixUser: "acme_x7k2", SnapshotId: "1a2b3c4d", Scope: "website", Target: "s3:b/c", Extensions: []string{"vector"}},
+	} {
+		if _, err := d.Restore(req); err == nil {
+			t.Errorf("%s: the request was accepted", name)
+		}
 	}
 }
 
@@ -175,11 +265,11 @@ func TestCopyOfADatabaseMakesTheExtensionsOfTheSource(t *testing.T) {
 	if err := d.copyDatabase(context.Background(), srv, "acme_x7k2_shop", srv, "staging_ab12_shop"); err != nil {
 		t.Fatal(err)
 	}
-	all := strings.Join(f.Inputs, "")
+	all := transcript(f)
 	want := "\\connect \"staging_ab12_shop\"\nSET search_path = pg_catalog, pg_temp;\nBEGIN;\nCREATE EXTENSION IF NOT EXISTS \"vector\" WITH SCHEMA public;\nCOMMIT;\n"
-	made := strings.Index(all, want)
-	if made < 0 || made > strings.Index(all, "CREATE ROLE \"cfrestore_") {
-		t.Errorf("the copy does not have the extension before the restore:\n%s", all)
+	made, empty, load := strings.Index(all, want), strings.LastIndex(all, "DROP SCHEMA IF EXISTS public CASCADE;"), strings.Index(all, "pg_restore --host=127.0.0.1")
+	if made < 0 || made < empty || load < made {
+		t.Errorf("the copy does not have the extension before the load:\n%s", all)
 	}
 	if strings.Contains(all, `"postgis"`) {
 		t.Errorf("the copy made an extension that the source does not have:\n%s", all)
@@ -198,5 +288,13 @@ func TestDumpHasNoExtensionThatNeedsASuperuser(t *testing.T) {
 		if !slices.Contains(args, "--exclude-extension="+e) {
 			t.Errorf("the dump has %s: %v", e, args)
 		}
+	}
+}
+
+// The dump of an account export has all the extensions: a person loads it as a superuser.
+func TestArchiveDumpHasAllExtensions(t *testing.T) {
+	args := pgDriver{}.archiveDumpArgs("acme_x7k2_shop")
+	if !slices.Equal(args, []string{"pg_dump", "--username=postgres", "--format=custom", "--no-owner", "--no-privileges", "acme_x7k2_shop"}) {
+		t.Errorf("args = %v", args)
 	}
 }

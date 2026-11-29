@@ -15,8 +15,9 @@ the extensions for each PostgreSQL database. The users of the websites are not s
 the agent makes the extensions. Only the built-in engine PostgreSQL has extensions. MariaDB,
 Valkey and the engines of the database packs do not have extensions.
 
-> Not tested on a real server. The image `postgresql` with PostGIS and pgvector has tests with
-> Docker. The database server in gVisor with Podman has no test.
+> Not tested on a real server. A manual check with Docker made each extension in the image
+> `postgresql`. No automated test checks the extensions in the image. The database server in
+> gVisor with Podman has no test.
 
 ### The extensions
 
@@ -47,7 +48,8 @@ the base image, with no recommended packages. The other extensions are in the ba
 2. Select **New database**.
 3. Select **PostgreSQL**.
 4. Under **Extensions**, select the extensions.
-5. Type a name, and select **Create database**.
+5. Type a name.
+6. Select **Create database**.
 
 The agent makes the extensions in the job that makes the database.
 
@@ -63,9 +65,9 @@ With the API, add the list `extensions` to `POST /v1/websites/{websiteId}/databa
 
 1. On the page of the website, go to **Databases**.
 2. In the row of the database, select **Extensions**.
-3. Select the extensions that the database must have. Clear the extensions that it must not
-   have.
-4. Select **Save extensions**.
+3. Select the extensions that the database must have.
+4. Clear the extensions that the database must not have.
+5. Select **Save extensions**.
 
 The dialog stays open until the job is complete. If the job fails, the dialog shows the
 reason. The row of the database shows its extensions.
@@ -125,22 +127,24 @@ The user of a restore is not a superuser, so it cannot make `postgis` and `vecto
 of a database does not have these two extensions (`pg_dump --exclude-extension`). The dump
 has the tables, the columns and the data that use them.
 
-- A restore reads the extensions `postgis` and `vector` of the database before it empties the
-  database. The superuser makes them again, and then the restore loads the dump.
+- A backup records the extensions `postgis` and `vector` of each database with its dump. The
+  panel keeps the list with the backup.
+- A restore makes the extensions of the backup and the extensions `postgis` and `vector` that
+  the database has now. The superuser makes them after the restore empties the database, and
+  then the restore loads the dump. Thus you can restore a database that you made again with no
+  extensions. After the restore, the list of the database also has the extensions of the
+  backup.
 - A staging copy reads the extensions `postgis` and `vector` of the source database. The
   superuser makes them in the copy before the copy loads the dump. The copy has the list of
   extensions of the source.
 - A move of a database server to a different server copies the data directory. The databases
   keep all their extensions.
+- The dump of an account export has all the extensions of the database. Load it as a
+  superuser (refer to [Account export](account-export.md)).
 
 These limits apply:
 
-- A restore makes the extensions `postgis` and `vector` that the database has at the time of
-  the restore. If you turned off one of them after the backup, the load of the dump fails.
-  Turn on the extension again, and then restore the backup again.
 - A dump does not have the rows that you add to the table `spatial_ref_sys` of PostGIS. Add
   them again after a restore.
-- The dump of an account export does not have `postgis` and `vector`. Before you load it into
-  a different server, make these extensions in the new database.
 - The panel does not update the version of an extension in a database
   (`ALTER EXTENSION ... UPDATE`) after an update of the image.

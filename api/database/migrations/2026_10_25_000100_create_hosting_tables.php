@@ -166,6 +166,9 @@ return new class extends Migration
             $table->string('restic_id')->nullable();
             $table->unsignedBigInteger('size_bytes')->default(0);
             $table->json('databases');
+            // "engine:name" => the PostgreSQL extensions that the dump does not have. A restore
+            // makes them first (docs/databases.md).
+            $table->json('dump_extensions')->nullable();
             $table->timestamps();
         });
 

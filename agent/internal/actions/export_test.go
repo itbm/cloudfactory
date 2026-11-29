@@ -96,7 +96,7 @@ func TestExportWebsiteSendsTheFilesAndTheDumps(t *testing.T) {
 	f.Rules = []execx.Rule{
 		{Prefix: podmanOf(mariaServerKey) + "exec cf-mariadb-" + mariaServerKey + " mariadb-dump --user=root --single-transaction --routines --events acme_x7k2_shop",
 			Output: "CREATE TABLE t (id int);\n/*!50013 DEFINER=`root`@`%` SQL SECURITY DEFINER */\nINSERT INTO t VALUES (1);\n"},
-		{Prefix: podmanOf(pgServerKey) + "exec cf-postgresql-" + pgServerKey + " pg_dump --username=postgres --format=custom --no-owner --no-privileges --exclude-extension=postgis --exclude-extension=vector acme_x7k2_app", Output: "PGDMP-custom"},
+		{Prefix: podmanOf(pgServerKey) + "exec cf-postgresql-" + pgServerKey + " pg_dump --username=postgres --format=custom --no-owner --no-privileges acme_x7k2_app", Output: "PGDMP-custom"},
 		{Prefix: "runuser -u acme_x7k2 -- " + archive, Output: "tar-gz-bytes"},
 	}
 	job, err := d.ExportWebsite(exportRequest())

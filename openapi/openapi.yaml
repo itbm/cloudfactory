@@ -5023,7 +5023,10 @@ paths:
         FR-903. Restore the full website, one database or one file. A restore of the full
         website keeps the files that are not in the snapshot, unless removeNewFiles is true.
         A snapshot with the part `databases` has only databases: the scope must be `database`,
-        and the agent of the server of the snapshot does the restore.
+        and the agent of the server of the snapshot does the restore. The restore of a
+        PostgreSQL database makes the extensions PostGIS and pgvector of the backup before it
+        loads the dump, and the `extensions` of the database then have them
+        (docs/databases.md).
       requestBody:
         required: true
         content:

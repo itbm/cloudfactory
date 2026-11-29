@@ -268,7 +268,8 @@ class BackupController extends Controller
             'scope' => $data['scope'],
             'item' => $data['item'] ?? null,
             'dumpSha256' => $dumpHash,
-            ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id] : []),
+            // The PostgreSQL extensions that the dump does not have (DatabaseExtensions::ofDumps).
+            ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id, 'extensions' => $snapshot->dump_extensions[$data['item']] ?? []] : []),
             'deleteExtra' => $removeNewFiles,
             'target' => self::repository($server),
         ], "Restore {$what}", $website);

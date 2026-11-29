@@ -1000,6 +1000,8 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 	// is complete or the job fails.
 	removeDumps := func(ctx context.Context) { _ = d.removeDumps(context.WithoutCancel(ctx), unixUser) }
 	hashes := map[string]any{}
+	// "engine:name" => the extensions that the dump does not have. A restore makes them first.
+	extensions := map[string]any{}
 	var snapshotID string
 	var size float64
 	forgotten := []string{}
@@ -1035,6 +1037,9 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 					return err
 				}
 				hashes[db.GetEngine()+":"+db.GetName()] = sum
+				if err := d.noteDumpExtensions(ctx, srv, db.GetName(), extensions); err != nil {
+					return err
+				}
 			}
 			return nil
 		}},
@@ -1082,7 +1087,7 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 			return err
 		}},
 	}, OnFailure: removeDumps, Result: func() map[string]any {
-		return map[string]any{"snapshotId": snapshotID, "sizeBytes": int64(size), "dumps": hashes, "forgotten": forgotten}
+		return map[string]any{"snapshotId": snapshotID, "sizeBytes": int64(size), "dumps": hashes, "extensions": extensions, "forgotten": forgotten}
 	}}, nil
 }
 
@@ -1244,7 +1249,7 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 			return jobs.Job{}, err
 		}
 		_, serverErr := serverKey(req.GetDatabaseServer())
-		if err := errors.Join(validate.TenantDatabaseName(unixUser, name), validate.SHA256(req.GetDumpSha256()), serverErr); err != nil {
+		if err := errors.Join(validate.TenantDatabaseName(unixUser, name), validate.SHA256(req.GetDumpSha256()), serverErr, checkCreateExtensions(engine, req.GetExtensions())); err != nil {
 			return jobs.Job{}, err
 		}
 		dbEngine, dbName = engine, name
@@ -1254,6 +1259,9 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 	}
 	if req.GetDeleteExtra() && req.GetScope() != "website" {
 		return jobs.Job{}, errors.New("only the restore of a full website can remove the other files")
+	}
+	if len(req.GetExtensions()) > 0 && req.GetScope() != "database" {
+		return jobs.Job{}, errors.New("only the restore of a database makes extensions")
 	}
 	staging := d.stageDir(req.GetJobId())
 	cleanup := func(ctx context.Context) { _ = d.removeStage(context.WithoutCancel(ctx), req.GetJobId()) }
@@ -1320,7 +1328,7 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 					return d.loadStagedDump(ctx, req.GetJobId(), unixUser, dbEngine, dbName, client)
 				})
 			}
-			return d.restoreDump(ctx, srv, dbName, func(ctx context.Context, client []string) error {
+			return d.restoreDump(ctx, srv, dbName, req.GetExtensions(), func(ctx context.Context, client []string) error {
 				return d.loadStagedDump(ctx, req.GetJobId(), unixUser, dbEngine, dbName, client)
 			})
 		}},
@@ -1482,11 +1490,12 @@ func (d *Deps) emptyAsUser(ctx context.Context, unixUser, dir string) error {
 
 // restoreDump loads a dump as a temporary user that can use only this database. The password
 // goes to the client in a file that only the database service user can read. feed runs the
-// client command with the dump on its stdin.
+// client command with the dump on its stdin. extensions are the extensions that the dump needs
+// and does not have (dumpExtensions of the source).
 //
 // Audit batch 2, finding 5: the database is empty before the restore, so that the result is
 // the database of the backup, with no tables that the website made later.
-func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, feed func(ctx context.Context, client []string) error) error {
+func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, extensions []string, feed func(ctx context.Context, client []string) error) error {
 	drv, err := sqlOf(s.Engine)
 	if err != nil {
 		return err
@@ -1515,15 +1524,16 @@ func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, feed fu
 		return fmt.Errorf("the restore did not start, and the database keeps its data: %w", err)
 	}
 	// The extensions that a dump does not have go with the data. The superuser makes them
-	// again before the load (docs/databases.md).
-	extensions, err := d.dumpExtensions(ctx, s, name)
+	// again before the load: those of the database now and those of the dump
+	// (docs/databases.md).
+	have, err := d.dumpExtensions(ctx, s, name)
 	if err != nil {
 		return err
 	}
 	if _, err := d.sql(ctx, s, drv.emptySQL(name)); err != nil {
 		return err
 	}
-	if err := d.makeExtensions(ctx, s, name, extensions); err != nil {
+	if err := d.makeExtensions(ctx, s, name, slices.Compact(slices.Sorted(slices.Values(slices.Concat(have, extensions))))); err != nil {
 		return err
 	}
 	return feed(ctx, slices.Concat(base, client))

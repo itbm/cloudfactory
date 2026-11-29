@@ -11,6 +11,8 @@ use App\Models\Customer;
 use App\Models\Database;
 use App\Models\DatabaseServer;
 use App\Models\Website;
+use App\Services\DatabaseExtensions;
+use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Validation\InputRules;
 use Tests\TestCase;
@@ -37,10 +39,10 @@ class DatabaseExtensionsTest extends TestCase
         $this->actingWith($this->user(Role::Owner, $this->customer));
     }
 
-    private function finish(string $jobId, JobState $state = JobState::Succeeded): AgentJob
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, array $result = []): AgentJob
     {
         $job = AgentJob::findOrFail($jobId);
-        app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'objects of the database use the extension vector' : null, []);
+        app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'objects of the database use the extension vector' : null, $result);
 
         return $job->fresh();
     }
@@ -132,7 +134,10 @@ class DatabaseExtensionsTest extends TestCase
     {
         foreach (['mariadb', 'valkey'] as $engine) {
             $database = $this->database($engine);
-            $this->patchJson("{$this->databasesUrl()}/{$database->id}", ['extensions' => ['vector']])->assertUnprocessable()->assertJsonValidationErrors('extensions');
+            // Also an empty list: the agent refuses each change of a different engine.
+            foreach ([['vector'], []] as $extensions) {
+                $this->patchJson("{$this->databasesUrl()}/{$database->id}", ['extensions' => $extensions])->assertUnprocessable()->assertJsonValidationErrors('extensions');
+            }
         }
         $database = $this->database();
         $url = "{$this->databasesUrl()}/{$database->id}";
@@ -146,6 +151,18 @@ class DatabaseExtensionsTest extends TestCase
         $this->customer->update(['suspended' => true]);
         $this->patchJson($url, ['extensions' => ['vector']])->assertConflict();
         $this->assertSame(0, AgentJob::count());
+    }
+
+    /** The job has the list of the row in the database, not the list of an old copy of it. */
+    public function test_a_change_reads_the_list_again_under_a_lock(): void
+    {
+        $database = $this->database(extensions: ['vector']);
+        $old = Database::findOrFail($database->id);
+        $database->update(['extensions' => ['pg_trgm', 'vector']]);
+
+        $job = DatabaseExtensions::change(app(JobDispatcher::class), $this->website, $old, ['vector']);
+
+        $this->assertSame(['pg_trgm'], $job->payload['remove']);
     }
 
     public function test_a_change_needs_the_scope_and_the_website(): void
@@ -169,6 +186,52 @@ class DatabaseExtensionsTest extends TestCase
         $copy = $this->postJson("/api/v1/websites/{$this->website->id}/staging")->assertAccepted()->json('website.id');
 
         $this->assertSame(['postgis', 'vector'], Database::where('website_id', $copy)->sole()->extensions);
+    }
+
+    /**
+     * A backup records the extensions that each dump does not have. A restore makes them, also
+     * in a database that the user made again with no extensions.
+     */
+    public function test_a_restore_makes_the_extensions_of_the_backup(): void
+    {
+        $database = $this->database(extensions: ['pg_trgm', 'postgis', 'vector']);
+        $item = "postgresql:{$database->name}";
+        $this->actingWith($this->user());
+        $this->putJson('/api/v1/backup-policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00', 'target' => 's3:s3.amazonaws.com/backups'])->assertOk();
+        $jobId = $this->postJson("/api/v1/websites/{$this->website->id}/snapshots")->assertAccepted()->json('job.id');
+        // The panel keeps only the names of the set, for a PostgreSQL database.
+        $this->finish($jobId, result: ['snapshotId' => 'abc123', 'sizeBytes' => 1024, 'dumps' => [$item => str_repeat('a', 64)], 'extensions' => [
+            $item => ['postgis', 'vector', 'dblink', ['plpgsql']],
+            'mariadb:'.$this->website->unix_user.'_shop' => ['vector'],
+            'postgresql:'.$this->website->unix_user.'_other' => 'vector',
+        ]]);
+        $snapshot = $this->website->snapshots()->sole();
+        $this->assertSame([$item => ['postgis', 'vector']], $snapshot->dump_extensions);
+
+        $database->delete();
+        $again = $this->database();
+        $restore = "/api/v1/websites/{$this->website->id}/snapshots/{$snapshot->id}/restore";
+        $jobId = $this->postJson($restore, ['scope' => 'database', 'item' => $item])->assertAccepted()->json('job.id');
+        $this->assertSame(['postgis', 'vector'], AgentJob::findOrFail($jobId)->payload['extensions']);
+        // A failed restore does not change the list.
+        $this->finish($jobId, JobState::Failed);
+        $this->assertSame([], $again->fresh()->extensions);
+
+        // The database has the extensions of the backup and its own extensions.
+        $again->update(['extensions' => ['hstore']]);
+        $jobId = $this->postJson($restore, ['scope' => 'database', 'item' => $item])->assertAccepted()->json('job.id');
+        $this->finish($jobId);
+        $this->assertSame(['hstore', 'postgis', 'vector'], $again->fresh()->extensions);
+
+        // A full restore and a dump with no extensions do not change the list.
+        $this->assertArrayNotHasKey('extensions', AgentJob::findOrFail($this->postJson($restore, ['scope' => 'website'])->assertAccepted()->json('job.id'))->payload);
+        AgentJob::whereIn('state', ['queued', 'running'])->update(['state' => 'succeeded']);
+        $snapshot->update(['dump_extensions' => null]);
+        $jobId = $this->postJson($restore, ['scope' => 'database', 'item' => $item])->assertAccepted()->json('job.id');
+        $this->assertSame([], AgentJob::findOrFail($jobId)->payload['extensions']);
+        $again->update(['extensions' => []]);
+        $this->finish($jobId);
+        $this->assertSame([], $again->fresh()->extensions);
     }
 
     public function test_the_demo_agent_keeps_pgvector_that_a_table_uses(): void

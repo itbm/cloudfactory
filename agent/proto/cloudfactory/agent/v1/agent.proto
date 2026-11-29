@@ -768,6 +768,9 @@ message RestoreRequest {
   string target = 7;
   // Scope "database": the SHA-256 hash of the dump at backup time.
   string dump_sha256 = 8;
+  // Scope "database": the extensions that the dump does not have, from the result of the
+  // backup ("extensions"). The superuser makes them before the load.
+  repeated string extensions = 13;
   map<string, string> credentials = 9;
   // Scope "website": the agent removes the files of the website that are not in the snapshot.
   bool delete_extra = 10;

@@ -18,8 +18,9 @@ import (
 // websites are not superusers, so the agent makes the extensions.
 //
 // Some extensions need a superuser (pgSuperuserExtensions). The user of a restore cannot make
-// them, so a dump does not have them. Before a restore loads a dump, the agent makes them
-// again as the superuser.
+// them, so a dump does not have them. A backup records them for each dump, and the panel sends
+// them back with a restore. Before a restore loads a dump, the agent makes them again as the
+// superuser. The dump of an account export keeps them: a person loads it as a superuser.
 
 // extensionDriver is the capability of an engine with extensions for each database:
 // PostgreSQL.
@@ -31,6 +32,9 @@ type extensionDriver interface {
 	// dumpExtensionsSQL gives the query of the extensions of the database name that a dump
 	// does not have. The output has one name on each line.
 	dumpExtensionsSQL(name string) string
+	// archiveDumpArgs gives the dump command (in the container) of an account export. The
+	// dump has all the extensions of the database.
+	archiveDumpArgs(name string) []string
 }
 
 // extensionDriverOf gives the driver of an engine with extensions.
@@ -126,14 +130,36 @@ func (d *Deps) dumpExtensions(ctx context.Context, s dbServer, name string) ([]s
 	return names, nil
 }
 
-// copyExtensions makes the extensions of the database fromName that a dump does not have in
-// the database toName, before a copy loads the dump into it.
-func (d *Deps) copyExtensions(ctx context.Context, from dbServer, fromName string, to dbServer, toName string) error {
-	names, err := d.dumpExtensions(ctx, from, fromName)
+// noteDumpExtensions records the extensions that the dump of the database name does not have,
+// with the key "engine:name". The result of a backup has them, and the panel sends them back
+// with a restore of the dump.
+func (d *Deps) noteDumpExtensions(ctx context.Context, s dbServer, name string, into map[string]any) error {
+	names, err := d.dumpExtensions(ctx, s, name)
 	if err != nil {
 		return err
 	}
-	return d.makeExtensions(ctx, to, toName, names)
+	if len(names) > 0 {
+		into[s.Engine+":"+name] = names
+	}
+	return nil
+}
+
+// archiveDumpCommand gives the dump command of an account export. A PostgreSQL dump has all
+// the extensions of the database, so that the archive is complete. A person loads it into a
+// different server as a superuser (docs/account-export.md).
+func (d *Deps) archiveDumpCommand(ctx context.Context, s dbServer, name string) ([]string, error) {
+	drv, ok := extensionDriverOf(s.Engine)
+	if !ok {
+		return d.dumpCommand(ctx, s, name)
+	}
+	if err := d.EnsureDatabaseService(ctx, s); err != nil {
+		return nil, err
+	}
+	args, err := d.dbExec(s)
+	if err != nil {
+		return nil, err
+	}
+	return append(args, drv.archiveDumpArgs(name)...), nil
 }
 
 var (

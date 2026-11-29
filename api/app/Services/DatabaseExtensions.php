@@ -8,6 +8,7 @@ use App\Models\AgentJob;
 use App\Models\Database;
 use App\Models\Website;
 use App\Validation\InputRules;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -23,6 +24,9 @@ use Illuminate\Validation\ValidationException;
  * SetDatabaseExtensions, and the panel records the new list when the job succeeds. The job is
  * one transaction. When it fails, for example because a table uses an extension that the user
  * turned off, the database keeps its extensions, and the panel keeps its list.
+ *
+ * A dump has no extension that only a superuser can make. A backup records these extensions
+ * for each dump (ofDumps), and the restore of the dump makes them first (restored).
  */
 class DatabaseExtensions
 {
@@ -80,25 +84,34 @@ class DatabaseExtensions
      */
     public static function change(JobDispatcher $jobs, Website $website, Database $database, array $extensions): AgentJob
     {
+        // Also an empty list: the agent refuses each change of a different engine.
+        if ($database->engine !== self::ENGINE) {
+            throw ValidationException::withMessages(['extensions' => DatabaseEngines::label($database->engine).' has no extensions. Only a PostgreSQL database can have extensions.']);
+        }
         $extensions = self::forEngine($database->engine, $extensions);
         DatabaseServers::refuseMoving($database->databaseServer, 'database');
-        // Each job has the full list. Two jobs at the same time could make a list that is
-        // different from the list of the panel.
-        abort_if(self::changing($database), 409, 'A change of the extensions of this database is in progress. Wait until it is complete.');
 
-        return $jobs->dispatch($database->databaseServer->server, AgentAction::SetDatabaseExtensions, [
-            'websiteId' => $website->id,
-            'unixUser' => $website->unix_user,
-            'engine' => $database->engine,
-            'name' => $database->name,
-            'extensions' => $extensions,
-            'remove' => array_values(array_diff($database->extensions, $extensions)),
-            'databaseServer' => $database->database_server_id,
-            // The agent of a different server has no record of the website.
-            'customer' => $website->customer_id,
-            // The panel records the list when the job succeeds (applied).
-            'databaseId' => $database->id,
-        ], "Set the extensions of database {$database->name}", $website, ref: self::ref($database), databaseServer: $database->databaseServer);
+        // Each job has the full list. Two jobs at the same time could make a list that is
+        // different from the list of the panel. The lock stops a second request until the
+        // first one has its job.
+        return DB::transaction(function () use ($jobs, $website, $database, $extensions) {
+            $database = Database::whereKey($database->id)->lockForUpdate()->with('databaseServer.server')->firstOrFail();
+            abort_if(self::changing($database), 409, 'A change of the extensions of this database is in progress. Wait until it is complete.');
+
+            return $jobs->dispatch($database->databaseServer->server, AgentAction::SetDatabaseExtensions, [
+                'websiteId' => $website->id,
+                'unixUser' => $website->unix_user,
+                'engine' => $database->engine,
+                'name' => $database->name,
+                'extensions' => $extensions,
+                'remove' => array_values(array_diff($database->extensions, $extensions)),
+                'databaseServer' => $database->database_server_id,
+                // The agent of a different server has no record of the website.
+                'customer' => $website->customer_id,
+                // The panel records the list when the job succeeds (applied).
+                'databaseId' => $database->id,
+            ], "Set the extensions of database {$database->name}", $website, ref: self::ref($database), databaseServer: $database->databaseServer);
+        });
     }
 
     /** True while a job changes the extensions of the database. */
@@ -111,6 +124,37 @@ class DatabaseExtensions
     public static function applied(array $payload): void
     {
         Database::find($payload['databaseId'] ?? '')?->update(['extensions' => self::forEngine(self::ENGINE, array_values(array_filter((array) ($payload['extensions'] ?? []), 'is_string')))]);
+    }
+
+    /**
+     * The extensions of each dump of a backup that the dump does not have, from the result of
+     * the job: "postgresql:name" => names. The restore of the dump makes them first.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function ofDumps(mixed $extensions): array
+    {
+        $dumps = [];
+        foreach (is_array($extensions) ? $extensions : [] as $key => $names) {
+            if (is_string($key) && str_starts_with($key, self::ENGINE.':') && is_array($names)
+                && ($names = array_values(array_intersect(InputRules::POSTGRES_EXTENSIONS, array_filter($names, 'is_string'))))) {
+                $dumps[$key] = $names;
+            }
+        }
+
+        return $dumps;
+    }
+
+    /** A restore of a database succeeded: the database also has the extensions of the dump. */
+    public static function restored(array $payload): void
+    {
+        [$engine, $name] = array_pad(explode(':', is_string($payload['item'] ?? null) ? $payload['item'] : '', 2), 2, '');
+        $restored = array_values(array_filter((array) ($payload['extensions'] ?? []), 'is_string'));
+        if (($payload['scope'] ?? '') !== 'database' || $engine !== self::ENGINE || $restored === []) {
+            return;
+        }
+        $database = Database::where(['website_id' => $payload['websiteId'] ?? '', 'engine' => $engine, 'name' => $name])->first();
+        $database?->update(['extensions' => self::forEngine(self::ENGINE, [...$database->extensions, ...$restored])]);
     }
 
     private static function ref(Database $database): string
