@@ -63,7 +63,7 @@ func (h *Host) SetStorageInstanceQuota(ctx context.Context, unixUser, mount stri
 	if err := CheckStorageInstanceUser(unixUser); err != nil {
 		return err
 	}
-	return h.setQuota(ctx, unixUser, mount, bytes)
+	return h.setQuota(ctx, unixUser, mount, bytes, 0)
 }
 
 // RemoveStorageInstanceUser removes the Unix user of a storage instance, its processes, its
