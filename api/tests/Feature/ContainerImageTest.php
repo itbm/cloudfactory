@@ -144,6 +144,12 @@ class ContainerImageTest extends TestCase
 
     public function test_the_plan_permits_the_images_of_the_customers(): void
     {
+        // The switch is off by default.
+        $this->actingWith($this->user());
+        $switch = collect($this->getJson('/api/v1/plan-features')->assertOk()->json('data'))->firstWhere('key', 'container_images');
+        $this->assertSame(['switch', false], [$switch['kind'], $switch['default']]);
+        $this->assertFalse($this->plan()->allows('container_images'));
+
         $customer = $this->customerWithImages(false);
         $this->actingWith($this->user(Role::Owner, $customer));
         $this->getJson('/api/v1/container-images')->assertOk()->assertJsonPath('canAdd', false);

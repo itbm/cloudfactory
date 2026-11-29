@@ -67,12 +67,14 @@ func (a *app) websiteSet(ctx context.Context, args []string) error {
 }
 
 // credentialNames are the restic environment variables that the panel accepts
-// (BackupController::CREDENTIAL_NAMES).
+// (BackupController::CREDENTIAL_NAMES). The SSH key of an SFTP server comes from files
+// (--ssh-key and --known-hosts).
 var credentialNames = []string{
 	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION",
 	"B2_ACCOUNT_ID", "B2_ACCOUNT_KEY",
 	"AZURE_ACCOUNT_NAME", "AZURE_ACCOUNT_KEY", "AZURE_ACCOUNT_SAS",
 	"GOOGLE_PROJECT_ID", "GOOGLE_ACCESS_TOKEN",
+	"RESTIC_REST_USERNAME", "RESTIC_REST_PASSWORD",
 }
 
 // backupPolicy shows or changes the backup policy (FR-902). The credentials come from the
@@ -87,7 +89,6 @@ func (a *app) backupPolicy(ctx context.Context, args []string) error {
 		// copy in a safe place: without it, nobody can restore the backups of that server.
 		var out struct {
 			Repositories []map[string]any `json:"repositories"`
-			Shared       map[string]any   `json:"shared"`
 		}
 		if err := a.api.Do(ctx, http.MethodGet, "/backup-policy/repository-password", nil, nil, &out); err != nil {
 			return err
@@ -95,12 +96,7 @@ func (a *app) backupPolicy(ctx context.Context, args []string) error {
 		if a.json {
 			return a.printJSON(out)
 		}
-		rows := out.Repositories
-		if out.Shared != nil {
-			out.Shared["server"] = "(all servers, earlier version)"
-			rows = append(rows, out.Shared)
-		}
-		a.table(rows, []string{"server", "repository", "password"})
+		a.table(out.Repositories, []string{"server", "repository", "password"})
 		return nil
 	}
 	if len(args) == 0 || args[0] != "set" {
@@ -116,11 +112,16 @@ func (a *app) backupPolicy(ctx context.Context, args []string) error {
 	weekly := fs.Int("weekly", -1, "the number of weekly snapshots to keep")
 	monthly := fs.Int("monthly", -1, "the number of monthly snapshots to keep")
 	at := fs.String("time", "", "the time of the nightly backups, in UTC, as HH:MM")
-	target := fs.String("target", "", `the restic repository, for example "s3:s3.amazonaws.com/bucket/path"`)
+	target := fs.String("target", "", `the restic repository, for example "s3:s3.amazonaws.com/bucket/path" or "sftp:user@host:/path"`)
 	fromEnv := fs.Bool("credentials-from-env", false, "send the credentials from the environment, for example AWS_ACCESS_KEY_ID")
+	sshKey := fs.String("ssh-key", "", "an SFTP server: the file of the private SSH key, with no passphrase")
+	knownHosts := fs.String("known-hosts", "", "an SFTP server: the file with the host keys of the server, for example from ssh-keyscan")
 	remove := fs.Bool("remove-credentials", false, "remove the credentials")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
+	}
+	if (*sshKey == "") != (*knownHosts == "") {
+		return errors.New("give --ssh-key and --known-hosts together")
 	}
 	body := map[string]any{}
 	for _, k := range []string{"daily", "weekly", "monthly", "time", "target"} {
@@ -140,12 +141,23 @@ func (a *app) backupPolicy(ctx context.Context, args []string) error {
 	switch {
 	case *remove:
 		body["credentials"] = map[string]string{}
-	case *fromEnv:
+	case *fromEnv || *sshKey != "":
 		creds := map[string]string{}
 		for _, k := range credentialNames {
-			if v := os.Getenv(k); v != "" {
+			if v := os.Getenv(k); v != "" && *fromEnv {
 				creds[k] = v
 			}
+		}
+		// The SSH key and the host keys have more than one line, so they come from files.
+		for name, file := range map[string]string{"SFTP_PRIVATE_KEY": *sshKey, "SFTP_KNOWN_HOSTS": *knownHosts} {
+			if file == "" {
+				continue
+			}
+			b, err := os.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			creds[name] = string(b)
 		}
 		if len(creds) == 0 {
 			return fmt.Errorf("set the credentials in the environment first, for example AWS_ACCESS_KEY_ID; the names are %s", strings.Join(credentialNames, ", "))
@@ -667,11 +679,16 @@ func (a *app) userRef(ctx context.Context, ref string) (id string, administrator
 }
 
 func (a *app) plans(ctx context.Context, sub string) error {
-	if sub != "list" && sub != "ls" {
-		return fmt.Errorf("unknown command plans %s", sub)
+	switch sub {
+	case "features":
+		// The switches and the limits that a plan can set. "cf plans list --json" gives the
+		// value of each feature of each plan.
+		return a.list(ctx, "/plan-features", nil, []string{"key", "kind", "label", "default"})
+	case "list", "ls":
+		// "databases" is the number of databases of each database server with the plan.
+		return a.list(ctx, "/plans", nil, []string{"name", "websites", "mailboxes", "databaseServers", "databases", "dnsZones", "networks", "id"})
 	}
-	// "databases" is the number of databases of each database server with the plan.
-	return a.list(ctx, "/plans", nil, []string{"name", "websites", "mailboxes", "databaseServers", "databases", "dnsZones", "networks", "id"})
+	return fmt.Errorf("unknown command plans %s", sub)
 }
 
 func (a *app) audit(ctx context.Context, sub string, args []string) error {

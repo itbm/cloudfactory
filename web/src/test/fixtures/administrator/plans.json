@@ -41,7 +41,14 @@
                 "dnsZones": 50,
                 "networks": 10,
                 "features": {
-                    "container_images": true
+                    "container_images": true,
+                    "dns": true,
+                    "email": true,
+                    "git_deploys": true,
+                    "self_restore": true,
+                    "staging": true,
+                    "terminal": true,
+                    "wordpress": true
                 }
             },
             {
@@ -82,7 +89,14 @@
                 "dnsZones": 10,
                 "networks": 3,
                 "features": {
-                    "container_images": true
+                    "container_images": true,
+                    "dns": true,
+                    "email": true,
+                    "git_deploys": true,
+                    "self_restore": true,
+                    "staging": true,
+                    "terminal": true,
+                    "wordpress": true
                 }
             },
             {
@@ -119,7 +133,14 @@
                 "dnsZones": 2,
                 "networks": 0,
                 "features": {
-                    "container_images": false
+                    "container_images": false,
+                    "dns": true,
+                    "email": true,
+                    "git_deploys": true,
+                    "self_restore": true,
+                    "staging": true,
+                    "terminal": true,
+                    "wordpress": true
                 }
             }
         ]

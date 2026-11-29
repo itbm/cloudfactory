@@ -75,6 +75,7 @@ class Fixtures
         '/runtime-images',
         '/servers',
         '/setup',
+        '/storage-instances',
         '/team',
         '/tokens',
         '/trusted-keys',

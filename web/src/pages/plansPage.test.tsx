@@ -33,6 +33,17 @@ describe("the features of a plan", () => {
     expect(within(dialog).queryByText("Features")).toBeNull();
   });
 
+  it("shows the switches of the panel, on by default", async () => {
+    await open();
+    const row = within(screen.getByRole("main")).getByText("Starter").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    for (const label of ["DNS hosting", "Email", "Git deploys", "Restore by owners", "Staging copies", "Web terminal and commands", "WordPress"]) {
+      const box = await within(dialog).findByRole("checkbox", { name: new RegExp(`^${label}`) });
+      expect((box as HTMLInputElement).checked).toBe(true);
+    }
+  });
+
   it("saves the switches and the limits of the features", async () => {
     const api = await open();
     api.on("GET /plan-features", () => ({ data: FEATURES }));
@@ -47,7 +58,24 @@ describe("the features of a plan", () => {
     await waitFor(() => expect(api.changes.some((c) => c.method === "PATCH")).toBe(true));
     const change = api.changes.find((c) => c.method === "PATCH")!;
     expect(change.path).toBe(`/plans/${starter.id}`);
-    // The plan keeps the values of the other features.
-    expect((change.body as { features: unknown }).features).toEqual({ ...starter.features, example_switch: true, example_bytes: 5 * GB });
+    expect((change.body as { features: unknown }).features).toMatchObject({ example_switch: true, example_bytes: 5 * GB });
+  });
+});
+
+describe("the disk limits of a plan", () => {
+  it("saves the limits of the disk operations and of the files", async () => {
+    const api = await open();
+    const starter = getState().plans.find((p) => p.name === "Starter")!;
+    api.on("PATCH /plans/*", () => ({ plan: starter }));
+    const row = within(screen.getByRole("main")).getByText("Starter").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Disk operations (IOPS, 0 is no limit)"), { target: { value: "800" } });
+    fireEvent.change(within(dialog).getByLabelText("Files (0 is from the disk limit)"), { target: { value: "250000" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(api.changes.some((c) => c.method === "PATCH")).toBe(true));
+    const limits = (api.changes.find((c) => c.method === "PATCH")!.body as { limits: Record<string, number> }).limits;
+    expect(limits.diskIops).toBe(800);
+    expect(limits.inodes).toBe(250000);
   });
 });

@@ -8,6 +8,7 @@ use App\Http\Resources\JobResource;
 use App\Models\Customer;
 use App\Models\MailDomain;
 use App\Models\Server;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
@@ -73,6 +74,7 @@ class MailDomainController extends Controller
         }
         $customer = Customer::with('plan')->findOrFail($customerId);
         abort_if($customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you add a mail domain.');
+        PlanFeatures::requireFor($customer, 'email');
         $name = $data['name'];
         if (MailDomain::where('name', $name)->exists()) {
             throw ValidationException::withMessages(['name' => 'This domain is a mail domain already.']);

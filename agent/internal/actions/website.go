@@ -98,7 +98,7 @@ func checkLimits(l *agentv1.Limits) error {
 	if !(v > 0 && v <= maxVCPUs) || l.GetMemoryBytes() <= 0 || l.GetMemoryBytes() > maxMemoryBytes || l.GetProcesses() <= 0 || l.GetProcesses() > maxProcesses {
 		return errors.New("the limits of CPU, memory and processes must be more than zero")
 	}
-	if l.GetDiskBytes() < 0 || l.GetDiskIoBytesPerSecond() < 0 {
+	if l.GetDiskBytes() < 0 || l.GetDiskIoBytesPerSecond() < 0 || l.GetDiskIops() < 0 || l.GetInodes() < 0 {
 		return errors.New("the limits of the disk must not be negative")
 	}
 	return nil
@@ -349,7 +349,7 @@ func (d *Deps) unit(w *agentv1.Website, port int, suffix string) quadlet.Website
 		DatabaseAddress: d.databaseAddress(w.GetId()),
 		HostsFile:       d.hostsFileOf(w.GetUnixUser()),
 		LogFile:         d.logFile(w.GetUnixUser()),
-		Limits:          quadlet.Limits{VCPUs: l.GetVcpus(), MemoryBytes: l.GetMemoryBytes(), Processes: l.GetProcesses(), DiskIOBytesPerSecond: l.GetDiskIoBytesPerSecond(), BlockDevice: d.BlockDevice},
+		Limits:          quadlet.Limits{VCPUs: l.GetVcpus(), MemoryBytes: l.GetMemoryBytes(), Processes: l.GetProcesses(), DiskIOBytesPerSecond: l.GetDiskIoBytesPerSecond(), DiskIOPS: l.GetDiskIops(), BlockDevice: d.BlockDevice},
 	}
 }
 
@@ -1143,7 +1143,7 @@ func (d *Deps) SetLimits(req *agentv1.SetLimitsRequest) (jobs.Job, error) {
 			}
 			// The disk limit is first: a disk image that cannot become smaller stops the job
 			// before a different limit changes.
-			if err := d.changeDiskLimit(ctx, site, l.GetDiskBytes()); err != nil {
+			if err := d.changeDiskLimit(ctx, site, l.GetDiskBytes(), l.GetInodes()); err != nil {
 				return err
 			}
 			w := proto.Clone(site.Website).(*agentv1.Website)
@@ -1181,7 +1181,7 @@ func (d *Deps) applyDiskQuota(ctx context.Context, unixUser string, l *agentv1.L
 	if d.QuotaMount == "" {
 		return nil
 	}
-	return d.Host.SetDiskQuota(ctx, unixUser, d.QuotaMount, max(l.GetDiskBytes(), 0))
+	return d.Host.SetDiskQuota(ctx, unixUser, d.QuotaMount, max(l.GetDiskBytes(), 0), max(l.GetInodes(), 0))
 }
 
 // AddDomain and RemoveDomain change the domains of a website (FR-401 to FR-403).

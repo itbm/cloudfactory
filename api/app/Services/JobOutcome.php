@@ -32,6 +32,7 @@ use App\Services\Notifications\Notifier;
 use App\Services\Packs\Packs;
 use App\Services\Plugins\Events;
 use App\Services\Plugins\Hosting;
+use App\Services\Storage\StorageOutcome;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -122,6 +123,8 @@ class JobOutcome
             Hosting::jobFinished($job, $state === JobState::Succeeded);
             // A preview of a pull request: the first deploy after the website, or a deploy again.
             Previews::jobFinished($job, $state === JobState::Succeeded);
+            // The storage servers and the storage instances of the customers.
+            StorageOutcome::jobFinished($job, $state === JobState::Succeeded);
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
                 Zones::jobFinished($job, $state === JobState::Succeeded);
             }

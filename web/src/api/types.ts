@@ -172,6 +172,10 @@ export interface Limits {
   memoryBytes: number;
   diskBytes: number;
   diskIoBytesPerSecond: number;
+  /** The read and the write operations of each second on the disk (IOPS). 0 or none: no limit. */
+  diskIops?: number;
+  /** The files and directories of the website. 0 or none: 1 for each 4 KiB of the disk limit. */
+  inodes?: number;
   processes: number;
   /** The traffic of a website in a calendar month. 0 or none: no limit. */
   bandwidthBytes?: number;
@@ -382,7 +386,7 @@ export interface RuntimeImage {
   command?: string[];
 }
 
-export type ServerRole = "web" | "database" | "email" | "dns" | "backup";
+export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
 
 export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining";
 
@@ -434,6 +438,8 @@ export interface Server {
   agentUpdateAvailable?: boolean;
   /** The mail server of this server. Undefined when email is off. */
   mail?: ServerMail;
+  /** S3-compatible storage on this server (docs/storage.md). Undefined until an administrator sets it up. */
+  storage?: ServerStorage;
   /** The host and the port that the panel uses to connect to the agent. */
   agentAddress?: string;
   /** The reason when the panel could not connect to the agent. The jobs of the server then fail. */
@@ -815,6 +821,15 @@ export interface ServerMail {
   settings: MailSettings;
 }
 
+/** The storage of a server with the storage role (docs/storage.md). */
+export interface ServerStorage {
+  /** The S3 clients connect to https://<hostname>. */
+  hostname: string;
+  status: "starting" | "running" | "failed";
+  /** The number of storage instances on the server. */
+  instances: number;
+}
+
 /** The spam filter and the outbound relay of a mail server. An administrator sets them. */
 export interface MailSettings {
   /** True: the mail server gives each new message a spam score. */
@@ -1157,6 +1172,8 @@ export type TokenScope =
   | "plugins:write"
   | "servers:read"
   | "servers:write"
+  | "storage:read"
+  | "storage:write"
   | "team:read"
   | "team:write"
   | "tokens:read"

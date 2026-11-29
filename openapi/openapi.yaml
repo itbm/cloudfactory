@@ -48,6 +48,8 @@ tags:
   - name: Previews
     description: The preview websites of the pull requests of a website that deploys from Git.
   - name: Databases
+  - name: Storage
+    description: S3-compatible storage for websites, with SeaweedFS. Refer to docs/storage.md. These routes need the storage scope.
   - name: DNS
     description: DNS hosting. The zones of the customers and their records.
   - name: Certificates
@@ -444,6 +446,28 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /v1/me/interface:
+    patch:
+      tags: [Auth]
+      summary: Change your theme or your language
+      description: >-
+        Needs a sign-in session token. An API token cannot change these settings of the web
+        panel. A field that the request does not have stays the same. A null value removes the
+        choice: the web panel then uses the default of the brand of the user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InterfacePreferences' }
+      responses:
+        '200':
+          description: The choices of the user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterfacePreferences' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/me/password:
     put:
@@ -3492,6 +3516,137 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/storage-instances:
+    get:
+      tags: [Storage]
+      summary: List storage instances
+      description: >-
+        The storage instances of the customers that you can see. A storage instance is one
+        SeaweedFS process of one customer on one storage server, in its own gVisor sandbox, with
+        its own Unix user and its own limits. A customer has one storage instance on each storage
+        server that it uses.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+        - { name: serverId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The storage instances.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/StorageInstance' } }
+    post:
+      tags: [Storage]
+      summary: Create a storage instance
+      description: >-
+        Only an administrator. With no `serverId`, the panel selects the ready storage server with
+        the smallest total disk limit of its storage instances. With no `limits`, the storage
+        instance gets 1 vCPU, 512 MB of memory and 10 GB of disk space. The response is 422 when
+        the customer has a storage instance on the server, and when storage on the server is not
+        ready. Not tested on a real server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerId]
+              properties:
+                customerId: { type: string }
+                serverId: { type: [string, 'null'], description: A server with the storage role and storage that is ready. }
+                limits: { $ref: '#/components/schemas/StorageLimits' }
+      responses:
+        '202':
+          description: The job makes the storage instance.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-instances/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Storage]
+      summary: Get a storage instance
+      responses:
+        '200':
+          description: The storage instance.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StorageInstance' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Storage]
+      summary: Change the limits of a storage instance
+      description: >-
+        Only an administrator. New limits restart the SeaweedFS process. To make the disk smaller,
+        the agent stops the process. When the data does not fit on the smaller disk, the job
+        fails, and the storage instance keeps its limits.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [limits]
+              properties:
+                limits: { $ref: '#/components/schemas/StorageLimits' }
+      responses:
+        '200':
+          description: Changed. `job` is null when the limits did not change.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Storage]
+      summary: Remove a storage instance
+      description: >-
+        Only an administrator. The agent stops the SeaweedFS process and removes its data. The
+        storage instance has the status `removing` until the job is complete.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-instances/{id}/retry:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Storage]
+      summary: Make a failed storage instance again
+      description: Only an administrator. For a storage instance with the status `failed`. The response is 422 for each other status.
+      responses:
+        '202':
+          description: The job makes the storage instance.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/networks:
     get:
       tags: [Networks]
@@ -5076,14 +5231,14 @@ paths:
       - { name: serverId, in: path, required: true, schema: { type: string }, description: The ID of a server with the role "web". }
     put:
       tags: [Backups]
-      summary: Set the object storage key of one server
+      summary: Set the backup storage key of one server
       description: >-
         Administrators only. Make a key at the storage provider that has access to the
         repository of this server only (the field "repository" of the server in the backup
         policy). The panel keeps the key encrypted, never shows it, and sends it to this
         server only. A server with no key of its own gets the shared credentials of the
-        backup policy. A restore from the repository that all servers used in an earlier
-        version always uses the shared credentials.
+        backup policy. With an SFTP target, the key must have SFTP_PRIVATE_KEY and
+        SFTP_KNOWN_HOSTS.
       requestBody:
         required: true
         content:
@@ -5096,7 +5251,7 @@ paths:
                   type: object
                   writeOnly: true
                   minProperties: 1
-                  description: The restic environment variables of the key, for example AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. They replace the key that the server has.
+                  description: The credentials of the key, for example AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or SFTP_PRIVATE_KEY and SFTP_KNOWN_HOSTS. They replace the key that the server has. The names are the same as in the credentials of the backup policy.
                   additionalProperties: { type: string }
       responses:
         '200':
@@ -5109,7 +5264,7 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Backups]
-      summary: Remove the object storage key of one server
+      summary: Remove the backup storage key of one server
       description: Administrators only. The server then gets the shared credentials of the backup policy.
       responses:
         '200':
@@ -5138,7 +5293,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [repositories, shared]
+                required: [repositories]
                 properties:
                   repositories:
                     type: array
@@ -5150,14 +5305,6 @@ paths:
                         server: { type: string, description: The name of the server. }
                         repository: { type: string, nullable: true, description: 'The restic repository of the server, for example s3:s3.amazonaws.com/bucket/servers/SERVER_ID. Null when no backup target is set.' }
                         password: { type: string }
-                  shared:
-                    type: object
-                    nullable: true
-                    description: The repository that all servers used in an earlier version of the panel. The panel uses it only to restore the snapshots from that time. Null when the panel never used it.
-                    required: [repository, password]
-                    properties:
-                      repository: { type: string, nullable: true }
-                      password: { type: string }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /v1/imports:
@@ -5828,6 +5975,43 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/servers/{id}/storage:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Servers]
+      summary: Set up storage on a server
+      description: >-
+        For a server with the role `storage`. The agent checks the signature of the SeaweedFS
+        image, gives the host name to the edge proxy, and gets a TLS certificate for the name.
+        The host name must point to the server in the DNS. Not tested on a real server.
+
+
+        The same request sets up storage again when its job failed. The response is 422 when the
+        server does not have the role, when the name is in use, when a change is in progress,
+        and when the host name changes while the server has storage instances.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hostname]
+              properties:
+                hostname: { type: string, example: s3.example.net }
+      responses:
+        '202':
+          description: The job sets up storage.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server: { $ref: '#/components/schemas/Server' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/mail-clusters:
     get:
       tags: [Servers]
@@ -6410,7 +6594,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/BrandInput' }
-        '422': { $ref: '#/components/responses/ValidationError' }
+        '422': { $ref: '#/components/responses/Invalid' }
   /v1/plan-features:
     get:
       tags: [Customers]
@@ -6418,7 +6602,8 @@ paths:
       description: >-
         The switches and limits that a plan can set, in the order of their keys. A plan gives
         the value of each one in "features". A plan that does not set a feature has its default
-        value.
+        value. When a switch is off, a request that uses the feature gets the status 422 with an
+        error on "plan". The plan of the reseller of the customer must also allow the switch.
       responses:
         '200':
           description: The switches and limits.
@@ -8457,6 +8642,8 @@ components:
         - plugins:write
         - servers:read
         - servers:write
+        - storage:read
+        - storage:write
         - team:read
         - team:write
         - tokens:read
@@ -8516,6 +8703,18 @@ components:
                   actor: { type: string }
                   at: { type: string, format: date-time }
             brand: { $ref: '#/components/schemas/Brand', description: 'White label: the brand that the user sees. A customer of a reseller sees only the brand of the reseller.' }
+            interface: { $ref: '#/components/schemas/InterfacePreferences' }
+    InterfacePreferences:
+      type: object
+      description: The theme and the language of the web panel that the user chose. A null value means the default of the brand (Brand.theme and Brand.locale).
+      properties:
+        theme: { type: [string, 'null'], enum: [system, light, dark, null], description: '"system" uses the setting of the device.' }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }] }
+    Locale:
+      type: string
+      description: A language of the web panel, as a language tag (BCP 47). docs/interface.md lists the languages.
+      enum:
+        - en
     ManagedUser:
       allOf:
         - { $ref: '#/components/schemas/User' }
@@ -8626,6 +8825,19 @@ components:
         memoryBytes: { type: integer }
         diskBytes: { type: integer }
         diskIoBytesPerSecond: { type: integer }
+        diskIops:
+          type: integer
+          minimum: 0
+          description: >-
+            The read and write operations of a website in each second. 0 or none means no
+            limit.
+        inodes:
+          type: integer
+          minimum: 0
+          description: >-
+            The largest number of files of a website. 0 or none gives the limit from the disk
+            space: one file for each 4 KiB, and not less than 65,536. A value that is not 0
+            must be 10,000 or more.
         processes: { type: integer }
         bandwidthBytes:
           type: integer
@@ -9821,22 +10033,39 @@ components:
         monthly: { type: integer, minimum: 0, maximum: 240 }
         time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. }
         manual: { type: integer, readOnly: true, description: The number of manual backups that the panel keeps for each website and each mailbox. The operator sets it with CF_MANUAL_BACKUPS. }
-        target: { type: string, description: 'A restic repository in object storage, for example "s3:s3.amazonaws.com/bucket/path" or "b2:bucket:path".' }
+        target:
+          type: string
+          maxLength: 1000
+          description: >-
+            A restic repository: S3 or compatible storage ("s3:s3.amazonaws.com/bucket/path"),
+            Backblaze B2 ("b2:bucket:path"), Azure ("azure:container:/path"), Google Cloud
+            Storage ("gs:bucket:/path"), an SFTP server ("sftp:user@host:/path" or
+            "sftp://user@host:port//path") or a restic REST server
+            ("rest:https://host:8000/path"). The address has no password and no user of a REST
+            server: they are credentials. The input rule "backupTarget" of
+            schema/input-rules.json has the full form.
         credentials:
           type: [object, 'null']
           writeOnly: true
           description: >-
-            The restic environment variables of the object storage, for example AWS_ACCESS_KEY_ID
-            and AWS_SECRET_ACCESS_KEY. The panel keeps them encrypted and never shows them. Leave
-            out to keep them. An empty object removes them.
-          additionalProperties: { type: string }
+            The credentials of the backup target. The panel keeps them encrypted and never shows
+            them. Leave out to keep them. An empty object removes them. The names are
+            AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION, B2_ACCOUNT_ID,
+            B2_ACCOUNT_KEY, AZURE_ACCOUNT_NAME, AZURE_ACCOUNT_KEY, AZURE_ACCOUNT_SAS,
+            GOOGLE_PROJECT_ID, GOOGLE_ACCESS_TOKEN, RESTIC_REST_USERNAME, RESTIC_REST_PASSWORD,
+            SFTP_PRIVATE_KEY and SFTP_KNOWN_HOSTS. An SFTP target needs SFTP_PRIVATE_KEY (a
+            private SSH key with no passphrase) and SFTP_KNOWN_HOSTS (the host keys of the
+            server in the format of known_hosts, for example the output of ssh-keyscan). These
+            two can have more than one line. Each other value is on one line and has up to 4096
+            characters.
+          additionalProperties: { type: string, maxLength: 8192 }
         credentialNames: { type: array, readOnly: true, items: { type: string }, description: The names of the shared credentials that are set. Each server with no key of its own gets these credentials. }
         servers:
           type: array
           readOnly: true
           description: >-
             Administrators only. Each server that has a backup repository, with the names of
-            the credentials of its own object storage key. A server with no names uses the
+            the credentials of its own backup storage key. A server with no names uses the
             shared credentials.
           items:
             type: object
@@ -9896,7 +10125,7 @@ components:
         createdAt: { type: string, format: date-time }
     ServerRole:
       type: string
-      enum: [web, database, email, dns, backup]
+      enum: [web, database, email, dns, backup, storage]
     MailSettings:
       type: object
       description: The spam filter and the outbound relay of a mail server. A new mail server has the default values.
@@ -9966,6 +10195,13 @@ components:
             domains: { type: integer, description: The number of mail domains on the server. A server with mail domains cannot be removed. }
             clusterId: { type: [string, 'null'], description: Not null when the server is a member of this mail cluster. }
             settings: { $ref: '#/components/schemas/MailSettings' }
+        storage:
+          type: [object, 'null']
+          description: The storage of the server. Null until an administrator sets up storage.
+          properties:
+            hostname: { type: string, description: The host name that the S3 clients of the websites connect to. }
+            status: { type: string, enum: [starting, running, failed] }
+            instances: { type: integer, description: The number of storage instances on the server. A server with storage instances cannot be removed. }
         os: { type: [string, 'null'] }
         kernel: { type: [string, 'null'] }
         arch: { type: [string, 'null'] }
@@ -10105,6 +10341,8 @@ components:
         logo: { type: [string, 'null'], description: 'A data URL of a PNG, JPEG or WebP image: 256 KB or less, 2048 by 2048 pixels or less.' }
         panelDomain: { type: [string, 'null'], description: The panel domain of the reseller. The edge proxy of the panel server gets a TLS certificate for it. }
         supportEmail: { type: [string, 'null'], format: email }
+        theme: { type: [string, 'null'], enum: [system, light, dark, null], description: The default theme of the reseller and its customers. Null gives system. }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: The default language of the reseller and its customers. Null gives the language of the browser. }
         nameServers: { type: [array, 'null'], items: { type: string }, description: One host name for each name server of the panel, in the order of brandStatus.panelNameServers. The zones of the reseller and of its customers get these names. }
         mailHost: { type: [string, 'null'], description: The mail host name that the customers of the reseller see. }
     BrandInput:
@@ -10114,6 +10352,8 @@ components:
         colour: { type: [string, 'null'], pattern: '^#[0-9a-fA-F]{6}$' }
         logo: { type: [string, 'null'] }
         supportEmail: { type: [string, 'null'], format: email }
+        theme: { type: [string, 'null'], enum: [system, light, dark, null], description: 'The default theme. In a change, null gives system.' }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: The default language. Null gives the language of the browser. }
     PublicBrand:
       type: object
       properties:
@@ -10121,6 +10361,8 @@ components:
         colour: { type: string }
         logo: { type: [string, 'null'] }
         supportEmail: { type: [string, 'null'] }
+        theme: { type: string, enum: [system, light, dark], description: The default theme of the brand. A user can choose a different theme (InterfacePreferences). }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: 'The default language of the brand. Null means the language of the browser, when the web panel has it, else English.' }
         builtIn: { type: boolean, description: True when the panel has the built-in brand. The web panel then shows the built-in logo. }
     Brand:
       allOf:
@@ -10165,6 +10407,31 @@ components:
         vcpus: { type: number, exclusiveMinimum: 0 }
         memoryBytes: { type: integer, minimum: 536870912, description: 512 MB or more. }
         diskBytes: { type: integer, minimum: 1073741824, description: 1 GB or more. }
+    StorageLimits:
+      type: object
+      description: The limits of a storage instance. The disk limit is the user quota of its Unix user, or a disk image of this size.
+      required: [vcpus, memoryBytes, diskBytes]
+      properties:
+        vcpus: { type: number, exclusiveMinimum: 0 }
+        memoryBytes: { type: integer, minimum: 268435456, description: 256 MB or more. }
+        diskBytes: { type: integer, minimum: 1073741824, description: 1 GB or more. }
+    StorageInstance:
+      type: object
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        serverId: { type: string, description: The storage server that has the SeaweedFS process. }
+        serverName: { type: [string, 'null'] }
+        endpoint: { type: [string, 'null'], description: 'The S3 endpoint, for example `https://s3.example.net`. The S3 clients use path-style addresses.' }
+        port: { type: integer, description: The port of the S3 API on the private service address of the server. Only root and the edge proxy connect to it. }
+        status:
+          type: string
+          enum: [starting, running, failed, removing]
+          description: >-
+            "starting": the agent makes the storage instance. "failed": the agent could not make
+            the storage instance. "removing": the agent removes the storage instance and its data.
+        limits: { $ref: '#/components/schemas/StorageLimits' }
+        createdAt: { type: string, format: date-time }
     MailCluster:
       type: object
       properties:

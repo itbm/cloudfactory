@@ -8,6 +8,7 @@ use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Dns\Zones;
+use App\Services\Storage\StorageServers;
 
 /**
  * CF-03 and CF-20: which domains a customer can use.
@@ -43,6 +44,8 @@ class DomainPolicy
         foreach (Plugin::whereNotNull('host')->pluck('host') as $host) {
             $domains[] = $host;
         }
+        // The S3 endpoints of the storage servers (docs/storage.md).
+        array_push($domains, ...StorageServers::hostnames());
 
         return self::normalise($domains);
     }
