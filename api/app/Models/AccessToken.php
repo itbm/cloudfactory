@@ -1,0 +1,20 @@
+<?php
+
+namespace App\Models;
+
+use Laravel\Sanctum\PersonalAccessToken;
+
+/**
+ * A token of the API. "kind" tells a sign-in session (the web panel) from an API token that a
+ * user made. Only a sign-in session can change how the user signs in (AuthController::isSession).
+ */
+class AccessToken extends PersonalAccessToken
+{
+    protected $table = 'personal_access_tokens';
+
+    /** The token of a sign-in in the web panel. */
+    public const SESSION = 'session';
+
+    /** A token that a user made for a program (AuthController::createToken). */
+    public const API = 'api';
+}

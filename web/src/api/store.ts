@@ -138,7 +138,7 @@ export function emptyState(): State {
     rollout: undefined,
     securityNotices: [],
     servers: [],
-    session: { signedIn: false, user: { id: "", name: "", email: "", role: "owner" }, contextId: "" },
+    session: { signedIn: false, user: { id: "", name: "", email: "", role: "owner", teamRole: "viewer", scopes: [] }, contextId: "" },
     snapshots: [],
     tokens: [],
     totpEnabled: false,

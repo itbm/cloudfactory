@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureActive;
+use App\Models\AccessToken;
 use App\Models\AuditEntry;
 use App\Models\IdentityProvider;
 use App\Models\User;
@@ -26,6 +27,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\NewAccessToken;
 
 /** FR-103 and FR-104: sign in, and API tokens with scopes and an expiry date. */
 class AuthController extends Controller
@@ -106,7 +108,7 @@ class AuthController extends Controller
      */
     public static function startSession(Request $request, User $user, string $action): JsonResponse
     {
-        $token = $user->createToken(self::SESSION, ['*'], now()->addHours(12));
+        $token = self::sessionToken($user);
         $request->setUserResolver(fn () => $user);
         Audit::record($request, $action, $user->email);
         if (Devices::seen($user, $request)) {
@@ -114,6 +116,18 @@ class AuthController extends Controller
         }
 
         return response()->json(['token' => $token->plainTextToken, 'expiresAt' => $token->accessToken->expires_at?->toIso8601String()]);
+    }
+
+    /**
+     * A new sign-in session of the user, with the scopes of its team role. It expires after
+     * 12 hours.
+     */
+    public static function sessionToken(User $user, ?\DateTimeInterface $expires = null): NewAccessToken
+    {
+        $token = $user->createToken(self::SESSION, $user->sessionScopes(), $expires ?? now()->addHours(12));
+        $token->accessToken->forceFill(['kind' => AccessToken::SESSION])->save();
+
+        return $token;
     }
 
     /**
@@ -274,7 +288,7 @@ class AuthController extends Controller
     {
         $token = $request->user()?->currentAccessToken();
 
-        return $token && method_exists($token, 'can') && $token->can('*') && $token->getAttribute('name') === self::SESSION;
+        return $token instanceof AccessToken && $token->getAttribute('kind') === AccessToken::SESSION;
     }
 
     /**
@@ -368,6 +382,10 @@ class AuthController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role->value,
+            // The role of the user in the team of its account, and the scopes of this token.
+            // The web panel shows only the pages of these scopes.
+            'teamRole' => $user->team_role->value,
+            'scopes' => self::scopes($user->currentAccessToken()),
             'customerId' => $user->customer_id,
             'totpEnabled' => $user->totp_secret !== null,
             // The user has a temporary password. The API refuses all other work until the user
@@ -463,6 +481,20 @@ class AuthController extends Controller
             'scopes' => $data['scopes'],
             'expiresAt' => $token->accessToken->expires_at?->toIso8601String(),
         ], 201);
+    }
+
+    /**
+     * The scopes of a token, in the order of the configuration. A token with "*" has all.
+     *
+     * @return list<string>
+     */
+    private static function scopes(mixed $token): array
+    {
+        if (! $token || ! method_exists($token, 'can')) {
+            return [];
+        }
+
+        return array_values(array_filter(config('cloudfactory.scopes'), fn (string $scope) => self::tokenHas($token, $scope)));
     }
 
     /** A write scope also gives the read scope of the same area (EnsureScope). */

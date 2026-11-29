@@ -66,6 +66,16 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Http/Controllers/Api/UserController.php`, `web/src/pages/CustomersPage.tsx`, `cli/cmd/cf/admin.go`
 
+- Team roles: each user has a team role in its account: manager, support, operator, collaborator or viewer. A sign-in session has the scopes of the role. The settings of the panel that apply to all customers need the scope `platform`, and a request that shows a secret needs the write scope. The web panel shows only the pages of the scopes of the session. The panel cannot change the team role of a user yet: each user is a manager
+
+  Where:
+
+  - `api/app/Enums/TeamRole.php`
+  - `api/app/Models/AccessToken.php`
+  - `api/app/Http/Controllers/Api/AuthController.php`
+  - `api/app/Http/Middleware/EnsureScope.php`
+  - `web/src/lib/roles.ts`
+
 - A PostgreSQL database for the panel, and HTTPS with a pinned certificate between the panel and the agent on the panel server
 
   Where: `agent/internal/quadlet`, `install/install.sh`

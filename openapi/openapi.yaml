@@ -7774,7 +7774,7 @@ components:
         version: { type: string }
         publisher: { type: string }
         description: { type: string }
-        scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: 'Not tokens:read, tokens:write, users:write, plugins:read, plugins:write, packs:read or packs:write.' }
+        scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: 'Not tokens:read, tokens:write, users:write, plugins:read, plugins:write, packs:read, packs:write, exports:read, exports:write, team:read or team:write.' }
         events: { type: array, items: { $ref: '#/components/schemas/PluginEvent' } }
         webhook: { type: [string, 'null'], description: A path, for example /hooks/cloudfactory. }
         pages:
@@ -8054,7 +8054,40 @@ components:
           additionalProperties: { type: array, items: { type: string } }
     Scope:
       type: string
-      enum: [websites:read, websites:write, databases:read, databases:write, dns:read, dns:write, backups:read, backups:write, mail:read, mail:write, servers:read, servers:write, images:read, images:write, customers:read, customers:write, users:read, users:write, audit:read, tokens:read, tokens:write, plugins:read, plugins:write, packs:read, packs:write]
+      enum:
+        - audit:read
+        - backups:read
+        - backups:write
+        - customers:read
+        - customers:write
+        - databases:read
+        - databases:write
+        - dns:read
+        - dns:write
+        - exports:read
+        - exports:write
+        - images:read
+        - images:write
+        - mail:read
+        - mail:write
+        - notifications:read
+        - notifications:write
+        - packs:read
+        - packs:write
+        - platform:read
+        - platform:write
+        - plugins:read
+        - plugins:write
+        - servers:read
+        - servers:write
+        - team:read
+        - team:write
+        - tokens:read
+        - tokens:write
+        - users:read
+        - users:write
+        - websites:read
+        - websites:write
     User:
       type: object
       properties:
@@ -8070,6 +8103,8 @@ components:
         - { $ref: '#/components/schemas/User' }
         - type: object
           properties:
+            teamRole: { type: string, enum: [manager, support, operator, collaborator, viewer], description: 'The role of the user in the team of its account. The role gives the scopes of a sign-in session.' }
+            scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: The scopes of the token of the request. }
             totpSetupRequired: { type: boolean, description: The user is an administrator or a reseller in a sign-in session with no TOTP. The user must turn on TOTP before all other work. }
             securityNotices:
               type: array

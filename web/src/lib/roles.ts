@@ -1,7 +1,7 @@
 // The panel has one console for each role: an administrator console, a reseller console and
 // an owner console. Each console has its own menu, its own first page, and only its own pages.
 
-import type { Role } from "../api/types";
+import type { Role, TokenScope } from "../api/types";
 import type { NavIcon } from "../components/navIcons";
 
 /** The first page of each console. */
@@ -22,6 +22,11 @@ export interface NavEntry {
   label: string;
   /** The name of the icon (components/navIcons.tsx). */
   icon: NavIcon;
+  /**
+   * The area of the scopes of the page, for example "servers". A user opens the page only with
+   * the read or the write scope of the area. No area: each user of the console opens it.
+   */
+  scope?: string;
 }
 
 export interface NavSection {
@@ -31,18 +36,18 @@ export interface NavSection {
 }
 
 const hosting = (websites: string, jobs: string): NavEntry[] => [
-  { to: "/websites", label: websites, icon: "websites" },
-  { to: "/files", label: "Files", icon: "files" },
-  { to: "/databases", label: "Databases", icon: "databases" },
-  { to: "/email", label: "Email", icon: "email" },
-  { to: "/dns", label: "DNS", icon: "dns" },
-  { to: "/certificates", label: "Certificates", icon: "certificates" },
-  { to: "/networks", label: "Private networks", icon: "networks" },
-  { to: "/backups", label: "Backups", icon: "backups" },
-  { to: "/apps", label: "Apps", icon: "apps" },
+  { to: "/websites", label: websites, icon: "websites", scope: "websites" },
+  { to: "/files", label: "Files", icon: "files", scope: "websites" },
+  { to: "/databases", label: "Databases", icon: "databases", scope: "databases" },
+  { to: "/email", label: "Email", icon: "email", scope: "mail" },
+  { to: "/dns", label: "DNS", icon: "dns", scope: "dns" },
+  { to: "/certificates", label: "Certificates", icon: "certificates", scope: "websites" },
+  { to: "/networks", label: "Private networks", icon: "networks", scope: "databases" },
+  { to: "/backups", label: "Backups", icon: "backups", scope: "backups" },
+  { to: "/apps", label: "Apps", icon: "apps", scope: "websites" },
   { to: "/jobs", label: jobs, icon: "jobs" },
-  { to: "/alerts", label: "Usage alerts", icon: "alerts" },
-  { to: "/uptime", label: "Uptime checks", icon: "uptime" },
+  { to: "/alerts", label: "Usage alerts", icon: "alerts", scope: "websites" },
+  { to: "/uptime", label: "Uptime checks", icon: "uptime", scope: "websites" },
 ];
 
 const account: NavSection = {
@@ -62,31 +67,31 @@ export const NAVIGATION: Record<Role, NavSection[]> = {
     {
       items: [
         { to: "/overview", label: "Overview", icon: "overview" },
-        { to: "/setup", label: "Finish setup", icon: "setup" },
+        { to: "/setup", label: "Finish setup", icon: "setup", scope: "servers" },
       ],
     },
     {
       title: "Platform",
       items: [
-        { to: "/servers", label: "Servers", icon: "servers" },
-        { to: "/network", label: "Network", icon: "network" },
-        { to: "/updates", label: "Images and updates", icon: "updates" },
+        { to: "/servers", label: "Servers", icon: "servers", scope: "servers" },
+        { to: "/network", label: "Network", icon: "network", scope: "servers" },
+        { to: "/updates", label: "Images and updates", icon: "updates", scope: "images" },
       ],
     },
     {
       title: "Customers",
       items: [
-        { to: "/customers", label: "Customers", icon: "customers" },
-        { to: "/plans", label: "Plans", icon: "plans" },
-        { to: "/imports", label: "Imports", icon: "imports" },
+        { to: "/customers", label: "Customers", icon: "customers", scope: "customers" },
+        { to: "/plans", label: "Plans", icon: "plans", scope: "customers" },
+        { to: "/imports", label: "Imports", icon: "imports", scope: "websites" },
       ],
     },
     { title: "Hosting", items: hosting("Websites", "Jobs and activity") },
     {
       title: "Panel",
       items: [
-        { to: "/packs", label: "Packs", icon: "packs" },
-        { to: "/plugins", label: "Plugins", icon: "plugins" },
+        { to: "/packs", label: "Packs", icon: "packs", scope: "packs" },
+        { to: "/plugins", label: "Plugins", icon: "plugins", scope: "plugins" },
         { to: "/settings", label: "Settings", icon: "settings" },
       ],
     },
@@ -95,10 +100,10 @@ export const NAVIGATION: Record<Role, NavSection[]> = {
     {
       title: "Customers",
       items: [
-        { to: "/customers", label: "Customers", icon: "customers" },
-        { to: "/plans", label: "Plans", icon: "plans" },
+        { to: "/customers", label: "Customers", icon: "customers", scope: "customers" },
+        { to: "/plans", label: "Plans", icon: "plans", scope: "customers" },
         // White label: a reseller sets its brand. The administrator sets the default brand in Settings.
-        { to: "/brand", label: "Brand", icon: "brand" },
+        { to: "/brand", label: "Brand", icon: "brand", scope: "customers" },
       ],
     },
     { title: "Hosting", items: hosting("Websites", "Jobs and activity") },
@@ -132,8 +137,11 @@ const ONLY: [prefix: string, roles: Role[]][] = (() => {
 /** The address of a plugin page in the web panel. Each role can open it, when the plugin gives it the page. */
 export const pluginPagePath = (pluginId: string, pageId: string) => `/plugin/${pluginId}/${pageId}`;
 
-/** True when a user with the role can open the page. */
-export function canOpen(role: Role, path: string): boolean {
+/**
+ * True when a user with the role can open the page. With the scopes of the session, the page
+ * also needs the scope of its menu link.
+ */
+export function canOpen(role: Role, path: string, scopes?: readonly TokenScope[]): boolean {
   // Adversarial review, finding W1-03: the router ignores the case of the letters and reads
   // "%73" as "s". The check uses the same form of the path.
   let clean = path;
@@ -143,6 +151,9 @@ export function canOpen(role: Role, path: string): boolean {
     // The path stays as it is.
   }
   clean = clean.toLowerCase().replace(/\/+$/, "") || "/";
-  const rule = ONLY.find(([prefix]) => clean === prefix || clean.startsWith(`${prefix}/`));
-  return !rule || rule[1].includes(role);
+  const under = (prefix: string) => clean === prefix || clean.startsWith(`${prefix}/`);
+  const rule = ONLY.find(([prefix]) => under(prefix));
+  if (rule && !rule[1].includes(role)) return false;
+  const area = NAVIGATION[role].flatMap((section) => section.items).find((item) => under(item.to))?.scope;
+  return !scopes || !area || scopes.includes(`${area}:read` as TokenScope) || scopes.includes(`${area}:write` as TokenScope);
 }

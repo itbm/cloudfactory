@@ -16,7 +16,7 @@ class UserTest extends TestCase
     /** A sign-in session, which has the name that the API checks. */
     private function signIn(User $user): string
     {
-        return $user->createToken(AuthController::SESSION, ['*'], now()->addHour())->plainTextToken;
+        return AuthController::sessionToken($user, now()->addHour())->plainTextToken;
     }
 
     public function test_an_administrator_makes_a_user_for_a_customer(): void

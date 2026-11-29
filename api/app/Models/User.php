@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\Role;
+use App\Enums\TeamRole;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -21,6 +22,7 @@ use Laravel\Sanctum\HasApiTokens;
     'password',
     'plugin_id',
     'role',
+    'team_role',
 ])]
 #[Hidden(['password', 'remember_token', 'totp_secret', 'totp_last_step'])]
 class User extends Authenticatable
@@ -28,12 +30,16 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 
+    /** A new user is a manager of its account, unless the request gives a different team role. */
+    protected $attributes = ['team_role' => 'manager'];
+
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'role' => Role::class,
+            'team_role' => TeamRole::class,
             'totp_secret' => 'encrypted',
             'must_change_password' => 'boolean',
             'temporary_password_at' => 'datetime',
@@ -83,6 +89,16 @@ class User extends Authenticatable
     public function isAdministrator(): bool
     {
         return $this->role === Role::Administrator;
+    }
+
+    /**
+     * The scopes of a sign-in session of this user: the scopes of its team role.
+     *
+     * @return list<string>
+     */
+    public function sessionScopes(): array
+    {
+        return $this->team_role->scopes($this->role);
     }
 
     /**

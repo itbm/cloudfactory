@@ -6,7 +6,7 @@ import { markNotificationsRead, setContext, signOut } from "../api/store";
 import type { AccountContext, Tone } from "../api/types";
 import { relativeTime } from "../lib/format";
 import { jobActive } from "../lib/labels";
-import { HOME, NAVIGATION, ROLE_LABEL, pluginPagePath, type NavSection } from "../lib/roles";
+import { HOME, NAVIGATION, ROLE_LABEL, canOpen, pluginPagePath, type NavSection } from "../lib/roles";
 import { BrandMark, useBrand } from "./Brand";
 import { CommandPalette } from "./CommandPalette";
 import { NAV_ICONS } from "./navIcons";
@@ -231,7 +231,8 @@ export function Layout() {
           <ContextSwitcher />
           {/* Each role has its own menu. A setup that is complete needs no link. */}
           {[...NAVIGATION[user.role], ...pluginSection(state.pluginPages)]
-            .map((section) => ({ ...section, items: section.items.filter((item) => item.to !== "/setup" || (state.setup ? !state.setup.complete : false)) }))
+            .map((section) => ({ ...section, items: section.items.filter((item) => (item.to !== "/setup" || (state.setup ? !state.setup.complete : false)) && canOpen(user.role, item.to, user.scopes)) }))
+            .filter((section) => section.items.length > 0)
             .map((section, i) => <NavGroup key={section.title ?? i} section={section} index={i} />)}
           {/* White label: the customers of a reseller ask the reseller for help. */}
           {user.role !== "administrator" && brand.supportEmail && (

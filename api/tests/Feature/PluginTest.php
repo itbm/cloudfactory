@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Enums\Role;
+use App\Http\Controllers\Api\AuthController;
 use App\Jobs\DeliverPluginEvent;
 use App\Models\AgentJob;
 use App\Models\Plugin;
@@ -205,10 +206,10 @@ class PluginTest extends TestCase
         $this->totp($reseller);
 
         // The owner sees the page in the menu, and the reseller does not.
-        $session = $owner->createToken('Web session', ['*'])->plainTextToken;
+        $session = AuthController::sessionToken($owner)->plainTextToken;
         $this->app['auth']->forgetGuards();
         $this->withToken($session)->getJson('/api/v1/plugin-pages')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.title', 'Uptime');
-        $resellerSession = $reseller->createToken('Web session', ['*'])->plainTextToken;
+        $resellerSession = AuthController::sessionToken($reseller)->plainTextToken;
         $this->app['auth']->forgetGuards();
         $this->withToken($resellerSession)->getJson('/api/v1/plugin-pages')->assertOk()->assertJsonCount(0, 'data');
         $this->withToken($resellerSession)->postJson("/api/v1/plugin-pages/{$pluginId}/status/session")->assertNotFound();
@@ -232,7 +233,7 @@ class PluginTest extends TestCase
         $out = $this->install();
         $id = $out['plugin']['id'];
         $this->totp($admin);
-        $session = $admin->createToken('Web session', ['*'])->plainTextToken;
+        $session = AuthController::sessionToken($admin)->plainTextToken;
         $this->app['auth']->forgetGuards();
         $page = $this->withToken($session)->postJson("/api/v1/plugin-pages/{$id}/status/session")->assertCreated()->json('token');
 
@@ -429,7 +430,7 @@ class PluginTest extends TestCase
         $mine = $this->website($customer, $this->server(), $this->image());
         $other = $this->website($this->customer(), $this->server(['name' => 'web-2']), $this->image(), 'other.example');
         $owner = $this->user(Role::Owner, $customer);
-        $session = $owner->createToken('Web session', ['*'])->plainTextToken;
+        $session = AuthController::sessionToken($owner)->plainTextToken;
         $this->app['auth']->forgetGuards();
 
         $this->withToken($session)->getJson('/api/v1/plugin-actions')->assertOk()->assertJsonCount(1, 'data')

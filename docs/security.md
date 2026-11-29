@@ -960,6 +960,38 @@ directory with mode 0700:
   memory limit above the memory of the website.
 - The panel writes an audit event for each change.
 
+### Team roles
+
+Each user has a team role in its account. The kind of the account (administrator, reseller or
+owner) gives the console. The team role gives the scopes of the sign-in session in that
+console (`api/app/Enums/TeamRole.php`):
+
+- **Manager**: all scopes. Each user that the panel made before team roles is a manager.
+- **Support** (administrator and reseller accounts): the customers, their users, websites,
+  databases, mail, DNS and backups. It can read the audit log, the servers and the images. It
+  cannot change the settings of the panel, the staff, the plugins or the packs.
+- **Operator** (administrator accounts): the servers and the images. It can read the websites,
+  the databases, the backups, the customers, the packs and the audit log.
+- **Collaborator** (owner accounts): the websites, the databases and the backups. It can read
+  DNS and mail.
+- **Viewer**: all read scopes, except the account exports.
+
+Each role can also make and remove its own API tokens. A new token cannot have scopes that the
+token of the request does not have, so a role cannot make a token with more access.
+
+Obey these rules:
+
+- Only a token of the kind `session` is a sign-in session. An API token with all scopes is not
+  a sign-in session. It cannot change the password, TOTP, the passkeys or the tokens.
+- The settings that apply to all customers need the scope `platform`: the plans, the default
+  brand, the backup policy, the secondary DNS servers and the single sign-on providers.
+- A request that shows a secret needs the write scope, also when the request is a `GET`: the
+  password of the backup repository (`platform:write`), the TSIG key of a secondary DNS server
+  (`platform:write`) and the TSIG key of the zone transfers (`dns:write`).
+- The members of an own account need the scope `team`. A plugin cannot get the scope `team`.
+- `GET /v1/me` gives the team role and the scopes of the token. The web panel shows only the
+  pages of these scopes. The API checks the scopes on each request.
+
 ## Signed software
 
 - The release pipeline signs each image with cosign. It also attaches an SBOM and scans each

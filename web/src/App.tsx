@@ -68,9 +68,9 @@ function RequireSignIn({ children }: { children: React.ReactNode }) {
 
 /** Each console has only its own pages. A different page sends the user to the first page of the console. */
 function RoleGuard() {
-  const role = useStore().session.user.role;
+  const { role, scopes } = useStore().session.user;
   const { pathname } = useLocation();
-  if (!canOpen(role, pathname)) return <Navigate to={HOME[role]} replace />;
+  if (!canOpen(role, pathname, scopes)) return <Navigate to={HOME[role]} replace />;
   return <Outlet />;
 }
 

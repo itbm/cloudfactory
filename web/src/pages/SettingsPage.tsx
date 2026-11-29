@@ -13,7 +13,41 @@ import { IdentityProviders, SignOnCard } from "../features/SingleSignOn";
 import { DefaultBrandSettings } from "./BrandPage";
 import { CopyField } from "./website/AccessTab";
 
-const SCOPES: TokenScope[] = ["websites:read", "websites:write", "databases:read", "databases:write", "dns:read", "dns:write", "mail:read", "mail:write", "backups:read", "backups:write", "servers:read", "servers:write", "images:read", "images:write", "customers:read", "customers:write", "users:read", "users:write", "audit:read", "notifications:read", "notifications:write", "tokens:read", "tokens:write", "plugins:read", "plugins:write", "exports:read", "exports:write"];
+const SCOPES: TokenScope[] = [
+  "audit:read",
+  "backups:read",
+  "backups:write",
+  "customers:read",
+  "customers:write",
+  "databases:read",
+  "databases:write",
+  "dns:read",
+  "dns:write",
+  "exports:read",
+  "exports:write",
+  "images:read",
+  "images:write",
+  "mail:read",
+  "mail:write",
+  "notifications:read",
+  "notifications:write",
+  "packs:read",
+  "packs:write",
+  "platform:read",
+  "platform:write",
+  "plugins:read",
+  "plugins:write",
+  "servers:read",
+  "servers:write",
+  "team:read",
+  "team:write",
+  "tokens:read",
+  "tokens:write",
+  "users:read",
+  "users:write",
+  "websites:read",
+  "websites:write",
+];
 
 export function SettingsPage() {
   const state = useStore();
