@@ -79,6 +79,14 @@ Usage:
                                                        Search the requests to the website (the access log of the edge
                                                        proxy), and the output and the errors of its containers. The
                                                        oldest entry comes first. "-word" in --search excludes a word.
+  cf logs forwarders list WEBSITE                      The destinations of the logs of the website, with the state from the agent.
+  cf logs forwarders add WEBSITE --kind syslog|loki|http --name NAME --url URL [--source access,output,error]
+          [--user USER | --token] [--tenant TENANT] [--header NAME] [--off]
+                                                       Send the logs to a syslog server over TLS, Grafana Loki or an HTTP
+                                                       log intake. The password, the token or the value of the header comes
+                                                       from CF_LOG_SECRET or from the standard input.
+  cf logs forwarders remove WEBSITE FORWARDER_ID
+  cf logs forwarders test WEBSITE FORWARDER_ID         Send one test entry now.
   cf cron list WEBSITE
   cf cron add WEBSITE --schedule "M H DOM MON DOW" --command COMMAND [--off]
                                                        The command runs in the container of the website, in /app. The time is UTC.
