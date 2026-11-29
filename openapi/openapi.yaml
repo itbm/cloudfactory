@@ -5254,9 +5254,17 @@ paths:
         automatic message. The mail server keeps the text when the autoresponder is off.
 
 
-        The mail server runs one Sieve script for each mailbox. When the autoresponder is on,
-        the filter rules of the mailbox (`filterScript`) stop, and they do not start again when
-        the autoresponder is off.
+        The mail server runs one Sieve script for each mailbox. The filter rules of the webmail
+        include the autoresponder, so they continue to work. Other filter rules, for example the
+        rules of a mail program (`filterScript`), stop while the autoresponder is on. When
+        `filterScriptRestarts` is true, they start again when this request turns off the
+        autoresponder.
+
+
+        When the mailbox is full, the mail server does not change the filter rules of the
+        webmail, and the answer is 422. A request that turns on the autoresponder leaves it
+        off. A request that turns off the autoresponder sets its last day to now, so that it
+        does not answer.
       requestBody:
         required: true
         content:
@@ -11468,7 +11476,7 @@ components:
         createdAt: { type: string, format: date-time }
     Autoresponder:
       type: object
-      required: [enabled, subject, text, startsAt, endsAt, filterScript]
+      required: [enabled, subject, text, startsAt, endsAt, filterScript, filterScriptRestarts]
       properties:
         enabled: { type: boolean }
         subject: { type: [string, 'null'], description: 'Null: the subject is "Auto:" and the subject of the message.' }
@@ -11478,9 +11486,16 @@ components:
         filterScript:
           type: [string, 'null']
           description: >-
-            The name of the active filter rules (a Sieve script) of the mailbox, for example the
-            rules that the user made in the webmail. They stop when the autoresponder is on.
-            Null when no other script is active.
+            The name of the filter rules (a Sieve script) of the mailbox that stop while the
+            autoresponder is on, for example the rules of a mail program. While the
+            autoresponder is off, they are active. While it is on, they stopped. The filter
+            rules of the webmail do not stop. Null when no filter rules stop, or when the
+            autoresponder is on and the mailbox has more than one script, so that the agent
+            does not know which script stopped. The answer of the PUT request names the script
+            that it stopped.
+        filterScriptRestarts:
+          type: boolean
+          description: True when the filter rules of `filterScript` start again when the panel turns off the autoresponder.
     MailAlias:
       type: object
       required: [id, address, localPart, domainId, customerId, kind, destinations, status]

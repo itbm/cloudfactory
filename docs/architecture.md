@@ -828,11 +828,55 @@ agent, with no job:
 - In a mail cluster, a different member answers when the server of the mail domain is offline
   (`MailClusters::member`).
 
+#### Filter rules and the autoresponder
+
 The mail server makes a Sieve script with the name `vacation` from the autoresponder. Stalwart
-runs one active Sieve script for each mailbox. When the autoresponder is on, the filter rules
-that the user made in the webmail stop. They do not start again when the autoresponder is off.
-The answer has `filterScript`, the name of the other active script, and the web panel tells the
-user about it.
+runs one active Sieve script for each mailbox. When the script `vacation` becomes active, the
+active script stops.
+
+The webmail keeps its filter rules in a Sieve script that starts with the rules as JSON. The
+webmail makes the Sieve commands from the JSON. It writes the rules into the active script of
+the mailbox, or into a new script `filters` when the mailbox has no script.
+
+Before each change of the autoresponder, the agent reads the scripts of the mailbox and finds
+the script of the filter rules: the active script, or the script that the autoresponder
+stopped (`SetAutoresponder` in `agent/internal/stalwart/autoresponder.go`). The agent knows
+the stopped script only when the mailbox has one script that is not `vacation`. Then:
+
+- When the filter rules are from the webmail, they stay active. To turn on the
+  autoresponder, the agent sets its texts and then adds the flag `includeVacation` to the
+  JSON and the command `include :personal :optional "vacation";` to the script. The webmail
+  does the same when the user turns on the autoresponder in the webmail. Thus the filter
+  rules and the autoresponder both operate. To turn off the autoresponder, the agent removes
+  only the flag and the include that the webmail writes (`agent/internal/stalwart/filters.go`).
+- Other filter rules, for example the rules of a mail program, stop while the autoresponder
+  is on. The answer has `filterScript`, the name of the script, and `filterScriptRestarts`.
+  The web panel and `cf mail autoresponder` tell the user about it.
+- When the panel turns off the autoresponder, the agent first makes the stopped script active
+  again. It does this only when the mailbox has one script that is not `vacation`, also when
+  the user stopped this script before the autoresponder started. When the autoresponder is
+  off, the agent does not start a script that is not active.
+
+Each step leaves the mailbox in a state from which the next request continues. For example,
+when a request fails after the agent made the stopped script active, a new request finds the
+script as the active script.
+
+The mail server does not change a Sieve script of a full mailbox. The answer is then 422:
+
+- When the agent cannot add the include, the autoresponder stays off. A full mailbox refuses
+  new mail, so the autoresponder cannot answer until the mailbox has space.
+- When the agent cannot remove the include, it sets the last day of the autoresponder to now,
+  so that the autoresponder does not answer. The mail server makes the script `vacation`
+  again, and this needs no space in the mailbox. The user turns off the autoresponder again
+  when the mailbox has space.
+
+The agent does not change the forwarding of the webmail for the time of the autoresponder
+("vacation forwarding"). The webmail sets its period to the days of the autoresponder each
+time that the user saves the autoresponder in the webmail. When the panel changes the days,
+the forwarding keeps its earlier period.
+
+The panel does not change the filter rules. On the Email page, the menu of a mailbox has
+**Filter rules**. It opens the filter rules in the webmail (`https://MAIL-HOST/settings/filters`).
 
 ### Webmail (Bulwark)
 
