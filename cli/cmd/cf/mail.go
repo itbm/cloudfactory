@@ -88,6 +88,10 @@ func (a *app) mail(ctx context.Context, sub string, args []string) error {
 	switch sub {
 	case "domains", "domain":
 		return a.mailDomains(ctx, verb, rest)
+	case "catch-all":
+		return a.mailCatchAll(ctx, verb, rest)
+	case "sender-rules", "sender-rule":
+		return a.mailSenderRules(ctx, verb, rest)
 	case "logs":
 		return a.mailLogs(ctx, verb, rest)
 	case "mailboxes", "mailbox":

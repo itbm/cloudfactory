@@ -27,6 +27,7 @@ use Illuminate\Foundation\Queue\Queueable;
  *   "fail.example.com";
  * - a new database with a name that ends with "_fail";
  * - a new mailbox, alias or forwarder with the name "fail", for example "fail@example.com";
+ * - a sender rule for a sender "fail@…", or for "@fail.example";
  * - a public key for a mailbox that has the text "FAIL";
  * - a deploy from a repository with "fail" in its address;
  * - a deploy from a repository with "unhealthy" in its address: the health check after the
@@ -106,6 +107,10 @@ class RunDemoJob implements ShouldQueue
             in_array($job->action, [AgentAction::SetMailbox, AgentAction::SetMailAlias], true) && ($p['create'] ?? false) && ($p['localPart'] ?? '') === 'fail' => [
                 'step' => 0,
                 'error' => 'The mail server refused the address fail@'.($p['domain'] ?? 'the domain').': it did not answer on 169.254.77.1:19025 in 30 seconds.',
+            ],
+            $job->action === AgentAction::SetMailDomainPolicy && collect($p['senderRules'] ?? [])->contains(fn ($r) => str_starts_with((string) ($r['sender'] ?? ''), 'fail@') || ($r['sender'] ?? '') === '@fail.example') => [
+                'step' => 1,
+                'error' => 'The mail server did not save the sender rules of '.($p['domain'] ?? 'the domain').': it did not answer on 169.254.77.1:19025 in 30 seconds.',
             ],
             $job->action === AgentAction::SetDnsZones && collect($p['zones'] ?? [])->contains(fn ($z) => str_starts_with((string) ($z['name'] ?? ''), 'fail.')) => [
                 'step' => 2,

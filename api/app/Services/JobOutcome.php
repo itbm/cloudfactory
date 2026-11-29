@@ -430,6 +430,8 @@ class JobOutcome
             // The panel shows the settings from before the change. The password of a relay stays.
             AgentAction::SetMailSettings => $job->server->update(['mail_settings' => $p['revert']['mail_settings'] ?? null]),
             AgentAction::SetMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]),
+            // The catch-all address and the sender rules from before the change.
+            AgentAction::SetMailDomainPolicy => MailPolicy::failed($p),
             // A new mailbox is possibly not on the mail server. A change that failed keeps the old size.
             AgentAction::SetMailbox => ($p['create'] ?? false)
                 ? Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED])

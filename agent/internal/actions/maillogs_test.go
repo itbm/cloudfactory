@@ -44,7 +44,8 @@ func journalOutput(t *testing.T, path string) string {
 	return b.String()
 }
 
-// fakeLists is a mail server with the forwarder team@acme.example.com.
+// fakeLists is a mail server with the forwarder team@acme.example.com and the catch-all address
+// info@acme.example.com.
 type fakeLists struct {
 	mu    sync.Mutex
 	calls int
@@ -65,6 +66,8 @@ func (f *fakeLists) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	var result map[string]any
 	switch method {
+	case "x:Domain/get":
+		result = map[string]any{"list": []any{map[string]any{"id": "d1", "name": "acme.example.com", "catchAllAddress": "info@acme.example.com"}, map[string]any{"id": "d2", "name": "elsewhere.example.net", "catchAllAddress": nil}}}
 	case "x:MailingList/query":
 		result = map[string]any{"ids": []string{"l1"}}
 	case "x:MailingList/get":
@@ -110,7 +113,7 @@ func TestTheDeliveryLogSearchReadsTheJournalOfTheMailServer(t *testing.T) {
 		}
 	}
 	call := "journalctl --no-pager --quiet --all --output=json --output-fields=MESSAGE,CONTAINER_PARTIAL_MESSAGE --lines=2500 _UID=988 _SYSTEMD_USER_UNIT=cf-mail.service"
-	if len(f.Calls) != 1 || f.Calls[0] != call || lists.calls != 2 {
+	if len(f.Calls) != 1 || f.Calls[0] != call || lists.calls != 3 {
 		t.Fatalf("calls = %q, calls of the mail server %d", f.Calls, lists.calls)
 	}
 
@@ -178,6 +181,16 @@ func TestTheDeliveryLogSearchReadsTheJournalOfTheMailServer(t *testing.T) {
 	f.Rules = []execx.Rule{{Prefix: "journalctl ", Err: errors.New("no journal")}}
 	if _, err := d.SearchMailLogs(ctx, req); err == nil || !strings.Contains(err.Error(), "no journal") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestTheDeliveryLogHidesTheCatchAllAddressOfADifferentCustomer(t *testing.T) {
+	destinations := map[string][]string{"@acme.example.com": {"info@acme.example.com"}, "team@acme.example.com": {"ann@elsewhere.example.net"}}
+	if got := mailForwarded(destinations, []string{"sender.example.org"}); len(got) != 2 || !got["info@acme.example.com"] || !got["ann@elsewhere.example.net"] {
+		t.Fatalf("a different customer: %v", got)
+	}
+	if got := mailForwarded(destinations, []string{"acme.example.com"}); len(got) != 0 {
+		t.Fatalf("the owner of the domain: %v", got)
 	}
 }
 

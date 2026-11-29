@@ -729,6 +729,8 @@ export interface MailDomain {
   dnsCheckedAt?: string;
   mailboxes: number;
   aliases: number;
+  /** The local part of the address that gets the mail for each address that does not exist, for example "info". Null: no catch-all address. */
+  catchAll: string | null;
 }
 
 export interface Mailbox {

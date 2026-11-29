@@ -13,6 +13,7 @@ use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\Mail;
+use App\Services\MailPolicy;
 use App\Services\OpenPgpKey;
 use App\Validation\Input;
 use Illuminate\Database\Eloquent\Builder;
@@ -230,11 +231,14 @@ class MailboxController extends Controller
         $mailbox = $this->visible($request)->findOrFail($id);
         Mail::refuseRemoved($mailbox, 'mailboxId', 'mailbox');
         Mail::refuseOpenChange($mailbox, 'mailboxId', 'mailbox');
+        MailPolicy::refuseCatchAll($mailbox->domain, [$mailbox->local_part]);
         MailBackupController::refuseBusy($mailbox);
         $aliases = MailAlias::with('domain.server')->where('customer_id', $mailbox->customer_id)->where('kind', MailAlias::ALIAS)->where('status', '!=', MailDomain::REMOVING)
             ->get()->filter(fn (MailAlias $a) => $a->destinations === [$mailbox->address()]);
         foreach ($aliases as $alias) {
             Mail::refuseOpenChange($alias, 'mailAliasId', 'alias');
+            // An alias of the mailbox can be in a different domain of the customer.
+            MailPolicy::refuseCatchAll($alias->domain, [$alias->local_part]);
         }
         foreach ($aliases as $alias) {
             $was = $alias->status;

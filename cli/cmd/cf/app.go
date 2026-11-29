@@ -230,6 +230,16 @@ Usage:
   cf mail domains check DOMAIN             Read the DNS records of the domain now.
   cf mail domains retry DOMAIN             Add a mail domain again after the first job failed.
   cf mail domains remove DOMAIN            Remove a mail domain that has no mailboxes and no addresses.
+  cf mail catch-all DOMAIN [LOCALPART | --off]
+                                           Show or change the catch-all address. It gets the mail for each address
+                                           of the domain that does not exist. It is a mailbox or an alias of the domain.
+  cf mail sender-rules DOMAIN [--mailbox LOCALPART]
+                                           The sender rules of the domain, or only the rules of one mailbox.
+  cf mail sender-rules add DOMAIN SENDER... (--block | --allow) [--mailbox LOCALPART]
+                                           A SENDER is an address, or @ and a domain. --block refuses the mail.
+                                           With --allow, the spam filter does not check the mail. Other mail servers
+                                           can send a false sender address: allow only a sender that you trust.
+  cf mail sender-rules remove RULE_ID
   cf mail logs DOMAIN [--address ADDRESS] [--status STATUS,...] [--search WORDS] [--since 15m|2h|7d|TIME]
                [--until TIME] [--limit N]
                                            The delivery log of the domain: one entry for each step of a message. The

@@ -345,6 +345,14 @@
       "echo": false,
       "message": "Enter a bcrypt, SHA-512-crypt, SHA-256-crypt or MD5-crypt hash."
     },
+    "mailSender": {
+      "what": "sender",
+      "doc": "The sender of a sender rule of a mail domain: a mail address in lower case, or an @ sign and a domain for all addresses of that domain.",
+      "pattern": "^([a-z0-9]([a-z0-9._+-]{0,62}[a-z0-9])?)?@({label}\\.)+{label}$",
+      "not": ["\\.\\.", "\\.[0-9]+$"],
+      "maxLength": 254,
+      "message": "Enter a mail address, or an @ sign and a domain, in lower-case letters. For example news@example.com or @example.com."
+    },
     "packDataDir": {
       "what": "data directory of a database pack",
       "doc": "The absolute path of the data directory in the container of a database pack (cf-database/1), for example \"/var/lib/mysql\". The first directory cannot be one of reservedPackDirs.",

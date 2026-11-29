@@ -710,6 +710,7 @@ job only for a domain of that customer.
 | Passwords of the mailboxes | The mail server keeps a bcrypt hash | The panel makes the hash and sends only the hash. The panel shows the password one time. The agent never has it. |
 | Backups of the mailboxes | The restic repository of the server of the mail domain | Refer to [Backups of the mailboxes](#backups-of-the-mailboxes). |
 | Autoresponders | The data store of the mail server (JMAP `VacationResponse`) | The mail server is the source. The panel reads and changes an autoresponder through the agent at once, with no job, and keeps no copy. |
+| Catch-all addresses and sender rules | `catch_all` of `mail_domains` and the table `mail_sender_rules` in the panel, and the data store of the mail server | The panel is the source. Refer to [Catch-all address and sender rules](#catch-all-address-and-sender-rules). |
 | Spam filter and outbound relay | `mail_settings` of the server in the panel, and the data store of the mail server | An administrator sets them (`PUT /v1/servers/{id}/mail/settings`, or `cf servers mail-settings SERVER`). The panel keeps the password of the relay encrypted, and adds it to the `SetMailSettings` job each time that it sends the job. |
 
 The first start of the mail server is in the recovery mode of Stalwart, which has only the
@@ -753,6 +754,77 @@ the start, and the other ports use STARTTLS.
 
 A member of a mail cluster has the default settings: the panel does not change the settings
 of a cluster.
+
+### Catch-all address and sender rules
+
+The owner of a mail domain sets the catch-all address and the sender rules of the domain on
+the Email page (the menu of a domain or a mailbox), with `cf mail catch-all` and
+`cf mail sender-rules`, or with the API:
+
+| Route | What it does |
+| ----- | ------------ |
+| `PUT /v1/mail/domains/{id}/catch-all` | Sets or clears the catch-all address. |
+| `GET /v1/mail/domains/{id}/sender-rules` | Lists the sender rules of the domain and of its mailboxes. |
+| `POST /v1/mail/domains/{id}/sender-rules` | Adds rules: at most 100 senders with one action, for the domain or for one mailbox. |
+| `DELETE /v1/mail/sender-rules/{id}` | Removes a rule. |
+
+Each change sends the job `SetMailDomainPolicy` with all of the policy of the domain. Thus the
+job can run again. When the job fails, the panel puts back the policy from before the change
+(`App\Services\MailPolicy::failed`).
+
+The catch-all address gets the mail for each address of the domain that does not exist. With
+no catch-all address, the mail server refuses that mail (550). The catch-all address must be
+an active mailbox or an active alias of the same domain. A forwarder cannot be the catch-all
+address, because the mail server then sends the spam of the domain to a different mail
+server. The panel does not remove a mailbox or an alias that is the catch-all address. The
+agent sets the field `catchAllAddress` of the domain (`x:Domain`).
+
+A sender rule has a sender and an action. The sender is a mail address
+(`news@shop.example`), or `@` and a domain for all addresses of that domain
+(`@shop.example`). The sender is the envelope sender (`MAIL FROM`), not the `From` header.
+
+| Action | What the mail server does |
+| ------ | ------------------------- |
+| `block` | It refuses each recipient of the rule at `RCPT TO` with `550 5.7.1 <RECIPIENT> does not accept mail from this sender`. The other recipients of the message get it. |
+| `allow` | The spam filter does not check the message. Thus the message never goes to the junk folder, and the mail server does not refuse it for its spam score. |
+
+A rule is for all addresses of the domain, or for one mailbox. A rule of a mailbox applies to
+the address of the mailbox, also with a tag (`info+news@`). It does not apply to the mail for
+an alias. A block rule of a mailbox does not apply to the mail for the catch-all address. Use
+a rule of the domain for that mail.
+
+For each recipient, the mail server uses the first rule of this list:
+
+1. The rule of the mailbox for the address of the sender.
+2. The rule of the mailbox for the domain of the sender.
+3. The rule of the domain for the address of the sender.
+4. The rule of the domain for the domain of the sender.
+
+The spam filter checks a message once for all recipients. Thus the allow rule applies only
+when each recipient of the message has an allow rule for the sender. A message with more than
+10 recipients always goes through the spam filter.
+
+Other mail servers can send a false envelope sender. Add an allow rule only for a sender that
+you trust. The web panel shows this warning.
+
+The agent keeps the rules in the lookup `cf-senders` of the mail server
+(`x:MemoryLookupKeyValue`). The key is the address of the rule and the sender, with `|`
+between them, for example `info@acme.example.com|news@shop.example` or
+`@acme.example.com|@shop.example`. The value is `allow` or `block`. A key has at most 255
+characters. At each start, the agent adds two expressions that read the lookup
+(`agent/internal/stalwart/policy.go`):
+
+- The script of `RCPT TO` (`x:MtaStageRcpt`) is the trusted Sieve script `cf-block` for a
+  recipient with a block rule. The script refuses only that recipient.
+- The expression `enableSpamFilter` of `DATA` (`x:MtaStageData`) turns off the spam filter
+  when each recipient has an allow rule. Else it has the default of the mail server: the
+  filter checks the mail from a sender that did not sign in.
+
+A change of the rules applies at once, with no restart of the mail server. The agent removes
+the rules of a mailbox when it removes the mailbox, and the rules of a domain when it removes
+the domain. The delivery log shows each recipient that a block rule refused as `refused`.
+
+A domain has at most 500 sender rules: the rules of the domain and of its mailboxes together.
 
 ### Encryption of the stored mail (OpenPGP)
 
@@ -979,7 +1051,7 @@ administrator searches the full mail server of a server on the Servers page, or 
 | `junk` | A mailbox has the message in its junk folder. | `message-ingest.spam` |
 | `deferred` | The mail server tries again later. | the temporary errors of `delivery.*`, `delivery.dsn-temp-fail`, `queue.rate-limit-exceeded`, `smtp.rcpt-to-greylisted`, `milter.action-temp-fail`, `message-ingest.error` |
 | `bounced` | The mail server stops and sends a bounce message to the sender. | `delivery.dsn-perm-fail`, `delivery.double-bounce` |
-| `refused` | The mail server refused the message or a recipient. The sender gets the error. | the refusals of `smtp.*`, `spam.classify`, `milter.*`, `mta-hook.*`, `queue.quota-exceeded` |
+| `refused` | The mail server refused the message or a recipient. The sender gets the error. | the refusals of `smtp.*`, `spam.classify`, `milter.*`, `mta-hook.*`, `queue.quota-exceeded`, and `sieve.action-reject` of the script `cf-block` (a block rule) |
 
 The search operates in these steps:
 
@@ -987,8 +1059,8 @@ The search operates in these steps:
    level `info`. The unit of the container has `LogDriver=journald`, so the journal of the host
    keeps the lines. Podman writes a line of 8 KiB or more as more than one record
    (`CONTAINER_PARTIAL_MESSAGE`), and the agent joins the parts. The agent sets the level
-   `info` for three events that the mail server writes at the level `debug`: `spam.classify`,
-   `smtp.mail-from-unauthorized` and `smtp.rset`.
+   `info` for four events that the mail server writes at the level `debug`:
+   `sieve.action-reject`, `spam.classify`, `smtp.mail-from-unauthorized` and `smtp.rset`.
 2. The worker of the agent cannot read the journal. It asks the root helper for the lines
    (`mail.journal`). The helper takes only three numbers: the start, the end and the number of
    lines. It reads the lines of the user `cf-mail` and of the unit `cf-mail.service`, at most
@@ -1014,8 +1086,8 @@ search, and the agent shows only this part of each entry:
 - When the sender or the mailbox is in the domains, the entry has the recipients in the
   domains and the recipients of `RCPT TO`. It does not have the destinations of an alias or a
   forwarder of a different customer. When the worker does not have the start of the message,
-  it removes the destinations of the aliases and forwarders of the other domains
-  (`stalwart.Client.Destinations`).
+  it removes the destinations of the aliases, the forwarders and the catch-all addresses of
+  the other domains (`stalwart.Client.Destinations`).
 - Else the entry has only the recipients in the domains. It does not have the mailbox or the
   address of a client that sent from a mailbox, because they are of a different customer.
 - An entry never has a mailbox of a different customer.

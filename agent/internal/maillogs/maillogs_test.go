@@ -230,6 +230,15 @@ func TestTheBuilderKeepsTheStateOfEachConnection(t *testing.T) {
 		{e: event("smtp.mail-from", 4000, `from = "carl@c.example"`)},
 		{e: event("smtp.rcpt-to", 4000, `to = "z@acme.example.com"`)},
 		{e: event("smtp.mail-from-unauthorized", 4000, `from = "dan@acme.example.com"`), want: "refused smtp.mail-from-unauthorized dan@acme.example.com →  (192.0.2.7): Text"},
+		// A sender rule refuses one recipient: the answer has its address. A different trusted
+		// script gives no entry.
+		{e: event("smtp.mail-from", 5000, `from = "ann@a.example"`)},
+		{e: event("smtp.rcpt-to", 5000, `to = "x@acme.example.com"`)},
+		{e: event("sieve.action-reject", 5000, `script = "cf-block", details = "550 5.7.1 <Info@acme.example.com> does not accept mail from this sender"`), want: "refused sieve.action-reject ann@a.example → info@acme.example.com (192.0.2.7): 550 5.7.1 <Info@acme.example.com> does not accept mail from this sender"},
+		{e: event("sieve.action-reject", 5000, `script = "other", details = "550 5.7.1 <y@acme.example.com> does not accept mail from this sender"`)},
+		{e: event("sieve.action-reject", 5000, `script = "cf-block", details = "550 No"`)},
+		{e: event("sieve.action-reject", 5000, `details = "550 5.7.1 <y@acme.example.com> does not accept mail from this sender"`)},
+		{e: event("queue.message-queued", 5000, `from = "ann@a.example", to = ["x@acme.example.com"]`), want: "accepted queue.message-queued ann@a.example → x@acme.example.com (192.0.2.7): Text"},
 	}
 	for i, s := range steps {
 		e, ok := b.Add(at, s.e)

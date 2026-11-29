@@ -13,6 +13,7 @@ use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\Mail;
+use App\Services\MailPolicy;
 use App\Validation\Input;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -99,6 +100,7 @@ class MailAliasController extends Controller
         $alias = $this->visible($request)->findOrFail($id);
         Mail::refuseRemoved($alias, 'mailAliasId', $alias->kind);
         Mail::refuseOpenChange($alias, 'mailAliasId', $alias->kind);
+        MailPolicy::refuseCatchAll($alias->domain, [$alias->local_part], 'mailAliasId');
         $previous = $alias->status;
         $alias->update(['status' => MailDomain::REMOVING]);
         $job = $this->jobs->dispatch($alias->domain->server, AgentAction::DeleteMailAlias, self::payload($alias) + ['previousStatus' => $previous], "Remove {$alias->kind} {$alias->address()}", customerId: $alias->customer_id);
