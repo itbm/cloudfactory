@@ -11,7 +11,15 @@ syntax = "proto3";
 // lowerCamelCase, for example "jobId".
 package cloudfactory.agent.v1;
 
+import "cloudfactory/agent/v1/mail_logs.proto";
+
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// The messages of each area are in a file of the area. One import on each line, in alphabetical
+// order (docs/development.md#agent-protocol).
+import "cloudfactory/agent/v1/container_images.proto";
+import "cloudfactory/agent/v1/edge.proto";
+import "cloudfactory/agent/v1/storage.proto";
 
 service AgentService {
   // The methods that make a job, in alphabetical order. Keep the order: then two pull requests
@@ -36,6 +44,7 @@ service AgentService {
   rpc DeleteMailAlias(MailAddressRequest) returns (JobAccepted);
   rpc DeleteMailDomain(MailDomainRequest) returns (JobAccepted);
   rpc DeleteMailbox(MailAddressRequest) returns (JobAccepted);
+  rpc DeleteStorageInstance(DeleteStorageInstanceRequest) returns (JobAccepted);
   rpc DeleteWebsite(DeleteWebsiteRequest) returns (JobAccepted);
   rpc Deploy(DeployRequest) returns (JobAccepted);
   // Account export (docs/account-export.md): the agent sends the files and the database dumps
@@ -121,6 +130,13 @@ service AgentService {
   rpc SetPanelCertificate(SetPanelCertificateRequest) returns (JobAccepted);
   rpc SetRuntime(WebsiteRequest) returns (JobAccepted);
   rpc SetSftp(SetSftpRequest) returns (JobAccepted);
+  // Storage servers (storage.proto).
+  rpc SetStorageInstance(SetStorageInstanceRequest) returns (JobAccepted);
+  rpc SetStorageServer(SetStorageServerRequest) returns (JobAccepted);
+  // Sets the settings of a website in the edge proxy that are not its protection: the
+  // maintenance mode and the page of a stopped website (WebsiteEdge). The agent keeps the value
+  // with the website and changes only the edge route. The container does not restart.
+  rpc SetWebsiteEdge(SetWebsiteEdgeRequest) returns (JobAccepted);
   rpc SetWebsitePower(SetWebsitePowerRequest) returns (JobAccepted);
   // Sets the protection of a website in the edge proxy: the firewall, the IP address rules,
   // the password-protected paths and the sign-in limit (WebsiteSecurity). The agent keeps the
@@ -162,6 +178,10 @@ service AgentService {
   // for the requests that are not for a website: the panel, the webmail and the mail host.
   // This method does not make a job.
   rpc SearchLogs(SearchLogsRequest) returns (LogSearchResult);
+  // Searches the delivery log of the mail server. The root helper reads the log of the mail
+  // server from the journal of the host. The agent gives only the entries of the domains of
+  // the request. This method does not make a job.
+  rpc SearchMailLogs(SearchMailLogsRequest) returns (MailLogSearchResult);
   rpc SetAutoresponder(SetAutoresponderRequest) returns (Autoresponder);
   rpc SetFileMode(SetFileModeRequest) returns (FileModeSet);
   rpc WriteFile(WriteFileRequest) returns (FileEntry);
@@ -197,8 +217,12 @@ message Website {
   string unix_user = 2;
   // The image reference with the tag, for example "ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1".
   string image = 3;
-  // The digest that the agent pulls, for example "sha256:...". Empty for a custom image.
+  // The digest that the agent pulls, for example "sha256:...". Empty for a custom image that
+  // has no digest yet.
   string image_digest = 4;
+  // Set for an image of the customer (docs/container-images.md), with runtime "custom" and a
+  // digest. Empty for each other image.
+  ContainerImage container_image = 30;
   // "frankenphp", "apache-php-fpm", "node", "python" or "custom".
   string runtime = 5;
   string php_version = 6;
@@ -243,6 +267,9 @@ message Website {
   // time that it sends a job with the website, as for the environment variables. No value
   // means no protection.
   WebsiteSecurity security = 19;
+  // The maintenance mode and the page of a stopped website (edge.proto). The panel adds the
+  // current value each time that it sends a job with the website. No value means the defaults.
+  WebsiteEdge edge = 20;
 }
 
 // The protection of a website in the edge proxy (docs/architecture.md#protection-of-a-website).
@@ -513,6 +540,9 @@ message WebsiteRequest {
   // database copy and its user in wp-config.php of the copy, so that the copy never uses the
   // database of the live site.
   WordPressCopy copy_wordpress = 11;
+  // CreateWebsite: the first page of a new PHP website, HTML. The panel makes it with the brand
+  // of the customer. The agent puts it in the empty document root. Empty: the built-in page.
+  string default_page = 12;
 }
 
 // The database of the WordPress site of a staging copy.
@@ -559,6 +589,10 @@ message SetWebsitePowerRequest {
   string unix_user = 3;
   // "start", "stop" or "restart".
   string power = 4;
+  // The settings of the website in the edge proxy. The panel adds the current value each time
+  // that it sends the job, so that a stopped website gets the right page: the page of a
+  // suspension, or the page of a stop by its owner.
+  WebsiteEdge edge = 5;
 }
 
 message SetWebsiteSecurityRequest {

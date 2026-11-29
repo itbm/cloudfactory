@@ -317,6 +317,31 @@ The product specification, section 6.4, gives the requirements.
   request for a database or a database user that has no database server, and a database
   server of a different customer.
 
+## Storage
+
+> Not tested on a real server.
+
+- Each customer has its own storage instance on a storage server: one SeaweedFS process in
+  its own gVisor sandbox, with its own Unix user and its own limits for the CPU, the memory
+  and the disk space. A fault of SeaweedFS that gives access to the data of a different
+  identity, for example CVE-2026-54917 or CVE-2026-58372, thus gives access only to the data
+  of the same customer. Refer to [storage.md](storage.md#why-one-process-for-each-customer).
+- The disk limit of a storage instance is a user quota of its Unix user, or a disk image on
+  a file system with no user quotas. The bucket quota of SeaweedFS is soft, so Cloudfactory
+  does not use it as the limit.
+- The container publishes only the S3 API, on a port from 18000 to 18999 of the private
+  service address. Only root and the edge proxy can connect to it. The master, the volume
+  server and the filer listen only on `127.0.0.1` in the container. The IAM API, the
+  embedded IAM API on the S3 port, WebDAV, SFTP, the Iceberg endpoint and the Lance endpoint
+  are off.
+- A new storage instance has no S3 key. SeaweedFS refuses each request with no key of the
+  identity file, also a request with no signature. Root owns the identity file, and only the
+  group of the Unix user of the storage instance can read it.
+- The Unix user of a storage instance has a UID from 10000 to 19999. The firewall refuses each
+  new connection of these users, so SeaweedFS cannot open a connection to the internet, to a
+  private network or to a service of the server.
+- The container has no capabilities, `NoNewPrivileges` and a read-only root file system.
+
 ## Email
 
 - One mail server (Stalwart) on a server has the mail of all customers of that server. The
@@ -351,6 +376,15 @@ The product specification, section 6.4, gives the requirements.
   job. The API never shows it again.
 - The mail server refuses mail for a domain that it does not have (no open relay). A mail
   program must sign in to send mail.
+- The delivery log of a mail server has the mail of all its customers. The panel always sends
+  the domains of the user to the agent, and the agent gives only the entries of those
+  domains. An entry from a mailbox of a different customer has only the recipients in the
+  domains, with no mailbox and no address of the client. The sender does not see the
+  destinations of an alias or a forwarder of a different customer. The search of a domain
+  starts when the panel added the domain, so a new owner of a domain name does not see the
+  mail of the earlier owner. Only an administrator searches a full mail server. The root helper reads the journal only for the user `cf-mail` and the unit
+  `cf-mail.service`, and takes only numbers from the worker. The agent removes the control
+  characters from the texts of the senders and of the other mail servers.
 - A private key that the panel makes is protected with the password of the mailbox, and the
   panel keeps it encrypted with the key of the application. Only the customer of the mailbox,
   its reseller and an administrator can download it, and each download is an audit event.
@@ -658,6 +692,10 @@ These rules apply to the three lists:
 - Root owns the directories that lead to the data directory of a database server. In the
   data directory, which the Unix user of the database server owns, the root helper writes
   only the user file of Valkey, with `openat2` and no symbolic links.
+- The root helper makes the Unix user, the files and the unit of a storage instance
+  (`s3-<id>`) from the ID, the customer, the port and the limits of the storage instance. The
+  worker cannot give a path, the text of the unit or the identity file. Refer to
+  [Storage](#storage).
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
@@ -939,9 +977,12 @@ directory with mode 0700:
 - A reseller can give its customers only its own plan and the plans that an administrator sets
   for it (`allowedPlanIds`). The websites of all customers of a reseller also count against the
   website limit of the plan of the reseller.
+- Only an administrator or the direct reseller of a customer can change the plan or the
+  suspension of the customer. A reseller further up suspends the reseller between them. Thus a
+  reseller below cannot lift a suspension that a reseller above set.
 - When an administrator suspends a customer, the panel deletes the API tokens of the customer.
   A suspended user cannot use the API. Only an administrator can lift a suspension that an
-  administrator set. No request starts a website while its customer, or the reseller of its
+  administrator set. No request starts a website while its customer, or a reseller above its
   customer, is suspended.
 - A customer or a reseller does not see the address of the backup storage, the name and the
   client address of an administrator in the audit log, or the command line and the output of
@@ -950,6 +991,10 @@ directory with mode 0700:
   network address.
 - Only an administrator selects a custom image, for a new website and for a runtime change. The
   owner can go back to the previous image.
+- A container image of a customer is only for the websites of that customer, also for an
+  administrator. The plan switch `container_images` permits it. The panel connects only to a
+  public address of the registry of the customer, and it follows no redirect. Refer to
+  [container-images.md](container-images.md#security).
 - Only a reseller can set a brand. The panel domain of the brand cannot be a reserved domain. A
   reseller must prove that it controls the panel domain, with a verified domain of its own or a
   DNS TXT record. The brand reserves only that exact name, not the names below it.
@@ -968,12 +1013,12 @@ console (`api/app/Enums/TeamRole.php`):
 
 - **Manager**: all scopes. Each user that the panel made before team roles is a manager.
 - **Support** (administrator and reseller accounts): the customers, their users, websites,
-  databases, mail, DNS and backups. It can read the audit log, the servers and the images. It
-  cannot change the settings of the panel, the staff, the plugins or the packs.
-- **Operator** (administrator accounts): the servers and the images. It can read the websites,
-  the databases, the backups, the customers, the packs and the audit log.
+  databases, mail, DNS and backups. It can read the audit log, the servers, the storage and the
+  images. It cannot change the settings of the panel, the staff, the plugins or the packs.
+- **Operator** (administrator accounts): the servers, the storage and the images. It can read
+  the websites, the databases, the backups, the customers, the packs and the audit log.
 - **Collaborator** (owner accounts): the websites, the databases and the backups. It can read
-  DNS and mail.
+  DNS, mail and the storage.
 - **Viewer**: all read scopes, except the account exports.
 
 Each role can also make and remove its own API tokens. A new token cannot have scopes that the
@@ -1107,6 +1152,7 @@ A support session has these limits:
 - It has the scopes of the user that the session of the staff member also has. It never has
   `tokens:write`, so it cannot make API tokens or sign out the sessions of the user.
 - It cannot change the password, TOTP, passkeys or single sign-on accounts of the user.
+- It cannot change the theme or the language of the user.
 - The rules for the staff member apply to each request: the administrator networks, and the
   suspension of a reseller.
 - A new team role, a sign-out of the staff member everywhere, a sign-out of its other
@@ -1137,6 +1183,10 @@ session and go back to your own session.
   refuses all other images, except from a registry that the administrator gave with
   `--allow-unsigned`. The file `/etc/containers/policy.json` sets this rule. The rule does not
   check the tag of an image (refer to [Known limits](#known-limits)).
+- A container image of a customer has no signature. The agent pulls it by its digest, as the
+  website user, with the policy `/etc/cloudfactory/container-images-policy.json`, which root
+  owns. The image never goes into the shared image store. Refer to
+  [container-images.md](container-images.md#security).
 - The release pipeline signs the agent binary, the CLI and the installation script. Each
   release has a `.sig` file and a `.sha256` file for each file.
 - The agent and the CLI build with the Go release in the `toolchain` line of `go.mod`. CI runs
@@ -1528,9 +1578,9 @@ The table also limits the outgoing connections:
   customer: the UID of the website, the address of its customer and the port of the database
   server. The agent writes the elements, and nftables loads them from
   `/etc/cloudfactory/firewall/database-access.nft`.
-- Each database server has its own Unix user, with a UID from 10000 to 19999. The table
-  refuses each new connection of these users. A database server answers its clients, and
-  opens no connection itself. Thus a person who controls a database server cannot connect
+- Each database server and each storage instance has its own Unix user, with a UID from 10000
+  to 19999. The table refuses each new connection of these users. A database server or a
+  storage instance answers its clients, and opens no connection itself. Thus a person who controls a database server cannot connect
   from it to the internet, to a private network or to a service of the server.
 - The chain `websites` gets each new connection of a user with a UID from 20000 to 59999,
   thus each connection that a website opens. It permits the database ports on the address of

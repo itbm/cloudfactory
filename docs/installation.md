@@ -200,7 +200,7 @@ The backups of the websites that the server had stay in the object storage, in t
 | `--panel URL`      | The `https://` address of the panel. Use it with `--join`.               |
 | `--panel-ca-sha256 SHA256` | The SHA-256 fingerprint of the root certificate of the panel CA. Use it with `--join`. |
 | `--name NAME`      | The name of the server in the panel. The default is the host name.       |
-| `--roles ROLES`    | The roles of the server: `web`, `database`, `email`, `dns`, `backup`.    |
+| `--roles ROLES`    | The roles of the server: `web`, `database`, `email`, `dns`, `backup`, `storage`. A new panel gets all roles. |
 | `--address HOST`   | The host name or IP address that the panel uses to reach the server. The default is the full host name, for example `web2.example.com`, when the server finds an address for it. In other cases, the default is the IP address that the server uses for its connection to the panel. |
 | `--panel-ip IP`    | Accept the agent port only from this IP address.                         |
 | `--ssh-port PORT`  | Keep this SSH port open in the firewall. Give the option for each port. The default is the ports of the SSH service of the server, or 22. |
@@ -982,6 +982,21 @@ also has the files of the database servers of the customers.
 Then run the installation script of this release on the server, with all your options. The
 script writes the firewall rules of this release, which have no rule for the ports of the
 shared containers.
+
+### Storage
+
+A server with the role `storage` gives the customers S3-compatible storage for their
+websites (SeaweedFS). Each customer gets its own storage instance, with its own limits.
+
+1. At the DNS provider of a host name for the S3 endpoint, for example `s3.example.net`, add
+   an A record with the address of the server. Add an AAAA record for an IPv6 address.
+2. On the page of the server, in the card **Storage**, type the host name and select
+   **Turn on storage**.
+3. Go to **Storage** and make a storage instance for a customer.
+
+Refer to [storage.md](storage.md) for the full procedure and the limits.
+
+> Not tested on a real server.
 
 ### DNS hosting
 

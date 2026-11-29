@@ -37,12 +37,14 @@ class Fixtures
         '/audit?perPage=100',
         '/backup-policy',
         '/certificates',
+        '/container-images',
         '/customers',
         '/database-engines',
         '/database-servers',
         '/dns-accounts',
         '/dns-secondaries',
         '/dns-zones',
+        '/edge-pages',
         '/exports',
         '/identity-providers',
         '/images',
@@ -76,6 +78,7 @@ class Fixtures
         '/server-groups/placement',
         '/servers',
         '/setup',
+        '/storage-instances',
         '/team',
         '/tokens',
         '/trusted-keys',
@@ -100,6 +103,8 @@ class Fixtures
         '/websites/{id}/files?path=%2F',
         '/websites/{id}/files?path=%2Fpublic',
         '/websites/{id}/logs?limit=50&summary=1',
+        '/websites/{id}/maintenance',
+        '/websites/{id}/maintenance/page',
         '/websites/{id}/malware-scans',
         '/websites/{id}/previews',
         '/websites/{id}/security',
@@ -120,6 +125,7 @@ class Fixtures
     public const RECORD_PATHS = [
         '/certificates/{id}' => Certificate::class,
         '/dns-zones/{id}' => DnsZone::class,
+        '/mail/domains/{id}/logs?limit=50' => MailDomain::class,
     ];
 
     /**
@@ -176,8 +182,7 @@ class Fixtures
     {
         $query = Website::query()->orderBy('name');
         if (! $user->isAdministrator()) {
-            $own = $user->customer_id;
-            $query->whereHas('customer', fn ($q) => $q->where('id', $own)->orWhere('reseller_id', $own));
+            $query->whereIn('customer_id', $user->customer?->treeIds() ?? []);
         }
 
         return $query->pluck('id')->all();

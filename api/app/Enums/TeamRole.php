@@ -36,7 +36,7 @@ enum TeamRole: string
         return match ($this) {
             self::Manager => 'Sees and changes all. Adds and removes team members.',
             self::Support => 'Helps the customers: changes their websites, email, DNS, databases, backups and users. Does not change the settings of the panel, the servers or the team.',
-            self::Operator => 'Changes the servers and the images. Reads the customers and their websites.',
+            self::Operator => 'Changes the servers, the storage and the images. Reads the customers and their websites.',
             self::Collaborator => 'Changes the websites, the databases and the backups. Reads the DNS and the email. Does not see the users or the team.',
             self::Viewer => 'Reads all. Changes nothing.',
         };
@@ -76,17 +76,17 @@ enum TeamRole: string
             // the settings of the panel, the staff or the plugins.
             self::Support => [
                 ...$areas(['backups', 'customers', 'databases', 'dns', 'mail', 'users', 'websites']),
-                ...$areas(['audit', 'images', 'notifications', 'servers'], 'read'),
+                ...$areas(['audit', 'images', 'notifications', 'servers', 'storage'], 'read'),
             ],
             // The staff of a provider who operate the servers and the images.
             self::Operator => [
-                ...$areas(['images', 'servers']),
+                ...$areas(['images', 'servers', 'storage']),
                 ...$areas(['audit', 'backups', 'customers', 'databases', 'notifications', 'packs', 'websites'], 'read'),
             ],
             // A person who works on the websites of an owner, for example a freelancer.
             self::Collaborator => [
                 ...$areas(['backups', 'databases', 'websites']),
-                ...$areas(['dns', 'mail'], 'read'),
+                ...$areas(['dns', 'mail', 'storage'], 'read'),
             ],
             // A person who reads and changes nothing.
             self::Viewer => array_values(array_filter($all, fn (string $s) => str_ends_with($s, ':read') && $s !== 'exports:read')),

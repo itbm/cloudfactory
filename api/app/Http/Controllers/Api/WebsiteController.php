@@ -26,6 +26,7 @@ use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
@@ -136,7 +137,8 @@ class WebsiteController extends Controller
         if ($image->family === 'edge') {
             throw ValidationException::withMessages(['imageId' => 'Select an image for websites.']);
         }
-        if (! $user->isAdministrator() && ($image->custom || isset($data['serverId']))) {
+        ContainerImages::refuseUse($image, $customer, $user, 'imageId');
+        if (! $user->isAdministrator() && (($image->custom && ! $image->ofCustomer()) || isset($data['serverId']))) {
             throw ValidationException::withMessages($image->custom
                 ? ['imageId' => 'Select an official image.']
                 : ['serverId' => 'Only an administrator can select the server.']);
@@ -340,7 +342,8 @@ class WebsiteController extends Controller
             // does not keep.
             throw ValidationException::withMessages(['website' => 'The panel could not make this staging copy. Delete it, and make the staging copy again.']);
         }
-        $website->update(['status' => WebsiteStatus::Starting]);
+        // The website gets the current version of its own container image (docs/container-images.md).
+        $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
 
         return $jobs->dispatch($website->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($website->fresh(['image', 'domains'])), "Create website {$website->name}", $website);
     }
@@ -620,26 +623,30 @@ class WebsiteController extends Controller
 
     /**
      * CF-09: the plan limits the number of websites of a customer. The caller runs this in a
-     * transaction. The lock on the customer row stops two requests from passing at the same time.
-     * A staging copy and a preview are websites of the plan too.
+     * transaction. The locks on the rows of the customer and of the resellers above it stop two
+     * requests from passing at the same time. A staging copy and a preview are websites of the
+     * plan too.
      *
      * @throws ValidationException
      */
     public static function checkWebsiteLimit(Customer $customer): void
     {
-        $customer = Customer::with('plan')->lockForUpdate()->findOrFail($customer->id);
+        $customer = Customer::lockForLimits($customer->id);
         if ($customer->websites()->count() >= $customer->plan->websites) {
             throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites."]);
         }
-        // R-07: the websites of the customers of a reseller count against the plan of the reseller.
-        // Audit finding R6: the same total applies when the reseller makes a website for itself.
-        if ($customer->reseller_id || $customer->role === 'reseller') {
-            $reseller = $customer->reseller_id ? Customer::with('plan')->lockForUpdate()->findOrFail($customer->reseller_id) : $customer;
-            $ids = Customer::where('id', $reseller->id)->orWhere('reseller_id', $reseller->id)->pluck('id');
-            if (Website::whereIn('customer_id', $ids)->count() >= $reseller->plan->websites) {
-                throw ValidationException::withMessages(['name' => $customer->reseller_id
+        // Audit finding R6: the total of a reseller applies when the reseller makes a website for itself.
+        if ($customer->role === 'reseller' && Website::whereIn('customer_id', $customer->treeIds())->count() >= $customer->plan->websites) {
+            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites in total, for you and your customers."]);
+        }
+        // R-07: the websites of the customers below a reseller count against the plan of the reseller.
+        // Only the direct reseller is the provider of the customer. The message does not show the
+        // plan of a reseller above it.
+        foreach ($customer->ancestors()->load('plan') as $reseller) {
+            if (Website::whereIn('customer_id', $reseller->treeIds())->count() >= $reseller->plan->websites) {
+                throw ValidationException::withMessages(['name' => $reseller->id === $customer->reseller_id
                     ? "The {$reseller->plan->name} plan of your provider allows {$reseller->plan->websites} websites in total."
-                    : "The {$reseller->plan->name} plan allows {$reseller->plan->websites} websites in total, for you and your customers."]);
+                    : 'Your provider has no space for more websites.']);
             }
         }
     }

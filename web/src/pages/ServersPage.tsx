@@ -9,12 +9,14 @@ import type { HostUpdatePolicy, Server, ServerRole } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { CopyField } from "./website/AccessTab";
 import { MailClustersCard } from "./MailClusters";
+import { ServerMailLog } from "./MailLogs";
 import { MailSettingsPanel } from "./MailSettings";
 import { Card, ConfirmButton, Empty, Field, FormError, JobRow, Meter, Modal, PageHeader, Status, TableWrap, Toggle } from "../components/ui";
 import { relativeTime } from "../lib/format";
 import { HOST_POLICY_LABEL, jobActive, roleList, SERVER_ROLE, SERVER_STATE } from "../lib/labels";
 import { PluginActionsCard } from "../components/PluginActions";
 import { LogSearch } from "../features/LogSearch";
+import { StorageServerCard } from "../features/StorageServerCard";
 
 /** The command that shows why a service does not run. The edge proxy and the panel are services of their own users. */
 function serviceCommand(name: string): string {
@@ -73,7 +75,7 @@ function quote(value: string): string {
   return /^[A-Za-z0-9_.,:/@=+-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-const ROLES: ServerRole[] = ["web", "database", "email", "dns", "backup"];
+const ROLES: ServerRole[] = ["web", "database", "email", "dns", "backup", "storage"];
 
 function AddServerDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
@@ -456,6 +458,7 @@ function ServerDetail({ id }: { id: string }) {
               )}
             </Card>
             <MailCard server={server} busy={busy} />
+            <StorageServerCard server={server} busy={busy} />
             <Card title="Update policy">
               <div className="card-body">
                 <Field label="Host updates" hint="Security updates install each day, in less than 24 hours after their release.">
@@ -564,6 +567,7 @@ function ServerDetail({ id }: { id: string }) {
           <UsagePanel key={server.id} subject="server" id={server.id} />
         </div>
         <ServerAccessLog key={`log-${server.id}`} server={server} />
+        {server.mail && <ServerMailLog key={`mail-log-${server.id}`} server={server} />}
       </main>
     </>
   );

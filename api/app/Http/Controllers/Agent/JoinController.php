@@ -39,7 +39,7 @@ class JoinController extends Controller
             'podmanVersion' => ['nullable', 'string', 'max:32'],
             'gvisorVersion' => ['nullable', 'string', 'max:64'],
             'roles' => ['nullable', 'array'],
-            'roles.*' => [Rule::in(['web', 'database', 'email', 'dns', 'backup'])],
+            'roles.*' => [Rule::in(['web', 'database', 'email', 'dns', 'backup', 'storage'])],
         ]);
 
         // The fingerprint must be the fingerprint of the certificate that the agent sent.

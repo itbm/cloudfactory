@@ -50,6 +50,7 @@
             "networks": 3,
             "serverGroupId": null,
             "features": {
+                "container_images": true,
                 "dns": true,
                 "email": true,
                 "git_deploys": true,

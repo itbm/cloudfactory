@@ -226,7 +226,7 @@ async function reload(): Promise<void> {
 }
 
 /** Follows a job that the API made. The promise resolves when the agent has finished it. */
-function track(job: live.ApiJob | null | undefined): Promise<Job> {
+export function track(job: live.ApiJob | null | undefined): Promise<Job> {
   if (!job) {
     void refresh();
     return Promise.resolve({ id: "", title: "", state: "succeeded", steps: [], step: 0, createdAt: now() });
@@ -1516,6 +1516,16 @@ export function splitCommand(text: string): string[] {
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
   for (let m = re.exec(text); m; m = re.exec(text)) out.push(m[1] ?? m[2] ?? m[3]);
   return out;
+}
+
+/**
+ * Writes the arguments of a start command as one line that splitCommand reads back to the same
+ * arguments. An argument that is empty, has a space or starts with a quote gets double quotes,
+ * or single quotes when it has a double quote. splitCommand has no escape character, so an
+ * argument of that type with the two types of quote has no exact line.
+ */
+export function joinCommand(args: string[]): string {
+  return args.map((a) => (a && !/\s|^["']/.test(a) ? a : a.includes('"') && !a.includes("'") ? `'${a}'` : `"${a}"`)).join(" ");
 }
 
 /** FR-1110: checks the registry for a new signed version of the image now. */

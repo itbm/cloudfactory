@@ -10,6 +10,7 @@ import { AppsPage } from "./pages/AppsPage";
 import { BackupsPage } from "./pages/BackupsPage";
 import { BrandPage } from "./pages/BrandPage";
 import { CertificatesPage } from "./pages/CertificatesPage";
+import { ContainerImagesPage } from "./pages/ContainerImagesPage";
 import { CustomersPage } from "./pages/CustomersPage";
 import { DatabasesPage } from "./pages/DatabasesPage";
 import { DnsPage } from "./pages/DnsPage";
@@ -34,6 +35,7 @@ import { PluginsPage } from "./pages/PluginsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
 import { SsoPage } from "./pages/SsoPage";
+import { StoragePage } from "./pages/StoragePage";
 import { TeamPage } from "./pages/TeamPage";
 import { UpdatesPage } from "./pages/UpdatesPage";
 import { UptimePage } from "./pages/UptimePage";
@@ -110,6 +112,7 @@ export function App() {
             <Route path="websites/:id/:tab" element={<WebsiteDetailPage />} />
             <Route path="files" element={<FilesPage />} />
             <Route path="databases" element={<DatabasesPage />} />
+            <Route path="storage" element={<StoragePage />} />
             <Route path="email" element={<EmailPage />} />
             <Route path="dns" element={<DnsPage />} />
             <Route path="dns/:id" element={<DnsPage />} />
@@ -118,6 +121,7 @@ export function App() {
             <Route path="networks" element={<NetworksPage />} />
             <Route path="backups" element={<BackupsPage />} />
             <Route path="apps" element={<AppsPage />} />
+            <Route path="container-images" element={<ContainerImagesPage />} />
             <Route path="jobs" element={<JobsPage />} />
             <Route path="alerts" element={<AlertsPage />} />
             <Route path="uptime" element={<UptimePage />} />

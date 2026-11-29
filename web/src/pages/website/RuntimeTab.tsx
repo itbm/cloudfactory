@@ -6,6 +6,7 @@ import type { Website } from "../../api/types";
 import { Card, Field, FormError, Toggle } from "../../components/ui";
 import { longDate } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
+import { OwnImageCard } from "./OwnImageCard";
 
 export function RuntimeTab({ website }: { website: Website }) {
   const state = useStore();
@@ -47,6 +48,7 @@ export function RuntimeTab({ website }: { website: Website }) {
   return (
     <div className="grid-2">
       <div className="stack">
+        {website.runtime.kind === "oci" && !current ? <OwnImageCard website={website} /> : (
         <Card title={isPhp ? "PHP version" : isApp ? `${language} version` : "Image"}>
           <form className="card-body" onSubmit={(e) => { e.preventDefault(); void change.run(website.id, imageId); }}>
             <FormError error={change.error ?? revert.error} />
@@ -73,6 +75,7 @@ export function RuntimeTab({ website }: { website: Website }) {
             </div>
           </form>
         </Card>
+        )}
         {(website.kind === "worker" || isApp) && (
           <Card title="Start command">
             <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void start.run(website.id, command); }}>

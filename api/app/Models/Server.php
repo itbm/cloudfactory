@@ -69,6 +69,8 @@ use Illuminate\Support\Facades\DB;
     'services',
     'sftp_port',
     'state',
+    'storage_hostname',
+    'storage_status',
     'update_policy',
     'usage',
 ])]

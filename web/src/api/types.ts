@@ -1,6 +1,9 @@
 // Types for the panel API. They follow the schemas in openapi/openapi.yaml.
 // live.ts maps the answers of the API to these types.
 
+import type { ThemeChoice } from "../lib/theme";
+import type { InterfacePreferences } from "./interface";
+
 export type Role = "administrator" | "reseller" | "owner";
 
 export interface User {
@@ -79,6 +82,10 @@ export interface Runtime {
   documentRoot?: string;
   /** The digest of the image that the website runs. Empty when the panel knows the image by tag only. */
   digest?: string;
+  /** The website runs a container image of its customer (docs/container-images.md). */
+  ownImage?: boolean;
+  /** The website runs an older version of its own container image: its last update failed, or it moved during the update. */
+  behind?: boolean;
   signatureVerified?: boolean;
 }
 
@@ -234,6 +241,8 @@ export interface Website {
   use: ResourceUse;
   /** The traffic of the website in the current calendar month (UTC), in and out. */
   bandwidthBytes: number;
+  /** True when the edge proxy gives the maintenance page to the visitors (docs/edge.md). */
+  maintenance: boolean;
   domains: Domain[];
   /** The SFTP access from the panel API. */
   sftp?: SftpAccess;
@@ -382,7 +391,7 @@ export interface RuntimeImage {
   command?: string[];
 }
 
-export type ServerRole = "web" | "database" | "email" | "dns" | "backup";
+export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
 
 export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining";
 
@@ -438,6 +447,8 @@ export interface Server {
   agentUpdateAvailable?: boolean;
   /** The mail server of this server. Undefined when email is off. */
   mail?: ServerMail;
+  /** S3-compatible storage on this server (docs/storage.md). Undefined until an administrator sets it up. */
+  storage?: ServerStorage;
   /** The host and the port that the panel uses to connect to the agent. */
   agentAddress?: string;
   /** The reason when the panel could not connect to the agent. The jobs of the server then fail. */
@@ -819,6 +830,15 @@ export interface ServerMail {
   settings: MailSettings;
 }
 
+/** The storage of a server with the storage role (docs/storage.md). */
+export interface ServerStorage {
+  /** The S3 clients connect to https://<hostname>. */
+  hostname: string;
+  status: "starting" | "running" | "failed";
+  /** The number of storage instances on the server. */
+  instances: number;
+}
+
 /** The spam filter and the outbound relay of a mail server. An administrator sets them. */
 export interface MailSettings {
   /** True: the mail server gives each new message a spam score. */
@@ -1094,6 +1114,10 @@ export interface Brand {
   /** A data URL of a PNG, JPEG or WebP image, or null. */
   logo: string | null;
   supportEmail: string | null;
+  /** The default theme of the users of the brand (docs/interface.md). */
+  theme?: ThemeChoice;
+  /** The default language of the users of the brand. Null: the language of the browser. */
+  locale?: string | null;
   /** True when the panel has the built-in brand: the panel shows the built-in logo. */
   builtIn: boolean;
   source?: "panel" | "reseller";
@@ -1108,6 +1132,8 @@ export interface BrandFields {
   colour?: string;
   logo?: string;
   supportEmail?: string;
+  theme?: ThemeChoice;
+  locale?: string;
 }
 
 export interface ResellerBranding extends BrandFields {
@@ -1163,6 +1189,8 @@ export type TokenScope =
   | "plugins:write"
   | "servers:read"
   | "servers:write"
+  | "storage:read"
+  | "storage:write"
   | "team:read"
   | "team:write"
   | "tokens:read"
@@ -1353,6 +1381,8 @@ export interface State {
   /** The account exports that the user can see. A token with no exports scope sees none. */
   exports: AccountExport[];
   images: RuntimeImage[];
+  /** The theme and the language that the user chose (api/interface.ts). */
+  interface?: InterfacePreferences;
   jobs: Job[];
   mailAliases: MailAlias[];
   mailClusters: MailCluster[];

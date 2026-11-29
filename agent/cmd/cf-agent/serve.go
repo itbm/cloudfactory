@@ -652,6 +652,12 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 			slog.Error("start the mail server", "err", err)
 		}
 	}()
+	// The storage instances, on a storage server. The agent does not wait for them.
+	go func() {
+		if err := deps.RefreshStorage(ctx); err != nil {
+			slog.Error("start the storage instances", "err", err)
+		}
+	}()
 	runner := &jobs.Runner{Dir: filepath.Join(cfg.DataDir, "jobs"), Reporter: reporter,
 		Timeout: time.Duration(cfg.JobTimeoutMinutes) * time.Minute, LongTimeout: time.Duration(cfg.LongJobTimeoutMinutes) * time.Minute}
 	deps.OtherJobs = runner.Running

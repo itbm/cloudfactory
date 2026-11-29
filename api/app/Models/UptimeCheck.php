@@ -85,8 +85,12 @@ class UptimeCheck extends Model
     /**
      * Why the panel does not run the check now, or null when it runs it. The panel runs a
      * check only while the website runs: a stopped website is not down.
+     *
+     * @param  list<string>|null  $suspendedIds  Customer::suspendedTreeIds(), from a caller with
+     *                                           many checks. Null: the check asks for the suspension
+     *                                           of its customer with one query.
      */
-    public function pausedReason(): ?string
+    public function pausedReason(?array $suspendedIds = null): ?string
     {
         $website = $this->website;
         if (! $this->enabled) {
@@ -95,16 +99,13 @@ class UptimeCheck extends Model
         if (! $website || $website->status !== WebsiteStatus::Running) {
             return 'The website does not run.';
         }
-        if ($website->customer?->isSuspended()) {
+        $suspended = $suspendedIds === null
+            ? ($website->customer?->isSuspended() ?? false)
+            : in_array($website->customer_id, $suspendedIds, true);
+        if ($suspended) {
             return 'The customer is suspended.';
         }
 
         return null;
-    }
-
-    /** "pending", "up", "down" or "paused". */
-    public function shownState(): string
-    {
-        return $this->pausedReason() === null ? $this->state : self::PAUSED;
     }
 }
