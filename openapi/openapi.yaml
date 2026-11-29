@@ -4758,6 +4758,14 @@ paths:
         website keeps the files that are not in the snapshot, unless removeNewFiles is true.
         A snapshot with the part `databases` has only databases: the scope must be `database`,
         and the agent of the server of the snapshot does the restore.
+
+
+        G18: a restore of the full website also restores the databases of the snapshot, unless
+        includeDatabases is false. The agent checks the dump of each database before it
+        changes the website. Then it restores the files, and then the databases. The restore
+        includes each database that the website has now, in a database server on the server
+        of the snapshot. skippedDatabases gives the other databases, with the reason. The
+        token needs the scopes websites:write and databases:write.
       requestBody:
         required: true
         content:
@@ -4774,8 +4782,34 @@ paths:
                   description: >-
                     Only with the scope "website". The agent removes all files of the website
                     that are not in the snapshot, for example files that an attacker added.
+                includeDatabases:
+                  type: boolean
+                  default: true
+                  description: >-
+                    Only with the scope "website". False restores the files only, and the token
+                    then needs only the scope websites:write.
       responses:
-        '202': { $ref: '#/components/responses/JobOnly' }
+        '202':
+          description: The restore job is in the queue.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+                  databases:
+                    type: array
+                    description: The databases that the restore includes, as "engine:name".
+                    items: { type: string }
+                  skippedDatabases:
+                    type: array
+                    description: The databases of the snapshot that a full restore does not include.
+                    items:
+                      type: object
+                      properties:
+                        database: { type: string, description: '"engine:name"' }
+                        reason: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/exports:

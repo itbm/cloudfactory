@@ -473,11 +473,24 @@ does this in a later week.
 
 #### Restore
 
-A restore of the full website puts the files from the backup into the website and starts the
-website again. It does not delete the files that are not in the backup. To delete them, select
-**Remove files that are not in the backup**, or use `cf backups restore --remove-new-files`.
-A restore of the full website does not restore the databases. Restore each database
-separately.
+A restore of the full website puts the files and the databases from the backup into the
+website, and starts the website again. The agent checks the dump of each database before it
+changes the website. Then it restores the files, and then the databases.
+
+- To keep the current databases, clear **Restore the databases**, or use
+  `cf backups restore --no-databases`.
+- The restore does not delete the files that are not in the backup. To delete them, select
+  **Remove files that are not in the backup**, or use `cf backups restore --remove-new-files`.
+
+The restore includes each database that the website has now, in a database server on the
+server of the website. The panel shows the other databases of the backup, with the reason:
+
+- A database in a database server on a different server has a backup on that server.
+  Restore it from that backup: select **One database**.
+- A database that the website does not have now is not in the restore. Make the database
+  with the same name, then restore it from the backup: select **One database**.
+
+With an API token, a restore of the databases needs the scope `databases:write`.
 
 #### Restore a mailbox
 
