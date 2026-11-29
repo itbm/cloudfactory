@@ -13,6 +13,7 @@ use App\Models\DatabaseServer;
 use App\Models\JoinToken;
 use App\Models\MailDomain;
 use App\Models\Server;
+use App\Models\ServerRecovery;
 use App\Services\AgentClient;
 use App\Services\Audit;
 use App\Services\Dns\Zones;
@@ -316,6 +317,10 @@ class ServerController extends Controller
         $server = Server::withCount(['websites', 'databaseServers'])->findOrFail($id);
         if ($server->local) {
             throw ValidationException::withMessages(['server' => 'This server has the panel. You cannot remove it.']);
+        }
+        // G04: the recovery reads the backups in the repository of the lost server.
+        if (ServerRecovery::where('server_id', $server->id)->where('state', '!=', ServerRecovery::COMPLETE)->exists()) {
+            throw ValidationException::withMessages(['server' => 'The panel recovers the parts of this server. Wait until the recovery is complete.']);
         }
         if ($server->websites_count > 0) {
             throw ValidationException::withMessages(['server' => "This server has {$server->websites_count} ".($server->websites_count === 1 ? 'website' : 'websites').'. Delete the websites first.']);

@@ -396,7 +396,8 @@ export interface RuntimeImage {
 
 export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
 
-export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining";
+/** "lost": an administrator recovered the server onto different servers (G04). Its agent cannot report again. */
+export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining" | "lost";
 
 export type HostUpdatePolicy = "security" | "all" | "manual";
 

@@ -66,9 +66,10 @@ class AgentClient
                 // The certificates from the panel and their private keys are not in the job. The
                 // agent gets the certificates that the server must have when the panel sends the job.
                 ...($job->action === AgentAction::SetCertificates ? ['certificates' => app(Certificates::class)->forAgent($server)] : []),
+                // G04: a job of a recovery reads the repository of the lost server.
                 ...($job->action->usesBackupRepository() ? ['credentials' => (object) [
-                    ...BackupController::credentialsFor($server),
-                    'RESTIC_PASSWORD' => $server->backupPassword(),
+                    ...BackupController::credentialsFor($repository = ServerRecoveries::repositoryOf($job) ?? $server),
+                    'RESTIC_PASSWORD' => $repository->backupPassword(),
                 ]] : []),
                 // G05: a backup of the panel gets the shared key, and no password.
                 ...PanelBackups::credentialsFor($job),
