@@ -112,6 +112,11 @@ more than the plan of the reseller gives, with an error on the field. The rule a
 The rule applies also when an administrator changes the plan. A request can omit a field. Then
 the panel checks the value that the plan keeps, or the default value of a new plan.
 
+The rule also applies in the other direction. The panel refuses a change of the plan of a
+reseller when a plan that the reseller made does not fit in it any more. It also refuses to
+give a reseller a different plan when a plan that the reseller made does not fit in it. Change
+the plan of the reseller first.
+
 Who can get a plan of a reseller:
 
 - Only the customers below that reseller, and their websites and database servers.

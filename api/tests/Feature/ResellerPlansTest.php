@@ -209,6 +209,26 @@ class ResellerPlansTest extends TestCase
             ->assertJsonPath('websites', 8)->assertJsonPath('resellerId', $this->reseller->id);
     }
 
+    public function test_the_plan_of_a_reseller_cannot_become_smaller_than_the_plans_that_it_made(): void
+    {
+        $this->northwind();
+        $agency = $this->reseller->plan;
+        $this->planOf($this->reseller);
+        $small = $this->plan(['name' => 'Tiny', 'limits' => ['vcpus' => 0.5] + self::LIMITS]);
+        $message = 'The Northwind Small plan of Northwind Agency does not fit in the Agency plan. Change the Northwind Small plan first.';
+        $this->actingWith($this->user());
+
+        $body = fn (array $limits) => ['name' => 'Agency', 'websites' => 10, 'mailboxes' => 10, 'databases' => 10, 'phpExtensions' => $agency->php_extensions, 'limits' => $limits + self::LIMITS];
+
+        // Northwind Small has 1 vCPU for each website.
+        $response = $this->patchJson("/api/v1/plans/{$agency->id}", $body(['vcpus' => 0.5]))->assertJsonValidationErrors(['limits.vcpus' => $message]);
+        $this->assertSame(['limits.vcpus'], array_keys($response->json('errors')));
+        $this->patchJson("/api/v1/customers/{$this->reseller->id}", ['planId' => $small->id])
+            ->assertJsonValidationErrors(['planId' => 'The Northwind Small plan of Northwind Agency does not fit in the Tiny plan. Change the Northwind Small plan first.']);
+        $this->assertSame(2, $agency->fresh()->limits['vcpus']);
+        $this->patchJson("/api/v1/plans/{$agency->id}", $body(['vcpus' => 1]))->assertOk();
+    }
+
     public function test_each_role_sees_its_plans(): void
     {
         $customer = $this->northwind();

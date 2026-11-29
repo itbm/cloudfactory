@@ -53,8 +53,9 @@ final class ResellerPlanFit
     ];
 
     /**
-     * Refuses a plan of a reseller that does not fit in the plan of the reseller. The error is
-     * on the field of the request. A plan of the provider has no check.
+     * Refuses a plan of a reseller that does not fit in the plan of the reseller. Also refuses a
+     * change of a plan that a reseller has, when a plan that the reseller made does not fit in it
+     * any more. The errors are on the fields of the request.
      *
      * @param  Plan  $plan  The plan with its new values. The check does not save it.
      * @param  bool  $byAdministrator  The message names "the plan of the reseller", not "your plan".
@@ -64,12 +65,45 @@ final class ResellerPlanFit
     public static function check(Plan $plan, bool $byAdministrator = false): void
     {
         $parent = $plan->reseller_id === null ? null : Customer::with('plan')->find($plan->reseller_id)?->plan;
-        if ($parent === null) {
-            return;
-        }
-        $errors = self::errors($plan, $parent, $byAdministrator ? 'The plan of the reseller' : 'Your plan');
+        $errors = $parent === null ? [] : self::errors($plan, $parent, $byAdministrator ? 'The plan of the reseller' : 'Your plan');
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
+        }
+        if ($plan->exists) {
+            self::checkMadePlans($plan, Customer::where('plan_id', $plan->id)->where('role', 'reseller')->pluck('id')->all());
+        }
+    }
+
+    /**
+     * Refuses a new plan for a reseller when a plan that the reseller made does not fit in it.
+     * The error is on $field.
+     *
+     * @throws ValidationException
+     */
+    public static function checkNewPlanOf(Customer $reseller, Plan $plan, string $field): void
+    {
+        self::checkMadePlans($plan, [$reseller->id], $field);
+    }
+
+    /**
+     * Refuses a plan when a plan that one of the resellers made does not fit in it.
+     *
+     * @param  list<string>  $resellerIds  The resellers that have the plan.
+     * @param  string|null  $field  The field of the error, or null for each field that does not fit.
+     *
+     * @throws ValidationException
+     */
+    private static function checkMadePlans(Plan $plan, array $resellerIds, ?string $field = null): void
+    {
+        if ($resellerIds === []) {
+            return;
+        }
+        foreach (Plan::with('reseller')->whereIn('reseller_id', $resellerIds)->orderBy('name')->get() as $made) {
+            $errors = self::errors($made, $plan, '');
+            if ($errors !== []) {
+                $message = "The {$made->name} plan of {$made->reseller?->name} does not fit in the {$plan->name} plan. Change the {$made->name} plan first.";
+                throw ValidationException::withMessages($field === null ? array_map(fn () => $message, $errors) : [$field => $message]);
+            }
         }
     }
 

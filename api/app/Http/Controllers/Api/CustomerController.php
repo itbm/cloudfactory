@@ -12,6 +12,7 @@ use App\Models\Plan;
 use App\Models\User;
 use App\Models\Website;
 use App\Plans\PlanAccess;
+use App\Plans\ResellerPlanFit;
 use App\Services\Audit;
 use App\Services\Branding;
 use App\Services\DatabaseServers;
@@ -375,6 +376,8 @@ class CustomerController extends Controller
         if (Mail::storageFor($customer) > $plan->mail_storage_bytes) {
             throw ValidationException::withMessages(['planId' => "The mailboxes of {$customer->name} are larger than the mail storage of the {$plan->name} plan."]);
         }
+        // The plans that a reseller made must fit in its new plan.
+        ResellerPlanFit::checkNewPlanOf($customer, $plan, 'planId');
     }
 
     private function find(Request $request, string $id): Customer
