@@ -83,7 +83,8 @@ class WordPressToolsController extends Controller
     /**
      * Makes a one-time sign-in link to wp-admin. The link works when the job is complete, one
      * time, for 5 minutes. A sign-in link does not wait for other WordPress jobs: the agent
-     * runs the jobs of a website one after the other.
+     * runs the jobs of a website one after the other, and the 5 minutes start when the agent
+     * writes the link.
      */
     public function signIn(Request $request, string $websiteId): JsonResponse
     {
@@ -95,7 +96,7 @@ class WordPressToolsController extends Controller
 
         return response()->json([
             'url' => $link['url'],
-            'expiresAt' => $link['expiresAt']->toIso8601String(),
+            'expiresInSeconds' => $link['expiresInSeconds'],
             'user' => $link['user'],
             'job' => new JobResource($link['job']),
         ], 202);

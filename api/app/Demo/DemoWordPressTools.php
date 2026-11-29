@@ -76,6 +76,9 @@ final class DemoWordPressTools
 
                 return [$inventory, $kind === 'theme' ? "Success: Switched to '".self::title($items, $name)."' theme." : "Plugin '{$name}' activated.\nSuccess: Activated 1 of 1 plugins."];
             case 'plugin deactivate':
+                if (self::status($items, $name) !== 'active') {
+                    return [$inventory, "Warning: Plugin '{$name}' isn't active.\nSuccess: Plugin already deactivated."];
+                }
                 $inventory[$list] = self::withStatus($items, $name, 'inactive');
 
                 return [$inventory, "Plugin '{$name}' deactivated.\nSuccess: Deactivated 1 of 1 plugins."];
@@ -92,8 +95,6 @@ final class DemoWordPressTools
                 return [$inventory, "Success: Updated the constant '{$name}' in the 'wp-config.php' file with the raw value '".($words[3] ?? '')."'."];
             case 'user update':
                 return [$inventory, "Success: Updated user {$name}."];
-            case 'option update':
-                return [$inventory, "Success: Updated '{$name}' option."];
         }
 
         return [$inventory, 'Success: The demonstration agent ran the command.'];
@@ -115,6 +116,18 @@ final class DemoWordPressTools
     private static function deactivateThemes(array $items): array
     {
         return array_map(fn ($i) => in_array($i['status'] ?? '', ['active', 'parent'], true) ? ['status' => 'inactive'] + $i : $i, $items);
+    }
+
+    /** @param list<array<string, mixed>> $items */
+    private static function status(array $items, string $name): ?string
+    {
+        foreach ($items as $i) {
+            if (($i['name'] ?? null) === $name) {
+                return (string) ($i['status'] ?? '');
+            }
+        }
+
+        return null;
     }
 
     /** @param list<array<string, mixed>> $items */

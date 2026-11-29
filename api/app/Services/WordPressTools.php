@@ -8,7 +8,6 @@ use App\Models\AgentJob;
 use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
 use App\Validation\Input;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -25,12 +24,10 @@ use Illuminate\Validation\ValidationException;
  */
 final class WordPressTools
 {
-    /** The option and the parameter of the sign-in links (agent/internal/actions/wpmu/cloudfactory-sign-in.php). */
-    public const SIGN_IN_OPTION = 'cloudfactory_sign_in';
-
+    /** The parameter of the sign-in links (agent/internal/actions/wpmu/cloudfactory-sign-in.php). */
     public const SIGN_IN_PARAMETER = 'cloudfactory-sign-in';
 
-    /** A sign-in link works one time, in the 5 minutes after the panel makes it. */
+    /** A sign-in link works one time, in the 5 minutes after the agent writes it. */
     public const SIGN_IN_SECONDS = 300;
 
     /** The kinds of items that the tools install, change and delete. */
@@ -84,7 +81,7 @@ final class WordPressTools
         $options = ['purgeCache' => $activate];
         if ($activate) {
             $args[] = '--activate';
-            $options += self::loadCheck(self::undoActivation($site, $kind, $source));
+            $options += self::undoActivation($kind, $source);
         }
         $name = $url ? basename((string) parse_url($source, PHP_URL_PATH)) : $source;
 
@@ -100,7 +97,8 @@ final class WordPressTools
     public static function setActive(WordPressSite $site, string $kind, string $name, bool $active, ?int $userId): AgentJob
     {
         $item = self::changeableItem($site, $kind, $name);
-        $on = in_array($item['status'], ['active', 'parent'], true);
+        // The parent of the active child theme has the status "parent": it is not the active theme.
+        $on = $item['status'] === 'active';
         if ($kind === 'theme' && ! $active) {
             throw ValidationException::withMessages(['active' => 'Activate a different theme. WordPress always has one active theme.']);
         }
@@ -108,16 +106,17 @@ final class WordPressTools
             throw ValidationException::withMessages(['active' => "The {$kind} {$name} is ".($on ? 'active' : 'inactive').' already.']);
         }
         if (! $active) {
-            return self::dispatch($site, "Deactivate the WordPress plugin {$name}", [self::step(['plugin', 'deactivate', $name, ...self::SAFE])], ['purgeCache' => true], $userId);
+            return self::dispatch($site, "Deactivate the WordPress plugin {$name}", self::deactivation($name), ['purgeCache' => true], $userId);
         }
 
         return self::dispatch($site, "Activate the WordPress {$kind} {$name}", [self::step([$kind, 'activate', $name])],
-            ['purgeCache' => true, ...self::loadCheck(self::undoActivation($site, $kind, $name))], $userId);
+            ['purgeCache' => true, ...self::undoActivation($kind, $name)], $userId);
     }
 
     /**
-     * Deletes a plugin or a theme. A plugin uninstalls: WordPress runs its uninstall code, as
-     * "Delete" in wp-admin does. The active theme stays.
+     * Deletes a plugin or a theme. An active plugin deactivates first (deactivation). Then the
+     * plugin uninstalls: WordPress runs its uninstall code, as "Delete" in wp-admin does. The
+     * active theme and its parent theme stay.
      *
      * @throws ValidationException
      */
@@ -127,9 +126,11 @@ final class WordPressTools
         if ($kind === 'theme' && in_array($item['status'], ['active', 'parent'], true)) {
             throw ValidationException::withMessages(['name' => "The site uses the theme {$name}. Activate a different theme first."]);
         }
-        $args = $kind === 'plugin' ? ['plugin', 'uninstall', $name, '--deactivate', ...self::SAFE] : ['theme', 'delete', $name, ...self::SAFE];
+        $steps = $kind === 'plugin'
+            ? [...($item['status'] === 'active' ? self::deactivation($name) : []), self::step(['plugin', 'uninstall', $name, '--deactivate', ...self::SAFE])]
+            : [self::step(['theme', 'delete', $name, ...self::SAFE])];
 
-        return self::dispatch($site, "Delete the WordPress {$kind} {$name}", [self::step($args)], ['purgeCache' => $kind === 'plugin'], $userId);
+        return self::dispatch($site, "Delete the WordPress {$kind} {$name}", $steps, ['purgeCache' => $kind === 'plugin'], $userId);
     }
 
     /**
@@ -152,10 +153,12 @@ final class WordPressTools
 
     /**
      * Makes a one-time sign-in link to wp-admin. The panel gives the token one time and does
-     * not keep it. The site gets the SHA-256 hash of the token, the user and the end time in the
-     * option cloudfactory_sign_in, and the must-use plugin accepts the token one time.
+     * not keep it. The agent writes the SHA-256 hash of the token, the user and the end time to
+     * the option cloudfactory_sign_in, and the must-use plugin accepts the token one time. The
+     * 5 minutes start when the agent writes the link, also when the job waits for a different
+     * job of the site.
      *
-     * @return array{job: AgentJob, url: string, expiresAt: Carbon, user: array{id: int|null, login: string}}
+     * @return array{job: AgentJob, url: string, expiresInSeconds: int, user: array{id: int|null, login: string}}
      *
      * @throws ValidationException
      */
@@ -163,25 +166,43 @@ final class WordPressTools
     {
         $user = $wordpressUserId !== null ? self::user($site, $wordpressUserId) : self::administrator($site);
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-        $expiresAt = now()->addSeconds(self::SIGN_IN_SECONDS);
-        $value = json_encode(['hash' => hash('sha256', $token), 'user' => $user['id'] ?? $user['login'], 'expires' => $expiresAt->getTimestamp()], JSON_THROW_ON_ERROR);
-        $job = self::dispatch($site, 'Make a sign-in link to WordPress',
-            [self::step(['option', 'update', self::SIGN_IN_OPTION, '--format=json', '--autoload=no', ...self::SAFE], $value)],
-            ['signInPlugin' => true, 'noCheck' => true, 'history' => false], null);
-        $base = rtrim($site->site_url ?: 'https://'.$site->website->name, '/');
+        $link = ['tokenHash' => hash('sha256', $token), ...($user['id'] !== null ? ['userId' => $user['id']] : ['userLogin' => $user['login']]), 'seconds' => self::SIGN_IN_SECONDS];
+        $job = self::dispatch($site, 'Make a sign-in link to WordPress', [], ['signIn' => $link, 'noCheck' => true, 'history' => false], null);
 
-        return ['job' => $job, 'url' => $base.'/wp-login.php?'.self::SIGN_IN_PARAMETER.'='.$token, 'expiresAt' => $expiresAt, 'user' => $user];
+        return ['job' => $job, 'url' => self::signInBase($site).'/wp-login.php?'.self::SIGN_IN_PARAMETER.'='.$token, 'expiresInSeconds' => self::SIGN_IN_SECONDS, 'user' => $user];
+    }
+
+    /**
+     * The start of a sign-in link: always https, with the host of the site address when the
+     * website has that domain and the domain is verified, and the directory of a WordPress in a
+     * directory. A site address with http or a different host must not get the token.
+     */
+    private static function signInBase(WordPressSite $site): string
+    {
+        $website = $site->website;
+        $parts = parse_url((string) $site->site_url) ?: [];
+        $host = Str::lower((string) ($parts['host'] ?? ''));
+        $known = $host !== '' && ! isset($parts['port'])
+            && ($host === $website->name || $website->domains()->where('name', $host)->whereNotNull('verified_at')->exists());
+        $path = $known ? rtrim((string) ($parts['path'] ?? ''), '/') : '';
+
+        return 'https://'.($known ? $host : $website->name).$path;
     }
 
     /**
      * Turns the debug mode of WordPress on or off: WP_DEBUG in wp-config.php. With debug on,
      * WordPress reports all PHP errors to the log of the website. WP_DEBUG_DISPLAY is false, so
-     * that the visitors do not see the errors.
+     * that the visitors do not see the errors. WP_DEBUG_LOG is false, because each visitor can
+     * read wp-content/debug.log.
      */
     public static function setDebug(WordPressSite $site, bool $on, ?int $userId): AgentJob
     {
         $steps = $on
-            ? [self::step(['config', 'set', 'WP_DEBUG_DISPLAY', 'false', '--raw', '--type=constant']), self::step(['config', 'set', 'WP_DEBUG', 'true', '--raw', '--type=constant'])]
+            ? [
+                self::step(['config', 'set', 'WP_DEBUG_DISPLAY', 'false', '--raw', '--type=constant']),
+                self::step(['config', 'set', 'WP_DEBUG_LOG', 'false', '--raw', '--type=constant']),
+                self::step(['config', 'set', 'WP_DEBUG', 'true', '--raw', '--type=constant']),
+            ]
             : [self::step(['config', 'set', 'WP_DEBUG', 'false', '--raw', '--type=constant'])];
 
         return self::dispatch($site, 'Turn '.($on ? 'on' : 'off').' the debug mode of WordPress', $steps, [], $userId);
@@ -199,11 +220,16 @@ final class WordPressTools
         WordPressCommand::where('agent_job_id', $job->id)->update($succeeded
             ? ['status' => 'done', 'exit_code' => $failed === [] ? 0 : 1, 'output' => Str::limit((string) ($result['output'] ?? ''), 16000), 'ran_at' => now()]
             : ['status' => 'failed', 'output' => Str::limit(trim(((string) ($result['output'] ?? ''))."\n".JobResource::publicError($job)), 16000), 'ran_at' => now()]);
-        if (! $site || ! $succeeded) {
+        if (! $site) {
             return;
         }
+        // After a failed change, the agent reads the site again, so the panel shows the plugins
+        // and the themes as they are now.
         if (is_array($result['wordpress'] ?? null)) {
-            WordPress::apply($site, $result['wordpress'], $site->status === WordPressSite::FAILED ? [] : ['status' => WordPressSite::READY]);
+            WordPress::apply($site, $result['wordpress'], ! $succeeded || $site->status === WordPressSite::FAILED ? [] : ['status' => WordPressSite::READY]);
+        }
+        if (! $succeeded) {
+            return;
         }
         $website = $site->website;
         if (($job->payload['purgeCache'] ?? false) && $website && WebsiteCache::active($website)) {
@@ -239,7 +265,7 @@ final class WordPressTools
      * Sends the job. The history of the WP-CLI commands gets the commands with no stdin.
      *
      * @param  list<array{args: list<string>, stdin?: string, optional?: bool}>  $steps
-     * @param  array<string, mixed>  $options  checkLoads, undo, signInPlugin, noCheck, purgeCache and history.
+     * @param  array<string, mixed>  $options  checkLoads, undo, undoTheme, signIn, noCheck, purgeCache and history.
      */
     private static function dispatch(WordPressSite $site, string $title, array $steps, array $options, ?int $userId): AgentJob
     {
@@ -268,34 +294,29 @@ final class WordPressTools
     }
 
     /**
-     * The check that WordPress loads after an activation, with the undo commands.
+     * The check that WordPress loads after an activation, with the undo: the plugin goes
+     * inactive, or the agent activates the theme that was active just before the change.
      *
-     * @param  list<array{args: list<string>}>  $undo
-     * @return array{checkLoads: true, undo?: list<array{args: list<string>}>}
+     * @return array{checkLoads: true, undo?: list<array{args: list<string>}>, undoTheme?: true}
      */
-    private static function loadCheck(array $undo): array
+    private static function undoActivation(string $kind, string $name): array
     {
-        return ['checkLoads' => true] + ($undo !== [] ? ['undo' => $undo] : []);
+        return ['checkLoads' => true] + ($kind === 'plugin'
+            ? ['undo' => [self::step(['plugin', 'deactivate', $name, ...self::SAFE])]]
+            : ['undoTheme' => true]);
     }
 
     /**
-     * The undo of an activation: the plugin goes inactive, or the theme that was active comes
-     * back. A site with no known active theme has no undo.
+     * The deactivation of a plugin. The first command loads the plugin, so its own deactivation
+     * code runs, as in wp-admin. When the plugin or a different plugin stops WordPress, that
+     * command fails, and the second command deactivates the plugin with no plugins loaded.
+     * After the first command, the second only says that the plugin is not active.
      *
-     * @return list<array{args: list<string>}>
+     * @return list<array{args: list<string>, optional?: bool}>
      */
-    private static function undoActivation(WordPressSite $site, string $kind, string $name): array
+    private static function deactivation(string $name): array
     {
-        if ($kind === 'plugin') {
-            return [self::step(['plugin', 'deactivate', $name, ...self::SAFE])];
-        }
-        foreach ($site->themes ?? [] as $theme) {
-            if (($theme['status'] ?? '') === 'active' && $theme['name'] !== $name) {
-                return [self::step(['theme', 'activate', $theme['name'], ...self::SAFE])];
-            }
-        }
-
-        return [];
+        return [['args' => ['plugin', 'deactivate', $name], 'optional' => true], self::step(['plugin', 'deactivate', $name, ...self::SAFE])];
     }
 
     /**

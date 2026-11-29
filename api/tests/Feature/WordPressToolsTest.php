@@ -31,6 +31,12 @@ class WordPressToolsTest extends TestCase
         ['name' => 'astra', 'title' => 'Astra', 'status' => 'inactive', 'version' => '4.11.13', 'update' => null],
     ];
 
+    /** A child theme that is active, and its parent theme. */
+    private const CHILD_THEMES = [
+        ['name' => 'astra-child', 'title' => 'Astra Child', 'status' => 'active', 'version' => '1.0', 'update' => null],
+        ['name' => 'astra', 'title' => 'Astra', 'status' => 'parent', 'version' => '4.11.13', 'update' => null],
+    ];
+
     private const USERS = [
         ['id' => 1, 'login' => 'jane', 'email' => 'jane@acme.example', 'displayName' => 'Jane', 'roles' => ['administrator']],
         ['id' => 3, 'login' => 'max', 'email' => 'max@acme.example', 'displayName' => 'Max', 'roles' => ['editor']],
@@ -70,6 +76,7 @@ class WordPressToolsTest extends TestCase
         $this->assertSame([['args' => ['plugin', 'install', 'contact-form-7', '--activate']]], $job->payload['steps']);
         $this->assertTrue($job->payload['checkLoads']);
         $this->assertSame([['args' => ['plugin', 'deactivate', 'contact-form-7', ...self::SAFE]]], $job->payload['undo']);
+        $this->assertTrue($job->payload['checkLoads']);
         $this->assertDatabaseHas('audit_entries', ['action' => 'Installed WordPress plugin', 'target' => 'acme.example: contact-form-7']);
         $this->assertSame('wp plugin install contact-form-7 --activate', WordPressCommand::where('agent_job_id', $job->id)->value('command'));
 
@@ -118,15 +125,25 @@ class WordPressToolsTest extends TestCase
         $p = $steps('PATCH', '/plugins/hello', ['active' => true]);
         $this->assertSame([['args' => ['plugin', 'activate', 'hello']]], $p['steps']);
         $this->assertSame([['args' => ['plugin', 'deactivate', 'hello', ...self::SAFE]]], $p['undo']);
+        // The deactivation code of the plugin runs when the plugin loads. When it does not load,
+        // the second command deactivates it with no plugins.
+        $deactivate = [['args' => ['plugin', 'deactivate', 'akismet'], 'optional' => true], ['args' => ['plugin', 'deactivate', 'akismet', ...self::SAFE]]];
         $p = $steps('PATCH', '/plugins/akismet', ['active' => false]);
-        $this->assertSame([['args' => ['plugin', 'deactivate', 'akismet', ...self::SAFE]]], $p['steps']);
+        $this->assertSame($deactivate, $p['steps']);
         $this->assertArrayNotHasKey('checkLoads', $p);
         $p = $steps('DELETE', '/plugins/hello');
         $this->assertSame([['args' => ['plugin', 'uninstall', 'hello', '--deactivate', ...self::SAFE]]], $p['steps']);
-        // The theme that was active comes back when WordPress does not load with the new theme.
+        $website->wordpress->update(['plugins' => self::PLUGINS]);
+        $p = $steps('DELETE', '/plugins/akismet');
+        $this->assertSame([...$deactivate, ['args' => ['plugin', 'uninstall', 'akismet', '--deactivate', ...self::SAFE]]], $p['steps']);
+        // The agent activates the theme that was active just before the change when WordPress
+        // does not load with the new theme.
+        $website->wordpress->update(['plugins' => self::PLUGINS]);
         $p = $steps('PATCH', '/themes/astra', ['active' => true]);
         $this->assertSame([['args' => ['theme', 'activate', 'astra']]], $p['steps']);
-        $this->assertSame([['args' => ['theme', 'activate', 'twentytwentyfive', ...self::SAFE]]], $p['undo']);
+        $this->assertTrue($p['undoTheme']);
+        $this->assertTrue($p['checkLoads']);
+        $this->assertArrayNotHasKey('undo', $p);
         $p = $steps('DELETE', '/themes/astra');
         $this->assertSame([['args' => ['theme', 'delete', 'astra', ...self::SAFE]]], $p['steps']);
         $this->assertDatabaseHas('audit_entries', ['action' => 'Deleted WordPress theme', 'target' => 'acme.example: astra']);
@@ -138,16 +155,35 @@ class WordPressToolsTest extends TestCase
         $this->patchJson("{$base}/plugins/unknown", ['active' => true])->assertJsonValidationErrors('name');
     }
 
-    public function test_a_failed_activation_keeps_the_output_and_the_error(): void
+    public function test_the_parent_of_the_active_child_theme_can_be_activated_but_not_deleted(): void
+    {
+        $website = $this->wordpress(['themes' => self::CHILD_THEMES]);
+        $base = "/api/v1/websites/{$website->id}/wordpress/themes";
+
+        $this->deleteJson("{$base}/astra")->assertJsonValidationErrors('name');
+        $job = $this->job($this->patchJson("{$base}/astra", ['active' => true])->assertAccepted()->json('job.id'));
+        $this->assertSame([['args' => ['theme', 'activate', 'astra']]], $job->payload['steps']);
+        $this->finish($job, JobState::Succeeded, ['output' => '', 'failed' => []]);
+        $this->patchJson("{$base}/astra-child", ['active' => true])->assertJsonValidationErrors('active');
+    }
+
+    public function test_a_failed_activation_keeps_the_output_and_the_state_of_the_site(): void
     {
         $website = $this->wordpress();
         $job = $this->job($this->patchJson("/api/v1/websites/{$website->id}/wordpress/plugins/hello", ['active' => true])->json('job.id'));
-        $this->finish($job, JobState::Failed, ['output' => "$ wp plugin activate\n$ wp plugin deactivate"], 'WordPress does not load: PHP Fatal error; the agent undid the change');
+        // The agent sends the output and the state of the site after the undo.
+        $plugins = self::PLUGINS;
+        $plugins[1]['version'] = '1.7.3';
+        $this->finish($job, JobState::Failed, ['output' => "$ wp plugin activate\n$ wp plugin deactivate", 'failed' => [], 'wordpress' => ['version' => '6.8.1', 'plugins' => $plugins, 'themes' => self::THEMES]],
+            'WordPress does not load: PHP Fatal error; the agent undid the change');
 
         $command = WordPressCommand::where('agent_job_id', $job->id)->firstOrFail();
         $this->assertSame('failed', $command->status);
+        $this->assertStringContainsString("$ wp plugin deactivate\n", (string) $command->output);
         $this->assertStringContainsString('the agent undid the change', (string) $command->output);
-        $this->assertSame(WordPressSite::READY, $website->wordpress()->value('status'));
+        $site = $website->wordpress()->first();
+        $this->assertSame(WordPressSite::READY, $site->status);
+        $this->assertSame('1.7.3', $site->plugins[1]['version']);
     }
 
     public function test_a_new_password_goes_on_stdin_and_the_panel_does_not_keep_it(): void
@@ -179,20 +215,15 @@ class WordPressToolsTest extends TestCase
         // A sign-in link does not wait for a different WordPress job.
         app(JobDispatcher::class)->dispatch($website->server, AgentAction::CheckWordPress, ['websiteId' => $website->id], 'Check', $website);
 
-        $response = $this->postJson($url)->assertAccepted()->assertJsonPath('user.id', 1)->assertJsonPath('user.login', 'jane');
+        $response = $this->postJson($url)->assertAccepted()->assertJsonPath('user.id', 1)->assertJsonPath('user.login', 'jane')->assertJsonPath('expiresInSeconds', 300);
         $this->assertMatchesRegularExpression('#^https://acme\.example/wp-login\.php\?cloudfactory-sign-in=[A-Za-z0-9_-]{43}$#', $response->json('url'));
         $token = substr($response->json('url'), strrpos($response->json('url'), '=') + 1);
         $job = $this->job($response->json('job.id'));
-        $this->assertTrue($job->payload['signInPlugin']);
+        // The agent writes the link, so the 5 minutes start when the job runs.
+        $this->assertSame(['tokenHash' => hash('sha256', $token), 'userId' => 1, 'seconds' => 300], $job->payload['signIn']);
+        $this->assertSame([], $job->payload['steps']);
         $this->assertTrue($job->payload['noCheck']);
-        $step = $job->payload['steps'][0];
-        $this->assertSame(['option', 'update', 'cloudfactory_sign_in', '--format=json', '--autoload=no', ...self::SAFE], $step['args']);
-        $value = json_decode($step['stdin'], true);
-        // The site gets the hash of the token, not the token.
-        $this->assertSame(hash('sha256', $token), $value['hash']);
         $this->assertStringNotContainsString($token, (string) $job->getRawOriginal('payload'));
-        $this->assertSame(1, $value['user']);
-        $this->assertEqualsWithDelta(now()->addMinutes(5)->getTimestamp(), $value['expires'], 2);
         $this->assertFalse(WordPressCommand::where('agent_job_id', $job->id)->exists());
         $this->assertDatabaseHas('audit_entries', ['action' => 'Made WordPress sign-in link', 'target' => 'acme.example: jane']);
 
@@ -201,9 +232,29 @@ class WordPressToolsTest extends TestCase
         // With no list of users, the link is for the administrator that the panel made.
         $website->wordpress->update(['users' => null]);
         $response = $this->postJson($url)->assertAccepted()->assertJsonPath('user.login', 'jane')->assertJsonPath('user.id', null);
-        $this->assertSame('jane', json_decode($this->job($response->json('job.id'))->payload['steps'][0]['stdin'], true)['user']);
+        $this->assertSame(['userLogin' => 'jane'], array_intersect_key($this->job($response->json('job.id'))->payload['signIn'], ['userId' => 0, 'userLogin' => 0]));
         $website->wordpress->update(['admin_user' => null]);
         $this->postJson($url)->assertJsonValidationErrors('user');
+    }
+
+    public function test_a_sign_in_link_uses_https_and_a_domain_of_the_website(): void
+    {
+        $website = $this->wordpress(['users' => self::USERS]);
+        $website->domains()->create(['name' => 'www.acme.example', 'kind' => 'alias', 'verification_token' => 'cf-x', 'verified_at' => now()]);
+        $website->domains()->create(['name' => 'new.acme.example', 'kind' => 'alias', 'verification_token' => 'cf-y']);
+        $url = "/api/v1/websites/{$website->id}/wordpress/sign-in";
+        foreach ([
+            'http://acme.example' => 'https://acme.example/wp-login.php',
+            'https://www.acme.example/blog/' => 'https://www.acme.example/blog/wp-login.php',
+            'https://evil.example' => 'https://acme.example/wp-login.php',
+            'https://new.acme.example' => 'https://acme.example/wp-login.php',
+            'https://acme.example:8443' => 'https://acme.example/wp-login.php',
+            '' => 'https://acme.example/wp-login.php',
+        ] as $siteUrl => $want) {
+            $website->wordpress->update(['site_url' => $siteUrl ?: null]);
+            $link = $this->postJson($url)->assertAccepted()->json('url');
+            $this->assertStringStartsWith($want.'?cloudfactory-sign-in=', $link, $siteUrl);
+        }
     }
 
     public function test_the_debug_mode_changes_wp_config(): void
@@ -216,6 +267,7 @@ class WordPressToolsTest extends TestCase
         // The visitors do not see the errors: WP_DEBUG_DISPLAY is false before WP_DEBUG is true.
         $this->assertSame([
             ['args' => ['config', 'set', 'WP_DEBUG_DISPLAY', 'false', '--raw', '--type=constant']],
+            ['args' => ['config', 'set', 'WP_DEBUG_LOG', 'false', '--raw', '--type=constant']],
             ['args' => ['config', 'set', 'WP_DEBUG', 'true', '--raw', '--type=constant']],
         ], $job->payload['steps']);
         $this->finish($job, JobState::Succeeded, ['output' => '', 'failed' => [], 'wordpress' => ['version' => '6.8.1', 'plugins' => self::PLUGINS, 'themes' => self::THEMES, 'debug' => true]]);
