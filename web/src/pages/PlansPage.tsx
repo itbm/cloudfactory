@@ -58,6 +58,8 @@ export function PlansPage() {
   const me = state.session.contextId;
   const ownPlan = reseller ? parentPlan(state, { resellerId: me }) : undefined;
   const canEdit = (p: Plan) => admin || (reseller && p.resellerId === me);
+  // A new plan of a reseller starts with the values of its own plan, so that it fits.
+  const newPlan = (): Plan => ownPlan ? { ...ownPlan, id: "", name: "", resellerId: me, resellerName: null } : { ...EMPTY_PLAN, resellerId: reseller ? me : null };
   // For a reseller: a plan of a reseller below it has the name of that reseller. Each other plan is from its provider.
   const below = (id: string | null | undefined) => !!id && id !== me && state.customers.some((c) => c.id === id);
   const madeBy = (p: Plan) => (admin || below(p.resellerId)) ? p.resellerId && `Made by ${p.resellerName ?? "a reseller"}` : reseller && (p.resellerId === me ? "Your plan" : "From your provider");
@@ -80,7 +82,7 @@ export function PlansPage() {
             ? "A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server."
             : `The plans that you can give to your customers. A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server. You can make plans for your customers. Each plan that you make must fit in your own plan${ownPlan ? `, ${ownPlan.name}` : ""}.`}
         />
-    <Card title="Plans" actions={(admin || reseller) && <button type="button" className="btn btn-primary" onClick={() => setEditing({ ...EMPTY_PLAN, resellerId: reseller ? me : null })}>New plan</button>}>
+    <Card title="Plans" actions={(admin || reseller) && <button type="button" className="btn btn-primary" onClick={() => setEditing(newPlan())}>New plan</button>}>
       <TableWrap>
         <table>
           <thead><tr><th scope="col">Plan</th><th scope="col">Customers</th><th scope="col">Websites</th><th scope="col">Limits of each website</th><th scope="col">Database servers</th><th scope="col">Limits of each database server</th><th scope="col">Email</th><th scope="col">DNS zones</th><th scope="col">Named networks</th>{(admin || reseller) && <th scope="col"><span className="visually-hidden">Actions</span></th>}</tr></thead>

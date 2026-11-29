@@ -56,6 +56,9 @@ describe("the plans of a reseller", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain("Each value must fit in your own plan, Agency.");
     expect(within(dialog).queryByRole("button", { name: "Delete" })).toBeNull();
+    // The new plan starts with the values of the plan of the reseller, so that it fits.
+    expect((within(dialog).getByLabelText("Websites") as HTMLInputElement).value).toBe("50");
+    expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("");
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Northwind Tiny" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save plan" }));
     await waitFor(() => expect(api.changes.some((c) => c.method === "POST" && c.path === "/plans")).toBe(true));
