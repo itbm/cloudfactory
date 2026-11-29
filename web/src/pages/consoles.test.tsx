@@ -54,6 +54,7 @@ describe("the console of each role", () => {
       "Uptime checks",
       "Packs",
       "Plugins",
+      "Team",
       "Settings",
       "Uptime",
     ]);
@@ -81,6 +82,7 @@ describe("the console of each role", () => {
       "Usage alerts",
       "Uptime checks",
       "My account",
+      "Team",
       "Settings",
       "Uptime",
       "Get help by email",
@@ -105,6 +107,7 @@ describe("the console of each role", () => {
       "Usage alerts",
       "Uptime checks",
       "My account",
+      "Team",
       "Settings",
       "Uptime",
     ]);
