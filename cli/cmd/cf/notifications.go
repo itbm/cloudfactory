@@ -10,7 +10,8 @@ import (
 	"strings"
 )
 
-// notifications: the email notifications of the user, and the emails that the panel sent.
+// notifications: the email notifications of the user, the emails that the panel sent, and the
+// chat and webhook channels.
 func (a *app) notifications(ctx context.Context, sub string, args []string) error {
 	switch sub {
 	case "", "list", "ls":
@@ -55,6 +56,8 @@ func (a *app) notifications(ctx context.Context, sub string, args []string) erro
 		}
 		fmt.Fprintln(a.out, "The email is in the queue again.")
 		return nil
+	case "channels", "channel":
+		return a.notificationChannels(ctx, args)
 	case "preferences", "prefs":
 		var r struct {
 			Data []map[string]any `json:"data"`
