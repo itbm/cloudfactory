@@ -14,6 +14,7 @@ use App\Models\ServerGroup;
 use App\Models\Setting;
 use App\Models\Website;
 use App\Services\Placement;
+use App\Services\Plugins\Hosting;
 use App\Services\UsageRecorder;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -286,7 +287,13 @@ class PlacementTest extends TestCase
         $open->update(['accepts_websites' => false]);
         $this->postJson('/api/v1/database-servers', ['engine' => 'postgresql'])
             ->assertJsonValidationErrors(['serverId' => 'The servers with the websites of this customer do not accept new database servers now. Ask an administrator to select a server.']);
+        // The owner cannot select the server. An administrator can.
+        $this->postJson('/api/v1/database-servers', ['engine' => 'postgresql', 'serverId' => $full->id])
+            ->assertJsonValidationErrors(['serverId' => 'The server web-full does not accept new database servers now. Ask an administrator to select a server.']);
         $this->assertSame(1, DatabaseServer::count());
+        $this->actingWith($this->user());
+        $this->postJson('/api/v1/database-servers', ['engine' => 'postgresql', 'customerId' => $customer->id, 'serverId' => $full->id])
+            ->assertAccepted()->assertJsonPath('databaseServer.serverId', $full->id);
     }
 
     public function test_a_new_mail_domain_goes_to_a_server_with_email_that_accepts_new_websites(): void
@@ -312,5 +319,27 @@ class PlacementTest extends TestCase
         // The first customer keeps its server for its next mail domains.
         $this->postJson('/api/v1/mail/domains', ['name' => 'news.acme.example', 'customerId' => $customer->id])->assertAccepted();
         $this->assertSame($open->id, MailDomain::where('name', 'news.acme.example')->value('server_id'));
+    }
+
+    public function test_a_new_plugin_container_goes_to_a_server_that_accepts_new_websites(): void
+    {
+        config(['cloudfactory.panel_domain' => 'panel.example.com']);
+        $manifest = ['slug' => 'uptime', 'image' => ['ref' => 'ghcr.io/example/uptime:1.4.0', 'digest' => 'sha256:'.str_repeat('a', 64), 'port' => 9000]];
+        $this->server(['name' => 'a-closed', 'accepts_websites' => false]);
+        $this->server(['name' => 'b-reserved', 'server_group_id' => $this->group(['reserved' => true])->id]);
+        $open = $this->server(['name' => 'c-open', 'server_group_id' => $this->group()->id]);
+
+        $this->assertSame($open->id, Hosting::place($manifest, null, null)[0]->id);
+        $open->update(['accepts_websites' => false]);
+        try {
+            Hosting::place($manifest, null, null);
+            $this->fail('The panel put the container on a server that does not accept new websites.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('serverId', $e->errors());
+        }
+        // The panel server comes first. An administrator can select a different server.
+        $panel = $this->server(['name' => 'panel', 'local' => true, 'accepts_websites' => false]);
+        $this->assertSame($panel->id, Hosting::place($manifest, null, null)[0]->id);
+        $this->assertSame($open->id, Hosting::place($manifest, $open->id, null)[0]->id);
     }
 }

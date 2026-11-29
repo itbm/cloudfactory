@@ -130,7 +130,7 @@ function AddServerDialog({ onClose }: { onClose: () => void }) {
         )}
         <p className="muted small">The token is for one server and expires in 24 hours. <button type="button" className="btn-link" disabled={token.busy} onClick={() => void token.run({ serverGroupId: tokenFor.groupId || null, location: tokenFor.location })}>Make a new token</button></p>
         <p className="muted small">The panel must also connect to the new server, on port 7443. If the new server is behind NAT, add <code>--address</code> with its public IP address to the command.</p>
-        <FormError error={token.error} />
+        <FormError error={token.error} shown={["location", "serverGroupId"]} />
         <div className="form-row">
           <Field label="Name">{(p) => <input {...p} className="input mono" value={name} onChange={(e) => setName(e.target.value)} placeholder="web-03" autoCapitalize="none" />}</Field>
           <Field label="Location" hint="Optional. For example Frankfurt." error={token.error?.fields.location}>

@@ -8,6 +8,7 @@ use App\Models\DatabaseTool;
 use App\Models\Domain;
 use App\Models\Plugin;
 use App\Models\Server;
+use App\Models\ServerGroup;
 use App\Models\Website;
 use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
@@ -60,7 +61,9 @@ class Hosting
     }
 
     /**
-     * Checks the server and the host name of a new plugin container.
+     * Checks the server and the host name of a new plugin container. With no server, the
+     * container goes to the panel server. With no panel server, it goes to a server with the web
+     * role that accepts new websites and is not in a reserved group (docs/server-groups.md).
      *
      * @return array{0: Server, 1: string}
      *
@@ -73,7 +76,8 @@ class Hosting
         }
         $server = $serverId
             ? Server::find($serverId)
-            : (Server::where('local', true)->first() ?? Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->first());
+            : (Server::where('local', true)->first() ?? Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->where('accepts_websites', true)
+                ->where(fn ($q) => $q->whereNull('server_group_id')->orWhereIn('server_group_id', ServerGroup::where('reserved', false)->select('id')))->first());
         if (! $server || ! in_array('web', $server->roles ?? [], true) && ! $server->local) {
             throw ValidationException::withMessages(['serverId' => 'Select a server with the web role, or the panel server.']);
         }

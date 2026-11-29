@@ -120,8 +120,8 @@ class DatabaseServerController extends Controller
     /**
      * The server that gets the container. The websites of the customer on that server can
      * connect to the database server, so it is a server that has a website of the customer.
-     * The panel selects only a server that accepts new websites (docs/server-groups.md). An
-     * administrator can select a different server.
+     * The panel, an owner and a reseller select only a server that accepts new websites
+     * (docs/server-groups.md). An administrator can select a different server.
      *
      * @throws ValidationException
      */
@@ -135,6 +135,9 @@ class DatabaseServerController extends Controller
             }
             if (! in_array('web', $server->roles, true)) {
                 throw ValidationException::withMessages(['serverId' => 'Select a server with the web role.']);
+            }
+            if (! $request->user()->isAdministrator() && ! $server->accepts_websites) {
+                throw ValidationException::withMessages(['serverId' => "The server {$server->name} does not accept new database servers now. Ask an administrator to select a server."]);
             }
 
             return $server;

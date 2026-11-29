@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\JoinToken;
 use App\Models\ServerGroup;
 use App\Models\Setting;
 use App\Services\Audit;
 use App\Services\Placement;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -52,18 +54,28 @@ class ServerGroupController extends Controller
         return response()->json(self::present($group->loadCount(['servers', 'plans'])));
     }
 
-    /** A group with servers or plans stays: move the servers and change the plans first. */
+    /**
+     * A group with servers or plans stays: move the servers and change the plans first. The
+     * unused join tokens of the group stop: a server that joins with one would get no group.
+     */
     public function destroy(Request $request, string $id): JsonResponse
     {
-        $group = ServerGroup::withCount(['servers', 'plans'])->findOrFail($id);
-        if ($group->servers_count > 0) {
-            throw ValidationException::withMessages(['group' => "The server group {$group->name} has {$group->servers_count} ".($group->servers_count === 1 ? 'server' : 'servers').'. Move the servers to a different group, or remove them from the group, first.']);
-        }
-        if ($group->plans_count > 0) {
-            $plans = $group->plans()->orderBy('name')->pluck('name')->join(', ');
-            throw ValidationException::withMessages(['group' => "These plans use the server group {$group->name}: {$plans}. Select a different group for the plans first."]);
-        }
-        $group->delete();
+        $group = DB::transaction(function () use ($id) {
+            // The lock stops a change that puts a server or a plan in the group meanwhile.
+            $group = ServerGroup::lockForUpdate()->findOrFail($id);
+            $servers = $group->servers()->count();
+            if ($servers > 0) {
+                throw ValidationException::withMessages(['group' => "The server group {$group->name} has {$servers} ".($servers === 1 ? 'server' : 'servers').'. Move the servers to a different group, or remove them from the group, first.']);
+            }
+            $plans = $group->plans()->orderBy('name')->pluck('name');
+            if ($plans->isNotEmpty()) {
+                throw ValidationException::withMessages(['group' => "These plans use the server group {$group->name}: {$plans->join(', ')}. Select a different group for the plans first."]);
+            }
+            JoinToken::where('server_group_id', $group->id)->whereNull('used_at')->delete();
+            $group->delete();
+
+            return $group;
+        });
         Audit::record($request, 'Removed server group', $group->name);
 
         return response()->json(null, 204);

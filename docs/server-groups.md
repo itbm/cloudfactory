@@ -130,10 +130,14 @@ the panel does not select the server for these items:
   websites.
 - The first mail domain of a customer. The next mail domains of the customer go to the server of
   the first mail domain, as before.
+- A new plugin container, when the panel has no panel server. The container then goes to a
+  server with the web role that is not in a reserved group. When the panel has a panel server,
+  the container goes to the panel server, as before.
 
 The switch does not stop the current websites, their deploys, their staging copies or their
 previews. An administrator can still select the server for a new website, for a database server,
-for a mail domain, for an import or for a move.
+for a mail domain, for a plugin container, for an import or for a move. An owner or a reseller
+cannot select a server with the switch off for a new database server.
 
 ## Remove a server group
 
@@ -144,6 +148,10 @@ The panel removes only a group with no servers and no plans. Do these steps:
 3. Go to **Server groups**.
 4. Select **Remove** in the row of the group.
 5. Select **Remove group**.
+
+The panel also stops each join command of the group that no server used. A server that joined
+with such a command would get no group. To add a server after you remove the group, make a new
+join command.
 
 ## Change the default policy
 

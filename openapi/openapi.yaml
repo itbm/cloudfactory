@@ -3269,7 +3269,7 @@ paths:
                   description: A name for the customer, for example "shop". With none, the name is the engine and a number, for example "mariadb-1".
                 customerId: { type: [string, 'null'], description: Default is the customer of the user. }
                 planId: { type: [string, 'null'], description: Default is the plan of the customer. }
-                serverId: { type: [string, 'null'], description: An administrator can select each server with the web role. Other users can select a server that has a website of the customer. }
+                serverId: { type: [string, 'null'], description: An administrator can select each server with the web role. Other users can select a server that has a website of the customer and that accepts new websites. }
                 limits: { $ref: '#/components/schemas/DatabaseLimits' }
       responses:
         '202':
@@ -5893,6 +5893,7 @@ paths:
       description: >-
         Only an administrator. The answer is status 422 for a group with servers or with plans.
         Move the servers to a different group, and select a different group for the plans, first.
+        The join tokens of the group that no server used stop.
       responses:
         '204': { description: Removed. }
         '403': { $ref: '#/components/responses/Forbidden' }

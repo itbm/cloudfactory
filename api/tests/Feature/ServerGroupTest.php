@@ -90,6 +90,23 @@ class ServerGroupTest extends TestCase
         $this->deleteJson("/api/v1/server-groups/{$group->id}")->assertNoContent();
     }
 
+    public function test_the_unused_join_tokens_of_a_removed_group_stop(): void
+    {
+        $group = ServerGroup::create(['name' => 'Europe']);
+        $this->actingWith($this->user());
+        $used = $this->postJson('/api/v1/servers/join-tokens', ['serverGroupId' => $group->id])->assertCreated()->json('token');
+        $this->postJson('/api/agent/v1/join', $this->joinBody($used, 'web-9'))->assertCreated();
+        $unused = $this->postJson('/api/v1/servers/join-tokens', ['serverGroupId' => $group->id])->assertCreated()->json('token');
+        $other = $this->postJson('/api/v1/servers/join-tokens')->assertCreated()->json('token');
+        Server::where('name', 'web-9')->update(['server_group_id' => null]);
+
+        $this->deleteJson("/api/v1/server-groups/{$group->id}")->assertNoContent();
+        // A server cannot join with no group from a token that had the group.
+        $this->postJson('/api/agent/v1/join', $this->joinBody($unused, 'web-10'))->assertUnauthorized();
+        $this->assertSame(2, JoinToken::count());
+        $this->postJson('/api/agent/v1/join', $this->joinBody($other, 'web-11'))->assertCreated();
+    }
+
     public function test_the_default_placement_policy(): void
     {
         $this->actingWith($this->user());

@@ -183,4 +183,16 @@ describe("the server group of a plan", () => {
     await waitFor(() => expect(api.changes.some((c) => c.method === "PATCH")).toBe(true));
     expect((api.changes.find((c) => c.method === "PATCH")!.body as { serverGroupId: unknown }).serverGroupId).toBe(group("United States").id);
   });
+
+  it("shows an error of the group once, under the field", async () => {
+    const api = await open("/plans");
+    const message = "The selected server group id is invalid.";
+    api.on("PATCH /plans/*", () => [422, { message, errors: { serverGroupId: [message] } }]);
+    fireEvent.click(within(within(screen.getByRole("main")).getByText("Starter").closest("tr")!).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    expect(await within(dialog).findByText(message)).toBeTruthy();
+    expect(within(dialog).getAllByText(message)).toHaveLength(1);
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
 });
