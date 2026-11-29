@@ -55,8 +55,15 @@ Usage:
   cf runtime install WEBSITE                           Run the install command, for example npm ci, then start the
                                                        Node.js or Python website again with no stop.
   cf env list WEBSITE                                  The names of the environment variables. The panel does not show values.
+                                                       A name from the project of the website shows the project and the environment.
   cf env set WEBSITE NAME                              The value is read from CF_VALUE or stdin. The website starts again with no stop.
   cf env unset WEBSITE NAME...
+  cf env list --project PROJECT [--environment ENVIRONMENT]
+                                                       The shared variables of a project or of an environment of the project.
+  cf env set --project PROJECT [--environment ENVIRONMENT] NAME
+                                                       The value is read from CF_VALUE or stdin. Each website that gets a different
+                                                       value starts again with no stop.
+  cf env unset --project PROJECT [--environment ENVIRONMENT] NAME...
   cf sftp get WEBSITE
   cf sftp set WEBSITE [--on|--off] [--key-file FILE]... [--no-keys]
   cf runtime revert WEBSITE
@@ -301,6 +308,19 @@ Usage:
   cf networks remove NETWORK [--website WEBSITE]... [--database-server DATABASE_SERVER]...
   cf networks rename NETWORK NAME
   cf networks delete NETWORK                           The members stay. The network "default" cannot be removed.
+  cf projects list [--customer ID]                     The projects. A project groups websites and database servers in environments.
+  cf projects get PROJECT                              The environments, their members and the names of the shared variables.
+  cf projects create NAME [--description TEXT] [--customer ID] [--environments production,staging]
+                                                       With no --environments, the project has the environment "production".
+  cf projects set PROJECT [--name NAME] [--description TEXT]
+  cf projects delete PROJECT                           The websites and the database servers stay, in no project.
+  cf projects environment-add PROJECT NAME
+  cf projects environment-rename PROJECT ENVIRONMENT NEW_NAME
+  cf projects environment-delete PROJECT ENVIRONMENT   Its websites and database servers stay, in no project.
+  cf projects add PROJECT ENVIRONMENT WEBSITE          The website gets the shared variables and starts again with no stop.
+  cf projects remove WEBSITE                           The website leaves its project. It keeps its own variables.
+  cf projects add-database-server PROJECT ENVIRONMENT DATABASE_SERVER
+  cf projects remove-database-server DATABASE_SERVER
   cf notifications list [--state STATE] [--event EVENT] [--limit N | --all]
                                                        The emails that the panel sent. STATE is queued, sent, failed or skipped.
   cf notifications get ID                              The text of one email.
@@ -441,6 +461,7 @@ Usage:
 
 A WEBSITE is a name (for example acme.example) or an ID. A SERVER is a name (for example web-1) or an ID. A DATABASE or USER is a name, with or without
 the prefix of the website (for example shop or u1a2b3c_shop), or an ID. A DATABASE_SERVER is a name (for example mariadb-1) or an ID.
+A PROJECT is a name (for example Shop) or an ID. An ENVIRONMENT is the name of an environment of the project (for example production).
 Add --json to see the answer of the API. A change waits for its job; add --no-wait to return at once.
 The settings CF_PANEL and CF_TOKEN replace the saved panel and token.
 The panel address must start with https://. An address with http:// is accepted only for this computer (localhost).
@@ -623,6 +644,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.certificates(ctx, sub, rest)
 	case "networks", "network":
 		return a.networks(ctx, sub, rest)
+	case "projects", "project":
+		return a.projects(ctx, sub, rest)
 	case "notifications", "notification":
 		return a.notifications(ctx, sub, rest)
 	case "mail-server":

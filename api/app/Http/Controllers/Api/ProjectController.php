@@ -5,12 +5,15 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
 use App\Http\Resources\WebsiteResource;
+use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\DatabaseServer;
+use App\Models\Preview;
 use App\Models\Project;
 use App\Models\ProjectEnvironment;
 use App\Models\Website;
 use App\Services\Audit;
+use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
 use App\Validation\Input;
@@ -85,10 +88,11 @@ class ProjectController extends Controller
         ], ['name.regex' => 'Enter the name on one line.', 'environments.*.regex' => self::NAME_MESSAGE]);
         $user = $request->user();
         $customerId = $data['customerId'] ?? $user->customer_id;
-        if (! $customerId || ! $user->canSeeCustomer($customerId)) {
+        // An administrator can see each customer, also a customer that does not exist.
+        $customer = $customerId && $user->canSeeCustomer($customerId) ? Customer::find($customerId) : null;
+        if (! $customer) {
             throw ValidationException::withMessages(['customerId' => 'Select a customer that you control.']);
         }
-        $customer = Customer::findOrFail($customerId);
         if (Project::where(['customer_id' => $customer->id, 'name' => $data['name']])->exists()) {
             throw ValidationException::withMessages(['name' => 'This customer has a project with this name.']);
         }
@@ -130,16 +134,14 @@ class ProjectController extends Controller
         $project = $this->find($request, $id);
         $jobs = DB::transaction(function () use ($project) {
             $changes = Projects::changes($project, $project->environments, [], array_fill_keys($project->environments->pluck('id')->all(), []));
-            Projects::refuseMoving($changes);
-            Projects::refuseSuspended($project->customer, $changes);
             $this->leave($project->environments->pluck('id')->all());
             $project->delete();
 
-            return $this->projects->apply(self::refreshed($changes), 'Apply environment variables');
+            return $this->applyWithPreviews($project->customer, self::refreshed($changes), 'environment');
         });
         Audit::record($request, 'Removed project', $project->name, $project->customer_id);
 
-        return response()->json(['jobs' => JobResource::collection($jobs)]);
+        return response()->json(['jobs' => JobResource::collection($jobs)], $jobs ? 202 : 200);
     }
 
     /**
@@ -167,6 +169,7 @@ class ProjectController extends Controller
         return response()->json(['project' => Projects::present($project->fresh()), 'jobs' => JobResource::collection($jobs)], $jobs ? 202 : 200);
     }
 
+    /** Adds an environment. A new environment "preview" gets the previews of the websites of the project. */
     public function storeEnvironment(Request $request, string $id): JsonResponse
     {
         $project = $this->find($request, $id);
@@ -177,12 +180,21 @@ class ProjectController extends Controller
         if ($project->environments()->count() >= Project::MAX_ENVIRONMENTS) {
             throw ValidationException::withMessages(['name' => 'A project can have '.Project::MAX_ENVIRONMENTS.' environments.']);
         }
-        $project->environments()->create(['name' => $data['name']]);
+        DB::transaction(function () use ($project, $data) {
+            $project->environments()->create(['name' => $data['name']]);
+            if ($data['name'] === ProjectEnvironment::PREVIEW) {
+                $this->previewsMove($project);
+            }
+        });
         Audit::record($request, 'Added project environment', "{$project->name}: {$data['name']}", $project->customer_id);
 
         return response()->json(Projects::present($project->fresh()), 201);
     }
 
+    /**
+     * Renames an environment. The websites keep their variables. When the name "preview" comes
+     * or goes, the previews of the websites of the project move (previewsMove()).
+     */
     public function updateEnvironment(Request $request, string $id): JsonResponse
     {
         $environment = $this->findEnvironment($request, $id);
@@ -190,7 +202,12 @@ class ProjectController extends Controller
             Rule::unique('project_environments')->where('project_id', $environment->project_id)->ignore($environment->id)]],
             ['name.regex' => self::NAME_MESSAGE, 'name.unique' => 'The project has an environment with this name.']);
         $old = $environment->name;
-        $environment->update(['name' => $data['name']]);
+        DB::transaction(function () use ($environment, $data, $old) {
+            $environment->update(['name' => $data['name']]);
+            if ($old !== $data['name'] && in_array(ProjectEnvironment::PREVIEW, [$old, $data['name']], true)) {
+                $this->previewsMove($environment->project);
+            }
+        });
         Audit::record($request, 'Renamed project environment', "{$environment->project->name}: {$old} → {$data['name']}", $environment->project->customer_id);
 
         return response()->json(Projects::present($environment->project->fresh()));
@@ -209,16 +226,14 @@ class ProjectController extends Controller
         }
         $jobs = DB::transaction(function () use ($environment, $project) {
             $changes = Projects::changes($project, collect([$environment]), [], [$environment->id => []]);
-            Projects::refuseMoving($changes);
-            Projects::refuseSuspended($project->customer, $changes);
             $this->leave([$environment->id]);
             $environment->delete();
 
-            return $this->projects->apply(self::refreshed($changes), 'Apply environment variables');
+            return $this->applyWithPreviews($project->customer, self::refreshed($changes), 'environment');
         });
         Audit::record($request, 'Removed project environment', "{$project->name}: {$environment->name}", $project->customer_id);
 
-        return response()->json(['project' => Projects::present($project->fresh()), 'jobs' => JobResource::collection($jobs)]);
+        return response()->json(['project' => Projects::present($project->fresh()), 'jobs' => JobResource::collection($jobs)], $jobs ? 202 : 200);
     }
 
     /** Sets and removes the shared variables of an environment, as environment() does for a project. */
@@ -246,7 +261,8 @@ class ProjectController extends Controller
 
     /**
      * Puts a website in an environment of a project of its customer, or takes it out of its
-     * project (null). When the variables of the website change, it gets a new container.
+     * project (null). When the variables of the website change, it gets a new container. The
+     * previews of the website move with it.
      */
     public function website(Request $request, string $websiteId): JsonResponse
     {
@@ -254,6 +270,8 @@ class ProjectController extends Controller
         // would get the shared variables of the project, and the member could read them.
         abort_if((bool) $request->user()->limited_websites, 403, 'Your access is limited to some websites of the account. Ask a manager of the account to change the project of a website.');
         $website = $this->findWebsite($request, $websiteId);
+        // A preview goes to an environment of the project of its website (docs/projects.md).
+        Previews::refuseChange($website, 'environmentId', 'the project');
         $environment = $this->targetEnvironment($request, $website->customer_id);
         if ($environment?->id === $website->project_environment_id) {
             return response()->json(['website' => new WebsiteResource($website), 'job' => null]);
@@ -261,13 +279,12 @@ class ProjectController extends Controller
         $before = Variables::forWebsite($website);
         $after = Variables::merge($environment?->project->variables() ?? [], $environment?->variables() ?? [], $website->variables());
         Variables::checkCount($website, $after, 'environmentId');
-        $changes = [[$website, $before, $after]];
-        Projects::refuseSuspended($website->customer, $changes);
         WebsiteController::refuseFailed($website);
-        $job = DB::transaction(function () use ($website, $environment, $changes) {
+        $job = DB::transaction(function () use ($website, $environment, $before, $after) {
             $website->update(['project_environment_id' => $environment?->id]);
+            $jobs = $this->applyWithPreviews($website->customer, self::refreshed([[$website, $before, $after]]), 'environmentId');
 
-            return $this->projects->apply(self::refreshed($changes), 'Apply environment variables')[0] ?? null;
+            return collect($jobs)->firstWhere('website_id', $website->id);
         });
         Audit::record($request, $environment ? 'Added website to project' : 'Removed website from project',
             $website->name.($environment ? ": {$environment->project->name} ({$environment->name})" : ''), $website->customer_id);
@@ -336,6 +353,50 @@ class ProjectController extends Controller
         // The foreign keys also do this. The update makes it the same on each database engine.
         Website::whereIn('project_environment_id', $environmentIds)->update(['project_environment_id' => null]);
         DatabaseServer::whereIn('project_environment_id', $environmentIds)->update(['project_environment_id' => null]);
+    }
+
+    /**
+     * The project gets or loses the environment "preview": the previews of its websites go to
+     * the environment that their websites now give them (docs/projects.md). Each preview whose
+     * variables change gets a new container. The answer is the project, so the jobs show only
+     * on the page Jobs.
+     */
+    private function previewsMove(Project $project): void
+    {
+        $websites = Website::whereIn('project_environment_id', $project->environments()->pluck('id'))->pluck('id')->all();
+        $this->applyWithPreviews($project->customer, [], 'name', $websites);
+    }
+
+    /**
+     * The previews follow their websites (docs/projects.md). After a change of the environments
+     * of websites, this adds the previews of these websites, the previews of the websites in
+     * $more, and the other previews of the websites whose previews are in the changes. Then
+     * it checks all changes, and gives the jobs. When a preview is in $changes too, its
+     * variables before are the ones in $changes.
+     *
+     * @param  list<array{0: Website, 1: array<string, string>, 2: array<string, string>}>  $changes
+     * @param  list<string>  $more  the IDs of more websites whose previews follow them
+     * @return list<AgentJob>
+     */
+    private function applyWithPreviews(Customer $customer, array $changes, string $field, array $more = []): array
+    {
+        $rows = [];
+        foreach ($changes as $row) {
+            $rows[$row[0]->id] = $row;
+        }
+        $ids = array_keys($rows);
+        $sources = Preview::where(fn (Builder $q) => $q->whereIn('website_id', [...$ids, ...$more])->orWhereIn('preview_website_id', $ids))->distinct()->pluck('website_id');
+        foreach (Website::whereIn('id', $sources)->orderBy('name')->get() as $source) {
+            foreach (Previews::realign($source) as [$site, $before, $after]) {
+                $rows[$site->id] = [$site, $rows[$site->id][1] ?? $before, $after];
+            }
+        }
+        $rows = array_values($rows);
+        Projects::checkCounts($rows, $field);
+        Projects::refuseMoving($rows);
+        Projects::refuseSuspended($customer, $rows);
+
+        return $this->projects->apply($rows, 'Apply environment variables');
     }
 
     /**

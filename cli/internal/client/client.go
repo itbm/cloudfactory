@@ -230,6 +230,7 @@ type Website struct {
 	ManagedByTerraform bool               `json:"managedByTerraform"`
 	PlanID             string             `json:"planId"`
 	Limits             map[string]float64 `json:"limits"`
+	Project            *WebsiteProject    `json:"project"`
 	Sftp               *Sftp              `json:"sftp"`
 }
 

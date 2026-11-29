@@ -97,38 +97,41 @@ class Projects
 
     /**
      * A change that gives new variables to the websites of a suspended customer would start
-     * their containers. The person who can lift the suspension must lift it first.
+     * their containers. The person who can lift the suspension must lift it first. A website
+     * that the panel could not make has no container, so it does not count (apply()).
      *
      * @param  list<array{0: Website, 1: array<string, string>, 2: array<string, string>}>  $changes
      */
     public static function refuseSuspended(Customer $customer, array $changes): void
     {
-        $starts = collect($changes)->contains(fn (array $row) => $row[1] !== $row[2]);
+        $starts = collect($changes)->contains(fn (array $row) => $row[1] !== $row[2] && $row[0]->status !== WebsiteStatus::Failed);
         abort_if($starts && $customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension first.');
     }
 
-    /**
-     * The environment of a staging copy or of a preview of a website in a project: the
-     * environment with the name $name in the same project, when the project has one. Else the
-     * environment of the website when $keep is true, or no environment.
-     */
-    public static function environmentForCopy(Website $source, string $name, bool $keep): ?string
+    /** The environment with the name $name in the project of the website, or null. */
+    public static function environmentNamed(Website $website, string $name): ?ProjectEnvironment
     {
-        $environment = $source->projectEnvironment;
-        if (! $environment) {
-            return null;
-        }
-        $named = $environment->project->environments()->where('name', $name)->first();
-        if ($named) {
-            // The agent refuses a website with too many variables. The copy then stays in the
-            // environment of its source.
-            $total = count(Variables::merge($environment->project->variables(), $named->variables(), $source->variables()));
+        return $website->projectEnvironment?->project->environments()->where('name', $name)->first();
+    }
+
+    /**
+     * The environment of a staging copy of a website in a project: the environment "staging"
+     * of the same project, when the project has one. Else the environment of the source
+     * website. The copy has the variables of its source website. The agent refuses a website
+     * with too many variables, so a copy that does not fit in "staging" also stays in the
+     * environment of its source. A preview does not use this rule (Previews::placement()).
+     */
+    public static function environmentForStaging(Website $source): ?string
+    {
+        $staging = self::environmentNamed($source, ProjectEnvironment::STAGING);
+        if ($staging) {
+            $total = count(Variables::merge($staging->project->variables(), $staging->variables(), $source->variables()));
             if ($total <= InputRules::MAX_ENVIRONMENT_VARIABLES) {
-                return $named->id;
+                return $staging->id;
             }
         }
 
-        return $keep ? $environment->id : null;
+        return $source->projectEnvironment?->id;
     }
 
     /** A project for the API. The API gives the names of the variables, never the values. */

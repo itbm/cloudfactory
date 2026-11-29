@@ -270,6 +270,16 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/Previews.php`, `api/app/Services/Deploys/PullRequest.php`, `api/app/Http/Controllers/Api/PreviewController.php`, `web/src/pages/website/PreviewsCard.tsx`, `cli/cmd/cf/previews.go`
 
+- Projects: a customer groups its websites and database servers in the environments of a project, for example `production`, `staging` and `preview`. The project and each environment have shared environment variables, encrypted in the panel. A website gets the variables of its project, then of its environment, then its own, with a maximum of 50 variables in total. A change starts a new container with no stop for each website whose variables change. A staging copy goes to the environment `staging`, and a preview to the environment `preview`. An account export puts the shared variables in the variables of each website. The page **Projects**, the card **Project** of a website, `cf projects`, `cf env --project` and `/v1/projects`. A team member with a list of websites cannot use projects. Not tested on a real server: nothing here needs a server except the new container, which is the existing job `SetRuntime`
+
+  Where:
+
+  - `api/app/Services/Projects`
+  - `api/app/Http/Controllers/Api/ProjectController.php`
+  - `web/src/pages/ProjectsPage.tsx`
+  - `cli/cmd/cf/projects.go`
+  - `docs/projects.md`
+
 - DNS hosting: a customer makes zones and records, and the plan of the customer gives the number of its zones. Each server with the role `dns` has one Knot DNS container in gVisor
 
   Where:

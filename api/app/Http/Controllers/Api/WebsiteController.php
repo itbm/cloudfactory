@@ -20,7 +20,6 @@ use App\Models\Image;
 use App\Models\Import;
 use App\Models\Plan;
 use App\Models\Plugin;
-use App\Models\ProjectEnvironment;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
@@ -529,7 +528,7 @@ class WebsiteController extends Controller
                 'staging_of' => $source->id,
                 'managed_by_terraform' => false,
                 // The environment "staging" of the project of the website (docs/projects.md).
-                'project_environment_id' => Projects::environmentForCopy($source, ProjectEnvironment::STAGING, true),
+                'project_environment_id' => Projects::environmentForStaging($source),
             ])->save();
             $copy->domains()->create($domain);
             [$copies, $users, $credentials, $servers] = $this->copyDatabases($source, $copy);

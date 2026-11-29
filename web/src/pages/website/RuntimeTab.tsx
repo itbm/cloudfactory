@@ -6,6 +6,7 @@ import type { Website } from "../../api/types";
 import { Card, Field, FormError, Toggle } from "../../components/ui";
 import { longDate } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
+import { ProjectVariables } from "./ProjectCard";
 
 export function RuntimeTab({ website }: { website: Website }) {
   const state = useStore();
@@ -178,6 +179,7 @@ function EnvironmentCard({ website, busy }: { website: Website; busy: boolean })
         ) : (
           <p className="muted" style={{ marginTop: 12 }}>No variables.</p>
         )}
+        <ProjectVariables website={website} />
         <form noValidate style={{ marginTop: 14 }} onSubmit={async (e) => {
           e.preventDefault();
           // The API reads an empty value as "remove the variable" (finding W2-05).

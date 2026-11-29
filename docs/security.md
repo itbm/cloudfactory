@@ -142,7 +142,9 @@ The product specification, section 6.4, gives the requirements.
 - A preview does not get the environment variables and the build secrets of the website,
   unless the user turns on this setting. The code of a pull request can read them, so the
   hint in the panel tells the user to keep live credentials out of the previews. A preview
-  does not run the migration command.
+  does not run the migration command. A preview in the environment `preview` of a project gets
+  the shared variables of the project and of that environment, also when this setting is off
+  (refer to [projects.md](projects.md#staging-copies-and-previews)).
 - The domain of the previews must be in a verified domain of the customer, or in a DNS zone
   of the customer in the panel. A customer thus cannot take a name of a different customer
   with a preview.
@@ -794,6 +796,13 @@ each row of each table.
 | Agent tokens and join tokens | SHA-256 hash. |
 | Database passwords | Not kept. The panel shows a new password one time only. |
 | SFTP | No passwords. SFTP accepts SSH keys only. The panel keeps the public keys. The SFTP container keeps its own host keys in `/var/lib/cloudfactory/sftp-host-keys` (mode `0700`). |
+
+The shared variables of a project and of its environments are encrypted with `APP_KEY`, as the
+environment variables of a website are. The API gives their names only, never the values. A job
+in the database does not have them: the panel adds the variables of the project, of the
+environment and of the website to the job when it sends the job to the agent. Each person with
+access to a website of the project can read the shared variables in its container, so a team
+member with a list of websites cannot use projects. Refer to [projects.md](projects.md).
 
 These secrets are files, not rows in the database. Each file has mode 0600 or is in a
 directory with mode 0700:

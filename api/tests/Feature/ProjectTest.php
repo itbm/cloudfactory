@@ -233,7 +233,7 @@ class ProjectTest extends TestCase
         $database->forceFill(['project_environment_id' => $staging])->save();
 
         // The website of the environment loses its variable, so it gets a new container.
-        $answer = $this->deleteJson("/api/v1/project-environments/{$staging}")->assertOk()->json();
+        $answer = $this->deleteJson("/api/v1/project-environments/{$staging}")->assertAccepted()->json();
         $this->assertSame([$this->api->id], array_column($answer['jobs'], 'websiteId'));
         $this->assertSame([null, null], [$this->api->fresh()->project_environment_id, $database->fresh()->project_environment_id]);
         $this->assertSame([], Variables::forWebsite($this->api->fresh()));
@@ -248,7 +248,7 @@ class ProjectTest extends TestCase
         $this->assertSame(['APP_KEY' => 'shop-key', 'LOG_LEVEL' => 'info'], Variables::forWebsite($this->shop->fresh()));
     }
 
-    public function test_a_staging_copy_and_a_preview_go_to_the_environments_with_these_names(): void
+    public function test_a_staging_copy_goes_to_the_environment_staging(): void
     {
         $this->actingWith($this->user());
         $project = $this->postJson('/api/v1/projects', ['name' => 'Shop', 'customerId' => $this->acme->id, 'environments' => ['production', 'staging']])->assertCreated()->json();
@@ -263,15 +263,51 @@ class ProjectTest extends TestCase
         Website::where('name', 'staging.shop.acme.example')->first()->delete();
         $this->postJson("/api/v1/websites/{$this->shop->id}/staging")->assertAccepted()
             ->assertJsonPath('website.project.environmentId', $production);
+    }
 
-        // A preview goes to the environment "preview". With none, it gets no project, as it gets
-        // none of the variables of the website.
-        $preview = ProjectEnvironment::create(['project_id' => $project['id'], 'name' => ProjectEnvironment::PREVIEW]);
-        $shop = $this->shop->fresh();
-        $this->assertSame($preview->id, \App\Services\Projects\Projects::environmentForCopy($shop, ProjectEnvironment::PREVIEW, false));
-        $preview->delete();
-        $this->assertNull(\App\Services\Projects\Projects::environmentForCopy($shop->fresh(), ProjectEnvironment::PREVIEW, false));
-        $this->assertSame($production, \App\Services\Projects\Projects::environmentForCopy($shop->fresh(), ProjectEnvironment::PREVIEW, true));
+    public function test_a_staging_copy_that_does_not_fit_in_staging_stays_in_the_environment_of_its_source(): void
+    {
+        $project = Project::create(['customer_id' => $this->acme->id, 'name' => 'Shop', 'environment' => self::many('PROJECT', 10)]);
+        $production = $project->environments()->create(['name' => 'production']);
+        $staging = $project->environments()->create(['name' => ProjectEnvironment::STAGING, 'environment' => self::many('STAGING', 5)]);
+        // 10 + 0 + 40 = 50 variables in the environment "production".
+        $this->shop->update(['project_environment_id' => $production->id, 'environment' => self::many('OWN', 40)]);
+        $this->actingWith($this->user());
+
+        // The copy has the variables of its source, so it would have 55 variables in "staging".
+        $this->postJson("/api/v1/websites/{$this->shop->id}/staging")->assertAccepted()->assertJsonPath('website.project.environmentId', $production->id);
+        Website::where('name', 'staging.shop.acme.example')->first()->delete();
+        // With 35 variables of its source, it has 50 variables in "staging".
+        $this->shop->update(['environment' => self::many('OWN', 35)]);
+        $this->postJson("/api/v1/websites/{$this->shop->id}/staging")->assertAccepted()->assertJsonPath('website.project.environmentId', $staging->id);
+        $this->assertSame(50, count(Variables::forWebsite(Website::where('name', 'staging.shop.acme.example')->firstOrFail())));
+    }
+
+    public function test_an_unknown_customer_is_a_validation_error(): void
+    {
+        $this->actingWith($this->user());
+        $this->postJson('/api/v1/projects', ['name' => 'Shop', 'customerId' => 'does-not-exist'])
+            ->assertJsonValidationErrors(['customerId' => 'Select a customer that you control.']);
+        $this->assertSame(0, Project::count());
+    }
+
+    public function test_a_variable_of_the_website_with_the_shared_value_starts_no_container(): void
+    {
+        $this->actingWith($this->user(Role::Owner, $this->acme));
+        $project = $this->project();
+        $production = $this->environmentId($project, 'production');
+        $this->patchJson("/api/v1/project-environments/{$production}/environment", ['variables' => ['LOG_LEVEL' => 'info']])->assertOk();
+        $this->putJson("/api/v1/websites/{$this->shop->id}/project", ['environmentId' => $production])->assertOk()->assertJsonPath('job', null);
+
+        // The website keeps the value of LOG_LEVEL from the environment. The panel keeps the
+        // change, but the container gets the same variables.
+        $this->patchJson("/api/v1/websites/{$this->shop->id}/environment", ['variables' => ['LOG_LEVEL' => null]])->assertOk()
+            ->assertJsonPath('job', null)->assertJsonPath('website.environment', ['APP_KEY']);
+        $this->assertSame(['APP_KEY' => 'shop-key'], $this->shop->fresh()->variables());
+        $this->patchJson("/api/v1/websites/{$this->shop->id}/environment", ['variables' => ['LOG_LEVEL' => 'info']])->assertOk()->assertJsonPath('job', null);
+        $this->assertSame(0, $this->runtimeJobs($this->shop));
+        // A different value starts a new container.
+        $this->patchJson("/api/v1/websites/{$this->shop->id}/environment", ['variables' => ['LOG_LEVEL' => 'debug']])->assertAccepted()->assertJsonPath('job.action', 'SetRuntime');
     }
 
     public function test_the_scopes_the_team_roles_and_the_suspension(): void
@@ -307,5 +343,30 @@ class ProjectTest extends TestCase
         $this->actingWith($owner);
         $this->patchJson("/api/v1/projects/{$project['id']}/environment", ['variables' => ['A' => 'b']])->assertStatus(409);
         $this->patchJson("/api/v1/projects/{$project['id']}", ['description' => 'Still fine'])->assertOk();
+        // A change that gives new variables only to a website that the panel could not make
+        // starts no container.
+        $this->shop->update(['project_environment_id' => null]);
+        $this->website($this->acme, $this->shop->server, $this->shop->image, 'failed.acme.example', ['status' => 'failed', 'project_environment_id' => $production]);
+        $this->patchJson("/api/v1/projects/{$project['id']}/environment", ['variables' => ['A' => 'b']])->assertOk()->assertJsonPath('jobs', []);
+        // A removal that changes the variables of no website is possible.
+        $this->deleteJson('/api/v1/project-environments/'.$this->environmentId($project, 'staging'))->assertOk()->assertJsonPath('jobs', []);
+        $this->shop->update(['project_environment_id' => $production]);
+        $this->deleteJson("/api/v1/projects/{$project['id']}")->assertStatus(409);
+        $this->assertSame(1, Project::count());
+    }
+
+    /**
+     * Variables with the names PREFIX_0, PREFIX_1 and so on.
+     *
+     * @return array<string, string>
+     */
+    private static function many(string $prefix, int $count): array
+    {
+        $variables = [];
+        for ($i = 0; $i < $count; $i++) {
+            $variables["{$prefix}_{$i}"] = 'x';
+        }
+
+        return $variables;
     }
 }

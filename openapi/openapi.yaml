@@ -58,6 +58,12 @@ tags:
       DNS validation. Refer to docs/certificates.md. These routes need the websites scope.
   - name: Networks
     description: The private networks of the customers, like a VPC.
+  - name: Projects
+    description: >-
+      Projects of the customers: websites and database servers in environments, with shared
+      environment variables. Refer to docs/projects.md. These routes need the websites scope.
+      The route of the project of a database server needs the databases scope. A team member
+      with a list of websites cannot use them.
   - name: Backups
   - name: Exports
     description: >-
@@ -1438,14 +1444,21 @@ paths:
       summary: Set or remove environment variables of a website
       description: >-
         Sets each variable with a value, and removes each variable with the value null. Each
-        website, of each runtime, has at most 50 variables. The names PORT, HOST, HOME, PATH, PWD
-        and the names that start with CF_ are not available. The panel keeps the values
-        encrypted, and the API never gives them: `environment` of the website has the names
+        website, of each runtime, has at most 50 variables. The 50 variables include the shared
+        variables that the website gets from its project and its environment (`project.variables`
+        of the website). A variable of the website replaces a shared variable with the same name,
+        so it does not add to the total. The response is 422 when the total is more than 50. It
+        is also 422 (field `variables`) for a preview that gets the variables of its website
+        (the setting `copyEnvironment` of the previews, docs/projects.md). The names PORT, HOST,
+        HOME, PATH, PWD and the names that start with CF_ are not available. The panel keeps the
+        values encrypted, and the API never gives them: `environment` of the website has the names
         only. The agent writes the variables to a file that only the Unix user of the website can
-        read, and starts a new container with them, with no stop (a job `SetRuntime`). The build
-        commands of a deploy and the install command also get them. If the health check of the
-        new container fails, the old container continues with the old values, and the website
-        gets the new values at its next start.
+        read, and starts a new container with them, with no stop (a job `SetRuntime`). When the
+        container gets the same variables, there is no job: for example, when you remove a
+        variable of the website that has the value of a shared variable with the same name. The
+        build commands of a deploy and the install command also get them. If the health check of
+        the new container fails, the old container continues with the old values, and the
+        website gets the new values at its next start.
       requestBody:
         required: true
         content:
@@ -1461,8 +1474,52 @@ paths:
                   example: { NODE_ENV: production, OLD_KEY: null }
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
-        '200': { description: Nothing changed. `job` is null. }
+        '200': { description: The variables of the container did not change. The panel keeps a change of the variables of the website. `job` is null. }
         '409': { description: The customer of the website is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/project:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    put:
+      tags: [Projects]
+      summary: Put a website in an environment of a project, or take it out
+      description: >-
+        Refer to docs/projects.md. The environment must be in a project of the customer of the
+        website. With `environmentId` null, the website leaves its project. The website keeps its
+        own variables. It gets the shared variables of the project, then the variables of the
+        environment, then its own variables. A later value replaces an earlier value with the
+        same name.
+
+
+        When the variables of the website change, the agent starts a new container with them,
+        with no stop (a job `SetRuntime`). The previews of the website move with it: each preview
+        goes to the environment that the website gives it (docs/projects.md), and each preview
+        whose variables change gets a job `SetRuntime` too. `job` is the job of the website
+        only. The response is 422 (field `environmentId`) when the environment is not in a
+        project of the same customer, when the website or one of its previews would have more
+        than 50 variables, and when the website is a preview: a preview goes to the environment
+        that its website gives it. It is 422 (field `website`) for a website that the panel
+        could not make: use "Try again" first. It is 409 when the website or one of its
+        previews moves to a different server, and when the customer is suspended and the
+        variables of the website or of a preview change. A team member with a list of websites
+        gets 403: the website would get the shared variables, and the member could read them in
+        its container.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [environmentId]
+              properties:
+                environmentId: { type: [string, 'null'], description: An environment of a project of the customer. Null takes the website out of its project. }
+      responses:
+        '202': { $ref: '#/components/responses/WebsiteJob' }
+        '200': { description: The variables of the website did not change. `job` is null. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The website or one of its previews moves to a different server, or the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/files:
@@ -2876,7 +2933,20 @@ paths:
                 enabled: { type: boolean }
                 domain: { type: [string, 'null'], example: preview.example.com, description: Required when enabled is true. }
                 limit: { type: integer, minimum: 1, maximum: 10, default: 3, description: The largest number of previews at the same time. }
-                copyEnvironment: { type: boolean, default: false, description: True gives the environment variables and the build secrets of the website to each preview. }
+                copyEnvironment:
+                  type: boolean
+                  default: false
+                  description: >-
+                    True gives the environment variables and the build secrets of the website to
+                    each preview. A change applies to the existing previews at once. With false, a
+                    preview has none of the variables and the build secrets of the website, and it
+                    leaves the environment of the website in its project. Each preview whose
+                    variables change gets a new container with no stop (a job `SetRuntime`). When
+                    the previews go off in the same request, the previews follow the change but
+                    get no new container: the panel removes them. A preview never goes to the
+                    environment of the website in place of the environment `preview` of the
+                    project. The response is 422 (field `copyEnvironment`) when a preview would
+                    have more than 50 variables. Refer to docs/projects.md.
       responses:
         '200':
           description: The settings and the previews.
@@ -2884,7 +2954,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Previews' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended. }
+        '409': { description: The customer of the website is suspended, or a preview moves to a different server. }
         '422': { $ref: '#/components/responses/Invalid' }
     post:
       tags: [Previews]
@@ -3516,6 +3586,38 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/database-servers/{id}/project:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Projects]
+      summary: Put a database server in an environment of a project, or take it out
+      description: >-
+        Refer to docs/projects.md. The environment must be in a project of the customer of the
+        database server. With `environmentId` null, the database server leaves its project. The
+        project only groups the database server with the websites of the environment: the
+        connections of the networks do not change, and there is no job. This route needs the
+        databases scope. The response is 422 (field `environmentId`) when the environment is not
+        in a project of the same customer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [environmentId]
+              properties:
+                environmentId: { type: [string, 'null'], description: An environment of a project of the customer. Null takes the database server out of its project. }
+      responses:
+        '200':
+          description: The database server.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatabaseServer' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/storage-instances:
     get:
       tags: [Storage]
@@ -3744,6 +3846,260 @@ paths:
       responses:
         '204': { description: The network is removed. }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/projects:
+    get:
+      tags: [Projects]
+      summary: List projects
+      description: >-
+        The projects of the customers that you can see, by name. A project groups websites and
+        database servers of one customer in environments, for example "production", "staging"
+        and "preview". The project and each environment have shared environment variables.
+        Refer to docs/projects.md. The API gives the names of the shared variables, never the
+        values.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The projects.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Project' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Projects]
+      summary: Create a project
+      description: >-
+        The name must be unique for the customer. With no `environments`, the project has the
+        environment "production". A project has at most 20 environments. The response is 422
+        (field `customerId`) when you do not control the customer, and when the customer does
+        not exist.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60, description: One line of text. }
+                description: { type: [string, 'null'], maxLength: 200 }
+                customerId: { type: [string, 'null'], description: Default is the customer of the user. }
+                environments:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  uniqueItems: true
+                  default: [production]
+                  items: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+      responses:
+        '201':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/projects/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Projects]
+      summary: Get a project
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Projects]
+      summary: Change the name or the description of a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60, description: One line of text. Unique for the customer. }
+                description: { type: [string, 'null'], maxLength: 200, description: Null or an empty text removes the description. }
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Projects]
+      summary: Remove a project
+      description: >-
+        Removes the project, its environments and their shared variables. The websites and the
+        database servers stay. They are then in no project, and keep their own variables. Each
+        website that loses shared variables gets a new container with no stop (a job
+        `SetRuntime`). The previews of the websites follow them (docs/projects.md). The response
+        is 409 when such a website moves to a different server, and when the customer is
+        suspended and the variables of a website change. A website that the panel could not make
+        does not count.
+      responses:
+        '202':
+          description: The project is removed. `jobs` has one job `SetRuntime` for each website whose variables change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectRemoval' }
+        '200':
+          description: The project is removed. The variables of no website change, so `jobs` is empty.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectRemoval' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website of the project moves to a different server, or the customer is suspended. }
+
+  /v1/projects/{id}/environment:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Projects]
+      summary: Set or remove the shared variables of a project
+      description: >-
+        Sets each variable with a value, and removes each variable with the value null. The
+        names and the values have the rules of the variables of a website. Each website of the
+        project gets these variables, then the variables of its environment, then its own
+        variables. A later value replaces an earlier value with the same name.
+
+
+        Each website whose variables change gets a new container with no stop (a job
+        `SetRuntime` with the title "Apply project variables"). A website that the panel could not
+        make gets no job: it gets the variables when the panel makes it again. The response is
+        422 when a website would have more than 50 variables. It is 409 when a website whose
+        variables change moves to a different server, and when the customer is suspended and the
+        variables of a website change. A website that the panel could not make does not count.
+        The panel keeps the values encrypted, and the API never gives them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectVariables' }
+      responses:
+        '202': { $ref: '#/components/responses/ProjectJobs' }
+        '200': { $ref: '#/components/responses/ProjectJobs' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/projects/{id}/environments:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Projects]
+      summary: Add an environment to a project
+      description: >-
+        The name must be unique in the project. A project has at most 20 environments. A staging
+        copy of a website of the project goes to the environment "staging", and a preview goes to
+        the environment "preview", when the project has it. A new environment "preview" gets the
+        previews of the websites of the project at once (docs/projects.md). Each preview whose
+        variables change gets a new container with no stop (a job `SetRuntime`). These jobs are
+        not in the response. The response is 409 when a preview moves to a different server, and
+        when the customer is suspended and the variables of a preview change. It is 422 (field
+        `name`) when a preview would have more than 50 variables.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+      responses:
+        '201':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A preview moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/project-environments/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Projects]
+      summary: Rename an environment of a project
+      description: >-
+        The name must be unique in the project. The websites keep their variables. When the new
+        name or the old name is "preview", the previews of the websites of the project go to the
+        environment that their websites now give them (docs/projects.md). Each preview whose
+        variables change gets a new container with no stop (a job `SetRuntime`). These jobs are
+        not in the response. The response is 409 when a preview moves to a different server, and
+        when the customer is suspended and the variables of a preview change. It is 422 (field
+        `name`) when a preview would have more than 50 variables.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A preview moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Projects]
+      summary: Remove an environment of a project
+      description: >-
+        Removes the environment and its shared variables. Its websites and database servers stay.
+        They are then in no project, and keep their own variables. Each website that loses shared
+        variables gets a new container with no stop (a job `SetRuntime`). The previews of the
+        websites follow them (docs/projects.md). A project has at least one environment: the
+        response is 422 (field `environment`) for the last environment. Remove the project
+        instead. The response is 409 when a website of the environment moves to a different
+        server, and when the customer is suspended and the variables of a website change. A
+        website that the panel could not make does not count.
+      responses:
+        '202': { $ref: '#/components/responses/ProjectJobs' }
+        '200': { $ref: '#/components/responses/ProjectJobs' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website of the environment moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/project-environments/{id}/environment:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Projects]
+      summary: Set or remove the shared variables of an environment
+      description: >-
+        As for the shared variables of a project. The variables of the environment replace the
+        variables of the project with the same name. Only the websites of this environment get
+        a new container.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectVariables' }
+      responses:
+        '202': { $ref: '#/components/responses/ProjectJobs' }
+        '200': { $ref: '#/components/responses/ProjectJobs' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website moves to a different server, or the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/certificates:
@@ -8199,6 +8555,17 @@ components:
             type: object
             properties:
               jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+    ProjectJobs:
+      description: >-
+        The project, and one job `SetRuntime` for each website whose variables change. The status
+        is 202 when there are jobs, and 200 when `jobs` is empty.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              project: { $ref: '#/components/schemas/Project' }
+              jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
     WebsiteJob:
       description: The panel recorded the change. The job is in the queue.
       content:
@@ -8889,6 +9256,22 @@ components:
           type: array
           items: { type: string }
           description: The names of the environment variables of the website. The API never gives the values.
+        project:
+          type: [object, 'null']
+          description: >-
+            The project and the environment of the website (docs/projects.md). Null when the
+            website is in no project.
+          properties:
+            id: { type: string }
+            name: { type: string }
+            environmentId: { type: string }
+            environmentName: { type: string }
+            variables:
+              type: array
+              items: { type: string }
+              description: >-
+                The names of the variables that the website gets from the project and the
+                environment. A variable in `environment` replaces a variable with the same name.
         status: { $ref: '#/components/schemas/WebsiteStatus' }
         runtime:
           type: object
@@ -10492,6 +10875,14 @@ components:
             diskSizeBytes: { type: integer, description: The size of the disk of the database server. 0 when the server does not apply a disk limit. }
         databases: { type: integer, description: The number of databases in the database server. }
         maxDatabases: { type: integer, description: The number of databases that the plan of the database server allows. }
+        project:
+          type: [object, 'null']
+          description: The project and the environment of the database server (docs/projects.md). Null when the database server is in no project.
+          properties:
+            id: { type: string }
+            name: { type: string }
+            environmentId: { type: string }
+            environmentName: { type: string }
         createdAt: { type: string, format: date-time }
     DatabaseUser:
       type: object
@@ -10637,6 +11028,84 @@ components:
         websiteIds: { type: array, items: { type: string } }
         databaseServerIds: { type: array, items: { type: string } }
         createdAt: { type: [string, 'null'], format: date-time }
+    Project:
+      type: object
+      description: >-
+        A project of a customer (docs/projects.md). It groups websites and database servers in
+        environments. A website gets the shared variables of the project, then the variables of
+        its environment, then its own variables. A later value replaces an earlier value with the
+        same name. The API gives the names of the variables, never the values.
+      required: [id, customerId, name, description, environment, environments]
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        name: { type: string, maxLength: 60 }
+        description: { type: string, maxLength: 200, description: An empty text when the project has no description. }
+        environment:
+          type: array
+          items: { type: string }
+          description: The names of the shared variables of the project.
+        environments:
+          type: array
+          items: { $ref: '#/components/schemas/ProjectEnvironment' }
+          description: The environments, in the order that the customer made them.
+        createdAt: { type: [string, 'null'], format: date-time }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    ProjectEnvironment:
+      type: object
+      required: [id, name, environment, websites, databaseServers]
+      properties:
+        id: { type: string }
+        name: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+        environment:
+          type: array
+          items: { type: string }
+          description: The names of the shared variables of the environment. They replace the variables of the project with the same name.
+        websites:
+          type: array
+          description: The websites of the environment, by name.
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              kind: { $ref: '#/components/schemas/WebsiteKind' }
+              status: { $ref: '#/components/schemas/WebsiteStatus' }
+        databaseServers:
+          type: array
+          description: The database servers of the environment, by name.
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              engine: { $ref: '#/components/schemas/Engine' }
+              status: { type: string }
+    ProjectEnvironmentName:
+      type: string
+      pattern: '^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$'
+      description: >-
+        1 to 40 lower-case letters, digits and hyphens. It starts with a letter, and ends with a
+        letter or a digit. The names "staging" and "preview" get the staging copies and the
+        previews of the websites of the project.
+      example: production
+    ProjectRemoval:
+      type: object
+      description: The answer to the removal of a project.
+      properties:
+        jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+    ProjectVariables:
+      type: object
+      required: [variables]
+      properties:
+        variables:
+          type: object
+          maxProperties: 50
+          description: >-
+            A value sets the variable, and null removes it. The names and the values have the
+            rules of the variables of a website.
+          additionalProperties: { type: [string, 'null'], maxLength: 4096 }
+          example: { APP_ENV: staging, OLD_KEY: null }
     Plan:
       allOf:
         - { $ref: '#/components/schemas/PlanInput' }
