@@ -124,6 +124,15 @@ class CustomerController extends Controller
         if ($customer->id === $user->customer_id && array_diff(array_keys($data), ['branding'])) {
             return response()->json(['message' => 'You cannot change your own name, plan or status.'], 403);
         }
+        // Only the direct reseller is the provider of the customer: it gives the plan and sets the
+        // suspension. A reseller further up suspends the reseller between them. Thus each plan
+        // comes from the plans of the provider, and a reseller below cannot lift a suspension
+        // that a reseller above set.
+        $changesPlan = isset($data['planId']) && $data['planId'] !== $customer->plan_id;
+        $changesSuspension = isset($data['suspended']) && $data['suspended'] !== (bool) $customer->suspended;
+        if ($user->role === Role::Reseller && $customer->reseller_id !== $user->customer_id && ($changesPlan || $changesSuspension)) {
+            return response()->json(['message' => 'Only the direct reseller of this customer can change its plan or its suspension.'], 403);
+        }
         // R-07: only an administrator sets the plans of a reseller.
         if (isset($data['allowedPlanIds']) && (! $user->isAdministrator() || $customer->role !== 'reseller')) {
             return response()->json(['message' => 'Only an administrator can set the plans of a reseller.'], 403);
@@ -175,8 +184,8 @@ class CustomerController extends Controller
     }
 
     /**
-     * A suspension stops the websites of the customer, and of the customers of a reseller. When it
-     * ends, only the websites that the suspension stopped start again.
+     * A suspension stops the websites of the customer, and of the customers below a reseller. When
+     * it ends, only the websites that the suspension stopped start again.
      *
      * Audit finding F05: a suspension also turns off the SFTP access of each website, and the
      * agent stops the open SFTP sessions. Before, a suspended customer could still change its
@@ -185,8 +194,9 @@ class CustomerController extends Controller
      */
     private function applySuspension(Customer $customer): void
     {
-        $ids = Customer::where('id', $customer->id)->orWhere('reseller_id', $customer->id)->get()
-            // A customer of a reseller stays stopped while its own suspension continues.
+        $ids = Customer::whereIn('id', $customer->treeIds())->get()
+            // A customer below the reseller stays stopped while it, or a reseller between them,
+            // is still suspended.
             ->filter(fn (Customer $c) => $customer->suspended || ! $c->isSuspended())
             ->pluck('id');
         $websites = Website::with('server')->whereIn('customer_id', $ids)->get();
@@ -344,16 +354,14 @@ class CustomerController extends Controller
 
     /**
      * Audit finding R6: a customer cannot move to a plan that allows fewer websites, or fewer
-     * database servers, than the customer has. For a reseller, those of its customers count too.
+     * database servers, than the customer has. For a reseller, those of the customers below it
+     * count too.
      *
      * @throws ValidationException
      */
     private static function checkPlanHasSpace(Customer $customer, Plan $plan): void
     {
-        $ids = $customer->role === 'reseller'
-            ? Customer::where('id', $customer->id)->orWhere('reseller_id', $customer->id)->pluck('id')
-            : [$customer->id];
-        $websites = Website::whereIn('customer_id', $ids)->count();
+        $websites = Website::whereIn('customer_id', $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id])->count();
         if ($websites > $plan->websites) {
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->websites} websites. {$customer->name} has {$websites}."]);
         }
