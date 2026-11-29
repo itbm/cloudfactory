@@ -1,0 +1,218 @@
+# WordPress tools
+
+This document describes the tools on the **WordPress** tab of a site that is ready: the
+plugins and the themes, the users, the one-time sign-in links, the debug mode and the access
+to wp-admin. For the install, the updates, the restore point, WP-CLI and the staging copy,
+refer to [architecture.md](architecture.md#wordpress-sites). For the maintenance mode, refer
+to [edge.md](edge.md#maintenance-mode).
+
+Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the sign-in
+plugin and the access rule of wp-admin in the edge container.
+
+## How a change runs
+
+Each change is a job `ConfigureWordPress` with two steps:
+
+1. **Change WordPress.** The agent runs the WP-CLI commands of the change in the container of
+   the website, as the website user. No shell is between the panel and WP-CLI.
+2. **Check WordPress.** The agent reads the versions, the plugins, the themes, the users and
+   the debug mode again.
+
+The rules:
+
+- The commands that deactivate, uninstall or delete use `--skip-plugins --skip-themes`. Thus
+  a plugin with a fatal error does not stop the command that repairs the site.
+- After an activation, the agent makes sure that WordPress loads with the plugins and the
+  theme (`wp eval`). When WordPress does not load, the agent runs the undo commands: it
+  deactivates the plugin, or activates the previous theme again. The job fails with the
+  error of PHP and the words "the agent undid the change".
+- The panel refuses a change while a different WordPress job of the site runs (status 409).
+- The history of WP-CLI commands on the **WordPress** tab has each change, with no
+  passwords. The audit log also records each change.
+- When the page cache of the website is on, the panel purges the cache after an activation,
+  a deactivation and the delete of a plugin.
+- The panel refuses a change when the website does not run, when WordPress is not ready, or
+  when the customer is suspended.
+
+## Plugins and themes
+
+A user installs a plugin or a theme from one of these sources:
+
+- A slug from WordPress.org, for example `contact-form-7`.
+- The `https://` address of a ZIP file.
+
+The rules:
+
+- **Activate after the install** is for a slug only. A plugin or a theme from an address
+  installs inactive, because the panel does not know its name before the install. Activate it
+  in the list after the install.
+- WordPress always has one active theme. To change the theme, activate a different theme.
+- **Delete** of a plugin deactivates the plugin and runs its uninstall code
+  (`wp plugin uninstall --deactivate`). This is the same as **Delete** in wp-admin. The
+  uninstall code can delete the data of the plugin.
+- The panel does not delete the active theme or its parent theme. When you delete a theme, a
+  child theme of that theme stops working.
+- The panel shows the must-use plugins, the drop-ins and the plugins that are active in the
+  full network, but it does not change them.
+
+To install a plugin:
+
+1. Open the website.
+2. Open the **WordPress** tab.
+3. In the **Plugins** card, click **Add plugin**.
+4. In **Plugin**, type the slug or the address.
+5. Optional: clear **Activate after the install**.
+6. Click **Install plugin**.
+
+![The dialog Add plugin with the slug classic-editor](screenshots/wordpress/14-add-plugin.png)
+
+With the command line tool:
+
+```sh
+cf wordpress plugin-install shop.example.com contact-form-7 --activate
+cf wordpress plugin-deactivate shop.example.com akismet
+cf wordpress plugin-delete shop.example.com hello
+cf wordpress theme-install shop.example.com astra
+cf wordpress theme-activate shop.example.com astra
+```
+
+## Users
+
+The **Users** card shows the users of the site from the last check: the ID, the user name,
+the email address, the display name and the roles. The check reads 500 users or less. To
+read the users again, click **Check for updates** in the WordPress card.
+
+![The Users card with four users and the actions Sign in and New password](screenshots/wordpress/15-users.png)
+
+### A new password
+
+**New password** gives a new password to a user. The panel makes a password of 24 letters and
+digits, and the API gives it one time. The password goes to WP-CLI on standard input, not in
+the arguments. WordPress does not send an email to the user (`--skip-email`).
+
+To give a user a new password:
+
+1. In the **Users** card, click **New password** in the row of the user.
+2. Click **Set new password**.
+3. Copy the password. The panel does not show it again.
+
+With the command line tool:
+
+```sh
+cf wordpress users shop.example.com
+cf wordpress password shop.example.com 3
+```
+
+## Sign-in links
+
+A sign-in link opens wp-admin with no password. It works one time, for 5 minutes.
+
+- **Open WordPress admin** at the top of the **WordPress** tab makes a link for the
+  administrator of the install. When the site does not have that administrator, the link is
+  for the first administrator.
+- **Sign in** in the **Users** card makes a link for that user.
+
+How the link works:
+
+1. The panel makes a random token of 32 bytes.
+2. The job writes the must-use plugin `cloudfactory-sign-in.php` to the site. It writes the
+   SHA-256 hash of the token, the user and the end time to the option
+   `cloudfactory_sign_in`. The job is not in the history of WP-CLI commands.
+3. The panel gives the link `https://<site>/wp-login.php?cloudfactory-sign-in=<token>`. The
+   panel does not keep the token.
+4. The plugin compares the hash of the token in the link with the option. It removes the
+   option, signs in the user and opens wp-admin. Only the request that removes the option
+   signs in.
+
+A new link replaces the previous link. A link that is not valid shows a page with the status
+403. The audit log records each link with the user, but not the token.
+
+The panel makes a link also while a different WordPress job of the site runs. The link works
+when its job is complete.
+
+When the site has an access list for wp-admin, the link works only from an allowed address,
+because the link opens `wp-login.php`.
+
+![The dialog with a one-time sign-in link](screenshots/wordpress/16-sign-in-link.png)
+
+With the command line tool:
+
+```sh
+cf wordpress sign-in shop.example.com
+cf wordpress sign-in shop.example.com --user 3
+```
+
+## Debug mode
+
+The debug mode sets `WP_DEBUG` in `wp-config.php`. The errors of PHP go to the log of the
+website. Open the **Logs** tab to see them.
+
+- **On** sets `WP_DEBUG_DISPLAY` to `false`, then `WP_DEBUG` to `true`. Thus the visitors do
+  not see the errors.
+- **Off** sets `WP_DEBUG` to `false`.
+- The panel never sets `WP_DEBUG_LOG`. With `WP_DEBUG_LOG`, WordPress writes the errors to
+  `wp-content/debug.log`, and each visitor can read that file.
+
+Turn off the debug mode when you do not need it.
+
+With the command line tool:
+
+```sh
+cf wordpress debug shop.example.com on
+cf wordpress debug shop.example.com off
+```
+
+## Access to wp-admin
+
+The edge proxy can limit wp-admin to some IP addresses and ranges. It refuses a request from
+a different address with the status 403. The list applies to these paths, also for WordPress
+in a directory:
+
+- `/wp-admin` and each path in it.
+- `/wp-login.php`.
+
+The paths `/wp-admin/admin-ajax.php` and `/wp-admin/admin-post.php` stay open, because the
+pages of the site use them for the forms and the requests of the visitors. The list does not
+apply to `xmlrpc.php` and to the REST API. To limit the requests to `xmlrpc.php`, use the
+sign-in limit on the **Security** tab.
+
+The list is a part of the protection of the website. Refer to
+[architecture.md](architecture.md#protection-of-a-website). A list can have 200 addresses and
+ranges. An empty list opens wp-admin to all addresses. The change applies with no restart of
+the website.
+
+To limit wp-admin:
+
+1. In the **WordPress admin access** card, type the addresses in **Allowed addresses**. Put
+   one address or range on each line, or separate them with commas.
+2. Click **Save**.
+
+To open wp-admin to all addresses, click **Allow all addresses**.
+
+![The card WordPress admin access with two addresses](screenshots/wordpress/17-admin-access.png)
+
+With the command line tool:
+
+```sh
+cf wordpress admin-access shop.example.com
+cf wordpress admin-access shop.example.com 192.0.2.10 198.51.100.0/24
+cf wordpress admin-access shop.example.com --all
+```
+
+## The API
+
+| Request | What it does |
+| --- | --- |
+| `POST /v1/websites/{id}/wordpress/plugins` | Installs a plugin: `{"source": "...", "activate": true}`. |
+| `PATCH /v1/websites/{id}/wordpress/plugins/{name}` | Activates or deactivates a plugin: `{"active": false}`. |
+| `DELETE /v1/websites/{id}/wordpress/plugins/{name}` | Uninstalls and deletes a plugin. |
+| `POST /v1/websites/{id}/wordpress/themes` | Installs a theme. |
+| `PATCH /v1/websites/{id}/wordpress/themes/{name}` | Activates a theme: `{"active": true}`. |
+| `DELETE /v1/websites/{id}/wordpress/themes/{name}` | Deletes a theme. |
+| `GET /v1/websites/{id}/wordpress/users` | Gives the users of the last check. |
+| `POST /v1/websites/{id}/wordpress/users/{userId}/password` | Gives a user a new password. |
+| `POST /v1/websites/{id}/wordpress/sign-in` | Makes a sign-in link: `{"userId": 3}`, or `{}` for the administrator. |
+| `PATCH /v1/websites/{id}/wordpress` | Turns the debug mode on or off: `{"debug": true}`. |
+| `PATCH /v1/websites/{id}/security` | Changes the access list of wp-admin: `{"wordpressAdmin": {"allow": ["192.0.2.10"]}}`. |
+
+Each change gives the status 202 with the job. Refer to `openapi/openapi.yaml`.

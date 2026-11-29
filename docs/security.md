@@ -201,6 +201,18 @@ The product specification, section 6.4, gives the requirements.
 - WordPress does not update itself: the panel writes `AUTOMATIC_UPDATER_DISABLED` to
   `wp-config.php`. The panel does each update with a restore point and a health check, in
   the maintenance window of the server or when a user starts it.
+- A sign-in link of WordPress works one time, for 5 minutes. The panel does not keep the
+  token of the link. The site keeps only the SHA-256 hash of the token, and the must-use plugin
+  `cloudfactory-sign-in.php` removes it at the first sign-in. The job of the link is not in
+  the history of WP-CLI commands. A user with access to the website can sign in as each user
+  of the site. This gives the user no new rights: the user can change the code of the site.
+- A new password of a WordPress user goes to WP-CLI on standard input. The API gives it one
+  time, and the panel removes it from the job when the job ends.
+- The debug mode never sets `WP_DEBUG_LOG`, because each visitor can read
+  `wp-content/debug.log`. It sets `WP_DEBUG_DISPLAY` to `false` before `WP_DEBUG`, so the
+  visitors never see the errors.
+- The access list of wp-admin is a rule of the edge proxy, not of WordPress. Thus a plugin
+  with an error cannot open wp-admin. Refer to [wordpress.md](wordpress.md#access-to-wp-admin).
 - A token needs the scope `websites:write` for WordPress, and also `databases:write` to
   install WordPress, because the install makes a database. For a suspended customer, the
   panel refuses each WordPress change.
@@ -589,7 +601,7 @@ not trust it:
   not available"). The proxy does not connect to the port of the stopped website, and the
   page shows no data of the server.
 - The edge proxy can protect a website with a firewall, IP address rules, password-protected
-  paths and a sign-in limit. Refer to
+  paths, a sign-in limit and an access list of wp-admin. Refer to
   [architecture.md](architecture.md#protection-of-a-website).
 - The API never gives the password hashes of the protected paths. The audit log records each
   change of the protection with the parts that changed, but not the addresses or the

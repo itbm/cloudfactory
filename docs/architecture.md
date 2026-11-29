@@ -456,10 +456,11 @@ for the log search of the panel.
 
 ### Protection of a website
 
-The edge proxy can protect a website that has domains. The protection has four parts: a
-firewall, IP address rules, password-protected paths and a sign-in limit. The user sets them
-on the **Security** tab of the website, with `cf security` or with
-`/v1/websites/{id}/security`.
+The edge proxy can protect a website that has domains. The protection has five parts: a
+firewall, IP address rules, password-protected paths, a sign-in limit and the access list of
+wp-admin. The user sets them on the **Security** tab of the website, with `cf security` or with
+`/v1/websites/{id}/security`. The access list of wp-admin is on the **WordPress** tab
+([wordpress.md](wordpress.md#access-to-wp-admin)).
 
 The panel keeps the protection in the column `security` of the website. The job
 `SetWebsiteSecurity` sends it to the agent, and the panel also adds it to each job that makes
@@ -471,6 +472,8 @@ The route of a protected website has these steps, in this order:
 1. The block list. The edge proxy refuses a request from an address in the list with the
    status 403.
 2. The allow list. When the list has addresses, the edge proxy refuses a request from each
+   other address with the status 403. Then the access list of wp-admin: when it has
+   addresses, the edge proxy refuses a request for `wp-admin` or `wp-login.php` from each
    other address with the status 403.
 3. The sign-in limit. The handler `rate_limit` (caddy-ratelimit) counts the POST requests to
    the sign-in paths from each client address in a window of 1 minute. After the limit, the
@@ -1712,6 +1715,16 @@ The copy has its own record of the site, with the status `copying` until the job
 complete. The automatic updates of the copy are off. When `StageWordPress` fails, the copy
 still uses its database copy: the **WordPress** tab shows the error, and the owner can use
 WP-CLI.
+
+### WordPress tools
+
+The **WordPress** tab also changes the plugins, the themes, the users and the debug mode of a
+site that is ready, and makes one-time sign-in links. Each change is a job
+`ConfigureWordPress`: the agent runs a list of WP-CLI commands with no shell, and then reads
+the site again. After an activation, the agent makes sure that WordPress loads, and runs the
+undo commands when it does not. A sign-in link adds the must-use plugin
+`cloudfactory-sign-in.php`, which signs in with the token of the link one time. Refer to
+[wordpress.md](wordpress.md).
 
 ## Uptime checks
 
