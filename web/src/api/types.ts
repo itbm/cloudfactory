@@ -387,6 +387,10 @@ export interface Server {
   id: string;
   name: string;
   location: string;
+  /** The server group of the server (api/serverGroups.ts). Undefined: no group. */
+  serverGroupId?: string;
+  /** False: the panel puts no new website on the server. */
+  acceptsWebsites: boolean;
   roles: ServerRole[];
   agentVersion: string;
   cpuPercent: number;
@@ -1022,6 +1026,8 @@ export interface Plan {
    * does not give it.
    */
   networks?: number;
+  /** The server group of the new websites of the plan (api/serverGroups.ts). Null: each server that is not reserved. */
+  serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
 }

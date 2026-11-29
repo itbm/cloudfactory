@@ -69,6 +69,7 @@ export const NAVIGATION: Record<Role, NavSection[]> = {
       title: "Platform",
       items: [
         { to: "/servers", label: "Servers", icon: "servers" },
+        { to: "/server-groups", label: "Server groups", icon: "serverGroups" },
         { to: "/network", label: "Network", icon: "network" },
         { to: "/updates", label: "Images and updates", icon: "updates" },
       ],

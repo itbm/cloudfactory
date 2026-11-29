@@ -188,6 +188,7 @@ interface ApiWebsite {
 }
 interface ApiServer {
   id: string; name: string; location: string; roles: Server["roles"]; state: Server["state"]; agentVersion: string | null; os: string | null; kernel: string | null; arch: string | null;
+  serverGroupId: string | null; acceptsWebsites: boolean;
   podmanVersion: string | null; gvisorVersion: string | null; gvisorPlatform: Server["gvisorPlatform"]; bareMetal: boolean; updatePolicy: Server["updatePolicy"]; maintenanceWindow: string;
   pendingUpdates: Server["pendingUpdates"]; lastUpdateAt: string | null; rebootRequired: boolean; agentUpdateAvailable?: boolean; agentAddress?: string | null; connectionError?: string | null; panel?: boolean; databaseEngines?: Database["engine"][]; databaseInstances?: boolean; services: Server["services"]; sftpPort?: number | null; dnsName?: string | null; dns?: boolean; addresses?: string[]; mail?: Server["mail"] | null;
   usage: { cpuPercent?: number; memoryPercent?: number; diskPercent?: number } | null;
@@ -315,6 +316,7 @@ export function toWebsite(w: ApiWebsite): Website {
 export function toServer(s: ApiServer): Server {
   return {
     id: s.id, name: s.name, location: s.location ?? "", roles: s.roles, agentVersion: s.agentVersion ?? "", state: s.state,
+    serverGroupId: s.serverGroupId ?? undefined, acceptsWebsites: s.acceptsWebsites,
     cpuPercent: s.usage?.cpuPercent ?? 0, memoryPercent: s.usage?.memoryPercent ?? 0, diskPercent: s.usage?.diskPercent ?? 0,
     os: s.os ?? "", kernel: s.kernel ?? "", arch: s.arch === "aarch64" || s.arch === "arm64" ? "arm64" : "x86-64",
     podmanVersion: s.podmanVersion ?? "", gvisorVersion: s.gvisorVersion ?? "", gvisorPlatform: s.gvisorPlatform, bareMetal: s.bareMetal,
