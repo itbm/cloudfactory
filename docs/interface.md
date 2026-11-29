@@ -77,7 +77,8 @@ domain. Refer to [How the panel shows the dark theme](#how-the-panel-shows-the-d
   `brand.locale`.
 - `PATCH /api/v1/me/interface` changes the choices of the user. A field that the request does
   not have stays the same. A null value removes the choice. Only a sign-in session of the user
-  can change the choices. An API token cannot change them.
+  can change the choices. An API token and a support session cannot change them. In a support
+  session, the user menu does not show the themes.
 - `GET /api/v1/brand` gives the defaults of the brand of the sign-in page.
 - `PUT /api/v1/brand/default` changes the defaults of the default brand, with the fields `theme`
   and `locale`. Only an administrator can change them.

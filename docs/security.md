@@ -1107,6 +1107,7 @@ A support session has these limits:
 - It has the scopes of the user that the session of the staff member also has. It never has
   `tokens:write`, so it cannot make API tokens or sign out the sessions of the user.
 - It cannot change the password, TOTP, passkeys or single sign-on accounts of the user.
+- It cannot change the theme or the language of the user.
 - The rules for the staff member apply to each request: the administrator networks, and the
   suspension of a reseller.
 - A new team role, a sign-out of the staff member everywhere, a sign-out of its other

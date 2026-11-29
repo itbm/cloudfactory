@@ -59,6 +59,13 @@ describe("the stylesheet", () => {
     expect({ bg: dark["--bg"], surface: dark["--surface"], surfaceMuted: dark["--surface-muted"] }).toEqual(DARK);
   });
 
+  it("has placeholder text that is easy to read in the two themes", () => {
+    expect(css).toContain("::placeholder { color: var(--text-subtle); opacity: 1; }");
+    for (const t of [tokens(LIGHT_BLOCK), tokens(DARK_BLOCK)]) {
+      expect(contrast(t["--text-subtle"], t["--surface"])).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("has the colours of the built-in brand in the two themes", () => {
     const pick = (t: Record<string, string>) => Object.fromEntries(Object.keys(brandColours(BUILT_IN.colour)).map((k) => [k, t[k]]));
     expect(pick(tokens(DARK_BLOCK))).toEqual(brandColours(BUILT_IN.colour, "dark"));

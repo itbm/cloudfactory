@@ -3,7 +3,7 @@
 import { Check, EllipsisVertical, LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAction } from "../api/hooks";
+import { useAction, useStore } from "../api/hooks";
 import { saveInterface, useInterface } from "../api/interface";
 import { signOut } from "../api/store";
 import { THEME_CHOICES, themeChoice, type ThemeChoice } from "../lib/theme";
@@ -35,6 +35,8 @@ export function UserMenu() {
   const brand = useBrand();
   const prefs = useInterface();
   const save = useAction(saveInterface);
+  // A support session cannot change the choices of the user (docs/interface.md#api).
+  const support = Boolean(useStore().session.user.supportSession);
   const themeId = useId();
   const brandTheme = themeChoice(brand.theme);
   const theme = themeChoice(prefs.theme, brandTheme);
@@ -43,8 +45,8 @@ export function UserMenu() {
     if (!open) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
     document.addEventListener("mousedown", close);
-    // The focus goes to the selected theme.
-    ref.current?.querySelector<HTMLElement>("[aria-checked='true']")?.focus();
+    // The focus goes to the selected theme. A support session has no themes: the first item.
+    (ref.current?.querySelector<HTMLElement>("[aria-checked='true']") ?? ref.current?.querySelector<HTMLElement>("[role^='menuitem']"))?.focus();
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
 
@@ -84,6 +86,7 @@ export function UserMenu() {
             moveFocus(e);
           }}
         >
+          {support ? <p className="user-menu-info">A support session uses the theme of the user. It cannot change it.</p> : <>
           <div role="group" aria-labelledby={themeId}>
             <p className="user-menu-title" id={themeId}>Theme</p>
             {THEME_CHOICES.map((c) => (
@@ -105,6 +108,7 @@ export function UserMenu() {
             ))}
           </div>
           {save.error && <p className="user-menu-error" role="alert">{save.error.message}</p>}
+          </>}
           <hr />
           <button
             type="button"

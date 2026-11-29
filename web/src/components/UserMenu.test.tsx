@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { THEME_KEY } from "../lib/theme";
 import { brandColours } from "./Brand";
-import { panelApi, reset, signedIn } from "../test/panelApi";
+import { EMAIL, fixture, panelApi, reset, signedIn } from "../test/panelApi";
 import { signIn } from "../api/store";
 
 afterEach(() => {
@@ -105,6 +105,20 @@ describe("the user menu", () => {
     const outside = screen.getByRole("link", { name: "My websites" });
     fireEvent.blur(theme("System"), { relatedTarget: outside });
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("does not offer the themes in a support session", async () => {
+    const api = panelApi("owner");
+    const owner = fixture<Record<string, unknown>>("owner", "GET /me").body;
+    api.on("GET /me", () => ({ ...owner, supportSession: { by: "Alex Admin", expiresAt: "2026-11-29T10:00:00+00:00" } }));
+    await signIn(EMAIL.owner, "password");
+    render(<MemoryRouter initialEntries={["/websites"]}><App /></MemoryRouter>);
+    openMenu();
+    // The API refuses a change of the choices of the user in a support session.
+    expect(screen.queryAllByRole("menuitemradio")).toEqual([]);
+    expect(screen.getByText("A support session uses the theme of the user. It cannot change it.")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Sign out" }));
+    expect(api.changes.filter((c) => c.method === "PATCH")).toEqual([]);
   });
 
   it("signs the user out", async () => {
