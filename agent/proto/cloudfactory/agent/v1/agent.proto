@@ -82,6 +82,8 @@ service AgentService {
   rpc OpenTerminal(OpenTerminalRequest) returns (JobAccepted);
   rpc PrepareMailNode(PrepareMailNodeRequest) returns (JobAccepted);
   rpc PruneBackups(PruneBackupsRequest) returns (JobAccepted);
+  // Makes the static copy of a WordPress site with Staatic (edge.proto).
+  rpc PublishStaticCopy(PublishStaticCopyRequest) returns (JobAccepted);
   rpc PurgeWebsiteCache(PurgeWebsiteCacheRequest) returns (JobAccepted);
   rpc Reboot(HostRequest) returns (JobAccepted);
   rpc ReceiveDatabaseServer(ReceiveDatabaseServerRequest) returns (JobAccepted);

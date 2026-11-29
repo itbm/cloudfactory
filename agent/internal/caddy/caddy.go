@@ -98,6 +98,9 @@ type Site struct {
 	// PanelOnly is true when only the users of the panel see the website (access.go). The
 	// website then has no page cache.
 	PanelOnly bool
+	// StaticCopy is true when the visitors get the static copy of the website, and the users of
+	// the panel get the website (static.go).
+	StaticCopy bool
 }
 
 // PathRoute sends the requests for some paths to a port. A path that ends with "*" is a prefix.
@@ -319,6 +322,22 @@ func SiteRoute(s Site, upstream string) map[string]any {
 		return h
 	}
 	handler := proxy(s.Port)
+	if len(s.Paths) == 0 && s.Path == "" {
+		// The edge proxy alone sets the header of the static copy (static.go) for a website. The
+		// value is empty when the route has not set it, also when the request has the header.
+		// The services of the panel (with paths or a path prefix) have no static copy.
+		headers, _ := handler["headers"].(map[string]any)
+		if headers == nil {
+			headers = map[string]any{}
+			handler["headers"] = headers
+		}
+		request, _ := headers["request"].(map[string]any)
+		if request == nil {
+			request = map[string]any{}
+			headers["request"] = request
+		}
+		request["set"] = map[string]any{StaticHeader: []string{"{http.vars." + staticVar + "}"}}
+	}
 	if len(s.Paths) > 0 {
 		routes := make([]any, 0, len(s.Paths)+2)
 		if s.NoAuthorization != "" {
@@ -362,6 +381,8 @@ func SiteRoute(s Site, upstream string) map[string]any {
 	// website, also not the maintenance page.
 	if s.PanelOnly && !s.Stopped && s.Page == "" && s.Path == "" {
 		handler = accessHandler(s.WebsiteID, handler)
+	} else if s.StaticCopy && !s.Stopped && s.Page == "" && s.Path == "" {
+		handler = staticHandler(s.WebsiteID, handler)
 	}
 	if s.Stopped {
 		handler = stoppedResponse(s.StoppedPage)
