@@ -988,7 +988,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "limitsNotApplied": null,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 2,
                     "memoryBytes": 188743680,

@@ -1348,7 +1348,7 @@ class DemoSeeder extends Seeder
         $source->update(['previews' => true, 'preview_domain' => 'preview.acme.example.com', 'preview_limit' => 1]);
         $name = 'pr-42.preview.acme.example.com';
         $site = new Website([
-            ...$api->only(['customer_id', 'server_id', 'plan_id', 'image_id', 'extensions', 'php_ini', 'limits', 'worker_mode']),
+            ...$api->only(['customer_id', 'server_id', 'plan_id', 'image_id', 'extensions', 'php_ini', 'limits', 'limits_not_applied', 'worker_mode']),
             'name' => $name, 'application' => 'Preview of api.acme.example.com, pull request #42', 'unix_user' => self::unixUser($name), 'status' => 'running',
             'usage' => ['cpuPercent' => 2, 'memoryBytes' => 180 * self::MB, 'diskBytes' => 310 * self::MB, 'processes' => 6],
         ]);
