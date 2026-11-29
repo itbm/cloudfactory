@@ -82,7 +82,7 @@ class Mail
      * Refuses a mailbox that is not in the limits of the plan of the customer: the number of
      * mailboxes, and the total size of all mailboxes. As for websites, the mailboxes of the
      * customers below a reseller count against the plan of the reseller, with the mailboxes of
-     * the reseller itself. The caller holds the locks of Customer::lockForLimits() (locked()).
+     * the reseller itself. locked() runs the check with the locks of Customer::lockForLimits().
      *
      * @throws ValidationException
      */
