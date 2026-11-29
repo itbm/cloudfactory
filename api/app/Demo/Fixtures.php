@@ -59,6 +59,7 @@ class Fixtures
         '/me/passkeys',
         '/mesh',
         '/networks',
+        '/notification-channels',
         '/notification-templates',
         '/notifications?perPage=50',
         '/pack-settings',
