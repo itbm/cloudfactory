@@ -1202,6 +1202,38 @@ session and go back to your own session.
 - `cf NAME` runs `cf-NAME` from the `PATH` only when `cf` has no command `NAME`, so a plugin
   cannot replace a command of `cf`. The program gets the token of your sign-in.
 
+## Chat and webhook channels
+
+Each user, each account and the panel can send the notifications to Slack, Microsoft Teams,
+Discord, Telegram or a webhook ([notification-channels.md](notification-channels.md)). Owners
+and resellers give the addresses, so the panel uses a strict outbound mode for each channel,
+also for a channel of the panel:
+
+- **Allowed hosts.** Slack accepts only `hooks.slack.com`, Teams only the Workflows hosts
+  (`*.logic.azure.com` and `*.api.powerplatform.com`), and Discord only its own hosts. The
+  panel makes the Telegram address on `api.telegram.org` from the bot token. A webhook needs a
+  public host name or a public IP address. The panel refuses names such as `localhost`,
+  `*.local` and `*.internal`. The address needs HTTPS and has no user name or password.
+- **Checked and pinned addresses.** The panel resolves the host one time for each message. It
+  refuses the message when one address is not public: private, loopback, link-local (with
+  `169.254.77.1` and the cloud metadata service), shared (100.64.0.0/10), unique local
+  (fc00::/7), multicast, reserved, or an IPv4 address in an IPv6 form. It connects only to the
+  checked address (`CURLOPT_RESOLVE`), so a DNS answer that changes has no effect.
+- **No redirects, short requests.** The panel uses HTTPS only, does not follow a redirect,
+  stops after 10 seconds and reads 16 KB of the answer at most.
+- **Secrets.** The URL, the bot token and the webhook secret are encrypted at rest
+  (`encrypted:array`). The API shows only a hint of the address, for example
+  `hooks.slack.com/…/a1B2`, and the webhook secret one time only. An error, the audit log and
+  the logs have the host name at most, never the path or the token.
+- **Events.** No channel gets `password.reset`. Only a personal channel gets the sign-in
+  events, because they have the IP address of the sign-in. A channel of an account gets only
+  the events of the users of that account.
+- **Signature.** A webhook has an HMAC-SHA256 signature with a secret of 40 random characters
+  and a time, as the webhooks of the plugins.
+- **Limits.** Each user, each account and the panel can have 10 channels. Each channel gets 20
+  messages of one event in one hour at most. A support session cannot change a personal
+  channel.
+
 ## Plugins
 
 A plugin is a program with its own token ([plugins.md](plugins.md)). The boundary is the
