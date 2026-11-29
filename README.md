@@ -92,6 +92,7 @@ the script before you run it.
 - [Theme and language of the web panel](docs/interface.md)
 - [Security model](docs/security.md)
 - [Packs: runtimes from publishers](docs/packs.md)
+- [PHP settings of a website](docs/php.md)
 - [Installation](docs/installation.md)
 - [Private networks: a guide for customers](docs/private-networks.md)
 - [Import an account from a different panel](docs/imports.md)

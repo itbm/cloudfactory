@@ -1391,16 +1391,49 @@ paths:
                 phpIni:
                   type: object
                   description: >-
-                    Permitted keys and values: memory_limit (16M to the memory limit of the website),
-                    upload_max_filesize and post_max_size (a size up to 16G), max_execution_time (1 to
-                    3600), max_input_vars (100 to 100000), display_errors (On or Off), date.timezone (a
-                    time zone), opcache.memory_consumption (8 to the memory limit in megabytes). The
-                    panel refuses -1 (no limit).
+                    The php.ini values of the website. `GET /v1/php-ini-settings` gives the permitted
+                    keys, and the type and the range of each value (the table phpIni of
+                    schema/input-rules.json). A size or a number of megabytes with `memoryBound` cannot
+                    be more than the memory limit of the website. The panel refuses -1 (no limit). An
+                    error has the key `phpIni.KEY` for each value that is not valid.
                   additionalProperties: { type: string }
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/php-ini-settings:
+    get:
+      tags: [Websites]
+      summary: List the php.ini settings that a website can change
+      description: |
+        The keys that `PUT /v1/websites/{websiteId}/runtime` accepts in `phpIni`, with the type and
+        the range of each value. The table phpIni of schema/input-rules.json gives the settings,
+        and the agent checks each value with the same table. Refer to docs/php.md.
+      responses:
+        '200':
+          description: The settings, in alphabetical order of their keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, type, description, example, min, max, unit, values, memoryBound]
+                      properties:
+                        key: { type: string, description: 'For example memory_limit.' }
+                        type: { type: string, enum: [bool, enum, int, size, timezone] }
+                        description: { type: string }
+                        example: { type: string, description: 'A valid value, for example 256M.' }
+                        min: { type: [integer, 'null'], description: 'The smallest value of an int (in its unit) or of a size (in bytes).' }
+                        max: { type: [integer, 'null'], description: 'The largest value of an int (in its unit) or of a size (in bytes).' }
+                        unit: { type: [string, 'null'], enum: [bytes, megabytes, seconds, null], description: The unit of an int. }
+                        values: { type: [array, 'null'], items: { type: string }, description: 'The permitted values of an enum, or On and Off for a bool.' }
+                        memoryBound: { type: boolean, description: The value cannot be more than the memory limit of the website. }
 
   /v1/websites/{websiteId}/runtime/revert:
     parameters:
