@@ -24,6 +24,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
@@ -133,7 +134,8 @@ class WebsiteController extends Controller
         if ($image->family === 'edge') {
             throw ValidationException::withMessages(['imageId' => 'Select an image for websites.']);
         }
-        if (! $user->isAdministrator() && ($image->custom || isset($data['serverId']))) {
+        ContainerImages::refuseUse($image, $customer, $user, 'imageId');
+        if (! $user->isAdministrator() && (($image->custom && ! $image->ofCustomer()) || isset($data['serverId']))) {
             throw ValidationException::withMessages($image->custom
                 ? ['imageId' => 'Select an official image.']
                 : ['serverId' => 'Only an administrator can select the server.']);

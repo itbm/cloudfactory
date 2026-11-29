@@ -37,6 +37,7 @@ class Fixtures
         '/audit?perPage=100',
         '/backup-policy',
         '/certificates',
+        '/container-images',
         '/customers',
         '/database-engines',
         '/database-servers',

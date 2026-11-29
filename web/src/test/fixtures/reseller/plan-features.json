@@ -2,6 +2,14 @@
     "request": "GET /plan-features",
     "status": 200,
     "body": {
-        "data": []
+        "data": [
+            {
+                "key": "container_images",
+                "kind": "switch",
+                "label": "Own container images",
+                "description": "The customer can run websites from container images of their own, from a registry. Each image runs in the gVisor sandbox with the limits of the plan.",
+                "default": false
+            }
+        ]
     }
 }

@@ -40,6 +40,7 @@ const hosting = (websites: string, jobs: string): NavEntry[] => [
   { to: "/networks", label: "Private networks", icon: "networks" },
   { to: "/backups", label: "Backups", icon: "backups" },
   { to: "/apps", label: "Apps", icon: "apps" },
+  { to: "/container-images", label: "Container images", icon: "containerImages" },
   { to: "/jobs", label: jobs, icon: "jobs" },
   { to: "/alerts", label: "Usage alerts", icon: "alerts" },
   { to: "/uptime", label: "Uptime checks", icon: "uptime" },

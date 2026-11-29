@@ -105,6 +105,8 @@ class AgentClient
         if ($security !== null) {
             $payload['website']['security'] = $security;
         }
+        // The sign-in to the registry of a container image of the customer.
+        $payload['website'] = ContainerImages::withLogin($website, $payload['website']);
 
         return $payload;
     }

@@ -10,6 +10,7 @@ import { Card, Field, FormError, PageHeader } from "../components/ui";
 import { bytes } from "../lib/format";
 import { AdminCredentials, emptyInstall, WordPressFields } from "./website/WordPressTab";
 import { PHP_FAMILIES } from "../lib/labels";
+import { OwnImageChoices } from "./OwnImageChoices";
 
 /** The value of the customer field for a customer that does not exist yet. */
 const NEW_CUSTOMER = "new";
@@ -263,6 +264,7 @@ export function NewWebsitePage() {
                   </fieldset>
                 )}
               </div>
+              <OwnImageChoices customerId={customerId} imageId={imageId} onSelect={setImageId} />
               {image?.supportEndsAt && <p className="hint" style={{ marginTop: 10 }}>Security support for {image.name} ends in {new Date(image.supportEndsAt).toLocaleDateString("en-GB", { month: "long", year: "numeric" })}.</p>}
               {image?.pack && PHP_FAMILIES.includes(image.family) && <p className="hint">This version of PHP comes from the pack {image.pack.name}. Use it to move a website that needs it, then change to a newer version.</p>}
               {app && (
@@ -275,7 +277,7 @@ export function NewWebsitePage() {
                   </Field>
                 </div>
               )}
-              <p className="hint" style={{ marginTop: 10 }}>Each image is signed and scanned. The container runs in gVisor.</p>
+              <p className="hint" style={{ marginTop: 10 }}>{image || runtimes.length === 0 ? "Each image is signed and scanned." : "The panel does not check the signature of an own image, and does not scan it."} The container runs in gVisor.</p>
             </div>
           </Card>
           {canInstall && (

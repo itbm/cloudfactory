@@ -11,6 +11,7 @@ use App\Models\AgentJob;
 use App\Models\Image;
 use App\Models\Website;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
 use App\Validation\InputRules;
@@ -64,6 +65,7 @@ class RuntimeController extends Controller
             'previous_image_tag' => $website->previous_image_tag, 'worker_mode' => $website->worker_mode, 'extensions' => $website->extensions,
             'php_ini' => $website->php_ini, 'document_root' => $website->document_root, 'command' => $website->command,
             'install_command' => $website->install_command,
+            'image_digest' => $website->image_digest,
         ];
         // Batch 3, finding 6: worker mode is checked against the image after the change.
         $newImage = $website->image;
@@ -75,12 +77,15 @@ class RuntimeController extends Controller
             }
             // R-02: as for a new website, only an administrator selects a custom image. The owner
             // can go back to the previous image, which only an administrator could select.
-            if ($image->custom && ! $request->user()->isAdministrator() && $image->id !== $website->previous_image_id) {
+            ContainerImages::refuseUse($image, $website->customer, $request->user(), 'imageId');
+            if ($image->custom && ! $image->ofCustomer() && ! $request->user()->isAdministrator() && $image->id !== $website->previous_image_id) {
                 throw ValidationException::withMessages(['imageId' => 'Select an official image.']);
             }
             WebsiteController::refuseImageOnServer($image, $website->server, 'imageId');
             // FR-303: keep the previous image, so that the owner can go back in one action.
             $changes += ['previous_image_id' => $website->image_id, 'previous_image_tag' => $website->currentTag(), 'image_id' => $image->id, 'image_tag' => null];
+            // The website runs the digest of the new image (docs/container-images.md).
+            $changes['image_digest'] = null;
             $newImage = $image;
         }
         if (isset($data['command']) && $data['command'] !== $website->command) {

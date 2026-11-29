@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'document_root',
     'environment',
     'extensions',
+    'image_digest',
     'image_id',
     'image_tag',
     'install_command',

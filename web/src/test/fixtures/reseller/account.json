@@ -48,7 +48,9 @@
             },
             "dnsZones": 50,
             "networks": 10,
-            "features": []
+            "features": {
+                "container_images": true
+            }
         },
         "usage": {
             "websites": 2,

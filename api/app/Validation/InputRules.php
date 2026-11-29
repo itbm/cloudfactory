@@ -156,6 +156,12 @@ final class InputRules
     /** The version of PHP in one image of a PHP pack (cf-php/1): the major version and the minor version, for example "8.3". */
     public const PHP_VERSION = '/^(?:^[0-9]{1,2}\\.[0-9]{1,2}$)/D';
 
+    /** The password or the access token of a user of a private container registry. It is on one line and has no control characters. */
+    public const REGISTRY_PASSWORD = '/^(?=[\\s\\S]{0,4096}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
+
+    /** The user name of a private container registry. It has no space, no control characters and no ":". */
+    public const REGISTRY_USER = '/^(?=[\\s\\S]{0,255}\\z)(?:^[^\\x00-\\x20\\x7f:]+$)/D';
+
     /** The path of a file or a directory in a website. It starts with "/". It has no empty part, no "." part, no ".." part and no "/" at the end. */
     public const RESTORE_PATH = '/^(?=[\\s\\S]{0,4096}\\z)(?![\\s\\S]*?(?:\\/\\.\\.?(\\/|$)))(?:^(\\/|(\\/[^\\/\\x00]+)+)$)/D';
 
@@ -255,6 +261,8 @@ final class InputRules
         'pathUser' => self::PATH_USER,
         'phpExtension' => self::PHP_EXTENSION,
         'phpVersion' => self::PHP_VERSION,
+        'registryPassword' => self::REGISTRY_PASSWORD,
+        'registryUser' => self::REGISTRY_USER,
         'restorePath' => self::RESTORE_PATH,
         'routePath' => self::ROUTE_PATH,
         'secretName' => self::SECRET_NAME,
@@ -324,6 +332,8 @@ final class InputRules
         'pathUser' => 'Use 1 to 32 letters, digits, dots, underscores and hyphens. Start with a letter or a digit.',
         'phpExtension' => 'Use 1 to 40 lower-case letters, digits and underscores.',
         'phpVersion' => 'Use a PHP version such as 8.3: two numbers with a dot between them.',
+        'registryPassword' => 'Enter a password or a token of 1 to 4096 characters on one line.',
+        'registryUser' => 'Enter a user name of 1 to 255 characters with no spaces and no ":".',
         'restorePath' => 'Enter a path that starts with /, for example /public/index.php. Do not use "//", "." or ".." parts, or a / at the end.',
         'routePath' => 'Use a path such as /01jbq3z5k8n6/: a slash, 1 to 40 lower-case letters and digits, and a slash.',
         'secretName' => 'Use 1 to 64 capital letters, digits and underscores. Do not start with a digit.',

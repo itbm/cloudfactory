@@ -1,0 +1,81 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { listContainerImages, shortDigest } from "../../api/containerImages";
+import { useAction, useLoad, useStore } from "../../api/hooks";
+import { changeRuntime, revertRuntime } from "../../api/store";
+import type { Website } from "../../api/types";
+import { Card, FormError } from "../../components/ui";
+import { jobActive } from "../../lib/labels";
+
+/**
+ * The image of a website that runs a container image of its customer (docs/container-images.md),
+ * or a custom image that the panel does not list for the user. The owner can change to a
+ * different image of the customer.
+ */
+export function OwnImageCard({ website }: { website: Website }) {
+  const state = useStore();
+  const list = useLoad(listContainerImages, []);
+  const own = (list.data?.images ?? []).filter((i) => i.customerId === website.customerId);
+  const current = own.find((i) => i.id === website.runtime.imageId);
+  // The previous image: an image of the customer, or an image that the panel lists for the user.
+  const previous = website.runtime.previous && (own.find((i) => i.id === website.runtime.previous!.imageId) ?? state.images.find((i) => i.id === website.runtime.previous!.imageId));
+  const [imageId, setImageId] = useState(website.runtime.imageId);
+  const change = useAction(changeRuntime);
+  const revert = useAction(revertRuntime);
+  const busy = state.jobs.some((j) => j.websiteId === website.id && jobActive(j) && (j.title.startsWith("Change runtime") || j.title.startsWith("Update ")));
+  const digest = website.runtime.digest;
+
+  if (!current) {
+    return (
+      <Card title="Image">
+        <div className="card-body">
+          <FormError error={list.error} />
+          {list.loading && !list.data ? <p className="muted">Loading…</p> : (
+            <>
+              <FormError error={revert.error} />
+              <p>The website runs the custom image <code>{website.imageReference ?? "of an administrator"}</code>. An administrator selected it.</p>
+              {digest && <p className="muted small">Digest <code title={digest}>{shortDigest(digest)}</code></p>}
+              {previous && <button type="button" className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={() => void revert.run(website.id)}>Go back to {previous.name}</button>}
+            </>
+          )}
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <Card title="Container image">
+      <form className="card-body" onSubmit={(e) => { e.preventDefault(); void change.run(website.id, imageId); }}>
+        <FormError error={change.error ?? revert.error} />
+        <p><strong>{current.name}</strong> · <code>{current.reference}:{current.tag}</code></p>
+        <p className="muted small" style={{ marginTop: 6 }}>
+          The website runs the digest <code title={digest ?? current.digest}>{shortDigest(digest ?? current.digest)}</code> on port <code>{current.containerPort}</code>.
+        </p>
+        {digest && digest !== current.digest && (
+          <div className="alert alert-warning" style={{ marginTop: 10 }}>
+            <p>The image has a newer digest, <code>{shortDigest(current.digest)}</code>, but the last update of this website failed. Look at the job, then select <strong>Get the latest digest</strong> on the <Link to="/container-images">Container images</Link> page again.</p>
+          </div>
+        )}
+        {own.length > 1 && (
+          <fieldset className="radio-cards" style={{ marginTop: 12 }}>
+            <legend>Images of the customer</legend>
+            {own.map((i) => (
+              <label key={i.id} className="radio-card">
+                <input type="radio" name="own-image" checked={imageId === i.id} onChange={() => setImageId(i.id)} />
+                <span>
+                  <strong>{i.name}</strong>
+                  <span>{i.id === website.runtime.imageId ? "Current · " : ""}{i.tag}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <p className="hint" style={{ marginTop: 10 }}>To get a new version of the image, select <strong>Get the latest digest</strong> on the <Link to="/container-images">Container images</Link> page. The panel starts the new version on a copy, does a health check, and then switches.</p>
+        <div className="btn-group" style={{ marginTop: 14 }}>
+          {own.length > 1 && <button type="submit" className="btn btn-primary" disabled={imageId === website.runtime.imageId || busy}>{busy ? "Changing…" : "Change image"}</button>}
+          {previous && <button type="button" className="btn" disabled={busy} onClick={() => void revert.run(website.id)}>Go back to {previous.name}</button>}
+        </div>
+      </form>
+    </Card>
+  );
+}

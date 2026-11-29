@@ -100,7 +100,9 @@ class JobDispatcher
                 'id' => $website->id,
                 'unixUser' => $website->unix_user,
                 'image' => $website->image->reference.':'.$website->currentTag(),
-                'imageDigest' => $website->image->digest,
+                'imageDigest' => $website->image_digest ?? $website->image->digest,
+                // The pull of a container image of the customer (docs/container-images.md).
+                ...ContainerImages::forJob($website),
                 'runtime' => $website->image->family,
                 'phpVersion' => $website->image->php_version,
                 'workerMode' => $website->worker_mode,

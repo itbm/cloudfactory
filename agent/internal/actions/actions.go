@@ -133,6 +133,9 @@ type Deps struct {
 	// ValkeyBackups puts the Valkey databases in the backups (valkey_backup.go). It is off by
 	// default: then a backup or a restore of a Valkey database fails, as before.
 	ValkeyBackups bool
+	// ContainerImagePolicy is the signature policy of the pulls of the images of the customers
+	// (containerimages.go). The default is DefaultContainerImagePolicy. Tests replace it.
+	ContainerImagePolicy string
 	// ManageTrial lets the agent use the management program /cf/manage of an engine image
 	// (manage.go). It is off by default.
 	ManageTrial bool

@@ -44,7 +44,9 @@ class WebsiteResource extends JsonResource
                 'imageId' => $this->image_id,
                 'family' => $image->family,
                 'image' => $image->reference.':'.$this->currentTag(),
-                'digest' => $image->digest,
+                'digest' => $this->image_digest ?? $image->digest,
+                // A container image of the customer (docs/container-images.md).
+                'ownImage' => $image->ofCustomer(),
                 'signatureVerified' => $image->signature_verified,
                 'phpVersion' => $image->php_version,
                 // The version of Node.js or Python, for example "24" or "3.14".

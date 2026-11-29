@@ -1184,6 +1184,14 @@
       "valid": ["8.2", "8.3", "7.4", "10.0", "8.10"],
       "invalid": ["", "8", "8.2.1", "8.x", ".2", "8.", "8.2-fpm", "123.1", "8.2\n"]
     },
+    "registryPassword": {
+      "valid": ["ghp_abc123", "p@ss word!", "ä-token", {"repeat": [["a", 4096]]}],
+      "invalid": ["", "a\nb", "a\tb", "a\u0000b", "a\u007fb", {"repeat": [["a", 4097]]}]
+    },
+    "registryUser": {
+      "valid": ["octocat", "robot$acme+ci", "user@example.com", "AWS", {"repeat": [["a", 255]]}],
+      "invalid": ["", "a b", "a:b", "a\n", "a\tb", {"repeat": [["a", 256]]}]
+    },
     "restorePath": {
       "valid": [
         "/",
