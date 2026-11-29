@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 #[Fillable([
     'branding',
@@ -152,6 +153,36 @@ class Customer extends Model
         }
 
         return $ancestors;
+    }
+
+    /**
+     * The IDs of the customers that are suspended, by themselves or through a reseller above
+     * them at any depth: each suspended customer and all the customers below it. One recursive
+     * query, as a subquery for whereIn() and whereNotIn(), so that no list of IDs goes into the
+     * query. UNION keeps each customer one time, so a loop of resellers in bad data cannot make
+     * the query go on forever.
+     */
+    public static function suspendedTree(): QueryBuilder
+    {
+        return (new static)->getConnection()->query()->select('id')->fromRaw(
+            '(WITH RECURSIVE suspended_ids(id) AS ('
+            .' SELECT id FROM customers WHERE suspended = ?'
+            .' UNION'
+            .' SELECT customers.id FROM customers JOIN suspended_ids ON customers.reseller_id = suspended_ids.id'
+            .') SELECT id FROM suspended_ids) AS suspended_tree',
+            [true],
+        );
+    }
+
+    /**
+     * The IDs of suspendedTree(). A list of many customers uses them in place of isSuspended(),
+     * with one query for all the customers.
+     *
+     * @return list<string>
+     */
+    public static function suspendedTreeIds(): array
+    {
+        return static::suspendedTree()->pluck('id')->map(fn ($id) => (string) $id)->all();
     }
 
     /**
