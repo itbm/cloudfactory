@@ -1684,6 +1684,10 @@ steps:
 1. Put `/srv/cloudfactory/sites` on a file system of a disk or of an LVM volume.
 2. Restart the agent: `systemctl restart cf-agent`.
 
+At its start, the agent writes the unit of each website with a directory again, with the
+limits on the disk that it found. A website that operates gets the limits immediately, and it
+does not restart. A stopped website gets the limits when it starts.
+
 #### A server that already has websites
 
 Before the quotas are on, a website with no disk image has no disk limit on the server. When

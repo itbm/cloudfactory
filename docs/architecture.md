@@ -420,7 +420,10 @@ devices, or the number of websites with a disk limit and no disk image.
 The status report also has the part `disk-io-limits`. The part is on when the agent found the
 disk of `/srv/cloudfactory/sites`, or when each website with a disk I/O or a disk operations
 limit has a disk image and a new website gets a disk image. If not, the part is off, and its
-text gives the cause, the number of these websites with no disk image, and the fix.
+text gives the cause, the number of these websites with no disk image, and the fix. At its
+start, the agent writes the unit of each website with a directory and one of these limits
+again (`ApplyIOLimits`). Thus the limits apply to the disk that the agent found at this start,
+also when it is a different disk.
 
 For each website, the status report gives the limits that the server does not apply now
 (`limitsNotApplied`): `diskBytes`, `diskIoBytesPerSecond`, `diskIops` and `inodes`. It gives

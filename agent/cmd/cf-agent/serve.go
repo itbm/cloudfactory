@@ -610,6 +610,11 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 		// The websites that were there before the quotas were on get their limits now.
 		slog.Error("set the disk limits of the websites", "err", err)
 	}
+	// The websites with a directory get their disk I/O limits on the disk that the agent found
+	// now, also when the disk is different from the disk at the last start.
+	if err := deps.ApplyIOLimits(ctx); err != nil {
+		slog.Error("set the disk I/O limits of the websites", "err", err)
+	}
 	// The status report tells the panel when the server does not apply the disk limit of a
 	// database server.
 	if deps.DBQuotaMount = deps.DatabaseQuotaMount(ctx); deps.DBQuotaMount == "" {

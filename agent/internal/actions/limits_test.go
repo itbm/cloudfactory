@@ -231,6 +231,69 @@ func TestTheIOLimitsOfADirectoryNameTheDisk(t *testing.T) {
 	}
 }
 
+// The directory of the websites moved to a disk. At its start, the agent writes the unit of a
+// website with a directory again, and the website gets its I/O limits with no restart. The
+// next start changes nothing.
+func TestTheStartGivesTheIOLimitsOfANewDisk(t *testing.T) {
+	d, f, _ := deps(t)
+	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: allLimits(0, 0)})); err != nil {
+		t.Fatal(err)
+	}
+	path := d.Host.UnitRoot + "/20001/cf-acme_x7k2.container"
+	if unit, _ := os.ReadFile(path); strings.Contains(string(unit), "IORead") {
+		t.Fatalf("I/O limits with no disk:\n%s", unit)
+	}
+	both(d, func(d *Deps) { d.BlockDevice = "/dev/vda" })
+	f.Calls = nil
+	if err := d.ApplyIOLimits(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if unit, _ := os.ReadFile(path); !strings.Contains(string(unit), "IOReadBandwidthMax=/dev/vda 20971520\n") || !strings.Contains(string(unit), "IOWriteIOPSMax=/dev/vda 500\n") {
+		t.Errorf("unit:\n%s", unit)
+	}
+	set := slices.IndexFunc(f.Calls, func(c string) bool {
+		return strings.HasPrefix(c, siteService+"set-property --runtime cf-acme_x7k2.service ") && strings.Contains(c, " IOReadBandwidthMax=/dev/vda 20971520 ") && strings.HasSuffix(c, " IOWriteIOPSMax=/dev/vda 500")
+	})
+	if !f.Called(siteService+"daemon-reload") || set < 0 || slices.ContainsFunc(f.Calls, func(c string) bool { return strings.Contains(c, " restart ") }) {
+		t.Errorf("calls = %q", f.Calls)
+	}
+
+	f.Calls = nil
+	if err := d.ApplyIOLimits(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(f.Calls, func(c string) bool { return strings.HasPrefix(c, siteService) }) {
+		t.Errorf("a second start changed the website: %q", f.Calls)
+	}
+}
+
+// A stopped website gets the new unit at its next start. The agent does not change its service.
+func TestTheStartGivesAStoppedWebsiteTheIOLimitsInItsUnit(t *testing.T) {
+	d, f, _ := deps(t)
+	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: allLimits(0, 0)})); err != nil {
+		t.Fatal(err)
+	}
+	site, err := d.State.Get(websiteID)
+	if err != nil || site == nil {
+		t.Fatal(site, err)
+	}
+	site.Stopped = true
+	if err := d.State.Put(site); err != nil {
+		t.Fatal(err)
+	}
+	both(d, func(d *Deps) { d.BlockDevice = "/dev/vda" })
+	f.Calls = nil
+	if err := d.ApplyIOLimits(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if unit, _ := os.ReadFile(d.Host.UnitRoot + "/20001/cf-acme_x7k2.container"); !strings.Contains(string(unit), "IOReadIOPSMax=/dev/vda 500\n") {
+		t.Errorf("unit:\n%s", unit)
+	}
+	if slices.ContainsFunc(f.Calls, func(c string) bool { return strings.Contains(c, "set-property") }) {
+		t.Errorf("calls = %q", f.Calls)
+	}
+}
+
 // The policy of the root helper accepts an I/O limit on a device node, or on the mount point
 // of the disk image of the same website user. It refuses each other path.
 func TestThePolicyAcceptsOnlyTheMountPointOfTheSameUser(t *testing.T) {

@@ -407,7 +407,7 @@ func (d *Deps) ioLimitService(sites []*Site) panel.Service {
 		return panel.Service{Name: "disk-io-limits", State: "stopped", Optional: true, Detail: detail}
 	}
 	const cause = "The file system of the websites is not on a block device that the agent can find, for example a ZFS file system or a file system of a container host. The websites with a directory thus get no disk speed and disk operations limits. A website with a disk image gets them on the loop device of its image."
-	const fix = " To apply the limits to each website, put the directory of the websites on a file system of a disk or of an LVM volume, and start the agent again. Refer to \"Disk quotas\" in the installation guide."
+	const fix = " To apply the limits to each website, put the directory of the websites on a file system of a disk or of an LVM volume, and start the agent again. At its start, the agent applies the limits to each website with a directory. Refer to \"Disk quotas\" in the installation guide."
 	limited, none := 0, 0
 	for _, s := range sites {
 		l := s.Website.GetLimits()
