@@ -29,6 +29,7 @@ func init() {
 		"exports", "export",
 		"server-groups", "server-group",
 		"customers", "customer", "users", "user", "plans", "plan", "audit", "account", "rollouts", "rollout", "tokens", "token",
+		"team",
 		"files", "file", "logs", "cron", "commands", "command", "deploys", "deploy", "security", "plugins", "plugin", "packs", "pack", "wordpress", "wp",
 		"previews", "preview",
 		// Adversarial review, finding C1-02: these commands were not in the list.
