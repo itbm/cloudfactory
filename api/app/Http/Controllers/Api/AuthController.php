@@ -9,6 +9,7 @@ use App\Models\IdentityProvider;
 use App\Models\User;
 use App\Services\Audit;
 use App\Services\Branding;
+use App\Services\InterfacePreferences;
 use App\Services\LoginThrottle;
 use App\Services\Notifications\Devices;
 use App\Services\Notifications\Notifier;
@@ -381,6 +382,8 @@ class AuthController extends Controller
             'securityNotices' => self::isSession($request) || $user->tokenCan('audit:read') ? self::securityNotices($user) : [],
             // White label: the brand that this user sees.
             'brand' => Branding::forUser($user),
+            // The theme and the language that the user chose. Null: the default of the brand.
+            'interface' => InterfacePreferences::of($user),
         ]);
     }
 

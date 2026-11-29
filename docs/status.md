@@ -18,6 +18,14 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `web/src/api/live.ts`
 
+- Theme and language of each user: each user chooses a theme (system, light or dark) and a language. The default brand and the brand of each reseller give the defaults. The sign-in page gets the defaults of the brand of its domain. The web panel does not show these choices yet
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/InterfacePreferenceController.php`
+  - `api/app/Services/InterfacePreferences.php`
+  - `docs/interface.md`
+
 - One console for each role: an administrator console, a reseller console and an owner console, each with its own menu and first page
 
   Where: `web/src/lib/roles.ts`, `web/src/App.tsx`
