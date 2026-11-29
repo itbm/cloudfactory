@@ -4771,6 +4771,50 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/websites/{websiteId}/backup-settings:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Backups]
+      summary: Show the backup settings of a website
+      responses:
+        '200':
+          description: The settings, and the times of the scheduled backups of the plan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupSettings' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Backups]
+      summary: Change the backup settings of a website
+      description: >-
+        Sets the paths that the backups of the website leave out, and turns the scheduled
+        backups of the website on or off. Only an administrator or a reseller can turn the
+        scheduled backups on or off. With the scheduled backups off, a user can still make a
+        backup.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                excludes:
+                  type: array
+                  maxItems: 20
+                  uniqueItems: true
+                  items: { type: string, maxLength: 4096, description: 'A path in the website, as the path of a restore of one file (the input rule "restorePath"). Not "/".' }
+      responses:
+        '200':
+          description: The new settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupSettings' }
+        '403': { description: Only an administrator or a reseller can turn the scheduled backups on or off. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/websites/{websiteId}/snapshots:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -9768,6 +9812,14 @@ components:
         createdAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
         expiresAt: { type: [string, 'null'], format: date-time, description: The panel removes the export at this time. }
+    BackupSettings:
+      type: object
+      required: [enabled, excludes, backupsPerDay, times]
+      properties:
+        enabled: { type: boolean, description: False when the panel makes no scheduled backups of the website. }
+        excludes: { type: array, items: { type: string }, description: The paths in the website that the backups leave out. }
+        backupsPerDay: { type: integer, readOnly: true, description: The number of scheduled backups each day (the plan limit backupsPerDay). }
+        times: { type: array, readOnly: true, items: { type: string }, description: 'The times of the scheduled backups, in UTC, for example ["03:00", "15:00"].' }
     BackupPolicy:
       type: object
       required: [daily, weekly, monthly, time, target]
@@ -9775,7 +9827,8 @@ components:
         daily: { type: integer, minimum: 0, maximum: 365 }
         weekly: { type: integer, minimum: 0, maximum: 520 }
         monthly: { type: integer, minimum: 0, maximum: 240 }
-        time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. }
+        hourly: { type: integer, minimum: 0, maximum: 168, description: 'The hours in which the panel keeps each scheduled backup of a website with more than one backup each day. An earlier backup follows the daily, weekly and monthly policy. Leave out to keep the value. The default is 24.' }
+        time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. A plan with more than one backup each day also has a backup at each interval after this time. }
         manual: { type: integer, readOnly: true, description: The number of manual backups that the panel keeps for each website and each mailbox. The operator sets it with CF_MANUAL_BACKUPS. }
         target:
           type: string

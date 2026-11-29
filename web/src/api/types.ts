@@ -966,6 +966,8 @@ export interface BackupPolicy {
   daily: number;
   weekly: number;
   monthly: number;
+  /** G18: the hours in which the panel keeps each scheduled backup of a website with more than one backup each day. */
+  hourly?: number;
   time: string;
   target: string;
   /** The restic environment variables. The panel sends them and never reads them back. */

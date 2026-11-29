@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'application',
+    'backup_excludes',
+    'backups_enabled',
     'bandwidth_bytes',
     'bandwidth_month',
     'command',
@@ -121,6 +123,8 @@ class Website extends Model
             'managed_by_terraform' => 'boolean',
             'sftp_enabled' => 'boolean',
             'sftp_keys' => 'array',
+            'backups_enabled' => 'boolean',
+            'backup_excludes' => 'array',
             'stopped_by_suspension' => 'boolean',
             'sftp_closed_by_suspension' => 'boolean',
             'environment' => 'encrypted:array',

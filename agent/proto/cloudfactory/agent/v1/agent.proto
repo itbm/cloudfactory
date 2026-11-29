@@ -689,6 +689,9 @@ message BackupRequest {
   // The ID of the customer of the website. It is necessary with databases_only: the agent
   // has no record of a website of a different server.
   string customer = 10;
+  // The paths in the website that the backup leaves out, for example "/wp-content/cache".
+  // Each path starts with "/".
+  repeated string excludes = 11;
 }
 
 // The snapshots of a website or a mailbox that the agent keeps. The policy applies to the
@@ -700,6 +703,10 @@ message Retention {
   int32 monthly = 3;
   // When more than 0, the agent also keeps this number of the newest snapshots.
   int32 last = 4;
+  // When more than 0, the agent also keeps each snapshot of this number of hours before the
+  // newest snapshot (restic --keep-within-hourly), for a website with more than one backup
+  // each day.
+  int32 hourly = 5;
 }
 
 // Removes the data that no snapshot uses from the repository (FR-902).

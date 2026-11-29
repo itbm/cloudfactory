@@ -48,7 +48,9 @@
             },
             "dnsZones": 50,
             "networks": 10,
-            "features": []
+            "features": {
+                "backupsPerDay": 4
+            }
         },
         "usage": {
             "websites": 2,

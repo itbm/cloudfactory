@@ -24,7 +24,8 @@ const FEATURES = [
 
 describe("the features of a plan", () => {
   it("shows no features section when the panel has no features", async () => {
-    await open();
+    const api = await open();
+    api.on("GET /plan-features", () => ({ data: [] }));
     const row = within(screen.getByRole("main")).getByText("Starter").closest("tr")!;
     fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
     const dialog = screen.getByRole("dialog");
@@ -46,6 +47,7 @@ describe("the features of a plan", () => {
     await waitFor(() => expect(api.changes.some((c) => c.method === "PATCH")).toBe(true));
     const change = api.changes.find((c) => c.method === "PATCH")!;
     expect(change.path).toBe(`/plans/${starter.id}`);
-    expect((change.body as { features: unknown }).features).toEqual({ example_switch: true, example_bytes: 5 * GB });
+    // The form also keeps the values of the plan for the features of the panel.
+    expect((change.body as { features: unknown }).features).toMatchObject({ example_switch: true, example_bytes: 5 * GB });
   });
 });
