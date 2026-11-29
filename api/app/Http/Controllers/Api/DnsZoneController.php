@@ -12,6 +12,7 @@ use App\Models\DnsRecord;
 use App\Models\DnsZone;
 use App\Models\Server;
 use App\Models\Website;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\Branding;
 use App\Services\Dns\Dnssec;
@@ -62,6 +63,7 @@ class DnsZoneController extends Controller
         if ($zone->status === DnsZone::REMOVING) {
             throw ValidationException::withMessages(['zone' => 'The panel removes this zone.']);
         }
+        PlanFeatures::requireFor($zone->customer, 'dns');
 
         return $zone;
     }
@@ -107,6 +109,7 @@ class DnsZoneController extends Controller
         }
         $customer = Customer::with('plan')->findOrFail($customerId);
         abort_if($customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a DNS zone.');
+        PlanFeatures::requireFor($customer, 'dns');
 
         $account = self::account($request, $data['accountId'] ?? null, $customer->id);
         $zone = $this->zones->create($customer, $data['name'], $user, $account, (bool) ($data['importRecords'] ?? true));

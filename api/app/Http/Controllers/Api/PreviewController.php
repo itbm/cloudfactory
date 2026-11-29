@@ -11,6 +11,7 @@ use App\Models\GitSource;
 use App\Models\Preview;
 use App\Models\Release;
 use App\Models\Website;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\Deploys\PullRequest;
 use App\Services\Previews;
@@ -118,6 +119,7 @@ class PreviewController extends Controller
         WebsiteController::refuseFailed($website);
         abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension before you change the previews.');
         Previews::refuseChange($website);
+        PlanFeatures::requireFor($website, 'git_deploys');
 
         return $website;
     }

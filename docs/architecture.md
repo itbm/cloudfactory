@@ -186,6 +186,9 @@ container, so a website cannot connect to a different website.
 The database servers are not on this address. Each customer has its own database servers on
 an address of the database network. Refer to [Databases](#databases).
 
+The storage instances publish their S3 API on this address, on the ports 18000 to 18999. The
+edge proxy connects to them. Refer to [Storage](#storage).
+
 ### Shared runtime images
 
 All websites on a server share one read-only copy of each runtime image. A new website with an
@@ -231,9 +234,11 @@ The container unit of a website sets these limits:
 
 - `NoNewPrivileges=true` and `DropCapability=all`.
 - A read-only root file system. Only the website directory and `/tmp` are writable.
-- Memory, CPU, process and disk I/O limits from the plan of the website. These limits are
-  systemd properties of the service (`MemoryMax`, `CPUQuota`, `TasksMax`,
-  `IOReadBandwidthMax` and `IOWriteBandwidthMax`), not Podman options. Each gVisor container
+- Memory, CPU, process, disk I/O and disk operation (IOPS) limits from the plan of the
+  website. These limits are systemd properties of the service (`MemoryMax`, `CPUQuota`,
+  `TasksMax`, `IOReadBandwidthMax`, `IOWriteBandwidthMax`, `IOReadIOPSMax` and
+  `IOWriteIOPSMax`), not Podman options. The I/O and IOPS limits need the disk of the
+  websites: on a server where the agent does not find that disk, they do not apply. Each gVisor container
   starts with `--runtime-flag=ignore-cgroups`, so the sandbox stays in the cgroup of its
   service. Without this flag, runsc makes its own cgroup and must write
   `/sys/fs/cgroup/cgroup.subtree_control`, which a rootless user cannot do. A change of the
@@ -330,7 +335,9 @@ The installer turns on the user quotas of an ext4 or XFS file system. Refer to
 
 **User quota.** The hard limit of the quota is the disk limit, and the soft limit is 95% of
 it. The quota counts all files of the user on the file system: the files of the website, and
-the files in the home directory of the user. A website that is at its limit gets the error
+the files in the home directory of the user. The quota also limits the number of files and
+directories (inodes). The plan can set this limit. When the plan does not set it, the limit is
+one file for each 4 KiB of the disk limit, and not less than 65,536 files. A website that is at its limit gets the error
 "disk quota exceeded" when it writes. A change of the limit applies immediately, and the
 website does not stop.
 
@@ -516,6 +523,12 @@ available" to all visitors.
   panel shows up to 200 events.
 - An event of the mode `detect` has no host, because Coraza writes the host only in the line
   that it writes when it blocks a request.
+
+### Maintenance mode and the pages of the brand
+
+The edge proxy can give a maintenance page in place of a website, and it gives a page of the
+brand for a stopped or a suspended website. The panel makes the pages with the brand of the
+customer. Refer to [edge.md](edge.md).
 
 ## Malware scan
 
@@ -2068,6 +2081,32 @@ Adminer:
 - The payload key `hostedPlugin` lets `Hosting::jobFinished` set the state of the container:
   `running`, `stopped` or `failed`.
 
+## Storage
+
+A server with the role `storage` runs one storage instance for each customer that has
+storage on it. A storage instance is one SeaweedFS process (`weed server` with the S3 API)
+in its own gVisor sandbox, with its own Unix user (`s3-<id>`) and its own limits, as a
+database server has. The full description is in [storage.md](storage.md).
+
+The flow of a storage instance:
+
+1. An administrator turns on storage on a server with the host name of the S3 endpoint.
+   The panel sends `SetStorageServer`. The agent checks the SeaweedFS image, adds the route
+   `cf-storage` for the host name to the edge proxy, and gets the TLS certificate.
+2. An administrator makes a storage instance for a customer. The panel gives it a free port
+   from 18000 to 18999 and sends `SetStorageInstance`.
+3. The root helper makes the Unix user, the disk (a user quota or a disk image), the data
+   directory, an empty identity file and the unit. It starts the unit.
+4. The worker waits until the S3 API answers on the port. A request with no key gets the
+   status 403, so a status below 500 shows that SeaweedFS operates.
+5. `DeleteStorageInstance` stops the unit, removes the Unix user and removes the files.
+
+The agent keeps the host name and the storage instances in its state file. When the agent
+starts, it gives the host name to the edge proxy again and starts each storage instance with
+the image and the unit of this agent version (`RefreshStorage`).
+
+> Not tested on a real server.
+
 ## The mesh between servers
 
 The mesh is the set of encrypted tunnels between the servers of one panel. A tunnel lets two
@@ -2666,6 +2705,9 @@ default brand, so a customer of a reseller does not see the name of the hosting 
   panel until the reseller gives a new list.
 - **Mail host.** A reseller can set a mail host name. The email hosting shows it to the customers
   of the reseller.
+- **Theme and language.** A brand gives the default theme and the default language of the web
+  panel. Each user can choose a different theme and language. Refer to
+  [interface.md](interface.md).
 
 Refer to the [screenshots](screenshots/white-label).
 

@@ -1,6 +1,35 @@
-import type { PlanFeature, PlanFeatureValues } from "../api/planFeatures";
-import { Field } from "../components/ui";
-import { GB } from "../lib/format";
+import { useLoad } from "../api/hooks";
+import { listPlanFeatures, type PlanFeature, type PlanFeatureValues } from "../api/planFeatures";
+import { Card, Field, Status } from "../components/ui";
+import { bytes, GB } from "../lib/format";
+
+/** The features of the plan of an account: each switch with "Included" or "Not included", and each limit. */
+export function PlanFeatureList({ values }: { values: PlanFeatureValues }) {
+  const features = useLoad(listPlanFeatures, []);
+  const list = features.data ?? [];
+  if (list.length === 0) return null;
+  const value = (f: PlanFeature) => values[f.key] ?? f.default;
+  return (
+    <Card title="Features of the plan">
+      <div className="card-body">
+        <table className="kv kv-wrap">
+          <tbody>
+            {list.map((f) => (
+              <tr key={f.key}>
+                <th scope="row">{f.label}<span className="cell-sub">{f.description}</span></th>
+                <td>
+                  {f.kind === "switch"
+                    ? (value(f) === true ? <Status tone="success">Included</Status> : <Status tone="neutral">Not included</Status>)
+                    : f.unit === "bytes" ? bytes(Number(value(f))) : String(value(f))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
 
 /**
  * The inputs of the features of a plan: a check box for each switch and a number for each

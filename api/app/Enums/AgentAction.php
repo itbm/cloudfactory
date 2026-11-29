@@ -26,6 +26,7 @@ enum AgentAction: string
     case DeleteMailAlias = 'DeleteMailAlias';
     case DeleteMailDomain = 'DeleteMailDomain';
     case DeleteMailbox = 'DeleteMailbox';
+    case DeleteStorageInstance = 'DeleteStorageInstance';
     case DeleteWebsite = 'DeleteWebsite';
     case Deploy = 'Deploy';
     case ExportWebsite = 'ExportWebsite';
@@ -75,6 +76,9 @@ enum AgentAction: string
     case SetPanelCertificate = 'SetPanelCertificate';
     case SetRuntime = 'SetRuntime';
     case SetSftp = 'SetSftp';
+    case SetStorageInstance = 'SetStorageInstance';
+    case SetStorageServer = 'SetStorageServer';
+    case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
     case StageWordPress = 'StageWordPress';
@@ -101,6 +105,7 @@ enum AgentAction: string
             self::DeleteMailAlias => ['Remove address'],
             self::DeleteMailDomain => ['Remove domain'],
             self::DeleteMailbox => ['Remove mailbox and its messages'],
+            self::DeleteStorageInstance => ['Stop SeaweedFS', 'Remove data'],
             self::DeleteWebsite => ['Stop container', 'Remove edge proxy route', 'Remove Unix user'],
             // The steps after "Build" are the steps of SetRuntime: the agent starts the website
             // from the new release with no stop.
@@ -155,6 +160,9 @@ enum AgentAction: string
             self::SetPanelCertificate => ['Change certificate method', 'Get TLS certificate'],
             self::SetRuntime => ['Check image signature', 'Start new container on a copy', 'Health check', 'Switch traffic', 'Stop old container'],
             self::SetSftp => ['Set SFTP access'],
+            self::SetStorageInstance => ['Start SeaweedFS'],
+            self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
+            self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],
             // FR-205: the WordPress site of a new staging copy gets the address of the copy.

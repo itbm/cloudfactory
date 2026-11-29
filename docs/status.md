@@ -18,6 +18,14 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `web/src/api/live.ts`
 
+- Theme and language of each user: each user chooses a theme (system, light or dark) and a language. The default brand and the brand of each reseller give the defaults. The sign-in page gets the defaults of the brand of its domain. The web panel does not show these choices yet
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/InterfacePreferenceController.php`
+  - `api/app/Services/InterfacePreferences.php`
+  - `docs/interface.md`
+
 - One console for each role: an administrator console, a reseller console and an owner console, each with its own menu and first page
 
   Where: `web/src/lib/roles.ts`, `web/src/App.tsx`
@@ -29,6 +37,23 @@ one feature. In the list **Where**, put one path on each line.
 - Account page for owners and resellers: plan, use, provider and users
 
   Where: `api/app/Http/Controllers/Api/AccountController.php`, `web/src/pages/AccountPage.tsx`
+
+- Plan switches for DNS hosting, email, Git deploys, restore by owners, staging copies, the web terminal and commands, and WordPress. The plan of the reseller of a customer must also allow each switch. The account page shows the features of the plan. Refer to [plans.md](plans.md#features)
+
+  Where:
+
+  - `api/app/Plans/Features`
+  - `api/app/Plans/PlanFeatures.php`
+  - `web/src/features/PlanFeatureFields.tsx`
+  - `docs/plans.md`
+
+- Limits of the disk operations (IOPS) and of the files (inodes) of each website, in the plan and for one website. Not tested on a real server: the cgroup IOPS limit and the inode limit of the user quota
+
+  Where:
+
+  - `api/app/Plans/WebsiteLimits.php`
+  - `agent/internal/quadlet/quadlet.go`
+  - `agent/internal/host/quota.go`
 
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
@@ -66,6 +91,38 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Http/Controllers/Api/UserController.php`, `web/src/pages/CustomersPage.tsx`, `cli/cmd/cf/admin.go`
 
+- Team roles: each user has a team role in its account: manager, support, operator, collaborator or viewer. A sign-in session has the scopes of the role. The settings of the panel that apply to all customers need the scope `platform`, and a request that shows a secret needs the write scope. The web panel shows only the pages of the scopes of the session. A manager adds members to the team of the own account, changes their roles and removes them. A new role signs the member out. Each account keeps at least one manager. A collaborator or a viewer of a website owner can have a list of websites: the member then sees and changes only those websites
+
+  Where:
+
+  - `api/app/Enums/TeamRole.php`
+  - `api/app/Http/Controllers/Api/AuthController.php`
+  - `api/app/Http/Controllers/Api/TeamController.php`
+  - `api/app/Http/Middleware/EnsureScope.php`
+  - `api/app/Http/Middleware/EnsureWebsiteList.php`
+  - `api/app/Models/AccessToken.php`
+  - `cli/cmd/cf/team.go`
+  - `web/src/lib/roles.ts`
+  - `web/src/pages/TeamPage.tsx`
+
+- Session controls: each user sees its sign-in sessions, with the device and the address, and signs out one session or all other sessions. A manager signs out all sessions of a team member. An administrator sets the networks that administrators use the panel from, and the domain names that nobody can add
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/SecurityPolicyController.php`
+  - `api/app/Http/Controllers/Api/SessionController.php`
+  - `api/app/Services/SecurityPolicy.php`
+  - `web/src/features/SecurityPolicy.tsx`
+  - `web/src/features/Sessions.tsx`
+
+- Sign in as a customer: an administrator, or a reseller for its own customers, starts a support session as a user of a customer. The session ends after 60 minutes, and needs a reason, the password and a TOTP code. The user gets an email, sees the session and can end it. The audit log records each change with the staff member
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/SupportSessionController.php`
+  - `api/app/Services/SupportSession.php`
+  - `web/src/features/SupportSession.tsx`
+
 - A PostgreSQL database for the panel, and HTTPS with a pinned certificate between the panel and the agent on the panel server
 
   Where: `agent/internal/quadlet`, `install/install.sh`
@@ -81,6 +138,22 @@ one feature. In the list **Where**, put one path on each line.
 - Database servers: a customer makes database servers as it makes websites. The plan of the customer gives their number. The plan of a database server gives its limits and the number of its databases. Each database server has its own Unix user, and the user quota of that user applies its disk limit. On a file system with no user quotas, a disk image applies the limit
 
   Where: `api/app/Services/DatabaseServers.php`, `api/app/Http/Controllers/Api/DatabaseServerController.php`, `agent/internal/actions/dbserver.go`, `agent/internal/actions/dbdisk.go`, `web/src/features/DatabaseServersPanel.tsx`, `cli/cmd/cf/dbservers.go`
+
+- Storage servers (part 1 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. An administrator makes one storage instance for a customer: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The page **Storage**, `cf storage` and `/v1/storage-instances`. Not done yet: the buckets, the keys, the website variables, the presigned links, the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor and the memory use
+
+  Where:
+
+  - `api/app/Services/Storage`
+  - `api/app/Http/Controllers/Api/StorageInstanceController.php`
+  - `api/app/Http/Controllers/Api/StorageServerController.php`
+  - `agent/internal/actions/storage.go`
+  - `agent/internal/actions/storageroot.go`
+  - `agent/internal/quadlet/storage.go`
+  - `images/seaweedfs`
+  - `web/src/pages/StoragePage.tsx`
+  - `web/src/features/StorageServerCard.tsx`
+  - `cli/cmd/cf/storage.go`
+  - `docs/storage.md`
 
 - Email: an administrator turns on a mail server (Stalwart) for a server. A customer adds mail domains with their DNS records, mailboxes with a size limit, aliases and forwarders. The email page shows the mailboxes that are 90% full or more. The plan gives the number and the total size of the mailboxes
 
@@ -176,6 +249,10 @@ one feature. In the list **Where**, put one path on each line.
 - Protection of each website in the edge proxy: a firewall (Coraza with the OWASP Core Rule Set) in the mode off, detect or block, with rules that are off and paths with no firewall, the last firewall events, IP address allow and block lists, password-protected paths and a sign-in limit for each IP address. The **Security** tab of a website, `cf security` and `/v1/websites/{id}/security`. The change applies with no restart of the website. Not tested on a real server: the edge image with the two new Caddy modules in gVisor
 
   Where: `agent/internal/caddy/security.go`, `agent/internal/actions/security.go`, `api/app/Services/WebsiteSecurity.php`, `api/app/Http/Controllers/Api/SecurityController.php`, `web/src/pages/website/SecurityTab.tsx`, `cli/cmd/cf/security.go`, `images/edge/Containerfile`
+
+- Maintenance mode of each website in the edge proxy, with allowed IP addresses and an own message, and branded pages for maintenance, a suspended website, a stopped website and a new PHP website. The pages have the name, the colour, the panel link and the support email of the brand. The administrator and each reseller change the texts of the pages (**Website pages** on the brand page, `/v1/edge-pages`), and the panel sends the new pages to the websites that show one. The **Settings** and **WordPress** tabs of a website, `cf maintenance` and `/v1/websites/{id}/maintenance`. The change applies with no restart of the website. Not tested on a real server: the maintenance route and the pages in the edge container
+
+  Where: `agent/internal/caddy/pages.go`, `agent/internal/actions/edge.go`, `api/app/Services/EdgePages.php`, `api/app/Services/WebsiteEdge.php`, `api/app/Http/Controllers/Api/MaintenanceController.php`, `api/app/Http/Controllers/Api/EdgePageController.php`, `web/src/pages/website/MaintenanceCard.tsx`, `web/src/features/EdgePages.tsx`, `cli/cmd/cf/maintenance.go`
 
 - Malware scan of each website with ClamAV: a scan now and a weekly schedule, the infected files of the last scan with a delete action, the last 20 scans, and the email `malware.found`. The scan runs as the website user in a gVisor container with no network, with the website and the signatures read-only. The **Security** tab of a website, `cf security scan` and `/v1/websites/{id}/malware-scans`. The image workflow checks the scan image with a test signature. Not tested on a real server: freshclam as `cf-scan` and the scan container with `systemd-run --user` in gVisor
 
@@ -319,6 +396,10 @@ one feature. In the list **Where**, put one path on each line.
 - Shared read-only runtime images: one copy of each image on a server for all websites, so a new website starts with no pull
 
   Where: `agent/internal/images`
+
+- Container images of the customers: a customer adds an image from a public or private registry, the panel pins the digest of its tag, and the websites of the customer run it in gVisor. The agent pulls the digest as the website user with a policy that accepts an image with no signature, and removes the sign-in file after the pull. A plan switch permits it. Not tested on a real server: the pull with that policy and the pull from a private registry
+
+  Where: `agent/internal/actions/containerimages.go`, `api/app/Services/ContainerImages.php`, `api/app/Services/Registry/ContainerRegistry.php`, `api/app/Http/Controllers/Api/ContainerImageController.php`, `web/src/pages/ContainerImagesPage.tsx`, `cli/cmd/cf/containerimages.go`, [container-images.md](container-images.md)
 
 - Node.js (22, 24 and 26) and Python (3.13 and 3.14) websites: a start command, an install command that runs in a build container, a change of version with no stop, Git deploys, private websites and workers. Environment variables for each website, encrypted in the panel and written to a file that only the website user can read
 

@@ -17,7 +17,7 @@ func (h *Host) SetDatabaseQuota(ctx context.Context, unixUser, mount string, byt
 	if err := CheckDatabaseUser(unixUser); err != nil {
 		return err
 	}
-	return h.setQuota(ctx, unixUser, mount, bytes)
+	return h.setQuota(ctx, unixUser, mount, bytes, 0)
 }
 
 // minInodes is the smallest inode limit of a user quota.
@@ -35,11 +35,14 @@ func InodeLimit(bytes int64) int64 {
 }
 
 // setQuota sets the user quota of a user. The hard limit is bytes. The soft limit is 95% of it.
-// The quota also limits the number of files (InodeLimit).
-func (h *Host) setQuota(ctx context.Context, unixUser, mount string, bytes int64) error {
+// The quota also limits the number of files: inodes, or with 0 inodes the limit from the bytes
+// (InodeLimit).
+func (h *Host) setQuota(ctx context.Context, unixUser, mount string, bytes, inodes int64) error {
 	hard := bytes / 1024
 	soft := hard * 95 / 100
-	inodes := InodeLimit(bytes)
+	if inodes <= 0 {
+		inodes = InodeLimit(bytes)
+	}
 	_, err := h.Run.Run(ctx, "setquota", "--user", unixUser, strconv.FormatInt(soft, 10), strconv.FormatInt(hard, 10),
 		strconv.FormatInt(inodes*95/100, 10), strconv.FormatInt(inodes, 10), mount)
 	return err

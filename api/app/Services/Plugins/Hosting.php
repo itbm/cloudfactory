@@ -11,6 +11,7 @@ use App\Models\Server;
 use App\Models\Website;
 use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
+use App\Services\Storage\StorageServers;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -82,7 +83,7 @@ class Hosting
             throw ValidationException::withMessages(['host' => 'Give a host name such as uptime.plugins.example.com.']);
         }
         $policy = new DomainPolicy;
-        if ($host === strtolower((string) config('cloudfactory.panel_domain')) || in_array($host, $policy->brandDomains(), true) || Server::where('mail_hostname', $host)->exists()) {
+        if ($host === strtolower((string) config('cloudfactory.panel_domain')) || in_array($host, $policy->brandDomains(), true) || Server::where('mail_hostname', $host)->exists() || StorageServers::uses($host)) {
             throw ValidationException::withMessages(['host' => 'The panel or a server uses this host name.']);
         }
         if (Website::where('name', $host)->exists() || Domain::where('name', $host)->exists() || Plugin::where('host', $host)->exists()) {

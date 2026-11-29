@@ -23,7 +23,10 @@ use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\PlanFeatures;
+use App\Plans\WebsiteLimits;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
@@ -133,7 +136,8 @@ class WebsiteController extends Controller
         if ($image->family === 'edge') {
             throw ValidationException::withMessages(['imageId' => 'Select an image for websites.']);
         }
-        if (! $user->isAdministrator() && ($image->custom || isset($data['serverId']))) {
+        ContainerImages::refuseUse($image, $customer, $user, 'imageId');
+        if (! $user->isAdministrator() && (($image->custom && ! $image->ofCustomer()) || isset($data['serverId']))) {
             throw ValidationException::withMessages($image->custom
                 ? ['imageId' => 'Select an official image.']
                 : ['serverId' => 'Only an administrator can select the server.']);
@@ -157,6 +161,7 @@ class WebsiteController extends Controller
         $wordpress = $data['wordpress'] ?? null;
         if ($wordpress !== null) {
             WordPressController::requireDatabaseScope($request);
+            PlanFeatures::requireFor($customer, 'wordpress', $plan);
             if ($kind !== Website::PUBLIC || ! $image->isPhp()) {
                 throw ValidationException::withMessages(['wordpress' => 'WordPress needs a public website with a PHP runtime.']);
             }
@@ -252,6 +257,7 @@ class WebsiteController extends Controller
             'limits.memoryBytes' => ['required_with:limits', 'integer', 'gt:0'],
             'limits.diskBytes' => ['required_with:limits', 'integer', 'gt:0'],
             'limits.diskIoBytesPerSecond' => ['required_with:limits', 'integer', 'gt:0'],
+            ...WebsiteLimits::rules(),
             'limits.processes' => ['required_with:limits', 'integer', 'gt:0'],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
             // shows the traffic and alerts near the limit. It does not stop the website.
@@ -340,7 +346,8 @@ class WebsiteController extends Controller
             // does not keep.
             throw ValidationException::withMessages(['website' => 'The panel could not make this staging copy. Delete it, and make the staging copy again.']);
         }
-        $website->update(['status' => WebsiteStatus::Starting]);
+        // The website gets the current version of its own container image (docs/container-images.md).
+        $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
 
         return $jobs->dispatch($website->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($website->fresh(['image', 'domains'])), "Create website {$website->name}", $website);
     }
@@ -474,6 +481,7 @@ class WebsiteController extends Controller
     {
         $source = $this->findWebsite($request, $id);
         $this->refuseSuspended($source->customer);
+        PlanFeatures::requireFor($source, 'staging');
         if (! $source->isPublic()) {
             throw ValidationException::withMessages(['website' => 'The panel makes a staging copy only of a website with a domain.']);
         }

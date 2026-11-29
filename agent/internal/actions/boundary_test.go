@@ -455,6 +455,11 @@ func TestTheRootHelperRefusesValuesOutsideTheLimits(t *testing.T) {
 	}
 	dump := words(podmanOf(mariaServerKey) + "exec " + mariaName + " mariadb-dump acme_x7k2_shop")
 	serverUser := host.DatabaseUser(mariaServerKey)
+	storage := func(change func(in *storageIn)) storageIn {
+		in := storageIn{ID: storageKey1, Record: StorageRecord{Customer: customerKey, Port: 18000, VCPUs: 1, MemoryBytes: 512 << 20, DiskBytes: 10 << 30}}
+		change(&in)
+		return in
+	}
 	for name, tc := range map[string]struct {
 		op string
 		in any
@@ -471,6 +476,7 @@ func TestTheRootHelperRefusesValuesOutsideTheLimits(t *testing.T) {
 		"storage of a user that is not there":      {opUserStorage, userIn{User: "ghost_ab12"}},
 		"a quota for root":                         {opUserQuota, quotaIn{User: "root", Bytes: 1}},
 		"a quota less than 0":                      {opUserQuota, quotaIn{User: "acme_x7k2", Bytes: -1}},
+		"an inode limit less than 0":               {opUserQuota, quotaIn{User: "acme_x7k2", Bytes: 1, Inodes: -1}},
 		"a new user with a disk limit less than 0": {opUserEnsure, ensureIn{User: "acme_x7k2", DiskBytes: -1}},
 
 		"a unit of the old database user": {opUnitWrite, unitIn{User: oldDBUser, Name: mariaName + ".container", Content: "[Container]\n"}},
@@ -516,17 +522,32 @@ func TestTheRootHelperRefusesValuesOutsideTheLimits(t *testing.T) {
 		"a mail cluster name with a line": {opMailNodeSet, mailNodeIn{Cluster: mailcluster.Cluster{Name: "a\nwsrep_provider=/tmp/x.so", Hostname: "mail.example.net", Self: 1}}},
 		"remove the SFTP keys of a path":  {opSftpRemove, userIn{User: "../../etc/passwd"}},
 
-		"a database server with a path":          {opDBPrepare, prepare(func(in *serverIn) { in.Server.ID = "../../etc" })},
-		"a database server in upper case":        {opDBPrepare, prepare(func(in *serverIn) { in.Server.ID = mariaServerID })},
-		"an engine that is not there":            {opDBPrepare, prepare(func(in *serverIn) { in.Server.Engine = "mongodb" })},
-		"a customer with a path":                 {opDBPrepare, prepare(func(in *serverIn) { in.Customer = "../x" })},
-		"no customer":                            {opDBPrepare, prepare(func(in *serverIn) { in.Customer = "" })},
-		"an address outside the network":         {opDBPrepare, prepare(func(in *serverIn) { in.Address = "0.0.0.0" })},
-		"an address with a unit line":            {opDBPrepare, prepare(func(in *serverIn) { in.Address = customerAddress + "\nPodmanArgs=--privileged" })},
-		"a port of a different service":          {opDBPrepare, prepare(func(in *serverIn) { in.Record.Port = 22 })},
-		"a record of a different engine":         {opDBPrepare, prepare(func(in *serverIn) { in.Record.Engine = "postgresql" })},
-		"a limit less than 0":                    {opDBPrepare, prepare(func(in *serverIn) { in.Record.DiskBytes = -1 })},
-		"a database server with no ID":           {opDBPrepare, prepare(func(in *serverIn) { in.Server.ID = "" })},
+		"a database server with a path":   {opDBPrepare, prepare(func(in *serverIn) { in.Server.ID = "../../etc" })},
+		"a database server in upper case": {opDBPrepare, prepare(func(in *serverIn) { in.Server.ID = mariaServerID })},
+		"an engine that is not there":     {opDBPrepare, prepare(func(in *serverIn) { in.Server.Engine = "mongodb" })},
+		"a customer with a path":          {opDBPrepare, prepare(func(in *serverIn) { in.Customer = "../x" })},
+		"no customer":                     {opDBPrepare, prepare(func(in *serverIn) { in.Customer = "" })},
+		"an address outside the network":  {opDBPrepare, prepare(func(in *serverIn) { in.Address = "0.0.0.0" })},
+		"an address with a unit line":     {opDBPrepare, prepare(func(in *serverIn) { in.Address = customerAddress + "\nPodmanArgs=--privileged" })},
+		"a port of a different service":   {opDBPrepare, prepare(func(in *serverIn) { in.Record.Port = 22 })},
+		"a record of a different engine":  {opDBPrepare, prepare(func(in *serverIn) { in.Record.Engine = "postgresql" })},
+		"a limit less than 0":             {opDBPrepare, prepare(func(in *serverIn) { in.Record.DiskBytes = -1 })},
+		"a database server with no ID":    {opDBPrepare, prepare(func(in *serverIn) { in.Server.ID = "" })},
+
+		"a storage instance with a path":         {opStorageStart, storage(func(in *storageIn) { in.ID = "../../etc" })},
+		"a storage instance in upper case":       {opStorageStart, storage(func(in *storageIn) { in.ID = storageID })},
+		"a storage instance with no ID":          {opStorageStart, storage(func(in *storageIn) { in.ID = "" })},
+		"a storage customer with a path":         {opStorageStart, storage(func(in *storageIn) { in.Record.Customer = "../x" })},
+		"a storage instance with no customer":    {opStorageStart, storage(func(in *storageIn) { in.Record.Customer = "" })},
+		"a storage port of a different service":  {opStorageStart, storage(func(in *storageIn) { in.Record.Port = 22 })},
+		"a storage port of a website":            {opStorageStart, storage(func(in *storageIn) { in.Record.Port = 20000 })},
+		"a storage limit less than 0":            {opStorageStart, storage(func(in *storageIn) { in.Record.VCPUs = -1 })},
+		"a storage memory limit that is small":   {opStorageStart, storage(func(in *storageIn) { in.Record.MemoryBytes = 1 << 20 })},
+		"a storage disk limit that is small":     {opStorageStart, storage(func(in *storageIn) { in.Record.DiskBytes = 1 << 20 })},
+		"stop a storage instance with a path":    {opStorageStop, storageIn{ID: "../.."}},
+		"stop a storage instance in upper case":  {opStorageStop, storageIn{ID: storageID}},
+		"remove a storage instance with a path":  {opStorageRemove, storageIn{ID: "../.."}},
+		"remove a storage instance with no ID":   {opStorageRemove, storageIn{}},
 		"remove the data of a server with no ID": {opDBRemoveData, serverIn{Server: dbServer{Engine: "mariadb"}}},
 		"the disk of a server with no ID":        {opDBDisk, serverIn{Server: dbServer{Engine: "mariadb"}}},
 		"remove the data of a path":              {opDBRemoveData, serverIn{Server: dbServer{ID: "..", Engine: "mariadb"}}},
@@ -639,10 +660,11 @@ func TestTheRootHelperConnectsOnlyToTheAddressesOfTheList(t *testing.T) {
 	const service = quadlet.ServiceAddress
 	for _, address := range []string{
 		service + ":20000", service + ":29999", // the ports of the websites
-		service + ":8443",         // the edge proxy
-		service + ":2200",         // the SFTP container
-		service + ":19443",        // the agent port of the panel
-		service + ":19025",        // the management API of the mail server
+		service + ":8443",                      // the edge proxy
+		service + ":2200",                      // the SFTP container
+		service + ":19443",                     // the agent port of the panel
+		service + ":19025",                     // the management API of the mail server
+		service + ":18000", service + ":18999", // the S3 APIs of the storage instances
 		customerAddress + ":6379", // a Valkey database server
 	} {
 		if err := root.allowAddress(address); err != nil {
@@ -651,6 +673,7 @@ func TestTheRootHelperConnectsOnlyToTheAddressesOfTheList(t *testing.T) {
 	}
 	for _, address := range []string{
 		service + ":19432", // the database of the panel
+		service + ":17999", service + ":19000",
 		service + ":19080", service + ":19026", service + ":2025", service + ":22", service + ":3306", service + ":5432", service + ":19999", service + ":30000",
 		service + ":08443", service + ":+8443", service + ":https", service,
 		// MariaDB and PostgreSQL: the agent uses a client in the container.

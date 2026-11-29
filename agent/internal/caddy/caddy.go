@@ -86,6 +86,10 @@ type Site struct {
 	// Security is the protection of the website: the firewall, the IP address rules, the
 	// password-protected paths and the sign-in limit (security.go). Nil is no protection.
 	Security *Security
+	// Maintenance is the maintenance mode of the website (pages.go). Nil is no maintenance mode.
+	Maintenance *Maintenance
+	// StoppedPage is the page for each request while the website is stopped. "" is StoppedPage.
+	StoppedPage string
 }
 
 // PathRoute sends the requests for some paths to a port. A path that ends with "*" is a prefix.
@@ -97,8 +101,9 @@ type PathRoute struct {
 	Port    int
 }
 
-// StoppedPage is the page of a stopped website. It has status 503. It does not tell a visitor
-// why the website is stopped.
+// StoppedPage is the built-in page of a stopped website. It has status 503. It does not tell a
+// visitor why the website is stopped. The panel sends a page with the brand of the customer in
+// its place (Site.StoppedPage).
 const StoppedPage = `<!doctype html>
 <html lang="en-GB">
 <meta charset="utf-8">
@@ -325,16 +330,11 @@ func SiteRoute(s Site, upstream string) map[string]any {
 		routes := append(securityRoutes(s.WebsiteID, s.Security), map[string]any{"handle": []any{handler}})
 		handler = map[string]any{"handler": "subroute", "routes": routes}
 	}
+	if s.Maintenance != nil && !s.Stopped && s.Page == "" {
+		handler = maintenanceHandler(s.Maintenance, handler)
+	}
 	if s.Stopped {
-		handler = map[string]any{
-			"handler":     "static_response",
-			"status_code": 503,
-			"headers": map[string]any{
-				"Content-Type":  []string{"text/html; charset=utf-8"},
-				"Cache-Control": []string{"no-store"},
-			},
-			"body": StoppedPage,
-		}
+		handler = stoppedResponse(s.StoppedPage)
 	}
 	if s.Page != "" {
 		handler = map[string]any{

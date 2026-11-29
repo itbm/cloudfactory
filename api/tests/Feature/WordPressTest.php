@@ -280,6 +280,11 @@ class WordPressTest extends TestCase
         $this->assertArrayNotHasKey('args', $job->fresh()->payload);
         $this->getJson("/api/v1/websites/{$website->id}/wordpress/commands")->assertOk()
             ->assertJsonPath('data.0.exitCode', 0)->assertJsonPath('data.0.output', 'Success: Updated user 1.')->assertJsonPath('data.0.status', 'done');
+        // Audit finding S9: the owner does not see the name of a staff member who ran a command.
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/websites/{$website->id}/wordpress/cli", ['args' => ['plugin', 'list']])->assertAccepted();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->getJson("/api/v1/websites/{$website->id}/wordpress/commands")->assertOk()->assertJsonPath('data.0.user', 'Administrator');
 
         foreach ([[], ['shell'], ['--debug', 'db', 'cli'], ['eval', "echo 1;\necho 2;"], array_fill(0, 41, 'x')] as $bad) {
             $this->postJson("/api/v1/websites/{$website->id}/wordpress/cli", ['args' => $bad])->assertJsonValidationErrors('args');

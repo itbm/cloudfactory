@@ -24,7 +24,7 @@ class SecondAuditTest extends TestCase
     /** A sign-in session, which has the name that the API checks. */
     private function signIn(User $user): string
     {
-        return $user->createToken(AuthController::SESSION, ['*'], now()->addHour())->plainTextToken;
+        return AuthController::sessionToken($user, now()->addHour())->plainTextToken;
     }
 
     private function finish(AgentJob $job): void
