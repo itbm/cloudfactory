@@ -787,6 +787,10 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 	for name, op := range d.scanRootOps() {
 		ops[name] = op
 	}
+	// The panel backups.
+	for name, op := range d.panelRootOps() {
+		ops[name] = op
+	}
 	return ops
 }
 

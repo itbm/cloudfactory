@@ -23,6 +23,7 @@ use App\Models\Snapshot;
 use App\Models\TerminalSession;
 use App\Models\Website;
 use App\Models\WebsiteCommand;
+use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
 use App\Services\Dns\Zones;
@@ -303,6 +304,9 @@ class JobOutcome
             AgentAction::DeleteMailbox => $this->mailboxRemoved($p),
             AgentAction::DeleteMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::REMOVING)->delete(),
             AgentAction::BackupMailbox => $this->recordMailboxSnapshot($job, $p, $result),
+            // G05: the agent of the panel server made a backup of the panel.
+            AgentAction::BackupPanel => $job->server->local && PanelBackups::record((string) ($p['kind'] ?? ''), (string) ($result['snapshotId'] ?? ''),
+                (int) ($result['sizeBytes'] ?? 0), (array) ($result['forgotten'] ?? []), (string) ($p['target'] ?? '')),
             // The panel shows the result of the last restore with the backup.
             AgentAction::RestoreMailbox => MailboxSnapshot::whereKey($p['backupId'] ?? '')->where('mailbox_id', $p['mailboxId'] ?? '')->update(['last_restore' => json_encode([
                 'at' => now()->toIso8601String(),

@@ -169,7 +169,15 @@ class BackupController extends Controller
      */
     public static function serverTarget(string $target, string $serverId): string
     {
-        $suffix = 'servers/'.$serverId;
+        return self::childTarget($target, 'servers/'.$serverId);
+    }
+
+    /**
+     * Adds a path to the path of a restic repository, for example "servers/ID" or "panel"
+     * (serverTarget).
+     */
+    public static function childTarget(string $target, string $suffix): string
+    {
         [$kind, $rest] = array_pad(explode(':', $target, 2), 2, '');
         if (in_array($kind, ['s3', 'rest', 'sftp'], true)) {
             return $kind.':'.rtrim($rest, '/').'/'.$suffix;
@@ -180,6 +188,15 @@ class BackupController extends Controller
         $start = $path === '' ? ($kind === 'b2' ? '' : '/') : $path.'/';
 
         return "{$kind}:{$bucket}:{$start}{$suffix}";
+    }
+
+    /**
+     * G05: the restic repository of the panel backups. The recovery key of the panel server
+     * encrypts it, not a password of the panel (App\Services\Backups\PanelBackups).
+     */
+    public static function panelRepository(): string
+    {
+        return self::childTarget((string) (self::policy()['target'] ?? ''), 'panel');
     }
 
     /** The number of manual backups that the panel keeps for each website. */

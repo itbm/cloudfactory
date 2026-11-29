@@ -107,6 +107,12 @@ type Deps struct {
 	Exports ExportUploader
 	// ResticPasswordFile holds the encryption key of the backups.
 	ResticPasswordFile string
+	// PanelRecoveryKeyFile holds the recovery key of the panel backups (panelbackup.go). Only
+	// root can read it. The panel does not have the key.
+	PanelRecoveryKeyFile string
+	// AgentConfigFile is the settings file of the agent. A backup of the panel has it, so that
+	// a restore keeps the identity of the agent of the panel server.
+	AgentConfigFile string
 	// DataDir holds the state of the agent. Only root can read it. The agent keeps database
 	// dumps and restores there, not in the home directory of a website (CF-05, CF-06).
 	DataDir string

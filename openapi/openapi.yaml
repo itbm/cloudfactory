@@ -5097,6 +5097,44 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/panel-backups:
+    get:
+      tags: [Backups]
+      summary: List the backups of the panel
+      description: >-
+        Administrators only. Each backup is a restic snapshot with the dump of the panel
+        database, the settings and the certificates of the panel, and the identity of the agent
+        of the panel server. The repository is "panel" below the backup target. The recovery key
+        of the panel server encrypts it, and the panel does not have the key. The nightly job
+        makes a backup at the time of the backup policy, and the installer makes one before an
+        update of the panel. To restore a backup, run "cf-agent panel restore" as root on the
+        panel server. The newest backup is first. The answer has up to 100 backups.
+      responses:
+        '200':
+          description: The backups.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, repository, unavailable, running]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PanelBackup' } }
+                  repository: { type: [string, 'null'], description: The restic repository of the panel backups. Null when no backup target is set. }
+                  unavailable: { type: [string, 'null'], description: Why the panel cannot make a backup now. Null when it can. }
+                  running: { type: boolean, description: True when a backup of the panel is queued or runs. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Backups]
+      summary: Back up the panel now
+      description: >-
+        Administrators only. The agent of the panel server makes a manual backup of the panel
+        with the shared key of the backup storage. The panel keeps the newest manual backups
+        (`manual` in the backup policy). The panel has one backup at a time.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/backup-policy/repository-password:
     get:
       tags: [Backups]
@@ -9353,6 +9391,16 @@ components:
             present: { type: integer, description: The messages that were in the mailbox already. }
             tooLarge: { type: integer, description: The messages that are larger than the upload limit of the mail server. The restore did not add them. }
             failed: { type: integer, description: The other messages that the mail server did not accept. }
+    PanelBackup:
+      type: object
+      required: [id, kind, resticId, sizeBytes, target, createdAt]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [scheduled, manual, update], description: '`update`: the backup before an update of the panel.' }
+        resticId: { type: string, description: The ID of the restic snapshot. Give it to "cf-agent panel restore --snapshot". }
+        sizeBytes: { type: integer }
+        target: { type: string, description: The restic repository of the backup. }
+        createdAt: { type: string, format: date-time }
     AccountExport:
       type: object
       properties:

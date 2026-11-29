@@ -63,6 +63,7 @@ class Fixtures
         '/notifications?perPage=50',
         '/pack-settings',
         '/packs',
+        '/panel-backups',
         '/panel-certificate',
         '/plan-features',
         '/plans',
