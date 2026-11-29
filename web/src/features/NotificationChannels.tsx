@@ -93,7 +93,7 @@ export function NotificationChannels() {
                 <td>
                   <Status tone={c.enabled ? "success" : "neutral"}>{c.enabled ? "On" : "Off"}</Status>
                   <span className="cell-sub">{c.lastSentAt ? `Last sent ${relativeTime(c.lastSentAt)}` : "Not sent yet"}</span>
-                  {c.lastError && <span className="cell-sub note-warning" style={{ maxWidth: 320 }}>{c.lastError}</span>}
+                  {c.lastError && <span className="cell-sub text-warning" style={{ maxWidth: 320 }}>{c.lastError}</span>}
                 </td>
                 <td className="cell-actions" style={{ width: 60 }}>
                   {c.canEdit && (
