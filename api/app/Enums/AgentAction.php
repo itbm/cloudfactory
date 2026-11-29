@@ -59,6 +59,7 @@ enum AgentAction: string
     case SendWebsite = 'SendWebsite';
     case SetCertificates = 'SetCertificates';
     case SetCronJobs = 'SetCronJobs';
+    case SetDatabaseExtensions = 'SetDatabaseExtensions';
     case SetDatabaseServer = 'SetDatabaseServer';
     case SetDatabaseUser = 'SetDatabaseUser';
     case SetDnsSecondaries = 'SetDnsSecondaries';
@@ -142,6 +143,7 @@ enum AgentAction: string
             self::SendWebsite => ['Stop website', 'Send files'],
             self::SetCertificates => ['Load certificates', 'Check certificates'],
             self::SetCronJobs => ['Save the cron jobs'],
+            self::SetDatabaseExtensions => ['Set extensions'],
             self::SetDatabaseServer => ['Start database server'],
             self::SetDatabaseUser => ['Set user and password', 'Set access to databases'],
             self::SetDnsSecondaries => ['Start DNS server', 'Set secondary DNS servers'],

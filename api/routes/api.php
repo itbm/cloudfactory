@@ -248,6 +248,7 @@ Route::prefix('v1')->group(function () {
         Route::middleware('scope:databases')->group(function () {
             Route::get('websites/{websiteId}/databases', [DatabaseController::class, 'index']);
             Route::post('websites/{websiteId}/databases', [DatabaseController::class, 'store']);
+            Route::patch('websites/{websiteId}/databases/{databaseId}', [DatabaseController::class, 'update']);
             Route::delete('websites/{websiteId}/databases/{databaseId}', [DatabaseController::class, 'destroy']);
             Route::post('websites/{websiteId}/database-users', [DatabaseUserController::class, 'store']);
             Route::patch('websites/{websiteId}/database-users/{userId}', [DatabaseUserController::class, 'update']);

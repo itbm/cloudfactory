@@ -267,6 +267,8 @@ class JobOutcome
             // Batch 1, finding 4: the panel removes the row when the item is gone from the server.
             AgentAction::CreateDatabase => $website && $this->databaseMade($website, $p, $result),
             AgentAction::DeleteDatabase => $website && $this->databaseRemoved($website, $p) && $this->continueRemoval($website, $p),
+            // A failed change keeps the list: the agent changes the extensions in one transaction.
+            AgentAction::SetDatabaseExtensions => DatabaseExtensions::applied($p),
             // The panel removes the record when the database server is gone from the server.
             AgentAction::DeleteDatabaseServer => $this->databaseServerRemoved($job),
             // The database server operates on the new server.

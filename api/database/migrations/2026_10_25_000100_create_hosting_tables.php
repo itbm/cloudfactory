@@ -129,6 +129,8 @@ return new class extends Migration
             $table->string('engine');
             $table->string('name');
             $table->unsignedBigInteger('size_bytes')->default(0);
+            // PostgreSQL only: the extensions that the user turned on (docs/databases.md).
+            $table->json('extensions')->default('[]');
             $table->timestamps();
             $table->unique(['engine', 'name']);
         });

@@ -104,6 +104,7 @@ service AgentService {
   // does not get a certificate for the host itself.
   rpc SetCertificates(SetCertificatesRequest) returns (JobAccepted);
   rpc SetCronJobs(SetCronJobsRequest) returns (JobAccepted);
+  rpc SetDatabaseExtensions(SetDatabaseExtensionsRequest) returns (JobAccepted);
   rpc SetDatabaseServer(DatabaseServerRequest) returns (JobAccepted);
   rpc SetDatabaseUser(SetDatabaseUserRequest) returns (JobAccepted);
   rpc SetDnsSecondaries(SetDnsSecondariesRequest) returns (JobAccepted);
@@ -614,6 +615,10 @@ message CreateDatabaseRequest {
   // "website": only the website container can connect. "anywhere": any address, with TLS.
   string access = 8;
   DatabaseServer database_server = 9;
+  // PostgreSQL only: the extensions of the database (the set postgresExtensions of
+  // schema/input-rules.json, docs/databases.md). The agent makes them in the step that makes
+  // the database.
+  repeated string extensions = 10;
 }
 
 message DeleteDatabaseRequest {
@@ -629,6 +634,30 @@ message DeleteDatabaseRequest {
   // The ID of the customer of the website. It is necessary for a website of a different
   // server, which connects through the network of the customer.
   string customer = 8;
+}
+
+// Turns on and turns off the extensions of a PostgreSQL database (docs/databases.md). The
+// agent makes each extension of the list, and removes each extension of remove, in one
+// transaction. The job fails, and the database keeps its extensions, when objects of the
+// database use an extension of remove.
+message SetDatabaseExtensionsRequest {
+  string job_id = 1;
+  string website_id = 2;
+  string unix_user = 3;
+  // "postgresql". The other engines have no extensions.
+  string engine = 4;
+  string name = 5;
+  // All the extensions that the database has after the job, from the set postgresExtensions of
+  // schema/input-rules.json.
+  repeated string extensions = 6;
+  // The extensions that the user turned off. An extension that the website made itself, and
+  // that is not in this list, stays.
+  repeated string remove = 7;
+  // The ID of the database server of the database.
+  string database_server = 8;
+  // The ID of the customer of the website. It is necessary for a website of a different
+  // server, which connects through the network of the customer.
+  string customer = 9;
 }
 
 message DatabaseGrant {

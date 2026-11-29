@@ -210,6 +210,9 @@ func (d *Deps) CreateDatabase(req *agentv1.CreateDatabaseRequest) (jobs.Job, err
 	if err := checkWebsiteServer(req.GetDatabaseServer(), engine); err != nil {
 		return jobs.Job{}, err
 	}
+	if err := checkCreateExtensions(engine, req.GetExtensions()); err != nil {
+		return jobs.Job{}, err
+	}
 	if isManaged(engine) {
 		return d.createPackDatabase(req)
 	}
@@ -223,7 +226,10 @@ func (d *Deps) CreateDatabase(req *agentv1.CreateDatabaseRequest) (jobs.Job, err
 			if err != nil {
 				return err
 			}
-			return drv.createDatabase(ctx, d, srv, name)
+			if err := drv.createDatabase(ctx, d, srv, name); err != nil {
+				return err
+			}
+			return d.makeExtensions(ctx, srv, name, req.GetExtensions())
 		}},
 	}
 	if user != "" {
@@ -1508,7 +1514,16 @@ func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, feed fu
 	if _, err := d.Run.RunInput(ctx, "SELECT 1;\n", base[0], slices.Concat(base[1:], check)...); err != nil {
 		return fmt.Errorf("the restore did not start, and the database keeps its data: %w", err)
 	}
+	// The extensions that a dump does not have go with the data. The superuser makes them
+	// again before the load (docs/databases.md).
+	extensions, err := d.dumpExtensions(ctx, s, name)
+	if err != nil {
+		return err
+	}
 	if _, err := d.sql(ctx, s, drv.emptySQL(name)); err != nil {
+		return err
+	}
+	if err := d.makeExtensions(ctx, s, name, extensions); err != nil {
 		return err
 	}
 	return feed(ctx, slices.Concat(base, client))

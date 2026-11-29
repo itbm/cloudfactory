@@ -595,7 +595,8 @@ class WebsiteController extends Controller
                 $names = [];
                 foreach ($databases as $database) {
                     $name = $to.substr($database->name, strlen($from));
-                    $new = $copy->databases()->create(['engine' => $engine, 'name' => $name, 'database_server_id' => $server->id]);
+                    // The agent makes the extensions of the source in the copy.
+                    $new = $copy->databases()->create(['engine' => $engine, 'name' => $name, 'database_server_id' => $server->id, 'extensions' => $database->extensions]);
                     $user->databases()->attach($new->id, ['privileges' => 'readwrite']);
                     $copies[] = ['engine' => $engine, 'from' => $database->name, 'to' => $name, 'fromServer' => $server->id, 'toServer' => $server->id];
                     $names[] = $name;

@@ -932,6 +932,8 @@ export interface Database {
   /** The host name and the port that the app of the website connects to. */
   host?: string;
   port?: number;
+  /** PostgreSQL only: the extensions that the agent made in the database (docs/databases.md). */
+  extensions?: string[];
   /** Valkey only: the database number that the app selects. It is not known until the job that makes the database is complete. */
   number?: number;
   /** Valkey only: the number of keys, from the last report of the server. */
