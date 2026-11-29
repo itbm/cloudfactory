@@ -879,9 +879,11 @@ paths:
       tags: [Websites]
       summary: Create a website
       description: >-
-        FR-201. The panel selects the web server with the fewest websites when you do not give
-        `serverId`. A healthy server comes before a degraded server. A server in a different state
-        does not get a website. A PHP website starts with the extensions opcache, intl, gd, zip,
+        FR-201. When you do not give `serverId`, the panel selects a web server that accepts new
+        websites, by the server group and the placement policy of the plan (docs/server-groups.md).
+        The default policy selects the server with the fewest websites. A healthy server comes
+        before a degraded server. A server in a different state does not get a website. A PHP
+        website starts with the extensions opcache, intl, gd, zip,
         mysqli, pdo_mysql and pdo_pgsql when the plan has them. The edge proxy serves the primary
         domain only after it is verified (refer to "Add a redirect or an alias").
 
@@ -907,7 +909,7 @@ paths:
                 application: { type: string, maxLength: 100 }
                 imageId: { type: string }
                 planId: { type: string, description: The plan of the customer when you do not give it. Only an administrator or the reseller of the customer can give a different plan. }
-                serverId: { type: string }
+                serverId: { type: string, description: 'Only an administrator. Each server with the web role, also a server outside the server group of the plan or a server that does not accept new websites.' }
                 customerId: { type: string, description: Necessary for administrators and resellers. }
                 wordpress:
                   allOf: [{ $ref: '#/components/schemas/WordPressInstall' }]
@@ -4343,7 +4345,9 @@ paths:
 
 
         A customer has all its mail domains on one server. By default, that is the first
-        server with email turned on. Only an administrator can set `serverId`. The mail server
+        server with email turned on that accepts new websites: a server of the server group of
+        the plan first, and never a server of a different reserved group
+        (docs/server-groups.md). Only an administrator can set `serverId`. The mail server
         makes the DKIM keys of the domain. When the job is complete, `records` of the mail
         domain has the DNS records to add.
       requestBody:
@@ -5349,6 +5353,8 @@ paths:
                   command: { type: string, description: The install command. When the panel has a CA, the command has its fingerprint (--panel-ca-sha256). }
                   installUrl: { type: string, description: 'The address of the installation script in the command: the script of the release of this panel, or the value of CF_INSTALL_URL.' }
                   panelCaSha256: { type: [string, 'null'], description: The SHA-256 fingerprint of the root certificate of the panel CA. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/servers/{id}:
     parameters:
@@ -5816,7 +5822,10 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ServerGroupInput' }
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/ServerGroupInput' }
+                - { required: [name] }
       responses:
         '201':
           description: Added.
@@ -9702,7 +9711,7 @@ components:
     ServerGroupInput:
       type: object
       properties:
-        name: { type: string, maxLength: 100, description: Required for a new group. Each group has a different name. }
+        name: { type: string, maxLength: 100, description: 'Required for a new group. Each group has a different name. The panel does not compare the case: `Europe` and `europe` are the same name.' }
         description: { type: [string, 'null'], maxLength: 500 }
         placement: { $ref: '#/components/schemas/PlacementPolicy' }
         reserved:

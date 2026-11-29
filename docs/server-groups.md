@@ -32,12 +32,17 @@ When a customer or a reseller makes a website, the panel does these steps:
    selects the first server, and then refuses the website with the cause.
 
 A plan with a group never gets a server outside its group. If no server of the group is a
-candidate, the panel refuses the new website with this message: "No server in the server group
-NAME of the plan PLAN can get a new website now." To correct the problem, add a server to the
-group, or turn on **Accept new websites** for a server of the group.
+candidate, the panel refuses the new website. An administrator sees this message: "No server in
+the server group NAME of the plan PLAN can get a new website now." A customer or a reseller sees
+this message: "No server can get a new website of the plan PLAN now." The message does not show
+the name of the group. To correct the problem, add a server to the group, or turn on **Accept
+new websites** for a server of the group.
 
-An administrator can select the server of a new website. The administrator can select each
-server with the web role, also a server outside the group of the plan or a server that does not
+An administrator can select the server of a new website. On the page **New website**, the
+default server is **Automatic**. With this value, the panel does the steps above. The
+administrator can also select each server with the web role. The list shows the group of each
+server, and "No new websites" for a server with the switch off. The administrator can select a
+server outside the group of the plan. The administrator can also select a server that does not
 accept new websites. The panel then does not do the steps above.
 
 ## Placement policies
@@ -49,11 +54,12 @@ accept new websites. The panel then does not do the steps above.
 | random          | Random             | A random server.                                                                                     |
 
 The load of a server is the higher of two values: the average CPU use and the average memory
-use in the last 30 minutes, in percent of the server. The panel calculates the load from the
-usage history of the server, in buckets of 5 minutes. The panel rounds the load to a whole
-percent. If two servers have the same load, the server with fewer websites comes first. A server
-with no usage samples in the last 30 minutes comes after the servers with a load, in the order
-of the number of websites. A new server has no samples for its first minutes.
+use. The two values are for the last 30 minutes, in percent of the server. The panel calculates
+the load from the usage history of the server, in buckets of 5 minutes. The panel rounds the
+load to a whole percent. If two servers have the same load, the server with fewer websites comes
+first. A server with no usage samples in the last 30 minutes comes after the servers with a load.
+The servers with no samples are in the order of the number of websites. A new server has no
+samples for its first minutes.
 
 All policies keep the tiers. For example, with the policy **Random**, a random healthy server
 gets the new website before each degraded server.
@@ -62,7 +68,8 @@ gets the new website before each degraded server.
 
 1. Go to **Server groups**.
 2. Select **New group**.
-3. Type a name, for example `Europe`. Each group must have a different name.
+3. Type a name, for example `Europe`. Each group must have a different name. The panel does not
+   compare the case of the letters: `Europe` and `europe` are the same name.
 4. Optionally, type a description. Only the administrators see it.
 5. Select the policy under **Placement of new websites**.
 6. To keep the servers of the group for the plans of the group, select **Reserved**.
@@ -76,8 +83,17 @@ Each plan with no group can use the servers of a group that is not reserved. Onl
 a reserved group can use the servers of a reserved group.
 
 Use a reserved group for servers that you keep for some customers, for example servers with more
-memory for a premium plan. Use a group that is not reserved when you want to send the websites of
-some plans to some servers, but let the other plans also use these servers.
+memory for a premium plan. Use a group that is not reserved to send the websites of some plans
+to some servers. The other plans can then also use these servers.
+
+The rule of reserved groups also applies to the first mail domain of a customer. The panel
+selects a server with email in this order:
+
+1. A server of the group of the plan.
+2. A server in no group, or a server of a group that is not reserved.
+
+The panel does not select a server of a reserved group for a plan with a different group or
+with no group. Thus a plan with a group can use a mail server that is in no group.
 
 ## Put a server in a group
 
@@ -96,7 +112,8 @@ To give a group to a new server before it joins, do these steps:
 2. Select **Add server**.
 3. Select the group under **Server group**.
 4. Optionally, type the location of the server, for example `Frankfurt`.
-5. Copy the join command, and run it on the new server.
+5. Copy the join command.
+6. Run the command on the new server as root.
 
 The panel makes a new join command when you change the group or the location. The new server
 gets the group and the location of its token.
@@ -130,13 +147,17 @@ the panel does not select the server for these items:
   websites.
 - The first mail domain of a customer. The next mail domains of the customer go to the server of
   the first mail domain, as before.
+- A new database server for WordPress. An owner or a reseller can install WordPress on a website
+  of the server. The panel then uses a MariaDB database server of the customer on the server. If
+  no such database server has space, the panel refuses the install. An administrator can install
+  WordPress. The panel then makes a database server on the server.
 - A new plugin container, when the panel has no panel server. The container then goes to a
   server with the web role that is not in a reserved group. When the panel has a panel server,
   the container goes to the panel server, as before.
 
 The switch does not stop the current websites, their deploys, their staging copies or their
-previews. An administrator can still select the server for a new website, for a database server,
-for a mail domain, for a plugin container, for an import or for a move. An owner or a reseller
+previews. An administrator can still select the server. This applies to a new website, a
+database server, a mail domain, a plugin container, an import and a move. An owner or a reseller
 cannot select a server with the switch off for a new database server.
 
 ## Remove a server group
