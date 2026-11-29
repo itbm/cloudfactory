@@ -96,11 +96,8 @@ class User extends Authenticatable
             return null;
         }
         if ($this->role === Role::Reseller) {
-            return Customer::query()
-                ->where('id', $this->customer_id)
-                ->orWhere('reseller_id', $this->customer_id)
-                ->pluck('id')
-                ->all();
+            // The reseller, its customers and the customers below them, at all depths.
+            return $this->customer?->treeIds() ?? [];
         }
 
         return [$this->customer_id];

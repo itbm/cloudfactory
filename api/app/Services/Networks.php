@@ -74,9 +74,9 @@ class Networks
 
     /**
      * The plan of a customer limits the number of its named networks. The network "default"
-     * does not count. As for websites, the named networks of the customers of a reseller count
-     * against the plan of the reseller, with the networks of the reseller itself. The caller
-     * holds the lock on the customer row.
+     * does not count. As for websites, the named networks of the customers below a reseller
+     * count against the plan of the reseller, with the networks of the reseller itself. The
+     * caller holds the locks of Customer::lockForLimits().
      *
      * @throws ValidationException
      */
@@ -89,13 +89,13 @@ class Networks
         if (Network::where('customer_id', $customer->id)->where('is_default', false)->count() >= $allowed) {
             throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).'.']);
         }
-        if ($customer->reseller_id || $customer->role === 'reseller') {
-            $reseller = $customer->reseller_id ? Customer::with('plan')->lockForUpdate()->findOrFail($customer->reseller_id) : $customer;
+        if ($customer->role === 'reseller' && self::countFor($customer) >= $allowed) {
+            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).' in total, for you and your customers.']);
+        }
+        foreach ($customer->ancestors()->load('plan') as $reseller) {
             $total = (int) $reseller->plan->networks;
-            if (self::countFor($reseller) >= $total) {
-                throw ValidationException::withMessages(['name' => $customer->reseller_id
-                    ? "The {$reseller->plan->name} plan of your provider allows {$total} named ".self::plural($total).' in total.'
-                    : "The {$reseller->plan->name} plan allows {$total} named ".self::plural($total).' in total, for you and your customers.']);
+            if (Network::whereIn('customer_id', $reseller->treeIds())->where('is_default', false)->count() >= $total) {
+                throw ValidationException::withMessages(['name' => "The {$reseller->plan->name} plan of your provider allows {$total} named ".self::plural($total).' in total.']);
             }
         }
     }
@@ -170,14 +170,10 @@ class Networks
         }
     }
 
-    /** The named networks that count against the plan of a customer: for a reseller, also those of its customers. */
+    /** The named networks that count against the plan of a customer: for a reseller, also those of the customers below it. */
     public static function countFor(Customer $customer): int
     {
-        $ids = $customer->role === 'reseller'
-            ? Customer::where('id', $customer->id)->orWhere('reseller_id', $customer->id)->pluck('id')->all()
-            : [$customer->id];
-
-        return Network::whereIn('customer_id', $ids)->where('is_default', false)->count();
+        return Network::whereIn('customer_id', $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id])->where('is_default', false)->count();
     }
 
     private static function plural(int $count): string
