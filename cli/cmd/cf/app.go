@@ -380,6 +380,17 @@ Usage:
   cf users delete USER [--totp CODE]
                        A change to an administrator needs a sign-in (cf login), your password from
                        CF_PASSWORD or stdin, and --totp when your TOTP is on.
+  cf team list                             The members of your own account and their team roles.
+  cf team add --name NAME --email EMAIL --role ROLE [--website WEBSITE]... [--totp CODE]
+                       The command shows a temporary password once. ROLE is manager, support,
+                       operator, collaborator or viewer. The panel gives the roles of your account.
+                       With --website, a collaborator or a viewer of a website owner sees only
+                       these websites.
+  cf team set-role MEMBER ROLE [--totp CODE]   A MEMBER is an email address or an ID.
+  cf team set-websites MEMBER (--all | --website WEBSITE...)
+  cf team remove MEMBER [--totp CODE]
+                       A change to the administrators needs your password from CF_PASSWORD or
+                       stdin, and --totp when your TOTP is on.
   cf plans list
   cf audit list [--limit N | --all]
   cf account password [--totp CODE]   The passwords come from CF_PASSWORD and CF_NEW_PASSWORD, or stdin.
@@ -633,6 +644,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.account(ctx, sub, rest)
 	case "rollouts", "rollout":
 		return a.rollouts(ctx, sub, rest)
+	case "team":
+		return a.team(ctx, sub, rest)
 	case "tokens", "token":
 		return a.tokens(ctx, sub, rest)
 	case "files", "file":
