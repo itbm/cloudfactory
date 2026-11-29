@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { handle, plan, ProviderError, quoteTxt, unquoteTxt } from "../cloudflare.mjs";
+import { readFileSync } from "node:fs";
+import { handle, plan, ProviderError, quoteTxt, TYPES, unquoteTxt } from "../cloudflare.mjs";
 import { server } from "../server.mjs";
 
 /** A fake of the parts of the Cloudflare API v4 that the plugin uses. */
@@ -28,6 +29,22 @@ class FakeCloudflare {
     const r = { id: `r${this.next++}`, proxied: false, ...record };
     this.records.get(zone.id).push(r);
     return r;
+  }
+
+  /** The content that Cloudflare shows for a record with data. */
+  content(type, d) {
+    switch (type) {
+      case "SRV":
+        return `${d.weight} ${d.port} ${d.target}`;
+      case "CAA":
+        return `${d.flags} ${d.tag} "${d.value}"`;
+      case "DS":
+        return `${d.key_tag} ${d.algorithm} ${d.digest_type} ${d.digest}`;
+      case "TLSA":
+        return `${d.usage} ${d.selector} ${d.matching_type} ${d.certificate}`;
+      default:
+        return `${d.priority} ${d.target} ${d.value}`.trim();
+    }
   }
 
   async fetch(url, init = {}) {
@@ -62,7 +79,7 @@ class FakeCloudflare {
       for (const d of body.deletes ?? []) list = list.filter((r) => r.id !== d.id);
       for (const p of body.patches ?? []) list = list.map((r) => (r.id === p.id ? { ...r, ...p } : r));
       for (const p of body.posts ?? []) {
-        const content = p.data && p.type === "SRV" ? `${p.data.weight} ${p.data.port} ${p.data.target}` : p.data ? `${p.data.flags} ${p.data.tag} "${p.data.value}"` : p.content;
+        const content = p.data ? this.content(p.type, p.data) : p.content;
         list.push({ id: `r${this.next++}`, proxied: false, ...p, content, priority: p.data?.priority ?? p.priority });
       }
       this.records.set(m[1], list);
@@ -106,7 +123,7 @@ test("records gives the records in the form of the panel, with no NS records of 
   cf.addRecord(zone, { type: "TXT", name: "example.com", content: '"v=spf1 " "-all"', ttl: 300 });
   cf.addRecord(zone, { type: "SRV", name: "_sip._tcp.example.com", content: "5 5060 sip.example.com", ttl: 300, data: { priority: 10, weight: 5, port: 5060, target: "sip.example.com" } });
   cf.addRecord(zone, { type: "CAA", name: "example.com", content: '0 issue "letsencrypt.org"', ttl: 300, data: { flags: 0, tag: "issue", value: "letsencrypt.org" } });
-  cf.addRecord(zone, { type: "HTTPS", name: "www.example.com", content: '1 . alpn="h2"', ttl: 300 });
+  cf.addRecord(zone, { type: "SSHFP", name: "www.example.com", content: "1 1 09f6a01d2175742b257c6b98b7c72c44c4040683", ttl: 300 });
   const out = await call(cf, "records", { name: "example.com" });
   assert.equal(out.exists, true);
   assert.deepEqual(out.nameServers, ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"]);
@@ -117,7 +134,7 @@ test("records gives the records in the form of the panel, with no NS records of 
     { name: "_sip._tcp", type: "SRV", ttl: 300, value: "5 5060 sip.example.com", priority: 10 },
     { name: "@", type: "CAA", ttl: 300, value: '0 issue "letsencrypt.org"', priority: null },
     // The panel does not have this type. It shows it as a skipped record.
-    { name: "www", type: "HTTPS", ttl: 300, value: '1 . alpn="h2"', priority: null },
+    { name: "www", type: "SSHFP", ttl: 300, value: "1 1 09f6a01d2175742b257c6b98b7c72c44c4040683", priority: null },
   ]);
 });
 
@@ -152,7 +169,7 @@ test("sync makes the zone, and then makes the records the same as the records of
   const list = cf.records.get(zone.id);
   Object.assign(list.find((r) => r.type === "A"), { proxied: true, ttl: 1 });
   cf.addRecord(zone, { type: "TXT", name: "old.example.com", content: '"left over"', ttl: 300 });
-  cf.addRecord(zone, { type: "HTTPS", name: "example.com", content: "1 .", ttl: 300 });
+  cf.addRecord(zone, { type: "SSHFP", name: "example.com", content: "1 1 09f6a01d2175742b257c6b98b7c72c44c4040683", ttl: 300 });
   cf.addRecord(zone, { type: "NS", name: "example.com", content: "ada.ns.cloudflare.com", ttl: 86400 });
   const changed = records.filter((r) => r.type !== "CNAME").map((r) => (r.type === "A" ? { ...r, value: "192.0.2.2" } : r));
   const third = await call(cf, "sync", { name: "example.com", serial: 3, dnssec: false, records: changed });
@@ -163,7 +180,47 @@ test("sync makes the zone, and then makes the records the same as the records of
   assert.deepEqual([a.content, a.proxied, a.ttl], ["192.0.2.2", true, 1]);
   assert.equal(after.some((r) => r.type === "CNAME" || r.name === "old.example.com"), false);
   // The plugin does not change the types that the panel does not have, or the NS records of the zone.
-  assert.equal(after.filter((r) => r.type === "HTTPS" || r.type === "NS").length, 2);
+  assert.equal(after.filter((r) => r.type === "SSHFP" || r.type === "NS").length, 2);
+});
+
+test("the types of the provider in plugin.json are the types that the plugin manages", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url)));
+  assert.deepEqual(manifest.dnsProviders[0].types, TYPES);
+});
+
+test("DS, TLSA, HTTPS and SVCB records go to Cloudflare as data and come back in the form of the panel", async () => {
+  const cf = new FakeCloudflare();
+  const zone = cf.addZone("example.com");
+  const digest = "D0BAF1297BC6A7C6EE1A8F1A9A8D4A1E5B3C2D1E0F9A8B7C6D5E4F3A2B1C0D9E";
+  const tlsa = "2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66";
+  const records = [
+    { name: "shop", type: "NS", ttl: 3600, value: "ns1.shop-dns.example", priority: null },
+    { name: "shop", type: "DS", ttl: 3600, value: `12345 13 2 ${digest}`, priority: null },
+    { name: "_443._tcp", type: "TLSA", ttl: 3600, value: `3 1 1 ${tlsa}`, priority: null },
+    { name: "@", type: "HTTPS", ttl: 3600, value: ". alpn=h3,h2 ipv4hint=203.0.113.10 ech=AEj+/w== ipv6hint=2001:db8::10", priority: 1 },
+    { name: "cdn", type: "HTTPS", ttl: 3600, value: "cdn.provider.example", priority: 0 },
+    { name: "_dns", type: "SVCB", ttl: 3600, value: "dns.example.net mandatory=alpn,port alpn=dot port=853", priority: 1 },
+  ];
+  await call(cf, "sync", { name: "example.com", dnssec: false, records });
+  const at = (type, name) => cf.records.get(zone.id).find((r) => r.type === type && r.name === name);
+  assert.deepEqual(at("DS", "shop.example.com").data, { key_tag: 12345, algorithm: 13, digest_type: 2, digest });
+  assert.deepEqual(at("TLSA", "_443._tcp.example.com").data, { usage: 3, selector: 1, matching_type: 1, certificate: tlsa });
+  assert.deepEqual(at("HTTPS", "example.com").data, { priority: 1, target: ".", value: 'alpn="h3,h2" ipv4hint="203.0.113.10" ech="AEj+/w==" ipv6hint="2001:db8::10"' });
+  assert.deepEqual(at("HTTPS", "cdn.example.com").data, { priority: 0, target: "cdn.provider.example", value: "" });
+  assert.deepEqual(at("SVCB", "_dns.example.com").data, { priority: 1, target: "dns.example.net", value: 'mandatory="alpn,port" alpn="dot" port="853"' });
+
+  // Cloudflare can give the values in a different form: a different order of the SvcParams, a
+  // different case of the hex digits, or only the content.
+  Object.assign(at("DS", "shop.example.com"), { data: undefined, content: `12345 13 2 ${digest.toLowerCase()}` });
+  at("TLSA", "_443._tcp.example.com").data.certificate = tlsa.toUpperCase();
+  at("HTTPS", "example.com").data.value = 'ipv6hint="2001:DB8::10" alpn="h3,h2" ech="AEj+/w==" ipv4hint="203.0.113.10"';
+  Object.assign(at("SVCB", "_dns.example.com"), { data: undefined, content: '1 Dns.Example.net. port="853" alpn="dot" mandatory="port,alpn"' });
+  const out = await call(cf, "records", { name: "example.com" });
+  assert.deepEqual(out.records, records);
+  cf.batches = [];
+  const again = await call(cf, "sync", { name: "example.com", dnssec: false, records });
+  assert.deepEqual(again.changes, { added: 0, changed: 0, removed: 0 });
+  assert.equal(cf.batches.length, 0);
 });
 
 test("sync with no account ID cannot make a zone", async () => {

@@ -12,6 +12,7 @@
       "name": "Amazon Route 53",
       "path": "/dns/route53",
       "dnssec": true,
+      "types": ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"],
       "credentials": [
         {
           "id": "accessKeyId",

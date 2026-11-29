@@ -172,6 +172,7 @@ class DnsZoneController extends Controller
     {
         $zone = $this->findActive($request, $id);
         $record = self::editable($zone, $recordId);
+        Records::checkRemove($zone, $record);
         $record->delete();
         $jobs = $this->zones->changed($zone, "Remove {$record->type} record from {$zone->name}");
         Audit::record($request, 'Removed DNS record', "{$zone->name} {$record->type} {$record->name}", $zone->customer_id);
@@ -390,7 +391,8 @@ class DnsZoneController extends Controller
         $data = $request->validate([
             'type' => ['sometimes', 'string', 'max:10'],
             'name' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'value' => ['sometimes', 'string', 'max:4096'],
+            // A TLSA record can have 4096 hexadecimal digits and its three numbers.
+            'value' => ['sometimes', 'string', 'max:8192'],
             'ttl' => ['sometimes', 'integer'],
             'priority' => ['sometimes', 'nullable', 'integer'],
         ]);
@@ -450,6 +452,8 @@ class DnsZoneController extends Controller
                 'accountId' => $account->id,
                 'accountName' => $account->name,
                 'name' => $account->providerName(),
+                // The record types that the provider takes. The panel refuses the other types.
+                'types' => $account->definition()['types'] ?? InputRules::DNS_RECORD_TYPES,
                 // The last change at the provider: "ok", "pending" or "failed".
                 'state' => (($state['serial'] ?? 0) < $z->serial) ? 'pending' : ($state['state'] ?? 'pending'),
                 'error' => $state['error'] ?? null,

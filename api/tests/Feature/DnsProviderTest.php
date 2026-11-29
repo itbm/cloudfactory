@@ -17,6 +17,7 @@ use App\Services\DomainPolicy;
 use App\Services\JobOutcome;
 use App\Services\Plugins\Manifest;
 use App\Services\Plugins\Outbound;
+use App\Validation\InputRules;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -126,7 +127,7 @@ class DnsProviderTest extends TestCase
     public function test_the_manifest_can_offer_dns_providers(): void
     {
         $spec = $this->plugin->dnsProviders()[0];
-        $this->assertSame(['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'], $spec['types']);
+        $this->assertSame(InputRules::DNS_RECORD_TYPES, $spec['types']);
         $this->assertSame(['id' => 'apiToken', 'label' => 'API token', 'secret' => true, 'optional' => false, 'hint' => ''], $spec['credentials'][0]);
 
         $limited = Manifest::parse(json_encode(['schema' => 1, 'slug' => 'x', 'name' => 'X', 'version' => '1.0.0', 'publisher' => 'X', 'scopes' => [],
@@ -331,6 +332,24 @@ class DnsProviderTest extends TestCase
         $this->postJson("/api/v1/dns-zones/{$zone}/records", ['type' => 'TXT', 'name' => '@', 'value' => 'hello'])->assertAccepted();
         $this->postJson("/api/v1/dns-zones/{$zone}/records", ['type' => 'MX', 'name' => '@', 'value' => 'mail.example.net', 'priority' => 10])
             ->assertUnprocessable()->assertJsonPath('errors.type.0', 'Cloudflare does not take MX records. Select one of these types: A, TXT.');
+        // The web panel shows only the types of the provider.
+        $this->getJson("/api/v1/dns-zones/{$zone}")->assertJsonPath('provider.types', ['A', 'TXT']);
+    }
+
+    public function test_a_zone_moves_only_to_a_provider_that_takes_each_type_of_its_records(): void
+    {
+        $this->dnsServer(self::NS[0]);
+        $this->actingWith($this->user());
+        $response = $this->postJson('/api/v1/dns-zones', ['name' => 'example.com', 'customerId' => $this->customer->id])->assertAccepted();
+        $zone = $response->json('zone.id');
+        $this->postJson("/api/v1/dns-zones/{$zone}/records", ['type' => 'TLSA', 'name' => '_443._tcp', 'value' => '3 1 1 '.str_repeat('ab', 32)])->assertAccepted();
+        $this->postJson("/api/v1/dns-zones/{$zone}/records", ['type' => 'HTTPS', 'name' => '@', 'value' => '. alpn=h2', 'priority' => 1])->assertAccepted();
+        $this->plugin = $this->dnsPlugin(['types' => ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS']], 'dns-small');
+        $account = $this->account();
+
+        $this->postJson("/api/v1/dns-zones/{$zone}/move", ['accountId' => $account->id])->assertUnprocessable()
+            ->assertJsonPath('errors.accountId.0', 'Cloudflare does not take these record types: HTTPS, TLSA. Remove the records of these types before you move the zone.');
+        $this->assertNull(DnsZone::findOrFail($zone)->dns_account_id);
     }
 
     public function test_a_wrong_account_or_a_plugin_that_is_off_makes_no_zone(): void

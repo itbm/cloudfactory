@@ -256,6 +256,11 @@ func renderZone(z dnsZone) (string, error) {
 	if primary == "" {
 		return "", errors.New("the zone has no NS record with the name @")
 	}
+	for _, r := range z.Records {
+		if r.Type == "DS" && !slices.ContainsFunc(z.Records, func(o dnsRecord) bool { return o.Type == "NS" && o.Name == r.Name }) {
+			return "", fmt.Errorf("the DS record %s has no NS record with the same name", r.Name)
+		}
+	}
 	slices.Sort(lines)
 	lines = slices.Compact(lines)
 	var b strings.Builder
@@ -303,6 +308,16 @@ func renderRecord(zone string, r dnsRecord) (string, error) {
 			return "", err
 		}
 		data = r.Value + "."
+	case "DS":
+		// A DS record is for a delegation (renderZone checks the NS records). The DS record of
+		// the zone itself goes to the registry, and Knot refuses one at the apex.
+		if r.Name == "@" || strings.HasPrefix(r.Name, "*") {
+			return "", errors.New("a DS record has the name of a delegation, not @ or a wildcard")
+		}
+		if err := validate.DNSDs(r.Value); err != nil {
+			return "", err
+		}
+		data = r.Value
 	case "MX":
 		if err := validate.DNSHost(r.Value); err != nil {
 			return "", err
@@ -313,8 +328,23 @@ func renderRecord(zone string, r dnsRecord) (string, error) {
 			return "", err
 		}
 		data = fmt.Sprintf("%d %s.", r.Priority, r.Value)
+	case "HTTPS", "SVCB":
+		if err := validate.DNSServiceBinding(r.Priority, r.Value); err != nil {
+			return "", err
+		}
+		// The target "." is the name of the record. A host name gets its dot.
+		target, params, _ := strings.Cut(r.Value, " ")
+		if target != "." {
+			target += "."
+		}
+		data = strings.TrimSpace(fmt.Sprintf("%d %s %s", r.Priority, target, params))
 	case "CAA":
 		if err := validate.DNSCaa(r.Value); err != nil {
+			return "", err
+		}
+		data = r.Value
+	case "TLSA":
+		if err := errors.Join(validate.DNSTlsaName(r.Name), validate.DNSTlsa(r.Value)); err != nil {
 			return "", err
 		}
 		data = r.Value

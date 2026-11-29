@@ -1909,7 +1909,7 @@ export interface DnsRecordInput {
   name: string;
   value: string;
   ttl: number;
-  /** Only for an MX or an SRV record. */
+  /** Only for a type in DNS_PRIORITY_TYPES (lib/labels). */
   priority?: number;
 }
 

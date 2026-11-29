@@ -99,6 +99,7 @@ the script before you run it.
 - [Account export](docs/account-export.md)
 - [Plans: counts, limits and features](docs/plans.md)
 - [Certificates: uploads and wildcard certificates](docs/certificates.md)
+- [DNS zones and their records](docs/dns.md)
 - [Development](docs/development.md)
 - [Releases and signing keys](docs/releasing.md)
 - [Decisions about the open questions](docs/decisions.md)

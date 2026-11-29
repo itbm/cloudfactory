@@ -136,6 +136,12 @@ func TestKnotServer(t *testing.T) {
 		"www.example.com CNAME":     "example.com.",
 		"_sip._tcp.example.com SRV": "10 5 5060 sip.voice.example.",
 		"x.dev.example.com A":       "198.51.100.7",
+		"example.com HTTPS":         "1 . alpn=h3,h2 ipv4hint=203.0.113.10 ipv6hint=2001:db8::10",
+		"cdn.example.com HTTPS":     "0 cdn.provider.example.",
+		"_dns.example.com SVCB":     "1 dns.example.net. mandatory=alpn,port alpn=dot port=853",
+		"shop.example.com DS":       "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+		// kdig gives the data of a TLSA record in upper case.
+		"_443._tcp.example.com TLSA": "3 1 1 2236BC74006FA2D31E9FC6A3C62AE7056DBA0722F215F68B243F81E6A733EE66",
 	} {
 		if out := dig(strings.Fields(query)...); !strings.Contains(out, want) || !strings.Contains(out, "status: NOERROR") {
 			t.Errorf("%s: no %q in:\n%s", query, want, out)

@@ -156,7 +156,7 @@ changes a field gets a new format name, for example `cf-account/2`.
 | `websites` | Each website. Refer to [Websites](#websites). |
 | `databaseServers` | The name, the engine, the plan and the limits of each database server. |
 | `networks` | The name of each private network, `default`, and the names of its websites and database servers. |
-| `dnsZones` | The name of each zone, `dnssec`, the records and `content` (the zone file in the archive). A record has `name`, `type`, `ttl`, `value`, `priority` (MX and SRV only) and `managed`. `managed` is `ns` or `website` for a record that the panel made, and `null` for a record of the user. |
+| `dnsZones` | The name of each zone, `dnssec`, the records and `content` (the zone file in the archive). A record has `name`, `type`, `ttl`, `value`, `priority` (only for the types with a priority, for example MX) and `managed`. `managed` is `ns` or `website` for a record that the panel made, and `null` for a record of the user. |
 | `mail.domains` | The name of each mail domain, its mailboxes (`localPart`, `quotaBytes`, `usedBytes`, `publicKey`) and its aliases (`localPart`, `kind`, `destinations`). |
 | `warnings` | The items that are not in the archive: `item` and `message`. |
 

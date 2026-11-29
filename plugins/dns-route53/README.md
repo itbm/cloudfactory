@@ -18,8 +18,10 @@ The plugin needs Node.js 22. It has no dependencies.
 
 ## What the plugin changes in Route 53
 
-- The plugin changes only the record types of the panel: A, AAAA, CNAME, MX, TXT, SRV, CAA
-  and NS. Record sets of other types do not change.
+- The plugin changes only the record types in `types` of `plugin.json`: all the record types
+  of the panel. Record sets of other types do not change.
+- Route 53 takes a priority from 0 to 32767 for HTTPS and SVCB records. A sync with a higher
+  priority is an error.
 - The SOA record and the NS records of the zone itself do not change. Route 53 keeps them.
 - Alias records and record sets with a routing policy (for example weighted or latency) do not
   change. The panel cannot have a record with the same name and type. When a zone moves to

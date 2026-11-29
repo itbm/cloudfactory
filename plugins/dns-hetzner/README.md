@@ -18,8 +18,8 @@ The plugin needs Node.js 22. It has no dependencies.
 
 ## What the plugin changes at Hetzner
 
-- The plugin changes only the record types of the panel: A, AAAA, CNAME, MX, TXT, SRV, CAA
-  and NS. Record sets of other types do not change.
+- The plugin changes only the record types in `types` of `plugin.json`: all the record types
+  of the panel. Record sets of other types do not change.
 - The SOA record and the NS records of the zone itself do not change. Hetzner keeps them.
 - Hetzner keeps one TTL for each record set (a name and a type). When the records of a set
   have different TTLs in the panel, the set gets the shortest TTL.

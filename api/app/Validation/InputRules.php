@@ -45,6 +45,9 @@ final class InputRules
     /** The value of a CAA record: the flags (0 or 128), the tag and a text in quotation marks. The text has no quotation mark and no backslash. */
     public const DNS_CAA = '/^(?:^(0|128) (issue|issuewild|iodef) "[ !#-\\[\\]-~]{0,255}"$)/D';
 
+    /** The value of a DS record of a delegation: the key tag, the algorithm, the digest type and the digest. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2 (SHA-256, 64 hexadecimal digits) or 4 (SHA-384, 96 hexadecimal digits). The digest is in upper case, as in the DS record that the panel gives for a zone with DNSSEC. The rule refuses SHA-1 (digest type 1) and the older algorithms. */
+    public const DNS_DS = '/^(?:^(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]) (8|10|13|14|15|16) (2 [0-9A-F]{64}|4 [0-9A-F]{96})$)/D';
+
     /** The full host name in the value of a CNAME, NS, MX or SRV record, in lower case, with no dot at the end. A label can start with an underscore. The last label is not a number. */
     public const DNS_HOST = '/^(?=[\\s\\S]{0,253}\\z)(?![\\s\\S]*?(?:\\.[0-9]+$))(?:^((_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$)/D';
 
@@ -53,6 +56,15 @@ final class InputRules
 
     /** The value of an SRV record after the priority: the weight, the port and the host name of the target. */
     public const DNS_SRV = '/^(?=[\\s\\S]{0,270}\\z)(?![\\s\\S]*?(?:\\.[0-9]+$))(?:^(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]) (0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]) ((_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$)/D';
+
+    /** The value of an HTTPS or SVCB record after the priority: the target and the SvcParams (RFC 9460). The target is "." (the name of the record) or a full host name in lower case with no dot at the end. The keys are mandatory, alpn, no-default-alpn, port, ipv4hint, ech and ipv6hint. A list has commas, and the value has no quotation marks and no backslashes. The pattern checks the form. The panel and the agent also check that each key is in the value one time, that mandatory names only other keys of the value, that no-default-alpn comes with alpn, that each ipv6hint address is valid, and that the priority 0 has no SvcParams (schema/dns-record-vectors.json). */
+    public const DNS_SVCB = '/^(?=[\\s\\S]{0,2048}\\z)(?![\\s\\S]*?(?:^[^ ]*\\.[0-9]+( |$)))(?:^(\\.|((_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)( (mandatory=(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint)(,(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint))*|alpn=[a-z0-9._\\/-]{1,255}(,[a-z0-9._\\/-]{1,255})*|no-default-alpn|port=(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])|ipv4hint=(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(,(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*|ech=([A-Za-z0-9+\\/]{4})*([A-Za-z0-9+\\/]{2}==|[A-Za-z0-9+\\/]{3}=|[A-Za-z0-9+\\/]{4})|ipv6hint=[0-9a-f:]{2,39}(,[0-9a-f:]{2,39})*))*$)/D';
+
+    /** The value of a TLSA record (RFC 6698): the certificate usage (0 to 3), the selector (0 or 1), the matching type (0 to 2) and the data in hexadecimal, in lower case. The data has 64 digits for the matching type 1 (SHA-256), 128 digits for the matching type 2 (SHA-512), and an even number of digits, at most 4096, for the matching type 0 (the full certificate or public key). */
+    public const DNS_TLSA = '/^(?=[\\s\\S]{0,4102}\\z)(?:^[0-3] [01] (0 ([0-9a-f]{2})+|1 [0-9a-f]{64}|2 [0-9a-f]{128})$)/D';
+
+    /** The name of a TLSA record in its zone: a port label and a protocol label, then the name of the host, for example "_443._tcp" for the zone itself or "_25._tcp.mail" (RFC 6698, section 3). The protocol is tcp, udp or sctp. */
+    public const DNS_TLSA_NAME = '/^(?=[\\s\\S]{0,200}\\z)(?:^_(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])\\._(tcp|udp|sctp)(\\.(_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?))*$)/D';
 
     /** The text of a TXT record: printable ASCII characters. The agent adds the quotation marks and divides a long text into parts of 255 characters. */
     public const DNS_TXT = '/^(?=[\\s\\S]{0,2048}\\z)(?:^[ -~]+$)/D';
@@ -227,9 +239,13 @@ final class InputRules
         'databasePassword' => self::DATABASE_PASSWORD,
         'digest' => self::DIGEST,
         'dnsCaa' => self::DNS_CAA,
+        'dnsDs' => self::DNS_DS,
         'dnsHost' => self::DNS_HOST,
         'dnsRecordName' => self::DNS_RECORD_NAME,
         'dnsSrv' => self::DNS_SRV,
+        'dnsSvcb' => self::DNS_SVCB,
+        'dnsTlsa' => self::DNS_TLSA,
+        'dnsTlsaName' => self::DNS_TLSA_NAME,
         'dnsTxt' => self::DNS_TXT,
         'dnssecKey' => self::DNSSEC_KEY,
         'documentRoot' => self::DOCUMENT_ROOT,
@@ -299,9 +315,13 @@ final class InputRules
         'databasePassword' => 'Use 16 to 64 letters and digits.',
         'digest' => 'Enter a digest: sha256: and 64 hexadecimal digits in lower case.',
         'dnsCaa' => 'Enter the flags, the tag and the value in quotation marks, for example: 0 issue "letsencrypt.org".',
+        'dnsDs' => 'Enter the key tag, the algorithm, the digest type and the digest, for example: 12345 13 2 and 64 hexadecimal digits. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2 (SHA-256) or 4 (SHA-384).',
         'dnsHost' => 'Enter a full host name in lower-case letters, for example mail.example.com.',
         'dnsRecordName' => 'Use @ for the zone itself, or a name such as www, mail or _dmarc. Use lower-case letters, digits, hyphens and dots. Do not put the name of the zone at the end.',
         'dnsSrv' => 'Enter the weight, the port and the host name, for example: 5 5060 sip.example.com.',
+        'dnsSvcb' => 'Enter the target and the parameters, for example: . alpn=h3,h2 or svc.example.net port=8443. The parameters are mandatory, alpn, no-default-alpn, port, ipv4hint, ech and ipv6hint. Write a list with commas, and do not use quotation marks.',
+        'dnsTlsa' => 'Enter the usage (0 to 3), the selector (0 or 1), the matching type (0 to 2) and the data in hexadecimal, for example: 3 1 1 and 64 hexadecimal digits. The data has 64 digits for the matching type 1, 128 digits for the type 2, and at most 4096 digits for the type 0.',
+        'dnsTlsaName' => 'Start the name with the port and the protocol, for example _443._tcp for the domain itself or _25._tcp.mail for a mail server. The protocol is tcp, udp or sctp.',
         'dnsTxt' => 'Enter 1 to 2048 characters. Use only the letters, digits and signs of ASCII. Do not put quotation marks around the text.',
         'dnssecKey' => 'Enter a private key in the PKCS #8 PEM format.',
         'documentRoot' => 'Enter a directory in /app, for example public or web/htdocs. Use letters, digits, dots, underscores and hyphens, and at most 8 parts.',
@@ -358,7 +378,7 @@ final class InputRules
     ];
 
     /** The types of DNS record that a user can make. */
-    public const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'];
+    public const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'HTTPS', 'SVCB', 'MX', 'TXT', 'SRV', 'CAA', 'TLSA', 'NS', 'DS'];
 
     /** The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them. */
     public const PHP_RUNTIMES = ['frankenphp', 'apache-php-fpm'];

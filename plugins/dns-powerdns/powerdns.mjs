@@ -14,8 +14,11 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 
-/** The record types that the panel manages. The plugin does not change record sets of other types. */
-export const TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"];
+/**
+ * The record types that the plugin manages: the "types" of the provider in plugin.json. The plugin
+ * does not change record sets of other types.
+ */
+export const TYPES = ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"];
 
 /** The largest answer from PowerDNS that the plugin reads. */
 const MAX_ANSWER = 16 * 1024 * 1024;
@@ -215,6 +218,35 @@ const host = (zone, v) => {
   return s.endsWith(".") ? s.slice(0, -1) : `${s}.${zone}`;
 };
 
+/** The SvcParam keys of the panel, in the order of their numbers (RFC 9460). */
+const SVC_KEYS = ["mandatory", "alpn", "no-default-alpn", "port", "ipv4hint", "ech", "ipv6hint"];
+
+/** The place of a SvcParam key in the order of the panel. A key that the panel does not have comes last. */
+const svcOrder = (key) => (SVC_KEYS.includes(key) ? SVC_KEYS.indexOf(key) : SVC_KEYS.length);
+
+/**
+ * SvcParams in the form of the panel: no quotation marks, and the keys and the list of
+ * "mandatory" in the order of their numbers.
+ */
+export function svcParams(text) {
+  return [...String(text ?? "").matchAll(/([^\s=]+)(?:=(?:"([^"]*)"|(\S*)))?/g)]
+    .map(([, key, quoted, plain]) => {
+      let value = quoted ?? plain;
+      if (key === "mandatory" && value !== undefined) value = value.split(",").sort((a, b) => svcOrder(a) - svcOrder(b)).join(",");
+      if (key === "ipv6hint" && value !== undefined) value = value.toLowerCase();
+      return { key, value };
+    })
+    .sort((a, b) => svcOrder(a.key) - svcOrder(b.key))
+    .map(({ key, value }) => (value === undefined ? key : `${key}=${value}`))
+    .join(" ");
+}
+
+/** The words of a DS or TLSA record: the three numbers, and the hex data in one part. */
+const hexData = (parts, upper) => {
+  const data = parts.slice(3).join("");
+  return `${parts.slice(0, 3).join(" ")} ${upper ? data.toUpperCase() : data.toLowerCase()}`;
+};
+
 /** The name of a record set in the form of the panel, or null when the name is not in the zone. */
 export function relative(zone, fqdn) {
   const n = String(fqdn).toLowerCase().replace(/\.$/, "");
@@ -247,6 +279,17 @@ export function toPanel(zone, set, content) {
       const m = /^(\d+)\s+(\S+)\s+"?(.*?)"?$/.exec(String(content).trim());
       return { ...base, value: m ? `${m[1]} ${m[2].toLowerCase()} "${m[3]}"` : String(content) };
     }
+    case "HTTPS":
+    case "SVCB": {
+      // "priority target params". The target "." is the name of the record itself.
+      const target = parts[1] === "." ? "." : host(zone, parts[1]);
+      const params = svcParams(String(content).trim().replace(/^\S+\s+\S+/, ""));
+      return { ...base, value: params ? `${target} ${params}` : target, priority: Number(parts[0]) };
+    }
+    case "DS":
+      return { ...base, value: hexData(parts, true) };
+    case "TLSA":
+      return { ...base, value: hexData(parts, false) };
     default:
       // A, and the types that the panel does not have (the panel shows them as skipped).
       return { ...base, value: String(content) };
@@ -267,13 +310,18 @@ export function toPowerDns(r) {
     }
     case "TXT":
       return quoteTxt(r.value);
+    case "HTTPS":
+    case "SVCB": {
+      const [target, ...params] = r.value.split(" ");
+      return [r.priority, target === "." ? "." : `${target}.`, ...params].join(" ");
+    }
     default:
       return r.value;
   }
 }
 
-/** The key of one value for the compare. */
-const valueKey = (r) => `${r.type === "TXT" ? r.value : r.value.toLowerCase()} ${r.priority ?? ""}`;
+/** The key of one value for the compare. The text of TXT and the SvcParams (for example ech) keep their case. */
+const valueKey = (r) => `${["TXT", "HTTPS", "SVCB"].includes(r.type) ? r.value : r.value.toLowerCase()} ${r.priority ?? ""}`;
 
 /** True when the record set is the SOA record or the NS records of the zone itself. */
 const reserved = (zone, set) => set.type === "SOA" || (set.type === "NS" && relative(zone, set.name) === "@");

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { allowList, apiBase, handle, parseDs, plan, ProviderError, safeLookup, transport } from "../powerdns.mjs";
+import { readFileSync } from "node:fs";
+import { allowList, apiBase, handle, parseDs, plan, ProviderError, safeLookup, transport, TYPES } from "../powerdns.mjs";
 import { server } from "../server.mjs";
 
 const DS = ["2371 13 1 8B9C33F2DD3D4C1B6E1C5C3A9D0F2E7A4B5C6D7E", "2371 13 2 a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"];
@@ -235,6 +236,48 @@ test("sync adds the zone with the name servers of the account, and then sends on
   // The plugin does not change the types that the panel does not have, or the NS records of the zone.
   assert.ok(api.set("example.com", "1.example.com.", "PTR"));
   assert.equal(api.set("example.com", "example.com.", "NS").records.length, 2);
+});
+
+test("the types of the provider in plugin.json are the types that the plugin manages", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url)));
+  assert.deepEqual(manifest.dnsProviders[0].types, TYPES);
+});
+
+test("DS, TLSA, HTTPS and SVCB records go to PowerDNS and come back in the form of the panel", async () => {
+  const api = new FakePowerDns();
+  api.addZone("example.com");
+  const digest = "D0BAF1297BC6A7C6EE1A8F1A9A8D4A1E5B3C2D1E0F9A8B7C6D5E4F3A2B1C0D9E";
+  const tlsa = "2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66";
+  const panel = [
+    { name: "shop", type: "NS", ttl: 3600, value: "ns1.shop-dns.example", priority: null },
+    { name: "shop", type: "DS", ttl: 3600, value: `12345 13 2 ${digest}`, priority: null },
+    { name: "_443._tcp", type: "TLSA", ttl: 3600, value: `3 1 1 ${tlsa}`, priority: null },
+    { name: "@", type: "HTTPS", ttl: 3600, value: ". alpn=h3,h2 ipv4hint=203.0.113.10 ech=AEj+/w== ipv6hint=2001:db8::10", priority: 1 },
+    { name: "cdn", type: "HTTPS", ttl: 3600, value: "cdn.provider.example", priority: 0 },
+    { name: "_dns", type: "SVCB", ttl: 3600, value: "dns.example.net mandatory=alpn,port alpn=dot port=853", priority: 1 },
+  ];
+  await call(api, "sync", { name: "example.com", dnssec: false, records: panel });
+  assert.deepEqual(api.set("example.com", "shop.example.com.", "DS").records, [{ content: `12345 13 2 ${digest}`, disabled: false }]);
+  assert.deepEqual(api.set("example.com", "_443._tcp.example.com.", "TLSA").records, [{ content: `3 1 1 ${tlsa}`, disabled: false }]);
+  assert.deepEqual(api.set("example.com", "example.com.", "HTTPS").records, [{ content: "1 . alpn=h3,h2 ipv4hint=203.0.113.10 ech=AEj+/w== ipv6hint=2001:db8::10", disabled: false }]);
+  assert.deepEqual(api.set("example.com", "cdn.example.com.", "HTTPS").records, [{ content: "0 cdn.provider.example.", disabled: false }]);
+  assert.deepEqual(api.set("example.com", "_dns.example.com.", "SVCB").records, [{ content: "1 dns.example.net. mandatory=alpn,port alpn=dot port=853", disabled: false }]);
+
+  // PowerDNS gives the records in its own form: ech in quotation marks, the digest in lower case.
+  api.set("example.com", "shop.example.com.", "DS").records = [{ content: `12345 13 2 ${digest.toLowerCase()}`, disabled: false }];
+  api.set("example.com", "_443._tcp.example.com.", "TLSA").records = [{ content: `3 1 1 ${tlsa.toUpperCase()}`, disabled: false }];
+  api.set("example.com", "example.com.", "HTTPS").records = [{ content: '1 . alpn=h3,h2 ipv4hint=203.0.113.10 ech="AEj+/w==" ipv6hint=2001:db8::10', disabled: false }];
+  api.set("example.com", "_dns.example.com.", "SVCB").records = [{ content: '1 Dns.Example.net. port=853 alpn="dot" mandatory=port,alpn', disabled: false }];
+  const out = await call(api, "records", { name: "example.com" });
+  assert.deepEqual(out.records, panel);
+  api.requests = [];
+  const again = await call(api, "sync", { name: "example.com", dnssec: false, records: panel });
+  assert.deepEqual(again.changes, { added: 0, changed: 0, removed: 0 });
+  assert.deepEqual(api.requests, []);
+
+  // The SvcParams keep their case: a change of the case of ech is a change.
+  const ech = panel.map((r) => (r.type === "HTTPS" && r.priority === 1 ? { ...r, value: r.value.replace("AEj+/w==", "aEj+/w==") } : r));
+  assert.deepEqual((await call(api, "sync", { name: "example.com", dnssec: false, records: ech })).changes, { added: 0, changed: 1, removed: 0 });
 });
 
 test("sync turns DNSSEC on and off, and gives the SHA-256 DS record of the active key", async () => {

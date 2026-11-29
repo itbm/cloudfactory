@@ -1046,7 +1046,8 @@ cf dns records example.com
 - Copy the other records that the domain uses at its current DNS provider to the zone. Then
   set the name servers of the panel at the registrar of the domain. The page of the zone
   shows if the registrar has them. `cf dns check example.com` checks again.
-- The types are A, AAAA, CNAME, MX, TXT, SRV, CAA and NS. A TTL is from 60 seconds to 7 days.
+- Refer to [dns.md](dns.md#record-types) for the record types and the form of their values.
+  A TTL is from 60 seconds to 7 days.
 - If a different customer has a zone for the domain or for a name above or below it, the
   panel gives a TXT record. Add the record at the current DNS provider of the domain to prove
   that you control the domain, and then make the zone again.
@@ -1075,7 +1076,8 @@ records that the zone does not have. It does not change or remove a record of th
 panel does not import these lines:
 
 - The SOA record and the NS records of the zone itself. The panel makes these records.
-- Records of other types than A, AAAA, CNAME, MX, TXT, SRV, CAA and NS, for example PTR.
+- Records of a type that the panel does not have, for example PTR. Refer to
+  [dns.md](dns.md#record-types).
 - Names that are not in the zone, and records of a class that is not `IN`.
 - `$INCLUDE` and `$GENERATE`. Put the records of these lines in the file.
 - The A, AAAA and CNAME records of a name that a website of the panel has. The panel makes

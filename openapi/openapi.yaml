@@ -4164,6 +4164,9 @@ paths:
           registrar has the new name servers.
 
         - A zone with DNSSEC does not move. Turn off DNSSEC first.
+
+        - A zone does not move to a provider that does not take the type of one of its records
+          (`provider.types`). Remove these records first.
       requestBody:
         required: true
         content:
@@ -4471,9 +4474,10 @@ paths:
 
 
         The panel does not import the SOA record, the NS records of the zone itself, records
-        of other types than A, AAAA, CNAME, MX, TXT, SRV, CAA and NS, and names outside the
-        zone. It also keeps the A, AAAA and CNAME records that it made for a website. `skipped`
-        gives each line that the panel did not import, with a code and a reason. A TTL below
+        of a type that `DnsRecordType` does not have, and names outside the zone. It also
+        keeps the A, AAAA and CNAME records that it made for a website. A value of an HTTPS or
+        SVCB parameter can be in quotation marks in the file, for example `alpn="h3,h2"`.
+        `skipped` gives each line that the panel did not import, with a code and a reason. A TTL below
         60 seconds or above 7 days becomes 60 seconds or 7 days, and `note` tells it.
 
 
@@ -9387,7 +9391,8 @@ components:
         installed database pack, for example `mysql`. `GET /v1/database-engines` lists them.
     DnsRecordType:
       type: string
-      enum: [A, AAAA, CNAME, MX, TXT, SRV, CAA, NS]
+      enum: [A, AAAA, CNAME, HTTPS, SVCB, MX, TXT, SRV, CAA, TLSA, NS, DS]
+      description: The types of `schema/input-rules.json` (`dnsRecordTypes`). An external DNS provider can take fewer types (`DnsZone.provider.types`).
     DnsRecordInput:
       type: object
       properties:
@@ -9405,8 +9410,28 @@ components:
             text, at most 2048 printable ASCII characters, with no quotation marks around it.
             SRV: `weight port target`, for example `5 5060 sip.example.com`. CAA: `flags tag
             "value"`, for example `0 issue "letsencrypt.org"`.
+
+
+            DS: `keytag algorithm digesttype digest`, for example `12345 13 2` and 64
+            hexadecimal digits. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2
+            (SHA-256, 64 digits) or 4 (SHA-384, 96 digits). The panel keeps the digest in upper
+            case. The name is a sub-domain with NS records in the zone, not `@`.
+
+
+            TLSA: `usage selector matchingtype data`, for example `3 1 1` and 64 hexadecimal
+            digits. The data has 64 digits for the matching type 1, 128 digits for the type 2,
+            and at most 4096 digits for the type 0. The panel keeps the data in lower case. The
+            name starts with a port and a protocol, for example `_443._tcp` or `_25._tcp.mail`.
+
+
+            HTTPS and SVCB (RFC 9460): `target params`, for example `. alpn=h3,h2` or
+            `svc.example.net port=8443`. The target `.` is the name of the record. The
+            parameters are `mandatory`, `alpn`, `no-default-alpn`, `port`, `ipv4hint`, `ech`
+            and `ipv6hint`, each one time, with no quotation marks. The priority 0 (alias mode)
+            has only a target. The panel keeps the parameters in the order of their numbers.
+            Refer to docs/dns.md.
         ttl: { type: integer, minimum: 60, maximum: 604800, description: In seconds. The default is 3600. }
-        priority: { type: [integer, 'null'], minimum: 0, maximum: 65535, description: For MX and SRV records. The default is 10. }
+        priority: { type: [integer, 'null'], minimum: 0, maximum: 65535, description: 'Necessary for MX, SRV, HTTPS and SVCB records. For HTTPS and SVCB, it is the SvcPriority: 0 is the alias mode.' }
     DnsRecord:
       type: object
       properties:
@@ -9493,6 +9518,7 @@ components:
             accountId: { type: string }
             accountName: { type: string }
             name: { type: string, description: 'The name of the provider, for example Cloudflare.' }
+            types: { type: array, items: { $ref: '#/components/schemas/DnsRecordType' }, description: The record types that the provider takes. The panel refuses a record of a different type, and a move of a zone with such a record to the provider. }
             state: { type: string, enum: [ok, pending, failed], description: The state of the last change at the provider. }
             error: { type: [string, 'null'], description: The error of the last try. }
             active: { type: boolean, description: True when the provider answers for the zone. Some providers wait until the registrar has their name servers. }
