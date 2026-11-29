@@ -13,6 +13,7 @@ use App\Models\Plan;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Services\BandwidthBlocks;
 use App\Services\JobOutcome;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
@@ -70,6 +71,12 @@ class BandwidthBlockTest extends TestCase
     private function blockJobs()
     {
         return AgentJob::where('action', AgentAction::SetBandwidthBlock->value)->orderBy('id')->get();
+    }
+
+    /** The agent could not apply the job, for example because the edge proxy did not answer. */
+    private function failJob(AgentJob $job): void
+    {
+        app(JobOutcome::class)->finish($job, JobState::Failed, 'the edge proxy did not answer', []);
     }
 
     /** The emails of the bandwidth block, by recipient. */
@@ -176,6 +183,79 @@ class BandwidthBlockTest extends TestCase
         // A change that does not change the state sends no job.
         $this->patchJson("/api/v1/websites/{$this->site->id}", ['limits' => [...$this->site->fresh()->limits, 'processes' => 50]])->assertOk();
         $this->assertCount(4, $this->blockJobs());
+    }
+
+    public function test_a_failed_block_goes_back_and_the_panel_sends_it_again(): void
+    {
+        $this->blocked();
+        $this->failJob($this->blockJobs()->sole());
+
+        // The website serves its visitors: the panel says so.
+        $this->assertFalse($this->site->fresh()->bandwidth_blocked);
+        $this->actingWith($this->owner);
+        $this->getJson("/api/v1/websites/{$this->site->id}")->assertJsonPath('data.bandwidthBlocked', false);
+
+        // The panel waits, and then sends the block again with no new audit entry and no new email.
+        $this->report();
+        $this->assertCount(1, $this->blockJobs());
+        $this->travel(BandwidthBlocks::RETRY_MINUTES + 1)->minutes();
+        $this->report();
+        $jobs = $this->blockJobs();
+        $this->assertCount(2, $jobs);
+        $this->assertTrue($jobs[1]->payload['blocked']);
+        $this->assertTrue($this->site->fresh()->bandwidth_blocked);
+        $this->assertSame(1, AuditEntry::where('action', 'Blocked website traffic')->count());
+        $this->assertCount(3, $this->blockEmails());
+    }
+
+    public function test_a_failed_unblock_goes_back_and_the_panel_sends_it_again(): void
+    {
+        $this->blocked();
+        $this->actingWith($this->admin);
+        $this->patchJson("/api/v1/websites/{$this->site->id}", ['limits' => [...$this->site->limits, 'bandwidthBytes' => 0]])->assertOk()
+            ->assertJsonPath('website.bandwidthBlocked', false);
+        $this->assertCount(6, $this->blockEmails());
+
+        // The agent keeps the block: the panel shows the block again.
+        $this->failJob($this->blockJobs()->last());
+        $this->getJson("/api/v1/websites/{$this->site->id}")->assertJsonPath('data.bandwidthBlocked', true);
+        $this->report();
+        $this->assertCount(2, $this->blockJobs());
+
+        $this->travel(BandwidthBlocks::RETRY_MINUTES + 1)->minutes();
+        $this->report();
+        $jobs = $this->blockJobs();
+        $this->assertCount(3, $jobs);
+        $this->assertFalse($jobs[2]->payload['blocked']);
+        $this->assertFalse($this->site->fresh()->bandwidth_blocked);
+        $this->assertSame(1, AuditEntry::where('action', 'Unblocked website traffic')->count());
+        $this->assertCount(6, $this->blockEmails());
+
+        // Each failed job doubles the time before the panel sends the state again.
+        $this->failJob($jobs[2]);
+        $this->travel(BandwidthBlocks::RETRY_MINUTES + 1)->minutes();
+        $this->report();
+        $this->assertCount(3, $this->blockJobs());
+        $this->travel(BandwidthBlocks::RETRY_MINUTES)->minutes();
+        $this->report();
+        $this->assertCount(4, $this->blockJobs());
+
+        // The agent removes the block: the state stays, and the panel sends no more jobs.
+        app(JobOutcome::class)->finish($this->blockJobs()->last(), JobState::Succeeded, null, []);
+        $this->travel(1)->day();
+        $this->report();
+        $this->assertFalse($this->site->fresh()->bandwidth_blocked);
+        $this->assertCount(4, $this->blockJobs());
+    }
+
+    public function test_a_failed_job_on_the_old_server_of_a_website_changes_nothing(): void
+    {
+        $this->blocked();
+        $job = $this->blockJobs()->sole();
+        $this->site->update(['server_id' => $this->server()->id]);
+
+        $this->failJob($job);
+        $this->assertTrue($this->site->fresh()->bandwidth_blocked);
     }
 
     public function test_a_larger_limit_of_the_plan_ends_the_block(): void

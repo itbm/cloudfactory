@@ -396,6 +396,9 @@ class JobOutcome
             AgentAction::AddDomain => Domain::where('name', $p['domain'] ?? '')->update(['certificate_state' => 'failed']),
             // The power change did not complete. The website has its old state.
             AgentAction::SetWebsitePower => $website?->moveTo(($p['power'] ?? '') === 'start' ? WebsiteStatus::Stopped : WebsiteStatus::Running),
+            // The agent keeps the bandwidth block that it had. The panel shows that state, and a
+            // later report sends the new state again.
+            AgentAction::SetBandwidthBlock => $website && BandwidthBlocks::failed($job, $website),
             AgentAction::Reboot => $job->server->update(['state' => 'degraded']),
             // The command failed, or it did not start. The error has the end of its output.
             AgentAction::RunCronJob => self::cronRan($job, preg_match('/exit code (-?\d+)/', (string) $job->error, $m) ? (int) $m[1] : -1, (string) preg_replace('/^the command ended with exit code -?\d+: /', '', (string) $job->error)),

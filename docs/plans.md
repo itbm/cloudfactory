@@ -140,9 +140,16 @@ When the block ends, the panel sends the job `SetBandwidthBlock` again, writes t
 "Unblocked website traffic" with the reason, and sends the usage alert email.
 
 The panel starts and ends a block only when the agent sends a report or when the limits
-change. A website on a server that does not report stays blocked until the next report. If
-the job `SetBandwidthBlock` fails, the panel does not send it again, and the users get the
-email of the failed job.
+change. A website on a server that does not report stays blocked until the next report.
+
+If the job `SetBandwidthBlock` fails, the agent keeps the state that it had:
+
+1. The users get the email of the failed job.
+2. The panel shows the state of the agent again.
+3. After 15 minutes, the next report sends the job again. This job has no new audit entry and
+   no new usage alert email.
+4. If this job also fails, the panel waits two times as long before the next job. The longest
+   time is one day.
 
 ## Features
 
