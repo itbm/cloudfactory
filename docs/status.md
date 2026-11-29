@@ -18,7 +18,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `web/src/api/live.ts`
 
-- Theme and language of each user: each user chooses a theme (system, light or dark) and a language. The default brand and the brand of each reseller give the defaults. The sign-in page gets the defaults of the brand of its domain. The web panel has a dark theme, with the colours of the brand made easy to see on it. The user menu selects the theme. The web panel does not use the language yet
+- Theme and language of each user: each user chooses a theme (system, light or dark) and a language. The default brand and the brand of each reseller give the defaults. The sign-in page gets the defaults of the brand of its domain. The web panel has a dark theme, with the colours of the brand made easy to see on it. The user menu selects the theme and the language
 
   Where:
 
@@ -30,6 +30,16 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/components/UserMenu.tsx`
   - `web/src/lib/theme.ts`
   - `web/src/styles/app.css`
+
+- Translations of the web panel: i18next with the ICU message format, one catalogue for each source file, and German as a pilot. The files in `web/src/i18n/migrated.txt` are in German. The other pages, the texts of the API, dates and numbers are in English
+
+  Where:
+
+  - `docs/translations.md`
+  - `web/src/i18n/index.ts`
+  - `web/src/i18n/Language.tsx`
+  - `web/src/i18n/migrated.txt`
+  - `web/src/locales/de/`
 
 - One console for each role: an administrator console, a reseller console and an owner console, each with its own menu and first page
 

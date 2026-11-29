@@ -3,7 +3,7 @@
 Each user of the web panel can choose a theme and a language. The brand of the user gives the
 default values. Refer to [White label](architecture.md#white-label) for the brands.
 
-The web panel does not use the language yet. Only the API has it. Refer to [API](#api).
+The web panel translates only some pages for now. Refer to [translations.md](translations.md).
 
 ## Themes
 
@@ -48,27 +48,38 @@ next to the default of the brand. To use the default of the brand again, select 
 The panel has these languages:
 
 - English (`en`)
+- German (`de`): a pilot. Some parts of the panel are in German. The other parts are in
+  English. Refer to [translations.md](translations.md#languages).
 
 The panel keeps a language as a language tag (BCP 47).
+
+To select a language:
+
+1. In the main menu, select the user menu (the three dots next to your name).
+2. Under **Language**, select the language.
+
+The panel shows the language at once and saves it for your user. The user menu shows
+"(default)" next to the default language. To use the default again, select the language with
+"(default)". Refer to [translations.md](translations.md) for how to translate the panel.
 
 ## The value that the panel uses
 
 The panel uses the first value that is set:
 
 1. The choice of the user.
-2. The default of the brand of the user. The administrator sets the default theme of the
-   default brand in **Settings > Brand**. A reseller sets the default theme of its own brand on
-   the page **Brand**. Only the API sets the default language for now. The customers of a
-   reseller get the defaults of the brand of the reseller. They do not get the defaults of the
-   default brand.
+2. The default of the brand of the user. The administrator sets the defaults of the default
+   brand in **Settings > Brand**. A reseller sets the defaults of its own brand on the page
+   **Brand**. The customers of a reseller get the defaults of the brand of the reseller. They
+   do not get the defaults of the default brand.
 3. The built-in value:
    - Theme: **System**.
    - Language: the language of the browser, when the panel has it. If the panel does not have
      it, the panel uses English.
 
-Before the sign-in, the panel does not know the user. For the theme, the sign-in page uses the
-copy that the browser keeps. If there is no copy, it uses the default theme of the brand of its
-domain. Refer to [How the panel shows the dark theme](#how-the-panel-shows-the-dark-theme).
+Before the sign-in, the panel does not know the user. The sign-in page uses the theme and the
+language of the last user in this browser, because the browser keeps a copy of them. If there
+is no copy, it uses the defaults of the brand of its domain. Refer to
+[How the panel shows the dark theme](#how-the-panel-shows-the-dark-theme).
 
 ## API
 
@@ -78,7 +89,7 @@ domain. Refer to [How the panel shows the dark theme](#how-the-panel-shows-the-d
 - `PATCH /api/v1/me/interface` changes the choices of the user. A field that the request does
   not have stays the same. A null value removes the choice. Only a sign-in session of the user
   can change the choices. An API token and a support session cannot change them. In a support
-  session, the user menu does not show the themes.
+  session, the user menu does not show the themes and the languages.
 - `GET /api/v1/brand` gives the defaults of the brand of the sign-in page.
 - `PUT /api/v1/brand/default` changes the defaults of the default brand, with the fields `theme`
   and `locale`. Only an administrator can change them.
