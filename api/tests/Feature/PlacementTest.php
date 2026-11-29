@@ -13,9 +13,11 @@ use App\Models\Server;
 use App\Models\ServerGroup;
 use App\Models\Setting;
 use App\Models\Website;
+use App\Services\Mail;
 use App\Services\Placement;
 use App\Services\Plugins\Hosting;
 use App\Services\UsageRecorder;
+use App\Services\WordPress;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -125,7 +127,11 @@ class PlacementTest extends TestCase
         $this->server(['name' => 'web-offline', 'server_group_id' => $group->id, 'state' => 'offline']);
         $this->actingWith($this->user(Role::Owner, $customer));
 
+        // The owner does not see the server groups, so the error does not name the group.
         $this->postJson('/api/v1/websites', ['name' => 'new.example', 'imageId' => $this->image()->id])
+            ->assertJsonValidationErrors(['serverId' => 'No server can get a new website of the plan Gold now. An administrator must add a server for the plan.']);
+        $this->actingWith($this->user());
+        $this->postJson('/api/v1/websites', ['name' => 'new.example', 'imageId' => Image::firstOrFail()->id, 'customerId' => $customer->id])
             ->assertJsonValidationErrors(['serverId' => 'No server in the server group Europe of the plan Gold can get a new website now. An administrator must add a server to the group, or turn on "Accept new websites" for a server of the group.']);
         $this->assertSame(0, Website::count());
     }
@@ -313,12 +319,73 @@ class PlacementTest extends TestCase
         Website::where('name', 'beta.example')->update(['customer_id' => $other->id]);
         $open->update(['accepts_websites' => false]);
         $this->postJson('/api/v1/mail/domains', ['name' => 'beta.example', 'customerId' => $other->id])
-            ->assertJsonValidationErrors(['serverId' => 'No server with email accepts new mail domains now. An administrator selects the server, or turns on "Accept new websites" for a server with email.']);
+            ->assertJsonValidationErrors(['serverId' => 'No server with email can get the mail domains of this customer now. An administrator selects the server, or turns on "Accept new websites" for a server with email.']);
         // The administrator can select the server.
         $this->postJson('/api/v1/mail/domains', ['name' => 'beta.example', 'customerId' => $other->id, 'serverId' => $closed->id])->assertAccepted();
         // The first customer keeps its server for its next mail domains.
         $this->postJson('/api/v1/mail/domains', ['name' => 'news.acme.example', 'customerId' => $customer->id])->assertAccepted();
         $this->assertSame($open->id, MailDomain::where('name', 'news.acme.example')->value('server_id'));
+    }
+
+    public function test_a_new_mail_domain_goes_to_a_server_of_the_group_of_the_plan_and_not_to_a_reserved_group(): void
+    {
+        $dedicated = $this->group(['name' => 'Dedicated', 'reserved' => true]);
+        $europe = $this->group(['name' => 'Europe']);
+        $mail = fn (string $name, ?ServerGroup $group) => $this->server(['name' => $name, 'roles' => ['web', 'email'], 'mail_hostname' => "{$name}.host.example", 'mail_status' => 'running', 'server_group_id' => $group?->id]);
+        $inDedicated = $mail('a-dedicated', $dedicated);
+        $shared = $mail('b-shared', null);
+        $inEurope = $mail('c-europe', $europe);
+        $owner = $this->customer();
+        $this->website($owner, $shared, $this->image(), 'acme.example');
+        $this->actingWith($this->user(Role::Owner, $owner));
+
+        // A plan with no group gets no server of a reserved group.
+        $this->postJson('/api/v1/mail/domains', ['name' => 'acme.example'])->assertAccepted();
+        $this->assertSame($shared->id, MailDomain::firstOrFail()->server_id);
+        $shared->update(['accepts_websites' => false]);
+        $admin = $this->user();
+        $this->assertSame($inEurope->id, Mail::host($admin, $this->customer(null, ['name' => 'Beta Ltd', 'email' => 'it@beta.example']), null)->id);
+        $inEurope->update(['accepts_websites' => false]);
+        try {
+            Mail::host($admin, $this->customer(null, ['name' => 'Gamma Ltd', 'email' => 'it@gamma.example']), null);
+            $this->fail('The panel put the mail domain on a server of a reserved group.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['No server with email can get the mail domains of this customer now. An administrator selects the server, or turns on "Accept new websites" for a server with email.'], $e->errors()['serverId']);
+        }
+
+        // A plan with the reserved group uses its servers. A plan with a group uses a server of
+        // its group first.
+        $this->assertSame($inDedicated->id, Mail::host($admin, $this->customer($this->plan(['name' => 'Premium', 'server_group_id' => $dedicated->id]), ['name' => 'Delta Ltd', 'email' => 'it@delta.example']), null)->id);
+        Server::whereKey([$shared->id, $inEurope->id])->update(['accepts_websites' => true]);
+        $this->assertSame($inEurope->id, Mail::host($admin, $this->customer($this->plan(['name' => 'EU', 'server_group_id' => $europe->id]), ['name' => 'Epsilon Ltd', 'email' => 'it@epsilon.example']), null)->id);
+        // With no server with email in its group, it uses a server that is not reserved.
+        Server::whereKey($inEurope->id)->update(['accepts_websites' => false]);
+        $this->assertSame($shared->id, Mail::host($admin, $this->customer($this->plan(['name' => 'EU 2', 'server_group_id' => $europe->id]), ['name' => 'Zeta Ltd', 'email' => 'it@zeta.example']), null)->id);
+    }
+
+    public function test_only_an_administrator_installs_wordpress_with_a_new_database_server_on_a_server_that_does_not_accept_new_websites(): void
+    {
+        $customer = $this->customer();
+        $closed = $this->server(['name' => 'web-closed', 'accepts_websites' => false, 'agent_features' => [WordPress::FEATURE]]);
+        $website = $this->website($customer, $closed, $this->image(), 'acme.example');
+        $install = ['title' => 'Acme', 'adminUser' => 'owner', 'adminEmail' => 'owner@acme.example'];
+        $this->actingWith($this->user(Role::Owner, $customer));
+
+        $this->postJson("/api/v1/websites/{$website->id}/wordpress", $install)
+            ->assertJsonValidationErrors(['wordpress' => 'The website has no MariaDB database server with space for WordPress, and the server web-closed does not accept new database servers now. Ask an administrator to install WordPress.']);
+        $this->assertSame(0, DatabaseServer::count());
+
+        // A database server of the customer on the server with space is not new.
+        $local = $this->databaseServerOf($website);
+        $this->postJson("/api/v1/websites/{$website->id}/wordpress", $install)->assertAccepted();
+        $this->assertSame($local->id, $website->databases()->firstOrFail()->database_server_id);
+
+        // An administrator can make a new database server on the server.
+        $other = $this->website($customer, $closed, Image::firstOrFail(), 'beta.example');
+        $local->update(['status' => DatabaseServer::REMOVING]);
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/websites/{$other->id}/wordpress", $install)->assertAccepted();
+        $this->assertSame(2, DatabaseServer::count());
     }
 
     public function test_a_new_plugin_container_goes_to_a_server_that_accepts_new_websites(): void

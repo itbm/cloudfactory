@@ -142,7 +142,7 @@ class WebsiteController extends Controller
         $plan = Plan::findOrFail($planId);
         // An administrator can select each server with the web role, also a server that does
         // not accept new websites. Placement uses the server group of the plan.
-        $server = isset($data['serverId']) ? Server::findOrFail($data['serverId']) : Placement::forWebsite($plan, $image);
+        $server = isset($data['serverId']) ? Server::findOrFail($data['serverId']) : Placement::forWebsite($plan, $image, $user->isAdministrator());
         if (! $server) {
             throw ValidationException::withMessages(['serverId' => 'No server can get a new website now. An administrator must add a server with the web role, or turn on "Accept new websites" for a server.']);
         }
@@ -185,7 +185,7 @@ class WebsiteController extends Controller
         ], $user);
 
         $admin = null;
-        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, &$admin) {
+        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, $user, &$admin) {
             self::checkWebsiteLimit($customer);
             // The usual commands of the family, when the user gave none.
             $defaults = $image->appDefaults();
@@ -215,7 +215,7 @@ class WebsiteController extends Controller
             }
             // The database and the install request. The install starts when the website runs.
             if ($wordpress !== null) {
-                [$site, $password] = WordPress::prepare($website, $wordpress);
+                [$site, $password] = WordPress::prepare($website, $wordpress, $user);
                 $admin = WordPressController::admin($website, $site, $password);
             }
 

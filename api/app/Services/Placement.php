@@ -8,6 +8,7 @@ use App\Models\Server;
 use App\Models\ServerGroup;
 use App\Models\Setting;
 use App\Models\UsageAlert;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -57,22 +58,25 @@ class Placement
     /**
      * The server for a new website of the plan with the image. Null when no server is a
      * candidate. A plan with a server group gets a server of the group or an error, never a
-     * server outside the group.
+     * server outside the group. Only an administrator sees the name of the group in the error:
+     * the customers and the resellers do not see the server groups.
      *
      * @throws ValidationException
      */
-    public static function forWebsite(Plan $plan, Image $image, ?Carbon $now = null): ?Server
+    public static function forWebsite(Plan $plan, Image $image, bool $administrator = false, ?Carbon $now = null): ?Server
     {
         $group = $plan->server_group_id ? ServerGroup::find($plan->server_group_id) : null;
         $servers = Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->where('accepts_websites', true)
             ->when($group,
                 fn ($q) => $q->where('server_group_id', $group->id),
-                fn ($q) => $q->where(fn ($q) => $q->whereNull('server_group_id')->orWhereIn('server_group_id', ServerGroup::where('reserved', false)->select('id'))))
+                fn ($q) => self::outsideReservedGroups($q))
             ->withCount('websites')
             ->orderByRaw('case when connection_error is null then 0 else 1 end')
             ->orderByRaw("case when state = 'healthy' then 0 else 1 end")->orderBy('websites_count')->get();
         if ($group && $servers->isEmpty()) {
-            throw ValidationException::withMessages(['serverId' => "No server in the server group {$group->name} of the plan {$plan->name} can get a new website now. An administrator must add a server to the group, or turn on \"Accept new websites\" for a server of the group."]);
+            throw ValidationException::withMessages(['serverId' => $administrator
+                ? "No server in the server group {$group->name} of the plan {$plan->name} can get a new website now. An administrator must add a server to the group, or turn on \"Accept new websites\" for a server of the group."
+                : "No server can get a new website of the plan {$plan->name} now. An administrator must add a server for the plan."]);
         }
         $servers = match ($group?->placement ?? self::defaultPolicy()) {
             self::LEAST_LOAD => self::byLoad($servers, $now ?? Carbon::now()),
@@ -81,6 +85,17 @@ class Placement
         };
 
         return $servers->first(fn (Server $s) => $s->canRun($image)) ?? $servers->first();
+    }
+
+    /**
+     * Keeps the servers in no group and the servers of the groups that are not reserved. With a
+     * group, also keeps the servers of that group: a plan with a reserved group can use them.
+     */
+    public static function outsideReservedGroups(Builder $query, ?string $groupId = null): Builder
+    {
+        return $query->where(fn ($q) => $q->whereNull('server_group_id')
+            ->orWhereIn('server_group_id', ServerGroup::where('reserved', false)->select('id'))
+            ->when($groupId, fn ($q) => $q->orWhere('server_group_id', $groupId)));
     }
 
     /** The default policy of the panel, for the plans with no server group. */

@@ -8,10 +8,10 @@ use App\Models\DatabaseTool;
 use App\Models\Domain;
 use App\Models\Plugin;
 use App\Models\Server;
-use App\Models\ServerGroup;
 use App\Models\Website;
 use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
+use App\Services\Placement;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -76,8 +76,8 @@ class Hosting
         }
         $server = $serverId
             ? Server::find($serverId)
-            : (Server::where('local', true)->first() ?? Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->where('accepts_websites', true)
-                ->where(fn ($q) => $q->whereNull('server_group_id')->orWhereIn('server_group_id', ServerGroup::where('reserved', false)->select('id')))->first());
+            : (Server::where('local', true)->first()
+                ?? Placement::outsideReservedGroups(Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->where('accepts_websites', true))->first());
         if (! $server || ! in_array('web', $server->roles ?? [], true) && ! $server->local) {
             throw ValidationException::withMessages(['serverId' => 'Select a server with the web role, or the panel server.']);
         }
