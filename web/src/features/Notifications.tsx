@@ -8,6 +8,7 @@ import type { DeliveryState, MailEncryption, MailServer, MailServerInput, Notifi
 import { Card, ConfirmButton, Empty, Field, FormError, Modal, Status, TableWrap, Toggle } from "../components/ui";
 import type { Tone } from "../api/types";
 import { longDate, relativeTime } from "../lib/format";
+import { channelLabel, NotificationChannels } from "./NotificationChannels";
 
 const STATE: Record<DeliveryState, { tone: Tone; label: string }> = {
   sent: { tone: "success", label: "Sent" },
@@ -62,6 +63,7 @@ export function NotificationSettings() {
           </table>
         </TableWrap>
       </Card>
+      {!user.limitedWebsites && <NotificationChannels />}
       {sentEmails && <SentEmails canRetry={user.role !== "owner" && user.scopes.includes("notifications:write")} everyone={user.role !== "owner"} />}
     </div>
   );
@@ -70,7 +72,8 @@ export function NotificationSettings() {
 /** The emails that the panel sent, with a filter, and the text of each email. */
 export function SentEmails({ canRetry, everyone }: { canRetry: boolean; everyone: boolean }) {
   const [filter, setFilter] = useState<DeliveryState | "">("");
-  const list = useLoad(() => readDeliveries({ state: filter || undefined }), [filter]);
+  const [via, setVia] = useState<"email" | "channel" | "">("");
+  const list = useLoad(() => readDeliveries({ state: filter || undefined, via: via || undefined }), [filter, via]);
   const [open, setOpen] = useState<NotificationDelivery | null>(null);
   const retry = useAction(retryDelivery);
   const show = async (d: NotificationDelivery) => {
@@ -85,6 +88,12 @@ export function SentEmails({ canRetry, everyone }: { canRetry: boolean; everyone
   return (
     <Card title={everyone ? "Sent emails" : "Emails to your account"} actions={
       <div className="filters">
+        <label className="visually-hidden" htmlFor="email-via">Via</label>
+        <select id="email-via" className="select" value={via} onChange={(e) => setVia(e.target.value as "email" | "channel" | "")}>
+          <option value="">Email and chat</option>
+          <option value="email">Email</option>
+          <option value="channel">Chat and webhooks</option>
+        </select>
         <label className="visually-hidden" htmlFor="email-state">State</label>
         <select id="email-state" className="select" value={filter} onChange={(e) => setFilter(e.target.value as DeliveryState | "")}>
           <option value="">All states</option>
@@ -98,23 +107,25 @@ export function SentEmails({ canRetry, everyone }: { canRetry: boolean; everyone
       <FormError error={list.error ?? retry.error} />
       <TableWrap>
         <table>
-          <thead><tr><th scope="col">Time</th><th scope="col">Email</th><th scope="col">To</th><th scope="col">State</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th scope="col">Time</th><th scope="col">Email</th><th scope="col">To</th><th scope="col">Via</th><th scope="col">State</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             {rows.map((d) => (
               <tr key={d.id}>
                 <td className="nowrap">{relativeTime(d.createdAt)}<span className="cell-sub">{longDate(d.createdAt)}</span></td>
                 <td><button type="button" className="row-link" onClick={() => void show(d)}><strong>{d.subject}</strong></button><span className="cell-sub">{d.label}{d.sentBy === "reseller" ? " · your SMTP server" : ""}</span></td>
                 <td>{d.recipient}</td>
+                <td className="nowrap">{d.channel ? channelLabel(d.channel.type) : "Email"}</td>
                 <td><Status tone={STATE[d.state].tone}>{STATE[d.state].label}</Status>{d.error && <span className="cell-sub note-danger" style={{ maxWidth: 320 }}>{d.error}</span>}</td>
                 <td className="cell-actions" style={{ width: 120 }}>
-                  {/* The panel does not keep the link of a password reset email: the user asks for a new one. */}
-                  {canRetry && (d.state === "failed" || d.state === "skipped") && d.event !== "password.reset" && (
+                  {/* The panel does not keep the link of a password reset email: the user asks for a new one.
+                      The panel does not send a chat message again: the user sends a test message to the channel. */}
+                  {canRetry && !d.channel && (d.state === "failed" || d.state === "skipped") && d.event !== "password.reset" && (
                     <button type="button" className="btn btn-sm" disabled={retry.busy} onClick={async () => { if ((await retry.run(d.id)).ok) list.reload(); }}>Send again</button>
                   )}
                 </td>
               </tr>
             ))}
-            {!list.loading && rows.length === 0 && <tr><td colSpan={5} className="muted">No emails.</td></tr>}
+            {!list.loading && rows.length === 0 && <tr><td colSpan={6} className="muted">No emails.</td></tr>}
           </tbody>
         </table>
       </TableWrap>
@@ -123,6 +134,7 @@ export function SentEmails({ canRetry, everyone }: { canRetry: boolean; everyone
           <table className="kv" style={{ marginBottom: 14 }}>
             <tbody>
               <tr><th scope="row">To</th><td>{open.recipient}</td></tr>
+              <tr><th scope="row">Via</th><td>{open.channel ? channelLabel(open.channel.type) : "Email"}</td></tr>
               <tr><th scope="row">Event</th><td>{open.label}</td></tr>
               <tr><th scope="row">State</th><td><Status tone={STATE[open.state].tone}>{STATE[open.state].label}</Status>{open.attempts > 1 && <span className="muted"> after {open.attempts} tries</span>}</td></tr>
               {open.error && <tr><th scope="row">Error</th><td className="text-danger">{open.error}</td></tr>}
