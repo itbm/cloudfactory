@@ -203,8 +203,9 @@ The tests use the answers of the real API for the sample data. The files are in
 `web/src/test/panelApi.ts` puts them in the place of `fetch`. In a test, use
 `fixture(role, request)` to read one answer.
 
-To add a request, add its path to `PATHS` or `WEBSITE_PATHS` in `api/app/Demo/Fixtures.php`,
-in alphabetical order.
+To add a request, add its path to `PATHS`, `WEBSITE_PATHS` or `RECORD_PATHS` in
+`api/app/Demo/Fixtures.php`, in alphabetical order. `RECORD_PATHS` has the page of each record
+that the user can see, for example `/certificates/{id}`.
 
 After you change an answer of the API or the demo seeder, write the files again:
 
@@ -212,6 +213,9 @@ After you change an answer of the API or the demo seeder, write the files again:
 cd api
 php artisan demo:fixtures
 ```
+
+In a clone with no `.env` file, add `CACHE_STORE=array` before the command. If you do not, the
+requests that use a rate limit get the status 500.
 
 The API test `DemoTest` fails when the files do not agree with the API.
 
@@ -420,9 +424,96 @@ not change is between them. Obey these rules:
   example [status.md](status.md).
 - Put a new area of code in a new file when the language permits it, for example the Connect
   methods of a new area of the agent in a new file in `agent/internal/server`.
+- Tests also check the alphabetical order of the keys of `schema/input-rules.json` and
+  `schema/input-vectors.json` (`InputRulesTest`).
 
 To adopt a change to the layout in an open pull request, merge `main` into the branch, accept
 the version of `main` for the generated files, and make them again.
+
+### Files for a new area
+
+A new area of the product gets its own files. Then it changes the shared files only on a few
+lines. For an area with the name `storage`:
+
+| Part | File |
+| --- | --- |
+| Routes | `api/routes/api/storage.php` |
+| Plan switches and limits | `api/app/Plans/Features/<Name>.php` |
+| Sample data | `api/database/seeders/Demo/StorageSeeder.php` |
+| Web panel API | `web/src/api/storage.ts` |
+| Messages of the agent protocol | `agent/proto/cloudfactory/agent/v1/storage.proto` |
+| Connect methods of the agent | `agent/internal/server/storage.go` |
+| Work of the agent | `agent/internal/actions/storage.go` |
+| CLI | `cli/cmd/cf/storage.go` |
+| Documentation | `docs/storage.md` |
+
+#### Routes
+
+`api/routes/api.php` loads each file in `api/routes/api/` at the start of the group `v1`.
+Thus a fixed path in an area file comes before a path with `{id}` in `api.php`. Read
+[api/routes/api/README.md](../api/routes/api/README.md). Do these steps:
+
+1. Make the file `api/routes/api/<area>.php`.
+2. Put the routes in the middleware group `signed-in` and in the scope of the area.
+3. Add each route to `openapi/openapi.yaml`, after the related path.
+
+#### Plan features
+
+A plan switch (on or off) or a plan limit (a number) is one class in `api/app/Plans/Features/`.
+Do not add a column to the table `plans` for it. The panel finds the classes. The API
+(`GET /v1/plan-features`), the plan answers and the plans form show each feature with no more
+code. Do these steps:
+
+1. Make a class that extends `App\Plans\PlanSwitch` or `App\Plans\PlanLimit`.
+2. Give the key, the label, the description and the default value. A limit can also give its
+   unit (`count`, `bytes` or `per-second`) and its largest value.
+3. Check the feature where the customer uses it, for example
+   `PlanFeatures::require($customer->plan, 'terminal', 'The plan has no web terminal.')`, or
+   `$plan->limit('buckets')`.
+4. Make the default the behaviour of the panel before the feature, so that the sample data and
+   the fixtures do not change.
+
+#### Sample data
+
+Put the sample data of a new area in `api/database/seeders/Demo/<Area>Seeder.php`. The class
+extends `AreaSeeder`, which finds the sample customers, plans, servers, users and websites.
+`DemoSeeder` runs each area seeder after its own data, in alphabetical order. Thus a new area
+does not change the IDs of the data before it.
+
+Add jobs, notifications and audit entries only when a page of your area must show them. These
+rows change the list fixtures of all roles.
+
+#### Agent protocol
+
+The service `AgentService` stays in `agent.proto`. Put the `rpc` line of a new method in its
+alphabetical place there. Put the messages of a new area in its own `.proto` file, with the
+same `package` and `go_package` as `agent.proto`. Import the file in `agent.proto`, with one
+`import` line for each file, in alphabetical order. Run `go generate` in `agent/` after the
+change.
+
+#### Menu of the web panel
+
+`NAVIGATION` in `web/src/lib/roles.ts` has one link on each line. A role can open a page only
+when the menu of that role has the page, or when the menus of all roles have it. Thus a new
+link also gives access to its page. Put the icon of a new link in
+`web/src/components/navIcons.tsx`, in alphabetical order.
+
+#### Migrations
+
+Put a new table in a new migration with the name of the area. Put a new column of the tables
+`plans`, `customers`, `servers` or `websites` in a new migration with the name
+`add_<area>_to_<table>`. The lists of `Fillable` and of the casts of these models have one
+item on each line.
+
+#### Generated files in a merge
+
+Do not merge the fixture files (`web/src/test/fixtures`), `api/app/Validation/InputRules.php`
+or `agent/internal/validate/rules_gen.go` by hand. Do these steps:
+
+1. Accept the version of `main` for these files.
+2. Run `php artisan demo:fixtures` in `api/`.
+3. Run `go run ./cmd/cf-rules` in `agent/`.
+4. Commit the result.
 
 ## Continuous integration
 

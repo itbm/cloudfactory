@@ -1022,6 +1022,8 @@ export interface Plan {
    * does not give it.
    */
   networks?: number;
+  /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
+  features: Record<string, boolean | number>;
 }
 
 /**
@@ -1273,91 +1275,96 @@ export interface Mesh {
 }
 
 export interface State {
-  /**
-   * loading: the panel has a session but has not loaded the data yet.
-   * mustChangePassword: the user has a temporary password. The panel shows only the form for
-   * a new password.
-   * totpSetupRequired: the user is an administrator or a reseller with no TOTP. The panel
-   * shows only the page that sets up TOTP (second audit, finding F09).
-   */
+  // One field on each line, in alphabetical order, so that two pull requests that add fields do not conflict.
+  /** The account of the user. An administrator has none. */
+  account?: Account;
+  activity: ActivityItem[];
+  /** The thresholds of the usage alerts, in percent of each limit. */
+  alertSettings: UsageAlertSettings;
+  audit: AuditEntry[];
+  backupPolicy: BackupPolicy;
   /** White label: the brand that the signed-in user sees. */
   brand?: Brand;
-  session: {
-    signedIn: boolean; loading?: boolean; mustChangePassword?: boolean; totpSetupRequired?: boolean; user: User; contextId: string;
-    /** The error of the last load from the API. The panel then shows the data of the load before it. */
-    loadError?: string;
-  };
-  contexts: AccountContext[];
-  websites: Website[];
-  jobs: Job[];
-  activity: ActivityItem[];
-  notifications: Notification[];
-  servers: Server[];
-  images: RuntimeImage[];
-  rollout?: Rollout;
-  databaseServers: DatabaseServer[];
-  /** The built-in database engines and the engines of the database packs. */
-  databaseEngines: DatabaseEngineInfo[];
-  mailDomains: MailDomain[];
-  mailClusters: MailCluster[];
-  mailboxes: Mailbox[];
-  mailAliases: MailAlias[];
-  /** The DNS zones of the customers that the user can see. */
-  dnsZones: DnsZone[];
   /** The certificates of the customers that the user can see. */
   certificates: CustomerCertificate[];
-  /** The host names of the DNS servers of the panel. Empty: the panel has no DNS server. */
-  nameServers: string[];
+  contexts: AccountContext[];
+  customers: Customer[];
+  /** The built-in database engines and the engines of the database packs. */
+  databaseEngines: DatabaseEngineInfo[];
+  databaseServers: DatabaseServer[];
+  databaseUsers: DatabaseUser[];
+  databases: Database[];
   /** The accounts at external DNS providers that the user can use. */
   dnsAccounts: DnsAccount[];
   /** The external DNS providers that the plugins that are on offer. */
   dnsProviders: DnsProvider[];
   /** The secondary DNS servers of the panel. Only an administrator has them. */
   dnsSecondaries?: DnsSecondaries;
+  /** The DNS zones of the customers that the user can see. */
+  dnsZones: DnsZone[];
+  /** The account exports that the user can see. A token with no exports scope sees none. */
+  exports: AccountExport[];
+  images: RuntimeImage[];
+  jobs: Job[];
+  /** The fingerprint of the panel CA for the join command. */
+  joinCaSha256?: string;
+  /** The installation script of the release of the panel, for the join command. */
+  joinInstallUrl?: string;
+  joinToken: string;
+  mailAliases: MailAlias[];
+  mailClusters: MailCluster[];
+  mailDomains: MailDomain[];
+  mailboxes: Mailbox[];
   /** The mesh. Only an administrator has it. */
   mesh?: Mesh;
+  /** The host names of the DNS servers of the panel. Empty: the panel has no DNS server. */
+  nameServers: string[];
   /** The private networks of the customers that the user can see. */
   networks: PrivateNetwork[];
-  /** The pages of the plugins that are on, for the role of the user. */
-  pluginPages: PluginPage[];
+  notifications: Notification[];
+  panelCertificate: PanelCertificate;
+  /** The host name of the panel, for the join command and the DNS hints. */
+  panelDomain: string;
+  plans: Plan[];
   /** The actions of the plugins that are on, for the role of the user. */
   pluginActions: PluginAction[];
-  /** The open usage alerts that the user can see. */
-  usageAlerts: UsageAlert[];
-  /** The thresholds of the usage alerts, in percent of each limit. */
-  alertSettings: UsageAlertSettings;
-  databases: Database[];
-  databaseUsers: DatabaseUser[];
+  /** The pages of the plugins that are on, for the role of the user. */
+  pluginPages: PluginPage[];
   /**
    * For each website, the IDs of the database servers on a different server that the website
    * can use. The website connects to them by their network names.
    */
   remoteDatabaseServers: Record<string, string[]>;
-  snapshots: Snapshot[];
-  backupPolicy: BackupPolicy;
-  plans: Plan[];
-  customers: Customer[];
-  /** The users that the signed-in user can see (audit finding B5). */
-  users: ManagedUser[];
-  tokens: ApiToken[];
-  totpEnabled: boolean;
+  rollout?: Rollout;
   /** Changes that a different person made to the administrator accounts in the last 7 days. */
   securityNotices: SecurityNotice[];
-  audit: AuditEntry[];
-  /** The host name of the panel, for the join command and the DNS hints. */
-  panelDomain: string;
-  panelCertificate: PanelCertificate;
+  servers: Server[];
+  session: {
+    signedIn: boolean;
+    /** The panel has a session but has not loaded the data yet. */
+    loading?: boolean;
+    /** The user has a temporary password. The panel shows only the form for a new password. */
+    mustChangePassword?: boolean;
+    /**
+     * The user is an administrator or a reseller with no TOTP. The panel shows only the page
+     * that sets up TOTP (second audit, finding F09).
+     */
+    totpSetupRequired?: boolean;
+    user: User;
+    contextId: string;
+    /** The error of the last load from the API. The panel then shows the data of the load before it. */
+    loadError?: string;
+  };
   /** The setup checklist. Only an administrator has it. */
   setup?: SetupChecklist;
-  /** The account of the user. An administrator has none. */
-  account?: Account;
-  /** The account exports that the user can see. A token with no exports scope sees none. */
-  exports: AccountExport[];
-  joinToken: string;
-  /** The fingerprint of the panel CA for the join command. */
-  joinCaSha256?: string;
-  /** The installation script of the release of the panel, for the join command. */
-  joinInstallUrl?: string;
+  snapshots: Snapshot[];
+  tokens: ApiToken[];
+  totpEnabled: boolean;
+  /** The open usage alerts that the user can see. */
+  usageAlerts: UsageAlert[];
+  /** The users that the signed-in user can see (audit finding B5). */
+  users: ManagedUser[];
+  websites: Website[];
 }
 
 // Files, logs, cron jobs and deploys of a website. The panel reads them when the user opens

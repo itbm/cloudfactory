@@ -2205,7 +2205,20 @@ export function saveResellerBrand(customerId: string, change: { [K in keyof Rese
 
 export function savePlan(plan: Plan) {
   const exists = state.plans.some((p) => p.id === plan.id);
-  const body = { name: plan.name.trim(), websites: plan.websites, mailboxes: plan.mailboxes, mailStorageBytes: plan.mailStorageBytes, databases: plan.databases, phpExtensions: plan.phpExtensions, limits: plan.limits, databaseServers: plan.databaseServers, databaseLimits: plan.databaseLimits, dnsZones: plan.dnsZones, networks: plan.networks };
+  const body = {
+    name: plan.name.trim(),
+    websites: plan.websites,
+    mailboxes: plan.mailboxes,
+    mailStorageBytes: plan.mailStorageBytes,
+    databases: plan.databases,
+    phpExtensions: plan.phpExtensions,
+    limits: plan.limits,
+    databaseServers: plan.databaseServers,
+    databaseLimits: plan.databaseLimits,
+    dnsZones: plan.dnsZones,
+    networks: plan.networks,
+    features: plan.features,
+  };
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());
 }
 

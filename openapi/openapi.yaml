@@ -6238,6 +6238,23 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BrandInput' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/plan-features:
+    get:
+      tags: [Customers]
+      summary: List the switches and limits of plans
+      description: >-
+        The switches and limits that a plan can set, in the order of their keys. A plan gives
+        the value of each one in "features". A plan that does not set a feature has its default
+        value.
+      responses:
+        '200':
+          description: The switches and limits.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PlanFeature' } }
   /v1/plans:
     get:
       tags: [Customers]
@@ -9990,6 +10007,24 @@ components:
             limits of the plan. A new plan gets the vCPUs of a website, the half of its memory
             and the half of its disk space. A change gives the new limits to the database
             servers of the plan that have the limits of the plan.
+        features:
+          type: object
+          additionalProperties: { type: [boolean, integer] }
+          description: >-
+            The switches and limits of the plan, by key (GET /v1/plan-features). A request can
+            give only some of them: the plan keeps the others. A plan that does not set a
+            feature has its default value.
+    PlanFeature:
+      type: object
+      required: [key, kind, label, description, default]
+      properties:
+        key: { type: string, description: The key in the features of a plan. }
+        kind: { type: string, enum: [switch, limit], description: '"switch": true or false. "limit": a number from 0 to max.' }
+        label: { type: string }
+        description: { type: string }
+        default: { type: [boolean, integer], description: The value of a plan that does not set the feature. }
+        unit: { type: string, enum: [count, bytes, per-second], description: For a limit only. }
+        max: { type: integer, description: For a limit only. }
     Network:
       type: object
       required: [id, customerId, name, isDefault, websiteIds, databaseServerIds]

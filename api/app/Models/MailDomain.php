@@ -9,7 +9,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** A domain that receives and sends email on the mail server of one server. */
-#[Fillable(['customer_id', 'server_id', 'name', 'status', 'records', 'dns_checked_at'])]
+#[Fillable([
+    'customer_id',
+    'dns_checked_at',
+    'name',
+    'records',
+    'server_id',
+    'status',
+])]
 class MailDomain extends Model
 {
     use HasUlids;
@@ -25,7 +32,10 @@ class MailDomain extends Model
 
     protected function casts(): array
     {
-        return ['records' => 'array', 'dns_checked_at' => 'datetime'];
+        return [
+            'records' => 'array',
+            'dns_checked_at' => 'datetime',
+        ];
     }
 
     public function customer(): BelongsTo

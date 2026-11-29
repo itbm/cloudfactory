@@ -1,0 +1,7 @@
+{
+    "request": "GET /plan-features",
+    "status": 200,
+    "body": {
+        "data": []
+    }
+}

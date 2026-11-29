@@ -71,6 +71,14 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('v1')->group(function () {
+    // Each area that came after release 0.1 has its own route file in routes/api, with its own
+    // middleware ("signed-in" and a scope). Then two pull requests that add areas do not change
+    // this file. The files load first, in the order of their names, so that a fixed path of an
+    // area (for example "websites/deleted") comes before a path with a value ("websites/{id}").
+    foreach (glob(__DIR__.'/api/*.php') ?: [] as $file) {
+        require $file;
+    }
+
     // Adversarial review, finding A1-07: the third value of a throttle is the name of its
     // counter. Without a name, all limits of one client would share one counter.
     Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1,post-auth-login');
@@ -414,6 +422,7 @@ Route::prefix('v1')->group(function () {
             Route::get('customers', [CustomerController::class, 'index']);
             Route::post('customers', [CustomerController::class, 'store']);
             Route::patch('customers/{id}', [CustomerController::class, 'update'])->middleware('throttle:customer-changes');
+            Route::get('plan-features', [PlanController::class, 'features']);
             Route::get('plans', [PlanController::class, 'index']);
             Route::post('plans', [PlanController::class, 'store'])->middleware('admin');
             // White label: the default brand of the panel.

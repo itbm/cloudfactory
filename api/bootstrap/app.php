@@ -27,6 +27,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'agent' => AuthenticateAgent::class,
             'active' => EnsureActive::class,
         ]);
+        // A signed-in user. The route file of each area (routes/api/*.php) uses this group.
+        $middleware->group('signed-in', ['auth:sanctum', 'active']);
         // The panel has no sign-in page in the API: the web panel is a different container. By
         // default, the framework sends a guest to the route "login". That route does not exist,
         // so a request with no token and no "Accept: application/json" header (for example from

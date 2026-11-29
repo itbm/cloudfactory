@@ -39,7 +39,8 @@
                     "diskBytes": 10737418240
                 },
                 "dnsZones": 10,
-                "networks": 3
+                "networks": 3,
+                "features": []
             }
         ]
     }

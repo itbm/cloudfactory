@@ -1,14 +1,47 @@
 import { useState } from "react";
-import { useAction, useStore } from "../api/hooks";
+import { useAction, useLoad, useStore } from "../api/hooks";
+import { listPlanFeatures } from "../api/planFeatures";
 import { savePlan } from "../api/store";
 import type { Plan } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, TableWrap } from "../components/ui";
 import { limitsText } from "../features/DatabaseServersPanel";
+import { PlanFeatureFields } from "../features/PlanFeatureFields";
 import { bytes, GB, MB } from "../lib/format";
 
-const EMPTY_PLAN: Plan = { id: "", name: "", limits: { vcpus: 1, memoryBytes: 1 * GB, diskBytes: 10 * GB, diskIoBytesPerSecond: 30 * MB, processes: 75 }, websites: 5, mailboxes: 10, mailStorageBytes: 10 * GB, databases: 10, phpExtensions: ["opcache", "intl", "gd", "zip"], databaseServers: 3, databaseLimits: { vcpus: 1, memoryBytes: 512 * MB, diskBytes: 5 * GB }, dnsZones: 5, networks: 0 };
-const ALL_EXTENSIONS = ["opcache", "intl", "gd", "imagick", "redis", "sodium", "zip", "bcmath", "soap", "xdebug", "pgsql", "mysqli", "pdo_mysql", "pdo_pgsql", "exif", "apcu"];
+const EMPTY_PLAN: Plan = {
+  id: "",
+  name: "",
+  limits: { vcpus: 1, memoryBytes: 1 * GB, diskBytes: 10 * GB, diskIoBytesPerSecond: 30 * MB, processes: 75 },
+  websites: 5,
+  mailboxes: 10,
+  mailStorageBytes: 10 * GB,
+  databases: 10,
+  phpExtensions: ["opcache", "intl", "gd", "zip"],
+  databaseServers: 3,
+  databaseLimits: { vcpus: 1, memoryBytes: 512 * MB, diskBytes: 5 * GB },
+  dnsZones: 5,
+  networks: 0,
+  features: {},
+};
+const ALL_EXTENSIONS = [
+  "opcache",
+  "intl",
+  "gd",
+  "imagick",
+  "redis",
+  "sodium",
+  "zip",
+  "bcmath",
+  "soap",
+  "xdebug",
+  "pgsql",
+  "mysqli",
+  "pdo_mysql",
+  "pdo_pgsql",
+  "exif",
+  "apcu",
+];
 
 /** The plans. Only an administrator makes and changes plans. A reseller sees the plans that it can give. */
 export function PlansPage() {
@@ -64,6 +97,8 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
     networks: String(plan.networks ?? 0),
     ext: plan.phpExtensions,
   });
+  const features = useLoad(listPlanFeatures, []);
+  const [featureValues, setFeatureValues] = useState(plan.features);
   const save = useAction(savePlan);
   // The third value is the field of the API, for its error.
   type Row = [Exclude<keyof typeof f, "name" | "ext">, string, string];
@@ -79,10 +114,10 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
     <Modal wide title={plan.id ? `Edit ${plan.name}` : "New plan"} onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="plan" className="btn btn-primary">Save plan</button></>}>
       <form id="plan" noValidate onSubmit={async (e) => {
         e.preventDefault();
-        const r = await save.run({ id: plan.id, name: f.name, websites: +f.websites, mailboxes: +f.mailboxes, mailStorageBytes: Math.round(+f.mailStorage * GB), databases: +f.databases, phpExtensions: f.ext, limits: { vcpus: +f.vcpus, memoryBytes: +f.memory * MB, diskBytes: +f.disk * GB, diskIoBytesPerSecond: +f.io * MB, processes: +f.processes, bandwidthBytes: Math.round(+f.bandwidth * GB) }, databaseServers: +f.databaseServers, databaseLimits: { vcpus: +f.dbVcpus, memoryBytes: Math.round(+f.dbMemory * MB), diskBytes: Math.round(+f.dbDisk * GB) }, dnsZones: +f.dnsZones, networks: +f.networks });
+        const r = await save.run({ id: plan.id, name: f.name, websites: +f.websites, mailboxes: +f.mailboxes, mailStorageBytes: Math.round(+f.mailStorage * GB), databases: +f.databases, phpExtensions: f.ext, limits: { vcpus: +f.vcpus, memoryBytes: +f.memory * MB, diskBytes: +f.disk * GB, diskIoBytesPerSecond: +f.io * MB, processes: +f.processes, bandwidthBytes: Math.round(+f.bandwidth * GB) }, databaseServers: +f.databaseServers, databaseLimits: { vcpus: +f.dbVcpus, memoryBytes: Math.round(+f.dbMemory * MB), diskBytes: Math.round(+f.dbDisk * GB) }, dnsZones: +f.dnsZones, networks: +f.networks, features: featureValues });
         if (r.ok) onClose();
       }}>
-        <FormError error={save.error} shown={["name", ...websiteFields.map((x) => x[2]), ...databaseFields.map((x) => x[2]), ...mailFields.map((x) => x[2]), "dnsZones", "networks"]} />
+        <FormError error={save.error} shown={["name", ...websiteFields.map((x) => x[2]), ...databaseFields.map((x) => x[2]), ...mailFields.map((x) => x[2]), "dnsZones", "networks", ...(features.data ?? []).map((x) => `features.${x.key}`)]} />
         {plan.id && <p className="muted" style={{ marginBottom: 12 }}>The websites of this plan get the new limits and extensions. A website with its own limits keeps them.</p>}
         <Field label="Name" error={save.error?.fields.name}>{(p) => <input {...p} className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
         <fieldset className="form-section">
@@ -111,6 +146,7 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
           <p className="hint">Each customer has the network "default". This is the number of named networks that a customer with the plan can make in addition to it. With 0, the customer has only the network "default".</p>
           <div className="form-row">{fields(networkFields)}</div>
         </fieldset>
+        <PlanFeatureFields features={features.data ?? []} values={featureValues} errors={save.error?.fields} onChange={setFeatureValues} />
         <fieldset className="checkbox-list" style={{ marginTop: 14 }}>
           <legend>PHP extensions that owners can turn on</legend>
           {ALL_EXTENSIONS.map((x) => (

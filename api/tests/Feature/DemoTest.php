@@ -224,7 +224,7 @@ class DemoTest extends TestCase
     /** One path on each line in alphabetical order: two pull requests that add paths do not conflict. */
     public function test_the_fixture_paths_are_in_alphabetical_order(): void
     {
-        foreach ([Fixtures::PATHS, Fixtures::WEBSITE_PATHS] as $paths) {
+        foreach ([Fixtures::PATHS, Fixtures::WEBSITE_PATHS, array_keys(Fixtures::RECORD_PATHS)] as $paths) {
             $sorted = $paths;
             sort($sorted, SORT_STRING);
             $this->assertSame($sorted, $paths, 'Put the paths of Fixtures in alphabetical order.');
