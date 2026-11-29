@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
 
@@ -15,16 +16,16 @@ import (
 )
 
 // The settings of a website in the edge proxy that are not its protection (docs/edge.md): the
-// maintenance mode and the page of a stopped website. The panel adds the current value to each
-// job with the website, as for the protection (security.go). SetWebsiteEdge changes only the
-// edge route.
+// maintenance mode, the page of a stopped website and the page cache (cache.go). The panel adds
+// the current value to each job with the website, as for the protection (security.go).
+// SetWebsiteEdge changes only the edge route.
 
 // checkEdge checks the settings of a website in the edge proxy. No value is the defaults.
 func checkEdge(e *agentv1.WebsiteEdge) error {
 	if e == nil {
 		return nil
 	}
-	errs := []error{checkPage("page of a stopped website", e.GetStoppedPage())}
+	errs := []error{checkPage("page of a stopped website", e.GetStoppedPage()), checkCache(e.GetCache())}
 	if m := e.GetMaintenance(); m != nil {
 		if len(m.GetAllow()) > validate.MaxIpRules {
 			errs = append(errs, fmt.Errorf("a list of IP addresses can have %d values", validate.MaxIpRules))
@@ -53,6 +54,7 @@ func checkPage(what, page string) error {
 // applyEdge puts the settings of a website in the edge route. The values are checked.
 func applyEdge(s *caddy.Site, e *agentv1.WebsiteEdge) {
 	s.StoppedPage = e.GetStoppedPage()
+	s.Cache = edgeCache(e.GetCache())
 	m := e.GetMaintenance()
 	if m == nil {
 		return
@@ -98,8 +100,22 @@ func (d *Deps) SetWebsiteEdge(req *agentv1.SetWebsiteEdgeRequest) (jobs.Job, err
 					return err
 				}
 			}
+			before := site.Website.GetEdge()
 			site.Website = w
-			return d.State.Put(site)
+			if err := d.State.Put(site); err != nil {
+				return err
+			}
+			// A change of the page cache empties the cache of the website: the pages from
+			// before can have a longer time, or be on a path that the cache excludes now. The
+			// start and the end of the maintenance mode also empty it, because the allowed
+			// addresses change the website in maintenance mode.
+			if !proto.Equal(before.GetCache(), w.GetEdge().GetCache()) || (before.GetMaintenance() == nil) != (w.GetEdge().GetMaintenance() == nil) {
+				if err := d.purgeSite(ctx, site); err != nil {
+					slog.Warn("purge the page cache of a website", "website", site.ID, "err", err)
+				}
+			}
+			d.syncCachePlugin(ctx, site)
+			return nil
 		}},
 	}}, nil
 }

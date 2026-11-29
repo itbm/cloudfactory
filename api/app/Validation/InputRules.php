@@ -407,6 +407,12 @@ final class InputRules
     /** The largest number of build commands of a deploy. */
     public const MAX_BUILD_COMMANDS = 10;
 
+    /** The largest number of paths that the page cache of a website does not keep. */
+    public const MAX_CACHE_EXCLUDE_PATHS = 50;
+
+    /** The longest time in seconds that the page cache keeps a page of a website. */
+    public const MAX_CACHE_TTL = 86400;
+
     /** The largest size of a certificate chain or of a private key in PEM format, in bytes. */
     public const MAX_CERTIFICATE_BYTES = 65536;
 
@@ -472,6 +478,9 @@ final class InputRules
 
     /** The largest number of status codes or of methods in a search in the logs. */
     public const MAX_LOG_FILTERS = 10;
+
+    /** The shortest time in seconds that the page cache keeps a page of a website. */
+    public const MIN_LOW_CACHE_TTL = 60;
 
     /** The smallest sign-in limit of a website that is not 0. */
     public const MIN_LOW_SIGN_IN_LIMIT = 3;

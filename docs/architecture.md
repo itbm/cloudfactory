@@ -530,6 +530,29 @@ The edge proxy can give a maintenance page in place of a website, and it gives a
 brand for a stopped or a suspended website. The panel makes the pages with the brand of the
 customer. Refer to [edge.md](edge.md).
 
+### Page cache
+
+The edge proxy can keep the pages of a website in memory, after the protection of the website.
+The module is `cache-handler` (Souin) with the Otter memory store. The memory store keeps a
+number of pages that the agent calculates from the memory of the server. A change of a route
+does not empty the cache, because the store stays when Caddy loads a new configuration.
+
+```text
+ Visitor ──► edge route: purge path ─► maintenance ─► protection ─► cache ─► website
+                           │
+ WordPress plugin ─PURGE──┘──► agent 169.254.77.1:19515 (token check) ──► Souin admin API
+```
+
+- The panel sends `PurgeWebsiteCache` after the jobs that change the files or the database.
+- The must-use plugin of WordPress sends `PURGE` to `/.cloudfactory/purge` on the home domain.
+  The route sends the request to the agent on `169.254.77.1:19515` (`edgehooks`), and sets the
+  ID of the website. The host firewall lets only root and the edge user connect to the private
+  service address, so a website cannot call the agent directly.
+- The agent purges with the Souin admin API on the admin socket of Caddy. The purge removes
+  the keys of the domains of the website.
+
+Refer to [edge.md](edge.md#page-cache).
+
 ## Malware scan
 
 The agent can scan the files of a website for malware with ClamAV. The user starts a scan

@@ -945,6 +945,12 @@ const MaxArchivePaths = 2000
 // MaxBuildCommands: The largest number of build commands of a deploy.
 const MaxBuildCommands = 10
 
+// MaxCacheExcludePaths: The largest number of paths that the page cache of a website does not keep.
+const MaxCacheExcludePaths = 50
+
+// MaxCacheTtl: The longest time in seconds that the page cache keeps a page of a website.
+const MaxCacheTtl = 86400
+
 // MaxCertificateBytes: The largest size of a certificate chain or of a private key in PEM format, in bytes.
 const MaxCertificateBytes = 65536
 
@@ -1010,6 +1016,9 @@ const MaxLogEntries = 1000
 
 // MaxLogFilters: The largest number of status codes or of methods in a search in the logs.
 const MaxLogFilters = 10
+
+// MinLowCacheTtl: The shortest time in seconds that the page cache keeps a page of a website.
+const MinLowCacheTtl = 60
 
 // MinLowSignInLimit: The smallest sign-in limit of a website that is not 0.
 const MinLowSignInLimit = 3

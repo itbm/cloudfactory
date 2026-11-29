@@ -1846,6 +1846,85 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
         '503': { description: The panel cannot connect to the server of the website. }
 
+  /v1/websites/{websiteId}/cache:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the page cache of a website
+      description: >-
+        The page cache of the website in the edge proxy, and whether the plan of the website
+        permits a page cache.
+      responses:
+        '200':
+          description: The page cache.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cache: { $ref: '#/components/schemas/WebsiteCache' }
+                  planAllows: { type: boolean, description: True when the plan of the website permits a page cache (the plan feature `page_cache`). }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change the page cache of a website
+      description: >-
+        Changes the parts of the page cache that the request has. A part that the request does not
+        have keeps its value. The edge proxy keeps the pages that the website gives to visitors
+        who did not sign in, in the memory of the server. It does not keep a page for a request
+        that is not GET or HEAD, a request with a sign-in, cart or comment cookie of WordPress or
+        WooCommerce, a request with `Authorization`, a file that is not a page, the paths of the
+        administration and of the cart, a path that the request excludes, or an answer with a
+        cookie. The agent changes only the route of the website in the edge proxy (a job
+        `SetWebsiteEdge`), and empties the cache of the website. The container does not restart.
+        Only a website with domains has a page cache. The plan of the website must permit a page
+        cache to turn it on: if not, the error is on `plan`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebsiteCacheChange' }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cache: { $ref: '#/components/schemas/WebsiteCache' }
+                  planAllows: { type: boolean }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/cache/purge:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Purge the page cache of a website
+      description: >-
+        Removes the pages of the website from the page cache (a job `PurgeWebsiteCache`). The panel
+        also purges the cache after each deploy, restore, import, WordPress update and WP-CLI
+        command. In a WordPress site, a must-use plugin of the agent purges the cache when the
+        content changes.
+      responses:
+        '202':
+          description: The job removes the pages.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The page cache of the website is off, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '429': { description: Too many purges. Try again after one minute. }
+
   /v1/websites/{websiteId}/maintenance:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -9716,6 +9795,24 @@ components:
               id: { type: integer, example: 942100 }
               message: { type: string }
               data: { type: string, description: The part of the request that the rule found. }
+    WebsiteCache:
+      type: object
+      description: The page cache of a website in the edge proxy.
+      properties:
+        enabled: { type: boolean, description: True when the edge proxy keeps the pages of the website. The plan of the website must permit a page cache. }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 86400, description: The time that the edge proxy keeps a page. }
+        exclude: { type: array, maxItems: 50, items: { type: string }, description: 'The paths that the cache does not keep. A path that ends with `/` is the directory and all paths in it, for example /shop/.' }
+    WebsiteCacheChange:
+      type: object
+      description: The parts of the page cache to change.
+      properties:
+        enabled: { type: boolean }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 86400 }
+        exclude: { type: array, maxItems: 50, items: { type: string, maxLength: 200 }, description: All excluded paths. }
+      example:
+        enabled: true
+        ttlSeconds: 600
+        exclude: [/members/]
     WebsiteMaintenance:
       type: object
       description: The maintenance mode of a website in the edge proxy.

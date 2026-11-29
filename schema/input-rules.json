@@ -603,6 +603,14 @@
       "doc": "The largest number of build commands of a deploy.",
       "value": 10
     },
+    "cacheExcludePaths": {
+      "doc": "The largest number of paths that the page cache of a website does not keep.",
+      "value": 50
+    },
+    "cacheTtl": {
+      "doc": "The longest time in seconds that the page cache keeps a page of a website.",
+      "value": 86400
+    },
     "certificateBytes": {
       "doc": "The largest size of a certificate chain or of a private key in PEM format, in bytes.",
       "value": 65536
@@ -692,6 +700,11 @@
     "logFilters": {
       "doc": "The largest number of status codes or of methods in a search in the logs.",
       "value": 10
+    },
+    "lowCacheTtl": {
+      "doc": "The shortest time in seconds that the page cache keeps a page of a website.",
+      "value": 60,
+      "smallest": true
     },
     "lowSignInLimit": {
       "doc": "The smallest sign-in limit of a website that is not 0.",

@@ -10,9 +10,11 @@ use App\Validation\InputRules;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The settings of a website in the edge proxy that are not its protection (docs/edge.md). Now
- * it is the maintenance mode: the edge proxy gives the maintenance page with the status 503 to
- * each visitor, and lets the allowed IP addresses see the website.
+ * The settings of a website in the edge proxy that are not its protection (docs/edge.md):
+ *
+ * - the maintenance mode: the edge proxy gives the maintenance page with the status 503 to each
+ *   visitor, and lets the allowed IP addresses see the website;
+ * - the page cache (WebsiteCache).
  *
  * The panel keeps the value in the column "edge" of the website, and adds it to each job with
  * the website (AgentClient), with the pages that the panel makes with the brand of the customer
@@ -23,7 +25,7 @@ final class WebsiteEdge
     /**
      * The stored value of a website, with all keys.
      *
-     * @return array{maintenance: array{enabled: bool, allow: list<string>, message: ?string, since: ?string}}
+     * @return array{maintenance: array{enabled: bool, allow: list<string>, message: ?string, since: ?string}, cache: array{enabled: bool, ttlSeconds: int, exclude: list<string>}}
      */
     public static function of(Website $website): array
     {
@@ -36,6 +38,7 @@ final class WebsiteEdge
                 'message' => is_string($m['message'] ?? null) && $m['message'] !== '' ? $m['message'] : null,
                 'since' => is_string($m['since'] ?? null) ? $m['since'] : null,
             ],
+            'cache' => WebsiteCache::of($website),
         ];
     }
 
@@ -67,6 +70,10 @@ final class WebsiteEdge
         $out = ['stoppedPage' => EdgePages::stoppedPage($website)];
         if ($m['enabled']) {
             $out['maintenance'] = ['allow' => $m['allow'], 'page' => EdgePages::maintenancePage($website)];
+        }
+        $cache = WebsiteCache::forAgent($website);
+        if ($cache !== null) {
+            $out['cache'] = $cache;
         }
 
         return $out;

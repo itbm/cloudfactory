@@ -34,6 +34,8 @@ type Edge interface {
 	EnsureBase(ctx context.Context) error
 	Apply(ctx context.Context, s caddy.Site) error
 	Remove(ctx context.Context, websiteID string) error
+	// Purge removes the pages of some hosts from the page cache.
+	Purge(ctx context.Context, hosts []string) error
 	// PanelCertificate gives the certificate method of the panel domain, or "" with no panel.
 	PanelCertificate(ctx context.Context, domain string) (string, error)
 	SetPanelCertificate(ctx context.Context, domain, method string) error
@@ -199,6 +201,9 @@ type Deps struct {
 	PublicAddresses []string
 	// InterfaceAddrs gives the addresses of the network interfaces. Nil means net.InterfaceAddrs.
 	InterfaceAddrs func() ([]net.Addr, error)
+	// CacheToken gives the purge token of a website for the must-use plugin of WordPress
+	// (edgehooks.Token). Nil means no plugin.
+	CacheToken func(websiteID string) string
 	// SftpReady checks that the SFTP container answers on a port. Nil means an SSH connection
 	// to quadlet.ServiceAddress. Tests replace it.
 	SftpReady func(ctx context.Context, port int) error
