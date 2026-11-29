@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { listPlanFeatures } from "../api/planFeatures";
+import { listServerGroups } from "../api/serverGroups";
 import { savePlan } from "../api/store";
 import type { Plan } from "../api/types";
 import { Topbar } from "../components/Layout";
@@ -101,7 +102,10 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
   });
   const features = useLoad(listPlanFeatures, []);
   const [featureValues, setFeatureValues] = useState(plan.features);
-  const save = useAction(savePlan);
+  // The server group of the new websites of the plan (docs/server-groups.md).
+  const groups = useLoad(listServerGroups, []);
+  const [groupId, setGroupId] = useState(plan.serverGroupId ?? "");
+  const save = useAction((p: Plan) => savePlan({ ...p, serverGroupId: groupId || null }));
   // The third value is the field of the API, for its error.
   type Row = [Exclude<keyof typeof f, "name" | "ext">, string, string];
   const websiteFields: Row[] = [["websites", "Websites", "websites"], ["vcpus", "CPU (vCPU)", "limits.vcpus"], ["memory", "Memory (MB)", "limits.memoryBytes"], ["disk", "Disk (GB)", "limits.diskBytes"], ["io", "Disk I/O (MB/s)", "limits.diskIoBytesPerSecond"], ["iops", "Disk operations (IOPS, 0 is no limit)", "limits.diskIops"], ["inodes", "Files (0 is from the disk limit)", "limits.inodes"], ["processes", "Processes", "limits.processes"], ["bandwidth", "Bandwidth a month (GB, 0 is no limit)", "limits.bandwidthBytes"]];
@@ -119,9 +123,12 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
         const r = await save.run({ id: plan.id, name: f.name, websites: +f.websites, mailboxes: +f.mailboxes, mailStorageBytes: Math.round(+f.mailStorage * GB), databases: +f.databases, phpExtensions: f.ext, limits: { vcpus: +f.vcpus, memoryBytes: +f.memory * MB, diskBytes: +f.disk * GB, diskIoBytesPerSecond: +f.io * MB, diskIops: Math.round(+f.iops), inodes: Math.round(+f.inodes), processes: +f.processes, bandwidthBytes: Math.round(+f.bandwidth * GB) }, databaseServers: +f.databaseServers, databaseLimits: { vcpus: +f.dbVcpus, memoryBytes: Math.round(+f.dbMemory * MB), diskBytes: Math.round(+f.dbDisk * GB) }, dnsZones: +f.dnsZones, networks: +f.networks, features: featureValues });
         if (r.ok) onClose();
       }}>
-        <FormError error={save.error} shown={["name", ...websiteFields.map((x) => x[2]), ...databaseFields.map((x) => x[2]), ...mailFields.map((x) => x[2]), "dnsZones", "networks", ...(features.data ?? []).map((x) => `features.${x.key}`)]} />
+        <FormError error={save.error} shown={["name", "serverGroupId", ...websiteFields.map((x) => x[2]), ...databaseFields.map((x) => x[2]), ...mailFields.map((x) => x[2]), "dnsZones", "networks", ...(features.data ?? []).map((x) => `features.${x.key}`)]} />
         {plan.id && <p className="muted" style={{ marginBottom: 12 }}>The websites of this plan get the new limits and extensions. A website with its own limits keeps them.</p>}
         <Field label="Name" error={save.error?.fields.name}>{(p) => <input {...p} className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
+        <Field label="Server group" hint="The new websites of the plan go only to the servers of this group. The current websites stay on their servers." error={save.error?.fields.serverGroupId}>
+          {(p) => <select {...p} className="select" value={groupId} onChange={(e) => setGroupId(e.target.value)}><option value="">No group: each server that is not reserved</option>{(groups.data ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}{g.reserved ? " (reserved)" : ""}</option>)}</select>}
+        </Field>
         <fieldset className="form-section">
           <legend>Websites</legend>
           <p className="hint">The number of websites of a customer with the plan, and the limits of each website.</p>

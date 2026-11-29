@@ -40,6 +40,7 @@
                 },
                 "dnsZones": 50,
                 "networks": 10,
+                "serverGroupId": null,
                 "features": {
                     "container_images": true,
                     "dns": true,
@@ -89,6 +90,7 @@
                 },
                 "dnsZones": 10,
                 "networks": 3,
+                "serverGroupId": null,
                 "features": {
                     "container_images": true,
                     "dns": true,
@@ -134,6 +136,7 @@
                 },
                 "dnsZones": 2,
                 "networks": 0,
+                "serverGroupId": null,
                 "features": {
                     "container_images": false,
                     "dns": true,

@@ -120,8 +120,6 @@ export function emptyState(): State {
     exports: [],
     images: [],
     jobs: [],
-    joinCaSha256: undefined,
-    joinToken: "",
     mailAliases: [],
     mailClusters: [],
     mailDomains: [],
@@ -2037,7 +2035,7 @@ export function syncDnsZone(zoneId: string): Promise<void> {
 
 // Servers (FR-1112 to FR-1118, FR-1201)
 
-export function setServer(serverId: string, change: { updatePolicy?: HostUpdatePolicy; maintenanceWindow?: string; gvisorPlatform?: "systrap" | "kvm"; roles?: ServerRole[]; dnsName?: string | null }) {
+export function setServer(serverId: string, change: { updatePolicy?: HostUpdatePolicy; maintenanceWindow?: string; gvisorPlatform?: "systrap" | "kvm"; roles?: ServerRole[]; dnsName?: string | null; serverGroupId?: string | null; acceptsWebsites?: boolean }) {
   // A new gVisor platform makes a job that writes the units again (ConfigureHost).
   return call(() => live.request<JobAnswer>("PATCH", `/servers/${serverId}`, change)).then((r) => (r?.job ? track(r.job).then(() => undefined) : refresh()));
 }
@@ -2069,12 +2067,19 @@ export function updateAgent(serverId: string) {
   return call(() => live.request<JobAnswer>("POST", `/servers/${serverId}/update-agent`)).then((r) => track(r.job));
 }
 
-export function newJoinToken() {
-  return call(() => live.request<{ token: string; panelCaSha256?: string | null; installUrl?: string }>("POST", "/servers/join-tokens")).then((r) => update((d) => {
-    d.joinToken = r.token;
-    d.joinCaSha256 = r.panelCaSha256 ?? undefined;
-    d.joinInstallUrl = r.installUrl;
-  }));
+/** A token for the join command of a new server. */
+export interface JoinToken {
+  token: string;
+  /** The fingerprint of the panel CA. */
+  caSha256?: string;
+  /** The installation script of the release of the panel. */
+  installUrl?: string;
+}
+
+/** The new server gets the server group and the location of the token (docs/server-groups.md). */
+export function newJoinToken(server: { serverGroupId?: string | null; location?: string } = {}): Promise<JoinToken> {
+  return call(() => live.request<{ token: string; panelCaSha256?: string | null; installUrl?: string }>("POST", "/servers/join-tokens", server))
+    .then((r) => ({ token: r.token, caSha256: r.panelCaSha256 ?? undefined, installUrl: r.installUrl }));
 }
 
 /**
@@ -2265,6 +2270,7 @@ export function savePlan(plan: Plan) {
     databaseLimits: plan.databaseLimits,
     dnsZones: plan.dnsZones,
     networks: plan.networks,
+    serverGroupId: plan.serverGroupId ?? null,
     features: plan.features,
   };
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());

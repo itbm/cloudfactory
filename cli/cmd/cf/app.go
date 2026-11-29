@@ -362,7 +362,9 @@ Usage:
   cf servers get SERVER
   cf servers set SERVER [--update-policy security|all|manual] [--window HH:MM-HH:MM] [--gvisor-platform systrap|kvm]
                         [--roles web,database,dns] [--dns-name HOST | --no-dns-name]
+                        [--group GROUP | --no-group] [--accept-websites=true|false]
                        A server with the role dns and a name server host name answers for all DNS zones.
+                       With --accept-websites=false, the panel puts no new website on the server.
   cf servers update SERVER [--policy security|all|tools]   "tools" updates the held container tools.
   cf servers mail SERVER --hostname NAME   Turn on email for a server, or change the host name of its mail server.
                                            The name needs an A or AAAA record with the address of the server.
@@ -376,13 +378,21 @@ Usage:
                                            domain of --domain. The oldest entry comes first.
   cf servers reboot SERVER
   cf servers update-agent SERVER [--version VERSION] [--allow-downgrade]
-  cf servers join-token
+  cf servers join-token [--group GROUP] [--location LOCATION]   The new server gets the group and the location.
   cf servers check SERVER                  Tests the connection from the panel to the server.
   cf servers remove SERVER                 Removes a server that has no websites from the panel.
   cf servers access-log SERVER [--search WORDS] [--status CODES] [--method METHODS] [--client IP|NETWORK]
                               [--since 15m|2h|7d|TIME] [--until TIME] [--limit N] [--summary]
                                            The requests that are not for a website: the panel, the webmail
                                            and the host names that have no website.
+  cf server-groups list                    The server groups, and the policy of the plans with no group.
+  cf server-groups create NAME [--description TEXT] [--placement fewest-websites|least-load|random] [--reserved]
+                       A plan with a group puts its new websites only on the servers of the group. Only the
+                       plans with a reserved group can use its servers.
+  cf server-groups set GROUP [--name NAME] [--description TEXT | --no-description] [--placement POLICY]
+                       [--reserved=true|false]
+  cf server-groups delete GROUP            Removes a group with no servers and no plans.
+  cf server-groups placement [POLICY]      Shows or sets the policy of the plans with no group.
   cf mesh show                             The encrypted tunnels between the servers, with their state.
   cf mesh connect SERVER SERVER            Makes a tunnel between two servers.
   cf mesh repair SERVER SERVER             Sends the tunnel state to the two servers again and tests the tunnel.
@@ -669,6 +679,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.exports(ctx, sub, rest)
 	case "jobs", "job":
 		return a.jobs(ctx, sub, rest)
+	case "server-groups", "server-group":
+		return a.serverGroups(ctx, sub, rest)
 	case "servers", "server":
 		return a.servers(ctx, sub, rest)
 	case "mesh":
@@ -1773,7 +1785,11 @@ func (a *app) servers(ctx context.Context, sub string, args []string) error {
 			Command   string `json:"command"`
 			ExpiresAt string `json:"expiresAt"`
 		}
-		if err := a.api.Do(ctx, http.MethodPost, "/servers/join-tokens", nil, nil, &out); err != nil {
+		body, err := a.joinTokenBody(ctx, args)
+		if err != nil {
+			return err
+		}
+		if err := a.api.Do(ctx, http.MethodPost, "/servers/join-tokens", nil, body, &out); err != nil {
 			return err
 		}
 		if a.json {

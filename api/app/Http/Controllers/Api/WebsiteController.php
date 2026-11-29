@@ -35,6 +35,7 @@ use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
 use App\Services\Mesh;
 use App\Services\Networks;
+use App\Services\Placement;
 use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\WebsiteRemoval;
@@ -143,18 +144,13 @@ class WebsiteController extends Controller
                 : ['serverId' => 'Only an administrator can select the server.']);
         }
         $plan = Plan::findOrFail($planId);
-        if (isset($data['serverId'])) {
-            $server = Server::findOrFail($data['serverId']);
-        } else {
-            // A healthy server first. A degraded server can also get a website: its agent
-            // answers. A server that the panel cannot connect to comes last: its jobs fail. The
-            // image of a pack goes only to a server whose agent loaded the pack.
-            $servers = Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->withCount('websites')
-                ->orderByRaw('case when connection_error is null then 0 else 1 end')
-                ->orderByRaw("case when state = 'healthy' then 0 else 1 end")->orderBy('websites_count')->get();
-            $server = $servers->first(fn (Server $s) => $s->canRun($image)) ?? $servers->first();
+        // An administrator can select each server with the web role, also a server that does
+        // not accept new websites. Placement uses the server group of the plan.
+        $server = isset($data['serverId']) ? Server::findOrFail($data['serverId']) : Placement::forWebsite($plan, $image, $user->isAdministrator());
+        if (! $server) {
+            throw ValidationException::withMessages(['serverId' => 'No server can get a new website now. An administrator must add a server with the web role, or turn on "Accept new websites" for a server.']);
         }
-        if (! $server || ! in_array('web', $server->roles, true)) {
+        if (! in_array('web', $server->roles, true)) {
             throw ValidationException::withMessages(['serverId' => 'Select a server with the web role.']);
         }
         self::refuseImageOnServer($image, $server, isset($data['serverId']) ? 'serverId' : 'imageId');
@@ -194,7 +190,7 @@ class WebsiteController extends Controller
         ], $user);
 
         $admin = null;
-        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, &$admin) {
+        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, $user, &$admin) {
             self::checkWebsiteLimit($customer);
             // The usual commands of the family, when the user gave none.
             $defaults = $image->appDefaults();
@@ -224,7 +220,7 @@ class WebsiteController extends Controller
             }
             // The database and the install request. The install starts when the website runs.
             if ($wordpress !== null) {
-                [$site, $password] = WordPress::prepare($website, $wordpress);
+                [$site, $password] = WordPress::prepare($website, $wordpress, $user);
                 $admin = WordPressController::admin($website, $site, $password);
             }
 

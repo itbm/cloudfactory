@@ -48,6 +48,7 @@
             },
             "dnsZones": 50,
             "networks": 10,
+            "serverGroupId": null,
             "features": {
                 "container_images": true,
                 "dns": true,
