@@ -6,8 +6,10 @@ use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\Website;
 use App\Services\Certificates\Certificates;
+use App\Services\ContainerImages;
 use App\Services\Networks;
 use App\Services\Projects\Projects;
+use App\Services\WebsiteEdge;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -44,11 +46,18 @@ class WebsiteResource extends JsonResource
             // of the variables that the website gets from them. Null: the website is in no project.
             'project' => Projects::memberOf($this->resource),
             'status' => $this->status->value,
+            // True when the edge proxy gives the maintenance page to the visitors (App\Services\WebsiteEdge).
+            'maintenance' => WebsiteEdge::maintenanceOn($this->resource),
             'runtime' => [
                 'imageId' => $this->image_id,
                 'family' => $image->family,
                 'image' => $image->reference.':'.$this->currentTag(),
-                'digest' => $image->digest,
+                'digest' => ContainerImages::pinned($this->resource, 'digest', $image->digest),
+                // A container image of the customer (docs/container-images.md).
+                'ownImage' => $image->ofCustomer(),
+                // The website runs an older version of its own image: its last update failed, or
+                // the website moved to a different server during the update.
+                'behind' => ContainerImages::behind($this->resource),
                 'signatureVerified' => $image->signature_verified,
                 'phpVersion' => $image->php_version,
                 // The version of Node.js or Python, for example "24" or "3.14".

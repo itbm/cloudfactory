@@ -378,6 +378,15 @@ The product specification, section 6.4, gives the requirements.
   job. The API never shows it again.
 - The mail server refuses mail for a domain that it does not have (no open relay). A mail
   program must sign in to send mail.
+- The delivery log of a mail server has the mail of all its customers. The panel always sends
+  the domains of the user to the agent, and the agent gives only the entries of those
+  domains. An entry from a mailbox of a different customer has only the recipients in the
+  domains, with no mailbox and no address of the client. The sender does not see the
+  destinations of an alias or a forwarder of a different customer. The search of a domain
+  starts when the panel added the domain, so a new owner of a domain name does not see the
+  mail of the earlier owner. Only an administrator searches a full mail server. The root helper reads the journal only for the user `cf-mail` and the unit
+  `cf-mail.service`, and takes only numbers from the worker. The agent removes the control
+  characters from the texts of the senders and of the other mail servers.
 - A private key that the panel makes is protected with the password of the mailbox, and the
   panel keeps it encrypted with the key of the application. Only the customer of the mailbox,
   its reseller and an administrator can download it, and each download is an audit event.
@@ -590,6 +599,24 @@ not trust it:
 - The root helper reads the firewall log of the edge proxy only as a regular file of the user
   `cf-edge`, with no symbolic links. The worker gives only the ID of a website that the agent
   knows, and gets only the events of that website.
+- The page cache never keeps a page for a request with a sign-in, cart or comment cookie of
+  WordPress or WooCommerce, a request with `Authorization`, or an answer with `Set-Cookie`.
+  Thus the cache does not give the page of one visitor to a different visitor. The firewall
+  and the other protection examine each request before the cache. Refer to
+  [edge.md](edge.md#page-cache).
+- The purge path of a website goes to the agent on `169.254.77.1:19515`. The edge route sets
+  the ID of the website, and replaces the ID that the request gives. The agent purges only
+  with the token of that website: an HMAC-SHA256 of the ID with a secret of the agent in
+  `<dataDir>/edgehooks/key` (mode `0600`). Thus a website can purge only its own pages. The
+  agent purges at most one time each second for each website.
+- A website for panel users only lets a request through only with a valid access cookie. The
+  agent checks the cookie for each request, with the key of the website. The panel gives a
+  ticket only to a user who can see the website, and records each ticket in the audit log. A
+  ticket lasts 60 seconds, the agent accepts 2 minutes at most, and it works one time only.
+  The cookie lasts 12 hours, and it is `Secure`, `HttpOnly`, `SameSite=Lax` and for the host
+  only (`__Host-`). The agent sends the browser only to a path on the same host after the
+  sign-in. The panel keeps the key encrypted and never gives it in the API. A new key signs out
+  all users. Refer to [edge.md](edge.md#panel-users-only).
 
 ## Malware scan
 
@@ -977,9 +1004,12 @@ directory with mode 0700:
 - A reseller can give its customers only its own plan and the plans that an administrator sets
   for it (`allowedPlanIds`). The websites of all customers of a reseller also count against the
   website limit of the plan of the reseller.
+- Only an administrator or the direct reseller of a customer can change the plan or the
+  suspension of the customer. A reseller further up suspends the reseller between them. Thus a
+  reseller below cannot lift a suspension that a reseller above set.
 - When an administrator suspends a customer, the panel deletes the API tokens of the customer.
   A suspended user cannot use the API. Only an administrator can lift a suspension that an
-  administrator set. No request starts a website while its customer, or the reseller of its
+  administrator set. No request starts a website while its customer, or a reseller above its
   customer, is suspended.
 - A customer or a reseller does not see the address of the backup storage, the name and the
   client address of an administrator in the audit log, or the command line and the output of
@@ -988,6 +1018,10 @@ directory with mode 0700:
   network address.
 - Only an administrator selects a custom image, for a new website and for a runtime change. The
   owner can go back to the previous image.
+- A container image of a customer is only for the websites of that customer, also for an
+  administrator. The plan switch `container_images` permits it. The panel connects only to a
+  public address of the registry of the customer, and it follows no redirect. Refer to
+  [container-images.md](container-images.md#security).
 - Only a reseller can set a brand. The panel domain of the brand cannot be a reserved domain. A
   reseller must prove that it controls the panel domain, with a verified domain of its own or a
   DNS TXT record. The brand reserves only that exact name, not the names below it.
@@ -1145,6 +1179,7 @@ A support session has these limits:
 - It has the scopes of the user that the session of the staff member also has. It never has
   `tokens:write`, so it cannot make API tokens or sign out the sessions of the user.
 - It cannot change the password, TOTP, passkeys or single sign-on accounts of the user.
+- It cannot change the theme or the language of the user.
 - The rules for the staff member apply to each request: the administrator networks, and the
   suspension of a reseller.
 - A new team role, a sign-out of the staff member everywhere, a sign-out of its other
@@ -1175,6 +1210,10 @@ session and go back to your own session.
   refuses all other images, except from a registry that the administrator gave with
   `--allow-unsigned`. The file `/etc/containers/policy.json` sets this rule. The rule does not
   check the tag of an image (refer to [Known limits](#known-limits)).
+- A container image of a customer has no signature. The agent pulls it by its digest, as the
+  website user, with the policy `/etc/cloudfactory/container-images-policy.json`, which root
+  owns. The image never goes into the shared image store. Refer to
+  [container-images.md](container-images.md#security).
 - The release pipeline signs the agent binary, the CLI and the installation script. Each
   release has a `.sig` file and a `.sha256` file for each file.
 - The agent and the CLI build with the Go release in the `toolchain` line of `go.mod`. CI runs

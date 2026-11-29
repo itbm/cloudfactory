@@ -3,6 +3,7 @@ import { useStore } from "./api/hooks";
 import { retryLoad, signOut } from "./api/store";
 import { BrandTheme } from "./components/Brand";
 import { Layout } from "./components/Layout";
+import { PanelLanguage } from "./i18n/Language";
 import { HOME, canOpen } from "./lib/roles";
 import { AccountPage } from "./pages/AccountPage";
 import { AlertsPage } from "./pages/AlertsPage";
@@ -10,6 +11,7 @@ import { AppsPage } from "./pages/AppsPage";
 import { BackupsPage } from "./pages/BackupsPage";
 import { BrandPage } from "./pages/BrandPage";
 import { CertificatesPage } from "./pages/CertificatesPage";
+import { ContainerImagesPage } from "./pages/ContainerImagesPage";
 import { CustomersPage } from "./pages/CustomersPage";
 import { DatabasesPage } from "./pages/DatabasesPage";
 import { DnsPage } from "./pages/DnsPage";
@@ -20,10 +22,12 @@ import { ImportsPage } from "./pages/ImportsPage";
 import { JobsPage } from "./pages/JobsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NewWebsitePage } from "./pages/NewWebsitePage";
+import { OpenWebsitePage } from "./pages/OpenWebsitePage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { NetworkPage } from "./pages/NetworkPage";
 import { ForgotPasswordPage, ResetPasswordPage } from "./pages/PasswordResetPages";
 import { PlansPage } from "./pages/PlansPage";
+import { ServerGroupsPage } from "./pages/ServerGroupsPage";
 import { ServersPage } from "./pages/ServersPage";
 import { SetPasswordPage } from "./pages/SetPasswordPage";
 import { SetTotpPage } from "./pages/SetTotpPage";
@@ -85,6 +89,7 @@ export function App() {
   return (
     <>
       <BrandTheme />
+      <PanelLanguage />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -98,6 +103,7 @@ export function App() {
             <Route path="network" element={<NetworkPage />} />
             <Route path="servers" element={<ServersPage />} />
             <Route path="servers/:id" element={<ServersPage />} />
+            <Route path="server-groups" element={<ServerGroupsPage />} />
             <Route path="updates" element={<UpdatesPage />} />
             <Route path="customers" element={<CustomersPage />} />
             <Route path="customers/:tab" element={<CustomersPage />} />
@@ -107,6 +113,7 @@ export function App() {
             <Route path="websites" element={<WebsitesPage />} />
             <Route path="websites/new" element={<NewWebsitePage />} />
             <Route path="websites/:id" element={<WebsiteDetailPage />} />
+            <Route path="websites/:id/open" element={<OpenWebsitePage />} />
             <Route path="websites/:id/:tab" element={<WebsiteDetailPage />} />
             <Route path="projects" element={<ProjectsPage />} />
             <Route path="files" element={<FilesPage />} />
@@ -120,6 +127,7 @@ export function App() {
             <Route path="networks" element={<NetworksPage />} />
             <Route path="backups" element={<BackupsPage />} />
             <Route path="apps" element={<AppsPage />} />
+            <Route path="container-images" element={<ContainerImagesPage />} />
             <Route path="jobs" element={<JobsPage />} />
             <Route path="alerts" element={<AlertsPage />} />
             <Route path="uptime" element={<UptimePage />} />

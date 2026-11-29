@@ -5,6 +5,7 @@ import type { Limits, Website } from "../../api/types";
 import { Card, Field, FormError } from "../../components/ui";
 import { GB, MB } from "../../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../../lib/labels";
+import { MaintenanceCard } from "./MaintenanceCard";
 import { ProjectCard } from "./ProjectCard";
 
 /** Resource limits of the website (FR-202). Only administrators can change them. */
@@ -82,6 +83,7 @@ export function SettingsTab({ website }: { website: Website }) {
           )}
         </div>
       </Card>
+      <MaintenanceCard website={website} />
       {/* A preview follows the project of its website (docs/projects.md). */}
       {!state.session.user.limitedWebsites && !website.previewOf && <ProjectCard website={website} />}
       <Card title="Isolation">
