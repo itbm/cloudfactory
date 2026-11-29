@@ -68,7 +68,7 @@ export function parsePhpIni(text: string): ParsedPhpIni {
       out.errors.push({ line: i + 1, message: "Write the setting as key = value, for example memory_limit = 256M." });
       return;
     }
-    if (key in out.lines) {
+    if (Object.hasOwn(out.lines, key)) {
       out.errors.push({ line: i + 1, message: `${key} is also on line ${out.lines[key]}. Remove one of the two lines.` });
       return;
     }

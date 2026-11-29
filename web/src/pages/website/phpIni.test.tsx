@@ -23,6 +23,12 @@ describe("the php.ini editor", () => {
     expect(parsed.errors[1].message).toBe("memory_limit is also on line 2. Remove one of the two lines.");
   });
 
+  it("reads a key with the name of an Object property as a usual key", () => {
+    const parsed = parsePhpIni("constructor = 1\ntoString = 2");
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.lines).toEqual({ constructor: 1, toString: 2 });
+  });
+
   it("gives the range of each setting for the memory of the website", () => {
     const gib = 1024 ** 3;
     expect(iniRange(setting("memory_limit"), gib)).toBe("16M to 1G");
@@ -72,6 +78,41 @@ describe("the php.ini editor", () => {
     expect(screen.getByText("2 lines have an error.")).toBeTruthy();
     // The list shows each message, so the banner does not repeat them.
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("removes the errors of the API when the text changes", async () => {
+    const api = await signedIn("owner");
+    const site = website("shop.acme.example.com");
+    api.on("PUT /websites/*/runtime", () => [422, {
+      message: "You cannot set auto_prepend_file.",
+      errors: { "phpIni.auto_prepend_file": ["You cannot set auto_prepend_file."], "phpIni.precision": ["You cannot set precision."] },
+    }]);
+    render(<MemoryRouter initialEntries={[`/websites/${site.id}/runtime`]}><App /></MemoryRouter>);
+    const editor = await screen.findByLabelText("php.ini values");
+    fireEvent.change(editor, { target: { value: "auto_prepend_file = /tmp/x.php" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save php.ini" }));
+
+    const errors = await screen.findByRole("list", { name: "Errors" });
+    // An error of a key that is not in the text has the key in place of the line.
+    expect(within(errors).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "precision: You cannot set precision.",
+      "Line 1: You cannot set auto_prepend_file.",
+    ]);
+    expect(editor.getAttribute("aria-describedby")).toContain(errors.parentElement!.id);
+    fireEvent.change(editor, { target: { value: "memory_limit = 256M" } });
+    expect(screen.queryByRole("list", { name: "Errors" })).toBeNull();
+  });
+
+  it("shows a retry when the list of settings does not load", async () => {
+    const api = await signedIn("owner");
+    const site = website("shop.acme.example.com");
+    let fail = true;
+    api.on("GET /php-ini-settings", () => (fail ? [500, { message: "Server error" }] : { data: settings }));
+    render(<MemoryRouter initialEntries={[`/websites/${site.id}/runtime`]}><App /></MemoryRouter>);
+    expect(await screen.findByText(/The list of settings did not load/)).toBeTruthy();
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("list", { name: "Settings" })).toBeTruthy();
   });
 
   it("does not send a text with a line that is not key = value", async () => {

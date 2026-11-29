@@ -25,7 +25,7 @@ func TestRuntimeIniSettingsListsTheSettings(t *testing.T) {
 	if err := a.dispatch(context.Background(), []string{"runtime", "ini-settings"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"On | Off", "1 to 3600 seconds", "16M to 1024G, at most the memory limit of the website", "256M"} {
+	for _, want := range []string{"On, Off", "1 to 3600 seconds", "16M to 1024G, at most the memory limit of the website", "256M"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the output does not have %q:\n%s", want, out)
 		}

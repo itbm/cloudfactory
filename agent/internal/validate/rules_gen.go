@@ -405,24 +405,24 @@ func ImageTag(s string) error { return ruleImageTag.check(s) }
 
 var ruleIniNumber = rule{
 	what:    "php.ini number",
-	pattern: regexp.MustCompile(`^[0-9]{1,7}$`),
+	pattern: regexp.MustCompile(`^(0|[1-9][0-9]{0,6})$`),
 	echo:    true,
 }
 
 // IniNumber checks a value with the rule "iniNumber" of schema/input-rules.json.
 //
-// A whole number for a php.ini setting. The table phpIni gives the range of each setting.
+// A whole number for a php.ini setting, with no zero at the start: PHP reads 0100 as an octal number. The table phpIni gives the range of each setting.
 func IniNumber(s string) error { return ruleIniNumber.check(s) }
 
 var ruleIniSize = rule{
 	what:    "php.ini size",
-	pattern: regexp.MustCompile(`^[1-9][0-9]{0,5}[KMGkmg]?$`),
+	pattern: regexp.MustCompile(`^([1-9][0-9]{0,12}|[1-9][0-9]{0,5}[KMGkmg])$`),
 	echo:    true,
 }
 
 // IniSize checks a value with the rule "iniSize" of schema/input-rules.json.
 //
-// A size for a php.ini setting: a number with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting.
+// A size for a php.ini setting: a number of 1 to 6 digits with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting.
 func IniSize(s string) error { return ruleIniSize.check(s) }
 
 var ruleIPv4 = rule{

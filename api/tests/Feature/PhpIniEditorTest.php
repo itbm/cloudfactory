@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Enums\Role;
+use App\Models\AgentJob;
 use App\Validation\InputRules;
+use App\Validation\PhpIni;
 use Tests\TestCase;
 
 /** The php.ini editor of a website: the settings of the table phpIni of schema/input-rules.json. */
@@ -54,5 +56,37 @@ class PhpIniEditorTest extends TestCase
         ]])->assertAccepted()->assertJsonPath('job.action', 'SetRuntime');
         $this->assertSame('7200', $response->json('website.runtime.phpIni')['session.gc_maxlifetime']);
         $this->assertSame(['error_reporting' => 'E_ALL & ~E_DEPRECATED', 'opcache.validate_timestamps' => 'Off', 'session.gc_maxlifetime' => '7200', 'post_max_size' => '128M'], $website->fresh()->php_ini);
+    }
+
+    /** The values that the agent writes (IniSetting.Limit): a value over the memory limit gets the limit. */
+    public function test_the_memory_limit_replaces_a_larger_value(): void
+    {
+        $gib = 1024 ** 3;
+        $values = ['memory_limit' => '2G', 'opcache.memory_consumption' => '2048', 'upload_max_filesize' => '8G', 'realpath_cache_size' => '4M'];
+        $this->assertSame(['memory_limit' => (string) $gib, 'opcache.memory_consumption' => '1024', 'upload_max_filesize' => '8G', 'realpath_cache_size' => '4M'], PhpIni::limited($values, $gib));
+        $this->assertSame(['memory_limit' => '2G', 'opcache.memory_consumption' => '2048', 'upload_max_filesize' => '8G', 'realpath_cache_size' => '4M'], PhpIni::limited($values, 4 * $gib));
+        $this->assertTrue(PhpIni::memoryChangesFile($values, 2 * $gib, $gib));
+        $this->assertFalse(PhpIni::memoryChangesFile(['memory_limit' => '256M'], 2 * $gib, $gib));
+    }
+
+    /** A smaller plan gives a new php.ini file, with the memory limit in place of the larger value. */
+    public function test_a_smaller_memory_limit_rewrites_the_php_ini_file(): void
+    {
+        $plan = $this->plan();
+        $website = $this->website($this->customer($plan), $this->server(), $this->image(), attributes: ['php_ini' => ['memory_limit' => '2G']]);
+        $small = $this->website($this->customer($plan), $this->server(), $this->image(), 'small.example', ['php_ini' => ['memory_limit' => '256M']]);
+        $this->actingWith($this->user());
+
+        $this->patchJson("/api/v1/plans/{$plan->id}", [
+            'name' => 'Business', 'websites' => 10, 'mailboxes' => 10, 'databases' => 10, 'phpExtensions' => $plan->php_extensions,
+            'limits' => ['memoryBytes' => 1024 ** 3] + $plan->limits,
+        ])->assertOk();
+        $this->assertSame(['SetLimits', 'SetRuntime'], AgentJob::where('website_id', $website->id)->orderBy('id')->pluck('action')->map->value->all());
+        $this->assertSame('Apply the memory limit to php.ini', AgentJob::where('website_id', $website->id)->orderByDesc('id')->value('title'));
+        $this->assertSame(['SetLimits'], AgentJob::where('website_id', $small->id)->pluck('action')->map->value->all());
+
+        // The limits of one website.
+        $this->patchJson("/api/v1/websites/{$website->id}", ['limits' => ['memoryBytes' => 2 * 1024 ** 3] + $plan->fresh()->limits])->assertOk();
+        $this->assertSame(['SetLimits', 'SetRuntime', 'SetLimits', 'SetRuntime'], AgentJob::where('website_id', $website->id)->orderBy('id')->pluck('action')->map->value->all());
     }
 }

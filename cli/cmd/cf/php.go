@@ -25,7 +25,8 @@ type phpIniSetting struct {
 func (s phpIniSetting) values() string {
 	switch s.Type {
 	case "bool", "enum":
-		return strings.Join(s.Values, " | ")
+		// A value can have " | ", for example "E_ERROR | E_WARNING | E_PARSE".
+		return strings.Join(s.Values, ", ")
 	case "timezone":
 		return "a time zone"
 	}

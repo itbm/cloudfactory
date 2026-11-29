@@ -1391,7 +1391,9 @@ paths:
                 phpIni:
                   type: object
                   description: >-
-                    The php.ini values of the website. `GET /v1/php-ini-settings` gives the permitted
+                    All the php.ini values of the website. The object replaces the values that the
+                    website has, so give each value. An empty object removes all values.
+                    `GET /v1/php-ini-settings` gives the permitted
                     keys, and the type and the range of each value (the table phpIni of
                     schema/input-rules.json). A size or a number of megabytes with `memoryBound` cannot
                     be more than the memory limit of the website. The panel refuses -1 (no limit). An

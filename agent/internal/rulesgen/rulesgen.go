@@ -148,6 +148,9 @@ var (
 	iniKey = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$`)
 	// A value of an enum with no quotes: PHP constants, with & ~ and | between them.
 	iniConstant = regexp.MustCompile(`^[A-Z_]+( [&|] ~?[A-Z_]+)*$`)
+	// A value of an enum in quotes: words with letters, digits and _ . : / + -. The CLI shows
+	// the values with ", " between them.
+	iniText = regexp.MustCompile(`^[A-Za-z0-9_.:/+-]+( [A-Za-z0-9_.:/+-]+)*$`)
 )
 
 // checkIniSetting makes sure that a setting of the table phpIni has the fields of its type.
@@ -178,9 +181,14 @@ func checkIniSetting(key string, s iniSetting) error {
 		return errors.New("bare is only for an enum: the php.ini file has its values with no quotes")
 	}
 	for _, v := range s.Values {
-		// A value with no quotes is a PHP constant expression.
-		if !iniConstant.MatchString(v) {
+		switch {
+		case s.Bare && !iniConstant.MatchString(v):
+			// A value with no quotes is a PHP constant expression.
 			return fmt.Errorf("the value %q is not a PHP constant expression", v)
+		case !s.Bare && !iniText.MatchString(v):
+			// A value in quotes cannot have a quote, a backslash or "${", which PHP reads as
+			// an environment variable.
+			return fmt.Errorf("the value %q has a character that is not permitted in a php.ini value", v)
 		}
 	}
 	return nil

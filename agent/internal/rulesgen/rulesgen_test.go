@@ -96,6 +96,8 @@ func TestGenerateRefusesAPHPIniSettingWithNoCompleteFields(t *testing.T) {
 		"a bool with a range":                     setting("a", `"type": "bool", "min": 0, "max": 1`),
 		"an enum with no values":                  setting("a", `"type": "enum"`),
 		"a bare value that is not a PHP constant": setting("a", `"type": "enum", "values": ["1\nextension=x"], "bare": true`),
+		"a value in quotes with a quote":          setting("a", `"type": "enum", "values": ["x\\" y"]`),
+		"a value in quotes with a variable":       setting("a", `"type": "enum", "values": ["${HOME}"]`),
 		"a bare bool":                             setting("a", `"type": "bool", "bare": true`),
 		"a memory bound in seconds":               setting("a", `"type": "int", "min": 0, "max": 1, "unit": "seconds", "memoryBound": true`),
 		"a unit that does not exist":              setting("a", `"type": "int", "min": 0, "max": 1, "unit": "hours"`),

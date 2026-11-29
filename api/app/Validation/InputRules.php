@@ -111,11 +111,11 @@ final class InputRules
     /** The tag of an image. */
     public const IMAGE_TAG = '/^(?:^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$)/D';
 
-    /** A whole number for a php.ini setting. The table phpIni gives the range of each setting. */
-    public const INI_NUMBER = '/^(?:^[0-9]{1,7}$)/D';
+    /** A whole number for a php.ini setting, with no zero at the start: PHP reads 0100 as an octal number. The table phpIni gives the range of each setting. */
+    public const INI_NUMBER = '/^(?:^(0|[1-9][0-9]{0,6})$)/D';
 
-    /** A size for a php.ini setting: a number with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting. */
-    public const INI_SIZE = '/^(?:^[1-9][0-9]{0,5}[KMGkmg]?$)/D';
+    /** A size for a php.ini setting: a number of 1 to 6 digits with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting. */
+    public const INI_SIZE = '/^(?:^([1-9][0-9]{0,12}|[1-9][0-9]{0,5}[KMGkmg])$)/D';
 
     /** An IPv4 address in the usual form, for the value of an A record. */
     public const IPV4 = '/^(?:^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$)/D';
@@ -333,7 +333,7 @@ final class InputRules
         'image' => 'Enter an image reference with its registry and a tag, for example ghcr.io/team/app:1.2.',
         'imageReference' => 'Enter an image reference with its registry and no tag, for example ghcr.io/team/app.',
         'imageTag' => 'Use 1 to 128 letters, digits, underscores, dots and hyphens. Do not start with a dot or a hyphen.',
-        'iniNumber' => 'Enter a whole number.',
+        'iniNumber' => 'Enter a whole number with no zero at the start.',
         'iniSize' => 'Enter a size, for example 256M.',
         'ipv4' => 'Enter an IPv4 address, for example 203.0.113.10.',
         'ipv6' => 'Enter an IPv6 address in lower-case letters, for example 2001:db8::10.',

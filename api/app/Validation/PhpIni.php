@@ -61,6 +61,44 @@ final class PhpIni
         return $out;
     }
 
+    /**
+     * The values that the agent writes in the php.ini file for this memory limit
+     * (IniSetting.Limit in agent/internal/validate/phpini.go). A value of a setting with
+     * memoryBound that is more than the memory limit gets the memory limit in its place.
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, string>
+     */
+    public static function limited(array $values, int $memoryBytes): array
+    {
+        $out = [];
+        foreach ($values as $key => $value) {
+            $value = (string) $value;
+            $setting = InputRules::PHP_INI[$key] ?? null;
+            if ($setting !== null && ($setting['memoryBound'] ?? false) && $memoryBytes > 0) {
+                $megabytes = ($setting['unit'] ?? '') === 'megabytes';
+                $bytes = $megabytes ? (int) $value * 1024 ** 2 : self::bytes($value);
+                if ($bytes > $memoryBytes) {
+                    $value = (string) max($megabytes ? intdiv($memoryBytes, 1024 ** 2) : $memoryBytes, $setting['min']);
+                }
+            }
+            $out[(string) $key] = $value;
+        }
+
+        return $out;
+    }
+
+    /**
+     * True when a change of the memory limit changes the php.ini file of the website. Then the
+     * website needs a new container with the new file (SetRuntime).
+     *
+     * @param  array<string, mixed>  $values
+     */
+    public static function memoryChangesFile(array $values, int $oldMemoryBytes, int $newMemoryBytes): bool
+    {
+        return $oldMemoryBytes !== $newMemoryBytes && self::limited($values, $oldMemoryBytes) !== self::limited($values, $newMemoryBytes);
+    }
+
     /** The bytes of a size, for example 268435456 for "256M". */
     public static function bytes(string $value): int
     {

@@ -284,14 +284,14 @@
     },
     "iniNumber": {
       "what": "php.ini number",
-      "doc": "A whole number for a php.ini setting. The table phpIni gives the range of each setting.",
-      "pattern": "^[0-9]{1,7}$",
-      "message": "Enter a whole number."
+      "doc": "A whole number for a php.ini setting, with no zero at the start: PHP reads 0100 as an octal number. The table phpIni gives the range of each setting.",
+      "pattern": "^(0|[1-9][0-9]{0,6})$",
+      "message": "Enter a whole number with no zero at the start."
     },
     "iniSize": {
       "what": "php.ini size",
-      "doc": "A size for a php.ini setting: a number with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting.",
-      "pattern": "^[1-9][0-9]{0,5}[KMGkmg]?$",
+      "doc": "A size for a php.ini setting: a number of 1 to 6 digits with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting.",
+      "pattern": "^([1-9][0-9]{0,12}|[1-9][0-9]{0,5}[KMGkmg])$",
       "message": "Enter a size, for example 256M."
     },
     "ipv4": {
