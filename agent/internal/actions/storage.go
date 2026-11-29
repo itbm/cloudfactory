@@ -54,6 +54,10 @@ const (
 // certificate of the storage host name. A test makes it shorter.
 var storageCertificateWait = 3 * time.Minute
 
+// storageRestoreTime is the maximum time to start a storage instance again with its old limits
+// after new limits failed.
+const storageRestoreTime = 10 * time.Minute
+
 // StorageState is what the agent knows about the storage of the server.
 type StorageState struct {
 	// Hostname is the name of the S3 endpoint, for example "s3.example.net".
@@ -216,7 +220,8 @@ func (d *Deps) storageLock(key string) *sync.Mutex { return d.instanceLock("s3-"
 //
 // When new limits fail, for example because the data does not fit on a smaller disk, the
 // storage instance gets its old limits again and operates with them. The panel then also
-// keeps the old limits.
+// keeps the old limits. The restore has its own time limit: the job can fail because its own
+// time ended.
 func (d *Deps) ensureStorageInstance(ctx context.Context, key string, record StorageRecord) error {
 	old, known, err := d.State.StorageInstance(key)
 	if err != nil {
@@ -227,7 +232,9 @@ func (d *Deps) ensureStorageInstance(ctx context.Context, key string, record Sto
 	}
 	err = d.startStorage(ctx, key, record)
 	if err != nil && known && old != record {
-		return errors.Join(err, d.State.PutStorageInstance(key, old), d.startStorage(ctx, key, old))
+		restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), storageRestoreTime)
+		defer cancel()
+		return errors.Join(err, d.State.PutStorageInstance(key, old), d.startStorage(restore, key, old))
 	}
 	return err
 }

@@ -53,7 +53,7 @@ class StorageTest extends TestCase
             ->assertJsonPath('server.storage', ['hostname' => 's3.host.example', 'status' => 'starting', 'instances' => 0]);
         $job = AgentJob::findOrFail($response->json('job.id'));
         $this->assertSame(AgentAction::SetStorageServer, $job->action);
-        $this->assertSame(['hostname' => 's3.host.example', 'previous' => ['hostname' => null, 'status' => null]], $job->payload);
+        $this->assertSame(['hostname' => 's3.host.example'], $job->payload);
         $this->assertSame(['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'], $job->steps);
         // One change at a time.
         $this->putJson($url, ['hostname' => 's3.host.example'])->assertJsonValidationErrors(['hostname' => 'Wait until it is complete']);
@@ -62,17 +62,15 @@ class StorageTest extends TestCase
         $this->assertSame('running', $server->fresh()->storage_status);
         $this->getJson("/api/v1/servers/{$server->id}")->assertJsonPath('storage.status', 'running');
 
-        // A change of the host name that fails in its first step goes back to the old name: the
-        // agent changed nothing.
+        // A change of the host name that fails keeps the new name with the status "failed". While
+        // the job runs, a different server can get the old name, so the panel does not go back.
         $response = $this->putJson($url, ['hostname' => 's3-new.host.example'])->assertAccepted();
-        $this->finish($response->json('job.id'), JobState::Failed);
-        $this->assertSame(['s3.host.example', 'running'], [$server->fresh()->storage_hostname, $server->fresh()->storage_status]);
-        // From the second step, the edge proxy has the new name. The panel keeps it.
-        $response = $this->putJson($url, ['hostname' => 's3-new.host.example'])->assertAccepted();
-        AgentJob::findOrFail($response->json('job.id'))->update(['step' => 2]);
+        $other = $this->server(['roles' => ['storage']]);
+        $this->putJson("/api/v1/servers/{$other->id}/storage", ['hostname' => 's3.host.example'])->assertAccepted();
         $this->finish($response->json('job.id'), JobState::Failed);
         $this->assertSame(['s3-new.host.example', 'failed'], [$server->fresh()->storage_hostname, $server->fresh()->storage_status]);
-        $this->finish($this->putJson($url, ['hostname' => 's3.host.example'])->assertAccepted()->json('job.id'));
+        $this->finish($this->putJson($url, ['hostname' => 's3-new.host.example'])->assertAccepted()->json('job.id'));
+        $this->assertSame('running', $server->fresh()->storage_status);
 
         // A setup that fails the first time has the status "failed".
         $other = $this->server(['roles' => ['storage']]);
@@ -98,7 +96,7 @@ class StorageTest extends TestCase
         $this->putJson("/api/v1/servers/{$storage->id}/storage", ['hostname' => 's3.host.example'])->assertAccepted();
 
         // A mail server cannot get the name of an S3 endpoint. The name and the names in it are
-        // reserved: a website, a DNS zone or a certificate of a customer cannot have them.
+        // reserved: a website or a DNS zone of a customer cannot have them.
         $mail = $this->server(['roles' => ['email']]);
         $this->putJson("/api/v1/servers/{$mail->id}/mail", ['hostname' => 's3.host.example'])->assertJsonValidationErrors(['hostname' => 'This name is in use.']);
         $this->assertTrue(StorageServers::uses('S3.host.example'));

@@ -62,10 +62,14 @@ agent, update the agent first.
 You cannot change the host name while the server has storage instances, because the websites
 use the name. Remove the storage instances first.
 
-The host name must be a name that nothing else in the panel uses: a different server, a mail
-cluster, the panel, the panel of a reseller, a plugin, a website or a domain. The panel then
-reserves the name and each name in it, for example `bucket.s3.example.net`. A customer cannot
-add these names to a website, a DNS zone or a certificate.
+The host name must be a name that nothing else in the panel uses: the S3 endpoint of a
+different server, a mail server, a mail cluster, the panel, the panel of a reseller, a plugin,
+a website or a domain. The panel then reserves the name and each name in it, for example
+`bucket.s3.example.net`. A customer cannot add these names to a website or a DNS zone. The
+panel also refuses a certificate of a customer that is valid for the host name.
+
+If the job fails, the server keeps the new host name with the status **Failed**. Correct the
+cause, and save the host name again.
 
 ## Make a storage instance
 

@@ -19,7 +19,7 @@ class StorageOutcome
     {
         $p = $job->payload ?? [];
         match ($job->action) {
-            AgentAction::SetStorageServer => self::serverFinished($job, $succeeded, $p),
+            AgentAction::SetStorageServer => self::serverFinished($job, $succeeded),
             AgentAction::SetStorageInstance => self::instanceSet($job, $succeeded, $p),
             AgentAction::DeleteStorageInstance => self::instanceRemoved($job, $succeeded, $p),
             default => null,
@@ -27,25 +27,14 @@ class StorageOutcome
     }
 
     /**
-     * Storage operates with the new host name. When a change of the host name fails in its
-     * first step, the agent changed nothing: storage operates with the old name, if it
-     * operated before the change. From the second step, the agent and the edge proxy have the
-     * new name, so the panel keeps it with the status "failed".
-     *
-     * @param  array<string, mixed>  $p
+     * Storage operates with the host name of the job. A job that fails keeps the name with the
+     * status "failed", and the administrator saves a name again. The panel does not go back to
+     * the old name: only a server with no storage instances gets a new name, and while the job
+     * runs, a different server can get the old name.
      */
-    private static function serverFinished(AgentJob $job, bool $succeeded, array $p): void
+    private static function serverFinished(AgentJob $job, bool $succeeded): void
     {
-        $server = $job->server;
-        if ($succeeded) {
-            $server->update(['storage_status' => 'running']);
-
-            return;
-        }
-        $previous = $p['previous'] ?? [];
-        $back = $job->step < 1 && ($previous['status'] ?? null) === 'running' && ($previous['hostname'] ?? null) !== null
-            && $previous['hostname'] !== $server->storage_hostname && ! StorageInstance::where('server_id', $server->id)->exists();
-        $server->update($back ? ['storage_hostname' => $previous['hostname'], 'storage_status' => 'running'] : ['storage_status' => 'failed']);
+        $job->server->update(['storage_status' => $succeeded ? 'running' : 'failed']);
     }
 
     /** @param  array<string, mixed>  $p */
