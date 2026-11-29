@@ -191,6 +191,12 @@ class Customer extends Model
      * the top of the tree down. Thus all requests lock the rows of a tree in the same order, and
      * two requests cannot wait for each other at the same time (a deadlock). Gives the customer
      * with its plan.
+     *
+     * The first reads have no lock. This needs the isolation level READ COMMITTED, the default
+     * of PostgreSQL: then the counts after the locks see the rows that the previous holder of
+     * the locks wrote. SQLite locks the whole database for a write. The panel uses only these
+     * two engines. With REPEATABLE READ (the default of MySQL and MariaDB), the first read
+     * fixes the snapshot of the transaction, and two requests can pass a limit at the same time.
      */
     public static function lockForLimits(string $id): self
     {
