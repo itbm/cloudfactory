@@ -49,6 +49,10 @@ class ServerController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'regex:/^[a-z][a-z0-9-]{1,30}$/', Rule::unique('servers', 'name')->ignore($server->id)],
             'location' => ['sometimes', 'string', 'max:100'],
+            // The server group of the server (docs/server-groups.md). Null: no group.
+            'serverGroupId' => ['sometimes', 'nullable', 'string', 'exists:server_groups,id'],
+            // False: the panel puts no new website on the server. An administrator can still select it.
+            'acceptsWebsites' => ['sometimes', 'boolean'],
             'roles' => ['sometimes', 'array', 'min:1'],
             'roles.*' => [Rule::enum(ServerRole::class)],
             // FR-1112: security updates only, all updates, or manual.
@@ -188,12 +192,24 @@ class ServerController extends Controller
         return response()->json(['server' => self::present($server), 'job' => new JobResource($job)], 202);
     }
 
-    /** FR-1201: a token for "install.sh --join". It works for one server, for 24 hours. */
+    /**
+     * FR-1201: a token for "install.sh --join". It works for one server, for 24 hours. The new
+     * server gets the server group and the location of the token.
+     */
     public function joinToken(Request $request): JsonResponse
     {
         AuthController::refusePlugin($request);
+        $data = $request->validate([
+            'serverGroupId' => ['sometimes', 'nullable', 'string', 'exists:server_groups,id'],
+            'location' => ['sometimes', 'nullable', 'string', 'max:100'],
+        ]);
         $token = 'cfj_'.Str::random(32);
-        JoinToken::create(['token_hash' => hash('sha256', $token), 'expires_at' => now()->addDay()]);
+        JoinToken::create([
+            'token_hash' => hash('sha256', $token),
+            'expires_at' => now()->addDay(),
+            'server_group_id' => $data['serverGroupId'] ?? null,
+            'location' => ($data['location'] ?? '') !== '' ? $data['location'] : null,
+        ]);
         Audit::record($request, 'Made server join token');
 
         // The new server trusts the CA of the panel by the fingerprint of its root certificate.
@@ -362,6 +378,10 @@ class ServerController extends Controller
             'id' => $s->id,
             'name' => $s->name,
             'location' => $s->location,
+            // The server group of the server, or null (docs/server-groups.md).
+            'serverGroupId' => $s->server_group_id,
+            // False: the panel puts no new website on the server.
+            'acceptsWebsites' => (bool) ($s->accepts_websites ?? true),
             'roles' => $s->roles,
             'state' => $state,
             'agentVersion' => $s->agent_version,

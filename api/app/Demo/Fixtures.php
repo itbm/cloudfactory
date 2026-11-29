@@ -72,6 +72,8 @@ class Fixtures
         '/plugins',
         '/rollouts',
         '/runtime-images',
+        '/server-groups',
+        '/server-groups/placement',
         '/servers',
         '/setup',
         '/tokens',

@@ -5323,7 +5323,19 @@ paths:
     post:
       tags: [Servers]
       summary: Make a join token
-      description: FR-1201. Give the token to the install script with `--join`. The token works once and expires after one day.
+      description: >-
+        FR-1201. Give the token to the install script with `--join`. The token works once and
+        expires after one day. The new server gets the server group and the location of the
+        token.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                serverGroupId: { type: [string, 'null'], description: The server group of the new server. }
+                location: { type: [string, 'null'], maxLength: 100, description: 'The location of the new server, for example `Frankfurt`.' }
       responses:
         '201':
           description: The token and the install command.
@@ -5363,6 +5375,13 @@ paths:
               properties:
                 name: { type: string, pattern: '^[a-z][a-z0-9-]{1,30}$' }
                 location: { type: string }
+                serverGroupId: { type: [string, 'null'], description: The server group of the server. Null removes the server from its group. }
+                acceptsWebsites:
+                  type: boolean
+                  description: >-
+                    False: the panel puts no new website on the server, and selects it for no new
+                    database server and no new mail domain. The server keeps its websites. An
+                    administrator can still select the server for a new website.
                 roles: { type: array, minItems: 1, items: { $ref: '#/components/schemas/ServerRole' } }
                 gvisorPlatform: { type: string, enum: [systrap, kvm], description: KVM needs a bare-metal server. }
                 updatePolicy: { type: string, enum: [security, all, manual] }
@@ -5767,6 +5786,115 @@ paths:
                 properties:
                   server: { $ref: '#/components/schemas/Server' }
                   job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-groups:
+    get:
+      tags: [Servers]
+      summary: List the server groups
+      description: Only an administrator. Refer to docs/server-groups.md.
+      responses:
+        '200':
+          description: The server groups, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ServerGroup' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Servers]
+      summary: Add a server group
+      description: >-
+        Only an administrator. Put servers in the group with `PATCH /v1/servers/{id}`, and give
+        plans the group with `serverGroupId`. A new website of a plan with a group goes only to a
+        server of the group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServerGroupInput' }
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerGroup' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-groups/placement:
+    get:
+      tags: [Servers]
+      summary: Get the default placement policy
+      description: Only an administrator. The policy that selects the server of a new website of a plan with no server group.
+      responses:
+        '200':
+          description: The policy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  policy: { $ref: '#/components/schemas/PlacementPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Servers]
+      summary: Set the default placement policy
+      description: Only an administrator. The default is `fewest-websites`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [policy]
+              properties:
+                policy: { $ref: '#/components/schemas/PlacementPolicy' }
+      responses:
+        '200':
+          description: The new policy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  policy: { $ref: '#/components/schemas/PlacementPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-groups/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Servers]
+      summary: Change a server group
+      description: Only an administrator. A request can give only some of the fields.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServerGroupInput' }
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerGroup' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Servers]
+      summary: Remove a server group
+      description: >-
+        Only an administrator. The answer is status 422 for a group with servers or with plans.
+        Move the servers to a different group, and select a different group for the plans, first.
+      responses:
+        '204': { description: Removed. }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -9467,6 +9595,8 @@ components:
         id: { type: string }
         name: { type: string }
         location: { type: string }
+        serverGroupId: { type: [string, 'null'], description: The server group of the server. Null when the server is in no group. }
+        acceptsWebsites: { type: boolean, description: False when the panel puts no new website on the server. }
         roles: { type: array, items: { $ref: '#/components/schemas/ServerRole' } }
         state:
           type: string
@@ -9559,6 +9689,35 @@ components:
         addresses: { type: array, items: { type: string }, description: The public IP addresses that the agent reported. The panel uses them for the A and AAAA records of the websites on the server. }
         websites: { type: [integer, 'null'] }
         lastSeenAt: { type: [string, 'null'], format: date-time }
+    PlacementPolicy:
+      type: string
+      enum: [fewest-websites, least-load, random]
+      description: >-
+        The rule that selects the server of a new website. `fewest-websites`: the server with
+        the fewest websites. `least-load`: the server with the lowest load in the last 30
+        minutes, the higher of the average CPU use and the average memory use. A server with no
+        usage samples comes after the servers with a load. `random`: a random server. A server
+        that the panel can connect to, and a healthy server, always come first.
+    ServerGroupInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100, description: Required for a new group. Each group has a different name. }
+        description: { type: [string, 'null'], maxLength: 500 }
+        placement: { $ref: '#/components/schemas/PlacementPolicy' }
+        reserved:
+          type: boolean
+          description: >-
+            True: only the plans with this group can use the servers of the group. A plan with no
+            group does not use them. The default is false.
+    ServerGroup:
+      allOf:
+        - { $ref: '#/components/schemas/ServerGroupInput' }
+        - type: object
+          properties:
+            id: { type: string }
+            servers: { type: integer, description: The number of servers in the group. }
+            plans: { type: integer, description: The number of plans that use the group. }
+            createdAt: { type: [string, 'null'], format: date-time }
     Image:
       type: object
       properties:
@@ -10000,6 +10159,11 @@ components:
             The number of named private networks of a customer with the plan, in addition to the
             network "default". 0 turns named networks off. A request with no value keeps the
             value of the plan. A new plan gets 0.
+        serverGroupId:
+          type: [string, 'null']
+          description: >-
+            The server group of the new websites of the plan. Null: each server that is not in
+            a reserved group. A request with no value keeps the group of the plan.
         databaseLimits:
           $ref: '#/components/schemas/DatabaseLimits'
           description: >-

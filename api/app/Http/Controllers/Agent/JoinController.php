@@ -68,6 +68,9 @@ class JoinController extends Controller
             $agentToken = 'cfa_'.Str::random(48);
             $server = Server::create([
                 'name' => $data['name'],
+                // The administrator gave the group and the location with the token.
+                'server_group_id' => $join->server_group_id,
+                'location' => $join->location ?? '',
                 'roles' => $data['roles'] ?? ['web'],
                 'state' => 'healthy',
                 'agent_url' => $data['agentUrl'],

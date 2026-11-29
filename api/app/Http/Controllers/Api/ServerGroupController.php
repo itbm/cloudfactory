@@ -1,0 +1,121 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\ServerGroup;
+use App\Models\Setting;
+use App\Services\Audit;
+use App\Services\Placement;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Server groups and the placement of new websites (docs/server-groups.md). Only an
+ * administrator uses these routes.
+ */
+class ServerGroupController extends Controller
+{
+    public function index(): JsonResponse
+    {
+        return response()->json(['data' => ServerGroup::withCount(['servers', 'plans'])->orderBy('name')->get()->map(fn (ServerGroup $g) => self::present($g))]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate(self::rules(null));
+        $group = ServerGroup::create([
+            'name' => $data['name'],
+            'description' => self::description($data),
+            'placement' => $data['placement'] ?? Placement::FEWEST_WEBSITES,
+            'reserved' => (bool) ($data['reserved'] ?? false),
+        ]);
+        Audit::record($request, 'Created server group', $group->name);
+
+        return response()->json(self::present($group->loadCount(['servers', 'plans'])), 201);
+    }
+
+    public function update(Request $request, string $id): JsonResponse
+    {
+        $group = ServerGroup::findOrFail($id);
+        $data = $request->validate(self::rules($group));
+        $group->update([
+            ...(isset($data['name']) ? ['name' => $data['name']] : []),
+            ...(array_key_exists('description', $data) ? ['description' => self::description($data)] : []),
+            ...(isset($data['placement']) ? ['placement' => $data['placement']] : []),
+            ...(isset($data['reserved']) ? ['reserved' => (bool) $data['reserved']] : []),
+        ]);
+        Audit::record($request, 'Changed server group', $group->name);
+
+        return response()->json(self::present($group->loadCount(['servers', 'plans'])));
+    }
+
+    /** A group with servers or plans stays: move the servers and change the plans first. */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        $group = ServerGroup::withCount(['servers', 'plans'])->findOrFail($id);
+        if ($group->servers_count > 0) {
+            throw ValidationException::withMessages(['group' => "The server group {$group->name} has {$group->servers_count} ".($group->servers_count === 1 ? 'server' : 'servers').'. Move the servers to a different group, or remove them from the group, first.']);
+        }
+        if ($group->plans_count > 0) {
+            $plans = $group->plans()->orderBy('name')->pluck('name')->join(', ');
+            throw ValidationException::withMessages(['group' => "These plans use the server group {$group->name}: {$plans}. Select a different group for the plans first."]);
+        }
+        $group->delete();
+        Audit::record($request, 'Removed server group', $group->name);
+
+        return response()->json(null, 204);
+    }
+
+    /** The placement policy of the plans with no server group. */
+    public function placement(): JsonResponse
+    {
+        return response()->json(['policy' => Placement::defaultPolicy()]);
+    }
+
+    public function setPlacement(Request $request): JsonResponse
+    {
+        $data = $request->validate(['policy' => ['required', Rule::in(Placement::POLICIES)]]);
+        Setting::put(Placement::SETTING, ['policy' => $data['policy']]);
+        Audit::record($request, 'Changed placement of new websites', $data['policy']);
+
+        return response()->json(['policy' => Placement::defaultPolicy()]);
+    }
+
+    private static function rules(?ServerGroup $group): array
+    {
+        $required = $group ? 'sometimes' : 'required';
+
+        return [
+            'name' => [$required, 'string', 'max:100', Rule::unique('server_groups', 'name')->ignore($group?->id)],
+            'description' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'placement' => ['sometimes', Rule::in(Placement::POLICIES)],
+            // Only the plans with this group can use the servers of a reserved group.
+            'reserved' => ['sometimes', 'boolean'],
+        ];
+    }
+
+    private static function description(array $data): ?string
+    {
+        $text = trim((string) ($data['description'] ?? ''));
+
+        return $text === '' ? null : $text;
+    }
+
+    public static function present(ServerGroup $g): array
+    {
+        return [
+            'id' => $g->id,
+            'name' => $g->name,
+            'description' => $g->description,
+            'placement' => $g->placement,
+            'reserved' => (bool) $g->reserved,
+            // The number of servers in the group, and of the plans that use it.
+            'servers' => $g->servers_count ?? $g->servers()->count(),
+            'plans' => $g->plans_count ?? $g->plans()->count(),
+            'createdAt' => $g->created_at?->toIso8601String(),
+        ];
+    }
+}

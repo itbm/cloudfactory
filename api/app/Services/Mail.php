@@ -52,7 +52,8 @@ class Mail
 
     /**
      * The server that gets a new mail domain. A customer has all its mail domains on one
-     * server. An administrator can select the server of the first mail domain.
+     * server. An administrator can select the server of the first mail domain. The panel
+     * selects only a server that accepts new websites (docs/server-groups.md).
      *
      * @throws ValidationException
      */
@@ -67,8 +68,14 @@ class Mail
                 throw ValidationException::withMessages(['serverId' => 'This customer has mail domains on a different server. A customer has all its mail domains on one server.']);
             }
         }
-        $server = Server::find($serverId ?? $current)
-            ?? Server::whereNotNull('mail_hostname')->whereNotNull('mail_status')->orderBy('name')->get()->first(fn (Server $s) => $s->hasMail());
+        $server = Server::find($serverId ?? $current);
+        if (! $server) {
+            $withMail = Server::whereNotNull('mail_hostname')->whereNotNull('mail_status')->orderBy('name')->get()->filter(fn (Server $s) => $s->hasMail());
+            $server = $withMail->first(fn (Server $s) => $s->accepts_websites);
+            if (! $server && $withMail->isNotEmpty()) {
+                throw ValidationException::withMessages(['serverId' => 'No server with email accepts new mail domains now. An administrator selects the server, or turns on "Accept new websites" for a server with email.']);
+            }
+        }
         if (! $server || ! $server->hasMail()) {
             throw ValidationException::withMessages(['serverId' => $serverId !== null
                 ? 'Email is not turned on for this server.'

@@ -120,7 +120,8 @@ class DatabaseServerController extends Controller
     /**
      * The server that gets the container. The websites of the customer on that server can
      * connect to the database server, so it is a server that has a website of the customer.
-     * An administrator can select a different server.
+     * The panel selects only a server that accepts new websites (docs/server-groups.md). An
+     * administrator can select a different server.
      *
      * @throws ValidationException
      */
@@ -143,7 +144,13 @@ class DatabaseServerController extends Controller
         }
 
         // The server with the most websites of the customer.
-        return Server::findOrFail($withWebsites->sortDesc()->keys()->first());
+        $accepting = Server::whereIn('id', $withWebsites->keys())->where('accepts_websites', true)->pluck('id')->all();
+        $id = $withWebsites->only($accepting)->sortDesc()->keys()->first();
+        if ($id === null) {
+            throw ValidationException::withMessages(['serverId' => 'The servers with the websites of this customer do not accept new database servers now. Ask an administrator to select a server.']);
+        }
+
+        return Server::findOrFail($id);
     }
 
     /** Changes the name, the plan or the limits. New limits restart the database server. */
