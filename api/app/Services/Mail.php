@@ -74,7 +74,7 @@ class Mail
         $server = Server::find($serverId ?? $current);
         if (! $server) {
             $withMail = Server::whereNotNull('mail_hostname')->whereNotNull('mail_status')->orderBy('name')->get()->filter(fn (Server $s) => $s->hasMail());
-            $groupId = $customer->plan?->server_group_id;
+            $groupId = $customer->plan?->placementGroupId();
             $usable = Placement::outsideReservedGroups(Server::whereKey($withMail->modelKeys())->where('accepts_websites', true), $groupId)->pluck('id');
             $server = $withMail->sortBy(fn (Server $s) => $groupId !== null && $s->server_group_id === $groupId ? 0 : 1)
                 ->first(fn (Server $s) => $usable->contains($s->id));

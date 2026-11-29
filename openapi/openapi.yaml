@@ -11424,7 +11424,9 @@ components:
           type: [string, 'null']
           description: >-
             The server group of the new websites of the plan. Null: each server that is not in
-            a reserved group. A request with no value keeps the group of the plan.
+            a reserved group. A request with no value keeps the group of the plan. A plan of a
+            reseller has no group: its new websites go to the server group of the plan of the
+            reseller. The response is 422 for a group on a plan of a reseller.
         databaseLimits:
           $ref: '#/components/schemas/DatabaseLimits'
           description: >-

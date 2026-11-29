@@ -56,6 +56,8 @@ describe("the plans of a reseller", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain("Each value must fit in your own plan, Agency.");
     expect(within(dialog).queryByRole("button", { name: "Delete" })).toBeNull();
+    // The resellers do not see the server groups: a plan of a reseller uses the group of the plan of the reseller.
+    expect(within(dialog).queryByLabelText("Server group")).toBeNull();
     // The new plan starts with the values of the plan of the reseller, so that it fits.
     expect((within(dialog).getByLabelText("Websites") as HTMLInputElement).value).toBe("50");
     expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("");
@@ -101,6 +103,11 @@ describe("the plans of a reseller", () => {
     expect(row("Agency").textContent).not.toContain("Made by");
     fireEvent.click(within(row("Northwind Small")).getByRole("button", { name: "Edit" }));
     expect(screen.getByRole("dialog").textContent).toContain("Northwind Agency made this plan. Each value must fit in the Agency plan of the reseller.");
+    expect(within(screen.getByRole("dialog")).queryByLabelText("Server group")).toBeNull();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    // A plan of the provider has a server group.
+    fireEvent.click(within(row("Agency")).getByRole("button", { name: "Edit" }));
+    expect(within(screen.getByRole("dialog")).getByLabelText("Server group")).toBeTruthy();
   });
 
   it("offers a plan of a reseller only for the customers of that reseller", async () => {

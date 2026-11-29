@@ -10,6 +10,7 @@ use App\Models\Mailbox;
 use App\Models\MailDomain;
 use App\Models\Plan;
 use App\Models\Server;
+use App\Models\ServerGroup;
 use App\Plans\PlanFeatures;
 use App\Plans\PlanLimit;
 use App\Services\Imports\Planner;
@@ -74,6 +75,39 @@ class ResellerPlansTest extends TestCase
 
         $this->patchJson("/api/v1/plans/{$plan->id}", $this->body(['websites' => 6]))->assertOk()->assertJsonPath('websites', 6);
         $this->assertSame($this->reseller->id, AuditEntry::where('action', 'Changed plan')->sole()->customer_id);
+    }
+
+    public function test_a_plan_of_a_reseller_uses_the_server_group_of_the_plan_of_the_reseller(): void
+    {
+        $group = ServerGroup::create(['name' => 'Northwind servers', 'reserved' => true]);
+        $customer = $this->northwind(['server_group_id' => $group->id]);
+        $small = $this->planOf($this->reseller);
+        $customer->update(['plan_id' => $small->id]);
+        $this->server(['name' => 'web-outside']);
+        $inside = $this->server(['name' => 'web-inside', 'server_group_id' => $group->id]);
+        $image = $this->image();
+
+        $this->assertSame($group->id, $small->placementGroupId());
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->postJson('/api/v1/websites', ['name' => 'shop.bakery.example', 'imageId' => $image->id])->assertAccepted()
+            ->assertJsonPath('website.serverId', $inside->id);
+    }
+
+    public function test_a_plan_of_a_reseller_has_no_server_group_of_its_own(): void
+    {
+        $group = ServerGroup::create(['name' => 'Europe']);
+        $this->northwind();
+        $this->actingWith($this->user(Role::Reseller, $this->reseller));
+        $this->postJson('/api/v1/plans', $this->body(['serverGroupId' => $group->id]))->assertUnprocessable()
+            ->assertJsonValidationErrors(['serverGroupId' => 'A plan of a reseller has no server group of its own.']);
+        $this->assertSame(0, Plan::whereNotNull('reseller_id')->count());
+
+        $small = $this->planOf($this->reseller);
+        $this->actingWith($this->user());
+        $this->patchJson("/api/v1/plans/{$small->id}", $this->body(['serverGroupId' => $group->id]))->assertUnprocessable()
+            ->assertJsonValidationErrors('serverGroupId');
+        $this->patchJson("/api/v1/plans/{$small->id}", $this->body(['serverGroupId' => null]))->assertOk()
+            ->assertJsonPath('serverGroupId', null);
     }
 
     public function test_a_plan_of_the_provider_has_no_reseller(): void

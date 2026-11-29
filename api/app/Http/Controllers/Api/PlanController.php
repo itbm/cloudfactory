@@ -52,6 +52,7 @@ class PlanController extends Controller
     {
         $resellerId = PlanAccess::resellerOfNew($request->user());
         $plan = new Plan([...self::validated($request), 'reseller_id' => $resellerId]);
+        self::refuseGroupOfResellerPlan($plan);
         ResellerPlanFit::check($plan, $request->user()->isAdministrator());
         $plan->save();
         Audit::record($request, 'Created plan', $plan->name, $plan->reseller_id);
@@ -65,6 +66,7 @@ class PlanController extends Controller
         $oldLimits = $plan->limits;
         $oldDatabaseLimits = $plan->database_limits;
         $new = self::validated($request, $plan);
+        self::refuseGroupOfResellerPlan((clone $plan)->fill($new));
         ResellerPlanFit::check((clone $plan)->fill($new), $request->user()->isAdministrator());
         // The database servers that get the new limits: those with the limits of the plan. A
         // database server with limits that an administrator set for it keeps them.
@@ -102,6 +104,19 @@ class PlanController extends Controller
         Audit::record($request, 'Deleted plan', $plan->name, $plan->reseller_id);
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * A plan of a reseller has no server group of its own: its new websites go to the group of
+     * the plan of the reseller (Plan::placementGroupId()).
+     *
+     * @throws ValidationException
+     */
+    private static function refuseGroupOfResellerPlan(Plan $plan): void
+    {
+        if ($plan->reseller_id !== null && $plan->server_group_id !== null) {
+            throw ValidationException::withMessages(['serverGroupId' => 'A plan of a reseller has no server group of its own. Its new websites go to the server group of the plan of the reseller.']);
+        }
     }
 
     private static function validated(Request $request, ?Plan $plan = null): array
