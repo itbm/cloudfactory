@@ -160,8 +160,16 @@ class DnsZoneController extends Controller
     public function updateRecord(Request $request, string $id, string $recordId): JsonResponse
     {
         $zone = $this->findActive($request, $id);
-        $record = self::editable($zone, $recordId);
-        $record->update(Records::check($zone, self::recordInput($request), $record) + ['managed' => null]);
+        $input = self::recordInput($request);
+        // The same lock as for a new record. The checks compare the record with the other
+        // records of its name, for example the NS records of a name with DS records.
+        $record = DB::transaction(function () use ($zone, $recordId, $input) {
+            DnsZone::whereKey($zone->id)->lockForUpdate()->first();
+            $record = self::editable($zone, $recordId);
+            $record->update(Records::check($zone, $input, $record) + ['managed' => null]);
+
+            return $record;
+        });
         $jobs = $this->zones->changed($zone, "Change {$record->type} record of {$zone->name}");
         Audit::record($request, 'Changed DNS record', "{$zone->name} {$record->type} {$record->name}", $zone->customer_id);
 
@@ -171,9 +179,16 @@ class DnsZoneController extends Controller
     public function destroyRecord(Request $request, string $id, string $recordId): JsonResponse
     {
         $zone = $this->findActive($request, $id);
-        $record = self::editable($zone, $recordId);
-        Records::checkRemove($zone, $record);
-        $record->delete();
+        // The same lock as for a new record: two requests at the same time cannot remove the
+        // last two NS records of a name with DS records.
+        $record = DB::transaction(function () use ($zone, $recordId) {
+            DnsZone::whereKey($zone->id)->lockForUpdate()->first();
+            $record = self::editable($zone, $recordId);
+            Records::checkRemove($zone, $record);
+            $record->delete();
+
+            return $record;
+        });
         $jobs = $this->zones->changed($zone, "Remove {$record->type} record from {$zone->name}");
         Audit::record($request, 'Removed DNS record', "{$zone->name} {$record->type} {$record->name}", $zone->customer_id);
 

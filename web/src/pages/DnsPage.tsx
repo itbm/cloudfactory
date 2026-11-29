@@ -814,7 +814,7 @@ const VALUE_HELP: Record<DnsRecordType, { label: string; placeholder: string; hi
   TLSA: {
     label: "Usage, selector, matching type and data",
     placeholder: "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
-    hint: "The certificate of the service for DANE. The name starts with the port and the protocol, for example _443._tcp or _25._tcp.mail. The data is in hex: 64 digits for the matching type 1 (SHA-256), 128 for 2 (SHA-512).",
+    hint: "The certificate of the service for DANE. The name starts with the port and the protocol, for example _443._tcp or _25._tcp.mail. The data is in hexadecimal: 64 digits for the matching type 1 (SHA-256), 128 digits for the type 2 (SHA-512), and an even number of digits, at most 4096, for the type 0.",
   },
   NS: { label: "Name server", placeholder: "ns1.example.net", hint: "The name server of a sub-domain that a different DNS provider has." },
   DS: {

@@ -548,7 +548,13 @@ them as a start for a different provider.
 | `path` | The path that gets the requests of the provider. |
 | `dnssec` | `true` when the plugin can turn DNSSEC on at the provider. The default is `false`. |
 | `types` | The record types that the provider takes. The default is all the types of the panel. The panel refuses a record of a different type in a zone at the provider, and it shows only these types in the form of a record. Give the list always, so that a new type of the panel does not go to a provider that does not take it. |
+| `maxPriority` | Optional. The largest priority that the provider takes for some types with a priority (HTTPS, MX, SRV and SVCB), for example `{ "HTTPS": 32767 }`. The default is 65535. |
+| `maxValueLength` | Optional. The largest number of characters of a value in the form of the panel, from 1 to 8192. The default is the limit of each type in the panel. |
 | `credentials` | Up to 10 fields that a user fills in to add an account. `id` has letters and digits, and starts with a letter. `label` has up to 60 characters. `hint` has up to 200 characters. |
+
+The panel refuses a record above `maxPriority` or `maxValueLength` when the user saves it. It
+also refuses to move a zone with such a record to the provider. Thus one record does not stop
+each sync of the zone.
 
 A field with `"secret": true` is a secret, for example an API token. The panel keeps all the
 credentials encrypted. It never shows a secret again, and it shows the other fields only to

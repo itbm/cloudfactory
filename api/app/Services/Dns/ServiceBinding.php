@@ -116,7 +116,7 @@ class ServiceBinding
             && ($key !== 'ipv6hint' || collect(explode(',', $data))->every(fn (string $a) => Input::valid('ipv6', $a)));
         if (! $valid) {
             throw new InvalidArgumentException(match ($key) {
-                'alpn' => 'Give the protocols (ALPN IDs) with commas, for example alpn=h3,h2. An ID has lower-case letters, digits, dots, hyphens, underscores and slashes.',
+                'alpn' => 'Give the protocols (ALPN IDs) with commas, for example alpn=h3,h2. An ID has lower-case letters, digits, dots, hyphens, underscores and slashes. In a list, each ID before the last ID has 2 or more characters.',
                 'port' => 'Give one port from 0 to 65535, for example port=8443.',
                 'ipv4hint' => 'Give IPv4 addresses with commas, for example ipv4hint=203.0.113.10,203.0.113.11.',
                 'ipv6hint' => 'Give IPv6 addresses with commas, for example ipv6hint=2001:db8::10.',

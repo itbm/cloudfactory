@@ -182,6 +182,13 @@ class Zones
         if ($other !== []) {
             throw ValidationException::withMessages(['accountId' => "{$account->providerName()} does not take these record types: ".implode(', ', $other).'. Remove the records of these types before you move the zone.']);
         }
+        // And each value of the records (the limits of the provider).
+        foreach ($account ? $zone->records()->orderBy('name')->orderBy('type')->get() : [] as $record) {
+            $limit = Records::providerLimit($account->definition() ?? [], $record->type, $record->priority, $record->value);
+            if ($limit !== []) {
+                throw ValidationException::withMessages(['accountId' => "The {$record->type} record of {$record->name}: ".reset($limit).' Change the record before you move the zone.']);
+            }
+        }
         $remote = $account && $importRecords ? $this->providers->records($account, $zone->name, $zone->customer_id) : null;
         $from = $zone->account?->providerName() ?? 'the DNS servers of the panel';
         $handover = $account !== null && $zone->onPanelServers();

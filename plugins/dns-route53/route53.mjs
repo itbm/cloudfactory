@@ -16,8 +16,13 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
  */
 export const TYPES = ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"];
 
-/** The largest SvcPriority of an HTTPS or SVCB record in Route 53. */
-const MAX_SVC_PRIORITY = 32767;
+/**
+ * The largest SvcPriority of an HTTPS or SVCB record in Route 53, and the longest value of a
+ * record. The panel refuses a record above them ("maxPriority" and "maxValueLength" in
+ * plugin.json). The plugin checks them again, because a TXT value becomes longer in Route 53.
+ */
+export const MAX_SVC_PRIORITY = 32767;
+export const MAX_VALUE_LENGTH = 4000;
 
 const NS = "https://route53.amazonaws.com/doc/2013-04-01/";
 /** The limits of one change batch. An UPSERT counts two times. */
@@ -352,12 +357,16 @@ export function plan(zone, desired, existing) {
     if (["HTTPS", "SVCB"].includes(r.type) && r.priority > MAX_SVC_PRIORITY) {
       throw new ProviderError(`Route 53 takes a priority from 0 to ${MAX_SVC_PRIORITY} for ${r.type} records. Change the priority of the ${r.type} record of ${r.name} in the panel.`, 422);
     }
+    const value = toRoute53(r);
+    if (value.length > MAX_VALUE_LENGTH) {
+      throw new ProviderError(`Route 53 takes a value of at most ${MAX_VALUE_LENGTH} characters. The ${r.type} record of ${r.name} has ${value.length} in Route 53. Change the record in the panel.`, 422);
+    }
     const id = `${absolute(zone, r.name)}/${r.type}`;
     const set = want.get(id) ?? { name: absolute(zone, r.name), type: r.type, ttl: r.ttl, records: [], keys: new Set() };
     set.ttl = Math.min(set.ttl, r.ttl);
     if (!set.keys.has(valueKey(r))) {
       set.keys.add(valueKey(r));
-      set.records.push(toRoute53(r));
+      set.records.push(value);
     }
     want.set(id, set);
   }

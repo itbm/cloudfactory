@@ -8,6 +8,10 @@ use App\Models\Customer;
 use App\Models\DnsZone;
 use App\Services\Dns\Records;
 use App\Services\JobOutcome;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -105,6 +109,7 @@ class DnsRecordTypesTest extends TestCase
             [['type' => 'HTTPS', 'name' => 'www', 'value' => '. mandatory=port alpn=h2', 'priority' => 1], 'value', 'The parameter mandatory names port, but the value has no port. Add port, or remove it from mandatory.'],
             [['type' => 'HTTPS', 'name' => 'www', 'value' => '. no-default-alpn', 'priority' => 1], 'value', 'The parameter no-default-alpn needs alpn in the same record, for example alpn=h2 no-default-alpn.'],
             [['type' => 'HTTPS', 'name' => 'www', 'value' => '. port=70000', 'priority' => 1], 'value', 'Give one port from 0 to 65535, for example port=8443.'],
+            [['type' => 'HTTPS', 'name' => 'www', 'value' => '. alpn=a,bb', 'priority' => 1], 'value', 'Give the protocols (ALPN IDs) with commas, for example alpn=h3,h2. An ID has lower-case letters, digits, dots, hyphens, underscores and slashes. In a list, each ID before the last ID has 2 or more characters.'],
             [['type' => 'SVCB', 'name' => 'www', 'value' => 'svc alpn=h2', 'priority' => 1], 'value', 'Start with the target: "." for the name of the record itself, or the full host name of the service, for example svc.example.net.'],
             [['type' => 'DS', 'name' => '@', 'value' => '12345 13 2 '.self::DIGEST], 'name', null],
             [['type' => 'DS', 'name' => 'lab', 'value' => '12345 13 2 '.self::DIGEST], 'name', 'The zone has no NS record for lab. A DS record is for a sub-domain at different name servers: first add the NS records of lab, then its DS record.'],
@@ -148,6 +153,46 @@ class DnsRecordTypesTest extends TestCase
         $this->deleteJson("{$path}/{$ds}")->assertAccepted();
         $this->deleteJson("{$path}/{$second}")->assertAccepted();
         $this->assertSame(0, $this->zone->records()->where('name', 'shop')->count());
+    }
+
+    /**
+     * The checks of a change or a removal compare the record with the other records of its
+     * name. They and the write are in one transaction that locks the zone first, as for a new
+     * record: two requests at the same time cannot remove the last two NS records of a name
+     * with DS records. SQLite has no "for update", so the test looks at the order of the queries.
+     */
+    public function test_a_change_or_a_removal_of_a_record_locks_the_zone_first(): void
+    {
+        $first = $this->record(['type' => 'NS', 'name' => 'shop', 'value' => 'ns1.shop-dns.example'])->assertAccepted()->json('record.id');
+        $second = $this->record(['type' => 'NS', 'name' => 'shop', 'value' => 'ns2.shop-dns.example'])->assertAccepted()->json('record.id');
+        $this->record(['type' => 'DS', 'name' => 'shop', 'value' => '12345 13 2 '.self::DIGEST])->assertAccepted();
+        $path = "/api/v1/dns-zones/{$this->zone->id}/records";
+        $transactions = [];
+        Event::listen(TransactionBeginning::class, function () use (&$transactions) {
+            $transactions[] = [];
+        });
+        DB::listen(function (QueryExecuted $q) use (&$transactions) {
+            if ($q->connection->transactionLevel() > 1 && $transactions !== []) {
+                $transactions[array_key_last($transactions)][] = $q->sql;
+            }
+        });
+        // The queries of the transaction that has the write.
+        $writes = function (string $start) use (&$transactions): array {
+            $found = collect($transactions)->first(fn (array $queries) => collect($queries)->contains(fn (string $sql) => str_starts_with($sql, $start)));
+            $this->assertNotNull($found, "No transaction has the query {$start}.");
+            $transactions = [];
+
+            return $found;
+        };
+
+        $this->patchJson("{$path}/{$second}", ['value' => 'ns3.shop-dns.example'])->assertAccepted();
+        $queries = $writes('update "dns_records"');
+        $this->assertMatchesRegularExpression('/^select \* from "dns_zones" where "dns_zones"."id" = \?/', $queries[0]);
+
+        $this->deleteJson("{$path}/{$first}")->assertAccepted();
+        $queries = $writes('delete from "dns_records"');
+        $this->assertMatchesRegularExpression('/^select \* from "dns_zones" where "dns_zones"."id" = \?/', $queries[0]);
+        $this->assertTrue(collect($queries)->contains(fn (string $sql) => str_contains($sql, '"type" in (?, ?)')), 'The check of the NS and DS records is in the transaction.');
     }
 
     public function test_a_zone_file_with_the_new_types_goes_in_and_comes_out_the_same(): void

@@ -82,6 +82,20 @@ func TestRenderZoneDividesALongText(t *testing.T) {
 	}
 }
 
+// The panel refuses a DS record with no NS record of the same name. The agent writes such a
+// record: Knot loads it, and the other zones of the job still go to the DNS server.
+func TestRenderZoneWritesADsRecordWithNoNsRecord(t *testing.T) {
+	z := exampleZone()
+	z.Records[10].Name = "lab"
+	got, err := renderZone(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "shop 3600 IN DS 12345 13 2 ") || strings.Contains(got, "shop 3600 IN NS") {
+		t.Errorf("zone file:\n%s", got)
+	}
+}
+
 // A value from the panel never adds a line, a directive or a second record to a zone file.
 func TestRenderZoneRefusesValuesOutsideTheRules(t *testing.T) {
 	for name, change := range map[string]func(z *dnsZone){
@@ -110,7 +124,6 @@ func TestRenderZoneRefusesValuesOutsideTheRules(t *testing.T) {
 		"an SRV value with no port":     func(z *dnsZone) { z.Records[7].Value = "5 sip.voice.example" },
 		"a CAA value with a quote":      func(z *dnsZone) { z.Records[8].Value = `0 issue "a" "b"` },
 		"a CAA value with a backslash":  func(z *dnsZone) { z.Records[8].Value = `0 issue "a\"` },
-		"a DS record with no NS record": func(z *dnsZone) { z.Records[10].Name = "lab" },
 		"a DS record of the zone":       func(z *dnsZone) { z.Records[11].Name = "@" },
 		"a DS record with SHA-1":        func(z *dnsZone) { z.Records[11].Value = "12345 13 1 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB" },
 		"a TLSA record with no port":    func(z *dnsZone) { z.Records[12].Name = "www" },

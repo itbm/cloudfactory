@@ -20,8 +20,12 @@ The plugin needs Node.js 22. It has no dependencies.
 
 - The plugin changes only the record types in `types` of `plugin.json`: all the record types
   of the panel. Record sets of other types do not change.
-- Route 53 takes a priority from 0 to 32767 for HTTPS and SVCB records. A sync with a higher
-  priority is an error.
+- Route 53 takes a priority from 0 to 32767 for HTTPS and SVCB records, and a value of up to
+  4000 characters. A TLSA record with a full certificate (the matching type 0) can be longer.
+  `maxPriority` and `maxValueLength` in `plugin.json` give these limits to the panel. The panel
+  refuses a record above them when the user saves it, and it refuses to move a zone with such a
+  record to Route 53. The plugin checks the limits again: a sync with a record above them is an
+  error, and no change goes to Route 53.
 - The SOA record and the NS records of the zone itself do not change. Route 53 keeps them.
 - Alias records and record sets with a routing policy (for example weighted or latency) do not
   change. The panel cannot have a record with the same name and type. When a zone moves to

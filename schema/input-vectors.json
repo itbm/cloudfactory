@@ -455,6 +455,8 @@
         ". alpn=h2 no-default-alpn",
         ". alpn=h2 ech=AEX+DQBBpQAgACB/RyeLDb2uRTOXAV2g8/X6YB0tb8H3hMN4vAp6EAtKIwAEAAEAAQASY2xvdWRmbGFyZS1lY2guY29tAAA=",
         ". alpn=http/1.1,acme-tls/1,h3-29",
+        ". alpn=a",
+        ". alpn=h3,h2,x",
         "_8443._https.example.com port=0",
         ". port=65535",
         "xn--bcher-kva.example ipv4hint=0.0.0.0"
@@ -478,6 +480,8 @@
         ". alpn=",
         ". alpn=h2,",
         ". alpn=,h2",
+        ". alpn=a,bb",
+        ". alpn=h3,x,h2",
         ". alpn=H2",
         ". ipv4hint=192.0.2.300",
         ". ipv4hint=192.0.2.1,",

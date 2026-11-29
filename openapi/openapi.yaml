@@ -4015,7 +4015,9 @@ paths:
         Changes the name, the value, the TTL or the priority. The type of a record does not
         change. A record that the panel made for a website (`managed` is `website`) becomes a
         record of the user: the panel does not change it after that. The response is 422 for an
-        NS record of the zone itself (`managed` is `ns`).
+        NS record of the zone itself (`managed` is `ns`). It is also 422 (`errors.name`) for a
+        change of the name of the last NS record of a name with DS records. Remove the DS
+        records first.
       requestBody:
         required: true
         content:
@@ -4029,7 +4031,10 @@ paths:
     delete:
       tags: [DNS]
       summary: Remove a record from a DNS zone
-      description: The response is 422 for an NS record of the zone itself.
+      description: >-
+        The response is 422 for an NS record of the zone itself. It is also 422
+        (`errors.record`) for the last NS record of a name with DS records. Remove the DS
+        records first.
       responses:
         '202': { $ref: '#/components/responses/DnsJobs' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -8289,7 +8294,7 @@ components:
                 host: { type: string }
                 status: { type: string, enum: [starting, running, stopped, failed, removing] }
         commands: { type: array, items: { type: object, properties: { name: { type: string }, description: { type: string } } } }
-        dnsProviders: { type: array, items: { $ref: '#/components/schemas/DnsProvider' }, description: 'The external DNS providers of the plugin. Each item has the fields of DnsProvider, and `path`, but no `pluginId`.' }
+        dnsProviders: { type: array, items: { $ref: '#/components/schemas/DnsProvider' }, description: 'The external DNS providers of the plugin. Each item has the fields of DnsProvider, and `path`, but no `pluginId`. An item also has `maxPriority` (the largest priority for some record types, for example `{"HTTPS": 32767}`) and `maxValueLength` when the manifest gives them. The panel refuses a record above them in a zone at the provider.' }
         signedBy: { oneOf: [{ $ref: '#/components/schemas/TrustedKey' }, { type: 'null' }] }
         tokenExpiresAt: { type: [string, 'null'], format: date-time }
         tokenLastUsedAt: { type: [string, 'null'], format: date-time }

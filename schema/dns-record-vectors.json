@@ -1,5 +1,5 @@
 {
-  "comment": "The cases of the DNS record types with checks that one pattern of input-rules.json cannot do: the SvcParams of HTTPS and SVCB records, and the names of DS and TLSA records. The panel API gives each case to Records::normalize (api/tests/Feature/DnsRecordTypesTest.php), and the agent gives each case to renderRecord (agent/internal/actions/dns_records_test.go). A case with \"stored\" is valid: the panel keeps the value in that form, and the agent accepts that form. A case with no \"stored\" is not valid, and the two components refuse it.",
+  "comment": "The cases of the DNS record types with checks that one pattern of input-rules.json cannot do: the SvcParams of HTTPS and SVCB records, and the names of DS and TLSA records. The panel API gives each case to Records::normalize (api/tests/Feature/DnsRecordTypesTest.php), and the agent gives each case to renderRecord (agent/internal/actions/dns_records_test.go). TestKnotLoadsEachValueOfTheNewTypes loads each stored form in a real Knot DNS server. A case with \"stored\" is valid: the panel keeps the value in that form, and the agent accepts that form. A case with no \"stored\" is not valid, and the two components refuse it.",
   "records": [
     {"type": "DS", "name": "shop", "value": "12345 13 2 d0baf129e411f0adcab4ce8d1a821803af18dfdb101c50269a11f61f67febeff", "stored": "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF"},
     {"type": "DS", "name": "shop", "value": "12345  13 2  D0BAF129E411F0ADCAB4CE8D1A821803 AF18DFDB101C50269A11F61F67FEBEFF", "stored": "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF"},
@@ -29,6 +29,9 @@
     {"type": "HTTPS", "name": "@", "priority": 1, "value": ". no-default-alpn port=8443"},
     {"type": "HTTPS", "name": "@", "priority": 1, "value": ". ipv6hint=2001:db8:::1"},
     {"type": "HTTPS", "name": "@", "priority": 1, "value": ". ipv6hint=2001:db8::1,1:2"},
+    {"type": "HTTPS", "name": "@", "priority": 1, "value": ". alpn=h3,h2,x", "stored": ". alpn=h3,h2,x"},
+    {"type": "HTTPS", "name": "@", "priority": 1, "value": ". alpn=a,bb"},
+    {"type": "HTTPS", "name": "@", "priority": 1, "value": ". alpn=h3,x,h2"},
     {"type": "HTTPS", "name": "@", "priority": 1, "value": ". alpn=\"h2,h3\""},
     {"type": "HTTPS", "name": "@", "priority": 1, "value": ". alpn=h2\\,h3"},
     {"type": "HTTPS", "name": "@", "priority": 1, "value": ". dohpath=/dns-query"},

@@ -91,6 +91,9 @@ These rules apply to the parameters:
 - Write a list with commas and with no spaces.
 - Do not use quotation marks or backslashes.
 - An ALPN ID has lower-case letters, digits, dots, hyphens, underscores and slashes.
+- In a list of ALPN IDs, each ID before the last ID has 2 or more characters. The DNS servers
+  of the panel (Knot DNS) cannot load a list with a shorter ID there. All the registered ALPN
+  IDs have 2 or more characters.
 - `mandatory` names only other parameters of the same record.
 - `no-default-alpn` needs `alpn` in the same record.
 - The panel does not take other parameters, for example `dohpath` or `key65000`.
@@ -179,14 +182,16 @@ shows only the types of the provider of the zone.
 | Provider | Record types |
 | -------- | ------------ |
 | Cloudflare | All the types of the panel. |
-| Amazon Route 53 | All the types of the panel. The priority of an HTTPS or SVCB record is from 0 to 32767. |
+| Amazon Route 53 | All the types of the panel. The priority of an HTTPS or SVCB record is from 0 to 32767. A value has up to 4000 characters. |
 | PowerDNS | All the types of the panel. |
 | Hetzner | All the types of the panel. |
 | DigitalOcean | A, AAAA, CNAME, MX, TXT, SRV, CAA and NS. |
 
-A zone moves to a provider only when the provider takes the types of all its records. Remove
-the records of the other types first. When a zone comes from a provider, the panel copies the
-records of its types, and it shows the other records as skipped.
+The panel refuses a record above the limits of the provider of the zone when you save it.
+
+A zone moves to a provider only when the provider takes the types and the values of all its
+records. Remove or change the other records first. When a zone comes from a provider, the
+panel copies the records of its types, and it shows the other records as skipped.
 
 ## Zone files
 

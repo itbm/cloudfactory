@@ -192,7 +192,7 @@ func DNSSrv(s string) error { return ruleDNSSrv.check(s) }
 
 var ruleDNSSvcb = rule{
 	what:      "HTTPS or SVCB value",
-	pattern:   regexp.MustCompile(`^(\.|((_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)( (mandatory=(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint)(,(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint))*|alpn=[a-z0-9._/-]{1,255}(,[a-z0-9._/-]{1,255})*|no-default-alpn|port=(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])|ipv4hint=(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(,(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*|ech=([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})|ipv6hint=[0-9a-f:]{2,39}(,[0-9a-f:]{2,39})*))*$`),
+	pattern:   regexp.MustCompile(`^(\.|((_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)( (mandatory=(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint)(,(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint))*|alpn=([a-z0-9._/-]{2,255},)*[a-z0-9._/-]{1,255}|no-default-alpn|port=(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])|ipv4hint=(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(,(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*|ech=([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})|ipv6hint=[0-9a-f:]{2,39}(,[0-9a-f:]{2,39})*))*$`),
 	not:       []*regexp.Regexp{regexp.MustCompile(`^[^ ]*\.[0-9]+( |$)`)},
 	maxLength: 2048,
 	echo:      true,
@@ -200,7 +200,7 @@ var ruleDNSSvcb = rule{
 
 // DNSSvcb checks a value with the rule "dnsSvcb" of schema/input-rules.json.
 //
-// The value of an HTTPS or SVCB record after the priority: the target and the SvcParams (RFC 9460). The target is "." (the name of the record) or a full host name in lower case with no dot at the end. The keys are mandatory, alpn, no-default-alpn, port, ipv4hint, ech and ipv6hint. A list has commas, and the value has no quotation marks and no backslashes. The pattern checks the form. The panel and the agent also check that each key is in the value one time, that mandatory names only other keys of the value, that no-default-alpn comes with alpn, that each ipv6hint address is valid, and that the priority 0 has no SvcParams (schema/dns-record-vectors.json).
+// The value of an HTTPS or SVCB record after the priority: the target and the SvcParams (RFC 9460). The target is "." (the name of the record) or a full host name in lower case with no dot at the end. The keys are mandatory, alpn, no-default-alpn, port, ipv4hint, ech and ipv6hint. A list has commas, and the value has no quotation marks and no backslashes. In the list of alpn, each ID before the last ID has 2 or more characters, because Knot DNS cannot load a list with a shorter ID there. The pattern checks the form. The panel and the agent also check that each key is in the value one time, that mandatory names only other keys of the value, that no-default-alpn comes with alpn, that each ipv6hint address is valid, and that the priority 0 has no SvcParams (schema/dns-record-vectors.json).
 func DNSSvcb(s string) error { return ruleDNSSvcb.check(s) }
 
 var ruleDNSTlsa = rule{

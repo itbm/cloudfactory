@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { batches, decodeName, handle, kid, kids, parseXml, ProviderError, sign, text, toXml, TYPES, unquoteTxt } from "../route53.mjs";
+import { batches, decodeName, handle, kid, kids, MAX_SVC_PRIORITY, MAX_VALUE_LENGTH, parseXml, ProviderError, sign, text, toXml, TYPES, unquoteTxt } from "../route53.mjs";
 import { server } from "../server.mjs";
 
 const KEY = { accessKeyId: "AKIAGOOD", secretAccessKey: "secret/key+1" };
@@ -286,6 +286,9 @@ test("sync makes the hosted zone, and then makes the record sets the same as the
 test("the types of the provider in plugin.json are the types that the plugin manages", () => {
   const manifest = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url)));
   assert.deepEqual(manifest.dnsProviders[0].types, TYPES);
+  // The panel refuses a record above the limits of Route 53 when the user saves it.
+  assert.deepEqual(manifest.dnsProviders[0].maxPriority, { HTTPS: MAX_SVC_PRIORITY, SVCB: MAX_SVC_PRIORITY });
+  assert.equal(manifest.dnsProviders[0].maxValueLength, MAX_VALUE_LENGTH);
 });
 
 test("DS, TLSA, HTTPS and SVCB records go to Route 53 and come back in the form of the panel", async () => {
@@ -325,6 +328,13 @@ test("DS, TLSA, HTTPS and SVCB records go to Route 53 and come back in the form 
   // Route 53 takes a SvcPriority up to 32767.
   const high = panel.map((r) => (r.type === "SVCB" ? { ...r, priority: 40000 } : r));
   await assert.rejects(call(api, "sync", { name: "example.com", dnssec: false, records: high }), (e) => e.status === 422 && /from 0 to 32767 for SVCB records/.test(e.message));
+  // Route 53 takes a value of up to 4000 characters, for example a TLSA record with a full certificate.
+  const long = [...panel, { name: "_25._tcp.mail", type: "TLSA", ttl: 3600, value: `3 1 0 ${"ab".repeat(1998)}`, priority: null }];
+  api.requests = [];
+  await assert.rejects(call(api, "sync", { name: "example.com", dnssec: false, records: long }), (e) => e.status === 422 && /at most 4000 characters\. The TLSA record of _25\._tcp\.mail has 4002/.test(e.message));
+  assert.deepEqual(api.requests, []);
+  const longest = [...panel, { name: "_25._tcp.mail", type: "TLSA", ttl: 3600, value: `3 1 0 ${"ab".repeat(1997)}`, priority: null }];
+  assert.equal((await call(api, "sync", { name: "example.com", dnssec: false, records: longest })).changes.added, 1);
 });
 
 test("a change of more than 1000 records goes in more than one batch", async () => {

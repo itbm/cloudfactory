@@ -256,11 +256,6 @@ func renderZone(z dnsZone) (string, error) {
 	if primary == "" {
 		return "", errors.New("the zone has no NS record with the name @")
 	}
-	for _, r := range z.Records {
-		if r.Type == "DS" && !slices.ContainsFunc(z.Records, func(o dnsRecord) bool { return o.Type == "NS" && o.Name == r.Name }) {
-			return "", fmt.Errorf("the DS record %s has no NS record with the same name", r.Name)
-		}
-	}
 	slices.Sort(lines)
 	lines = slices.Compact(lines)
 	var b strings.Builder
@@ -309,8 +304,10 @@ func renderRecord(zone string, r dnsRecord) (string, error) {
 		}
 		data = r.Value + "."
 	case "DS":
-		// A DS record is for a delegation (renderZone checks the NS records). The DS record of
-		// the zone itself goes to the registry, and Knot refuses one at the apex.
+		// A DS record is for a delegation. The DS record of the zone itself goes to the
+		// registry, and Knot refuses one at the apex. The panel also makes sure that the name
+		// has NS records. The agent does not check this again: Knot loads a DS record with no
+		// NS record, and a job with many zones must not fail for one record of one zone.
 		if r.Name == "@" || strings.HasPrefix(r.Name, "*") {
 			return "", errors.New("a DS record has the name of a delegation, not @ or a wildcard")
 		}

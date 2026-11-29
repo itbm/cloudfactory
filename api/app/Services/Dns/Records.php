@@ -58,7 +58,8 @@ class Records
             self::fail('type', 'Select one of these types: '.implode(', ', InputRules::DNS_RECORD_TYPES).'.');
         }
         // An external DNS provider can take fewer types (the manifest of its plugin).
-        $types = $zone->dns_account_id !== null ? ($zone->account?->definition()['types'] ?? null) : null;
+        $provider = $zone->dns_account_id !== null ? $zone->account?->definition() : null;
+        $types = $provider['types'] ?? null;
         if ($types !== null && ! in_array($type, $types, true)) {
             self::fail('type', "{$zone->account->providerName()} does not take {$type} records. Select one of these types: ".implode(', ', $types).'.');
         }
@@ -78,8 +79,33 @@ class Records
             }
         }
         $value = self::value($type, (string) ($input['value'] ?? $editing?->value ?? ''), $priority);
+        foreach ($provider !== null ? self::providerLimit($provider, $type, $priority, $value) : [] as $field => $message) {
+            self::fail($field, $message);
+        }
 
         return ['name' => $name, 'type' => $type, 'ttl' => $ttl, 'value' => $value, 'priority' => $priority];
+    }
+
+    /**
+     * The limits of an external DNS provider for the values of a record ("maxPriority" and
+     * "maxValueLength" in the manifest of its plugin). A record above them would stop each sync
+     * of the zone, thus the panel refuses it when the user saves it.
+     *
+     * @param  array<string, mixed>  $provider  The provider in the manifest of its plugin.
+     * @return array<string, string> The field and its message, or nothing.
+     */
+    public static function providerLimit(array $provider, string $type, ?int $priority, string $value): array
+    {
+        $most = $provider['maxPriority'][$type] ?? null;
+        if ($most !== null && $priority !== null && $priority > $most) {
+            return ['priority' => "{$provider['name']} takes a priority from 0 to {$most} for {$type} records."];
+        }
+        $length = $provider['maxValueLength'] ?? null;
+        if ($length !== null && strlen($value) > $length) {
+            return ['value' => "{$provider['name']} takes a value of at most {$length} characters. This value has ".strlen($value).'.'];
+        }
+
+        return [];
     }
 
     /**
