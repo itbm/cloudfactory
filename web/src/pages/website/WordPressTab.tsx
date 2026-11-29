@@ -218,7 +218,7 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
               </tr>
               {site.siteUrl && <tr><th scope="row">Site address</th><td><a href={site.siteUrl} target="_blank" rel="noreferrer">{site.siteUrl}</a></td></tr>}
               {site.adminUser && <tr><th scope="row">Administrator</th><td><code>{site.adminUser}</code></td></tr>}
-              {site.adminUrl && <tr><th scope="row">WordPress admin</th><td><a href={site.adminUrl} target="_blank" rel="noreferrer">{site.adminUrl}<span className="visually-hidden"> (opens in a new tab)</span></a></td></tr>}
+              {site.adminUrl && <tr><th scope="row">Admin page</th><td><a href={site.adminUrl} target="_blank" rel="noreferrer">{site.adminUrl}<span className="visually-hidden"> (opens in a new tab)</span></a></td></tr>}
               <tr><th scope="row">Last check</th><td>{site.checkedAt ? relativeTime(site.checkedAt) : "Not checked yet"}</td></tr>
             </tbody>
           </table>
