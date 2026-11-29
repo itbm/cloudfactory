@@ -12,6 +12,7 @@ use App\Models\Database;
 use App\Models\DatabaseServer;
 use App\Models\DatabaseUser;
 use App\Models\Server;
+use App\Models\User;
 use App\Models\Website;
 use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
@@ -73,9 +74,9 @@ final class WordPress
      *
      * @throws ValidationException
      */
-    public static function prepare(Website $website, array $input): array
+    public static function prepare(Website $website, array $input, User $user): array
     {
-        $server = self::databaseServer($website);
+        $server = self::databaseServer($website, $user);
         $old = $website->wordpress;
         // An install that failed keeps its database. The new install uses it again.
         $database = $old?->database;
@@ -131,19 +132,27 @@ final class WordPress
     /**
      * A MariaDB database server of the customer on the server of the website, with space for one
      * more database. With none, the panel makes one. WP-CLI connects to it from the container of
-     * the website, so a database server on a different server is not for a new site.
+     * the website, so a database server on a different server is not for a new site. Only an
+     * administrator makes one on a server that does not accept new websites
+     * (docs/server-groups.md).
      *
      * @throws ValidationException
      */
-    private static function databaseServer(Website $website): DatabaseServer
+    private static function databaseServer(Website $website, User $user): DatabaseServer
     {
         $local = DatabaseServer::with('plan')->withCount('databases')
             ->where(['customer_id' => $website->customer_id, 'server_id' => $website->server_id, 'engine' => 'mariadb'])
             ->whereNotIn('status', [DatabaseServer::REMOVING, DatabaseServer::MOVING])
             ->orderBy('port')->get()
             ->first(fn (DatabaseServer $s) => $s->databases_count < $s->plan->databases);
+        if ($local) {
+            return $local;
+        }
+        if (! $website->server->accepts_websites && ! $user->isAdministrator()) {
+            throw ValidationException::withMessages(['wordpress' => "The website has no MariaDB database server with space for WordPress, and the server {$website->server->name} does not accept new database servers now. Ask an administrator to install WordPress."]);
+        }
 
-        return $local ?? DatabaseServers::make($website->customer, $website->server, 'mariadb', field: 'wordpress');
+        return DatabaseServers::make($website->customer, $website->server, 'mariadb', field: 'wordpress');
     }
 
     /** The first free name of the form <unix user>_wp, <unix user>_wp2 and so on. */

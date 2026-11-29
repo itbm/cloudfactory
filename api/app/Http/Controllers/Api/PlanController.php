@@ -133,6 +133,8 @@ class PlanController extends Controller
             // The number of named networks of a customer with the plan, in addition to the
             // network "default". 0 turns named networks off. A new plan gets 0.
             'networks' => ['sometimes', 'integer', 'min:0', 'max:1000'],
+            // The server group of the new websites of the plan (docs/server-groups.md).
+            'serverGroupId' => ['sometimes', 'nullable', 'string', 'exists:server_groups,id'],
             'databaseLimits' => ['sometimes', 'array'],
             'databaseLimits.vcpus' => ['required_with:databaseLimits', 'numeric', 'gt:0', 'max:1024'],
             'databaseLimits.memoryBytes' => ['required_with:databaseLimits', 'integer', 'min:'.DatabaseServer::MIN_MEMORY],
@@ -153,6 +155,7 @@ class PlanController extends Controller
             ...(isset($d['mailStorageBytes']) ? ['mail_storage_bytes' => $d['mailStorageBytes']] : []),
             ...(isset($d['dnsZones']) ? ['dns_zones' => $d['dnsZones']] : []),
             ...(isset($d['networks']) ? ['networks' => $d['networks']] : []),
+            ...(array_key_exists('serverGroupId', $d) ? ['server_group_id' => $d['serverGroupId']] : []),
             // The switches and limits: a request can give only some of them.
             'features' => PlanFeatures::merge($d['features'] ?? [], $plan->features ?? []),
             ...(isset($d['databaseLimits']) ? ['database_limits' => [
@@ -220,6 +223,8 @@ class PlanController extends Controller
             'dnsZones' => $p->dns_zones,
             // The number of named networks of a customer with the plan, in addition to "default".
             'networks' => $p->networks ?? 0,
+            // The server group of the new websites of the plan. Null: each server that is not reserved.
+            'serverGroupId' => $p->server_group_id,
             // The value of each switch and limit (GET /v1/plan-features).
             'features' => (object) PlanFeatures::values($p->features),
         ];
