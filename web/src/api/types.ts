@@ -76,6 +76,10 @@ export interface Runtime {
   workerMode: boolean;
   extensions: string[];
   phpIni: Record<string, string>;
+  /** The number of PHP workers of the website. Null means the limit of the plan (php_workers). */
+  phpWorkers?: number | null;
+  /** The PHP worker limit of the plan of the website. Null for a website that is not PHP and for a background worker. */
+  phpWorkersLimit?: number | null;
   /** The previous image, kept so that the owner can go back in one action (FR-303). */
   previous?: { imageId: string; phpVersion?: PhpVersion; tag: string };
   /** The directory in /app that the web server serves. "." is /app. The default is "public". */

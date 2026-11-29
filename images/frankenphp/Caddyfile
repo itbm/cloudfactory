@@ -2,8 +2,12 @@
 # files of the website, because the edge proxy cannot read them (CF-04).
 {
 	# The agent sets FRANKENPHP_CONFIG for worker mode (FR-305), for example
-	# "worker /app/public/index.php".
+	# "worker /app/public/index.php 10".
 	frankenphp {
+		# The threads for the requests that no worker answers. Each thread answers one request
+		# at a time. The agent gives the PHP worker limit of the website. In worker mode, the
+		# workers get the limit, and the worker threads come in addition to num_threads.
+		num_threads {$CF_PHP_THREADS:10}
 		{$FRANKENPHP_CONFIG}
 	}
 	auto_https off

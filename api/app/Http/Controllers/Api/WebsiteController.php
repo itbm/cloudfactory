@@ -23,6 +23,7 @@ use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Services\Audit;
@@ -78,7 +79,7 @@ class WebsiteController extends Controller
     {
         $request->validate(['status' => ['nullable', Rule::enum(WebsiteStatus::class)], 'q' => ['nullable', 'string', 'max:200']]);
         $websites = $this->visibleWebsites($request)
-            ->with(['image', 'domains', 'server', 'previewOf'])
+            ->with(['image', 'domains', 'server', 'previewOf', 'plan'])
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
             // whereLike ignores the case of the letters in each database engine.
             ->when($request->query('q'), fn ($q, $s) => $q->whereLike('name', '%'.$s.'%'))
@@ -282,13 +283,15 @@ class WebsiteController extends Controller
         if (isset($data['limits'])) {
             $changes['limits'] = $data['limits'];
         }
+        $oldWorkers = PhpWorkers::limitOf($website->plan);
         $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update($changes);
 
         $job = null;
         if ($plan) {
-            // Batch 1, finding 8: the limits and the extensions of the new plan reach the server.
-            PlanController::applyPlan($this->jobs, $website, $plan, ! isset($data['limits']));
+            // Batch 1, finding 8: the limits, the extensions and the PHP workers of the new plan
+            // reach the server.
+            PlanController::applyPlan($this->jobs, $website, $plan, ! isset($data['limits']), $oldWorkers);
             $job = $website->jobs()->first();
         }
         if (isset($data['limits'])) {
