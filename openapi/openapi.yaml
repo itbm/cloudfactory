@@ -11128,7 +11128,7 @@ components:
             id: { type: string }
     NotificationEvent:
       type: string
-      enum: [job.failed, backup.failed, certificate.expiring, account.suspended, account.restored, signin.new_device, signin.support, usage.alert, server.offline, deploy.attention, uptime.down, uptime.up, password.reset, malware.found]
+      enum: [job.failed, backup.failed, certificate.expiring, account.suspended, account.restored, signin.new_device, signin.support, usage.alert, website.bandwidth_blocked, website.bandwidth_unblocked, server.offline, deploy.attention, uptime.down, uptime.up, password.reset, malware.found]
     NotificationPreference:
       type: object
       properties:

@@ -82,7 +82,7 @@ class BandwidthBlockTest extends TestCase
     /** The emails of the bandwidth block, by recipient. */
     private function blockEmails(): array
     {
-        return NotificationDelivery::where('event', 'usage.alert')->where('dedupe_key', 'like', 'bandwidth:%')->orderBy('id')->pluck('recipient')->all();
+        return NotificationDelivery::whereIn('event', ['website.bandwidth_blocked', 'website.bandwidth_unblocked'])->orderBy('id')->pluck('recipient')->all();
     }
 
     /** A blocked website, with the job, the audit entry and the emails of the block. */
@@ -117,8 +117,12 @@ class BandwidthBlockTest extends TestCase
         // The owner, its reseller and the administrators get the email.
         $this->assertEqualsCanonicalizing([$this->owner->email, $this->resellerUser->email, $this->admin->email], $this->blockEmails());
         $email = NotificationDelivery::where('recipient', $this->owner->email)->where('dedupe_key', 'like', 'bandwidth:%')->sole();
-        $this->assertStringContainsString('100% of its Bandwidth limit', $email->subject);
-        $this->assertStringContainsString('Visitors see a page that says that the website is not available. The block ends on 1 December 2026 (UTC)', $email->body);
+        $this->assertSame(['website.bandwidth_blocked', 'shop.example is not available: it used its bandwidth for November 2026'], [$email->event, $email->subject]);
+        $this->assertStringContainsString('The website shop.example used its bandwidth for November 2026 (100 GB of 100 GB).', $email->body);
+        $this->assertStringContainsString('Visitors now see a page that says that the website is not available. SFTP, the cron jobs, the deploys and the panel continue to operate.', $email->body);
+        $this->assertStringContainsString('The block ends on 1 December 2026 (UTC), or when the bandwidth limit of the website becomes larger.', $email->body);
+        $this->assertStringContainsString("/websites/{$site->id}/usage", $email->body);
+        $this->assertStringNotContainsString('mailbox', $email->body);
 
         // The next report does not block the website again.
         $this->report();
@@ -155,7 +159,10 @@ class BandwidthBlockTest extends TestCase
         $this->assertSame('Unblocked website traffic', AuditEntry::latest('id')->first()->action);
         $this->assertSame('shop.example: A new month started.', AuditEntry::where('action', 'Unblocked website traffic')->sole()->target);
         $this->assertCount(6, $this->blockEmails());
-        $this->assertStringContainsString('The bandwidth block ended. A new month started.', NotificationDelivery::where('dedupe_key', 'like', 'bandwidth:%:unblocked:%')->where('recipient', $this->owner->email)->sole()->body);
+        $email = NotificationDelivery::where('dedupe_key', 'like', 'bandwidth:%:unblocked:%')->where('recipient', $this->owner->email)->sole();
+        $this->assertSame(['website.bandwidth_unblocked', 'shop.example is available again'], [$email->event, $email->subject]);
+        $this->assertStringContainsString("The bandwidth block of the website shop.example ended. A new month started.\n\nVisitors can open the website again.", $email->body);
+        $this->assertStringContainsString("/websites/{$site->id}/usage", $email->body);
     }
 
     public function test_a_larger_limit_or_no_limit_of_the_website_ends_the_block(): void
@@ -167,6 +174,7 @@ class BandwidthBlockTest extends TestCase
             ->assertJsonPath('website.bandwidthBlocked', false);
         $this->assertFalse($this->blockJobs()->last()->payload['blocked']);
         $this->assertSame('shop.example: The bandwidth limit is larger than the traffic of this month now.', AuditEntry::where('action', 'Unblocked website traffic')->sole()->target);
+        $this->assertStringContainsString('ended. The bandwidth limit is larger than the traffic of this month now.', NotificationDelivery::where('event', 'website.bandwidth_unblocked')->where('recipient', $this->owner->email)->sole()->body);
 
         // A limit below the traffic blocks the website again.
         $this->patchJson("/api/v1/websites/{$this->site->id}", ['limits' => [...$this->site->limits, 'bandwidthBytes' => 50 * self::GB]])->assertOk()

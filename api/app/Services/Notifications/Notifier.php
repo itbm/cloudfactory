@@ -219,15 +219,18 @@ class Notifier
     }
 
     /**
-     * The panel blocked the web traffic of a website for its bandwidth limit, or the block
-     * ended (App\Services\BandwidthBlocks). The email is a usage alert. The users of the
-     * customer, of its reseller and the administrators get it.
+     * The panel blocked the web traffic of a website at its bandwidth limit, or the block ended
+     * (App\Services\BandwidthBlocks). The users of the customer, of its reseller and the
+     * administrators get the email.
      *
-     * @param  array<string, scalar|null>  $values  resource, website, subject, used, limit, percent, level
+     * @param  array<string, scalar|null>  $values  a block: month, used, limit, until. An end: reason.
      */
-    public function bandwidthBlock(Website $website, array $values, string $key): int
+    public function bandwidthBlock(Website $website, bool $blocked, array $values, string $key): int
     {
-        return $this->send(NotificationEvent::UsageAlert, self::usersOf($website->customer, website: $website)->concat(self::administrators()), ['account' => $website->customer?->name ?? ''] + $values, $key);
+        return $this->send($blocked ? NotificationEvent::BandwidthBlocked : NotificationEvent::BandwidthUnblocked, self::usersOf($website->customer, website: $website)->concat(self::administrators()), [
+            'website' => $website->name,
+            'websiteId' => $website->id,
+        ] + $values, $key);
     }
 
     /**

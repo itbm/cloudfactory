@@ -92,8 +92,10 @@ website:
    used the traffic of its hosting plan for this month. It tells the owner to sign in to the
    hosting panel or to contact the hosting provider.
 3. The panel writes the audit entry "Blocked website traffic", with the traffic and the limit.
-4. The panel sends the usage alert email to the users of the customer, to the users of its
-   reseller and to the administrators. Refer to
+4. The panel sends the email `website.bandwidth_blocked` to the users of the customer, to the
+   users of its reseller and to the administrators. The email gives the traffic and the limit.
+   It says what the visitors see, what continues to operate and when the block ends. It has a
+   link to the **Usage** tab of the website. Refer to
    [email-notifications.md](email-notifications.md#events).
 
 The block starts with the first report after the traffic reaches the limit. Thus the traffic
@@ -136,8 +138,10 @@ The block ends in these cases:
   changes the limits of the website or of its plan, or an administrator or a reseller gives
   the website a plan with a larger limit.
 
-When the block ends, the panel sends the job `SetBandwidthBlock` again, writes the audit entry
-"Unblocked website traffic" with the reason, and sends the usage alert email.
+When the block ends, the panel sends the job `SetBandwidthBlock` again and writes the audit
+entry "Unblocked website traffic" with the reason. It sends the email
+`website.bandwidth_unblocked` to the same users. The email gives the reason and says that the
+visitors can open the website again.
 
 The panel starts and ends a block only when the agent sends a report or when the limits
 change. A website on a server that does not report stays blocked until the next report.
@@ -147,7 +151,7 @@ If the job `SetBandwidthBlock` fails, the agent keeps the state that it had:
 1. The users get the email of the failed job.
 2. The panel shows the state of the agent again.
 3. After 15 minutes, the next report sends the job again. This job has no new audit entry and
-   no new usage alert email.
+   no new email.
 4. If this job also fails, the panel waits two times as long before the next job. The longest
    time is one day.
 

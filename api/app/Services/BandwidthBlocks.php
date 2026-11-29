@@ -27,8 +27,9 @@ use Throwable;
  * sends the state again (sync).
  *
  * Each block and each end of a block has an audit entry and an email to the users of the
- * customer, of its reseller and to the administrators (the event of the usage alerts). A job
- * that the panel sends again after a failed job has no new audit entry and no new email.
+ * customer, of its reseller and to the administrators (website.bandwidth_blocked and
+ * website.bandwidth_unblocked). A job that the panel sends again after a failed job has no new
+ * audit entry and no new email.
  */
 final class BandwidthBlocks
 {
@@ -157,7 +158,6 @@ final class BandwidthBlocks
         $used = (int) ($website->bandwidth_month === self::month($now) ? $website->bandwidth_bytes : 0);
         $limit = self::limit($website);
         $amount = UsageRecorder::bytes($used).' of '.($limit > 0 ? UsageRecorder::bytes($limit) : 'no limit').' this month';
-        $until = self::endsAt($now)->format('j F Y');
         $reason = match (true) {
             $blocked => '',
             $limit <= 0 => 'The website has no bandwidth limit now.',
@@ -167,17 +167,12 @@ final class BandwidthBlocks
         Audit::system($blocked ? 'Blocked website traffic' : 'Unblocked website traffic', $blocked ? "{$website->name}: {$amount}" : "{$website->name}: {$reason}", $website->customer_id);
 
         try {
-            $this->notifier->bandwidthBlock($website, [
-                'resource' => 'Bandwidth',
-                'website' => $website->name,
-                'subject' => $blocked
-                    ? "website {$website->name}. The panel blocked the website. Visitors see a page that says that the website is not available. The block ends on {$until} (UTC), or when the bandwidth limit becomes larger."
-                    : "website {$website->name}. The bandwidth block ended. {$reason} Visitors can open the website again.",
+            $this->notifier->bandwidthBlock($website, $blocked, $blocked ? [
+                'month' => ($now ?? Carbon::now())->copy()->utc()->format('F Y'),
                 'used' => UsageRecorder::bytes($used),
-                'limit' => $limit > 0 ? UsageRecorder::bytes($limit) : 'no limit',
-                'percent' => (string) ($limit > 0 ? round($used / $limit * 100) : 0),
-                'level' => $blocked ? 'blocked' : 'unblocked',
-            ], 'bandwidth:'.$website->id.':'.($blocked ? 'blocked' : 'unblocked').':'.($now ?? Carbon::now())->format('YmdHis'));
+                'limit' => UsageRecorder::bytes($limit),
+                'until' => self::endsAt($now)->format('j F Y'),
+            ] : ['reason' => $reason], 'bandwidth:'.$website->id.':'.($blocked ? 'blocked' : 'unblocked').':'.($now ?? Carbon::now())->format('YmdHis'));
         } catch (Throwable $e) {
             // A failed email does not stop the block.
             Log::warning('bandwidth block: the notification failed', ['website' => $website->id, 'error' => $e->getMessage()]);
