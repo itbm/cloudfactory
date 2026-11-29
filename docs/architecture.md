@@ -293,8 +293,11 @@ names that start with `CF_`. A value is on one line and has a maximum of 4096 ch
 ### Runtimes from packs
 
 A [pack](packs.md) adds a runtime of the type `app`, for example Go. The agent runs it as it
-runs Node.js and Python, with the same unit and the same isolation. The pack gives only data:
-names, usual commands, and images with digests.
+runs Node.js and Python, with the same unit and the same isolation. A runtime pack gives only
+data: names, usual commands, and images with digests. An app pack adds no runtime: it gives the
+archives and the commands that install an app in a new website. The agent runs these commands
+only in a container of the website (refer to
+[The app contract cf-app/1](packs.md#the-app-contract-cf-app1)).
 
 ```text
  publisher ── pack.json + pack.json.sig + signed images

@@ -14,6 +14,7 @@ use App\Models\Website;
 use App\Services\Certificates\Certificates;
 use App\Services\JobOutcome;
 use App\Services\Mesh;
+use App\Services\Packs\PackManifest;
 use App\Services\PanelCertificate;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -189,7 +190,9 @@ class RunDemoJob implements ShouldQueue
             // The demonstration agent loads each pack of the panel, as a real agent does.
             AgentAction::SetPacks => [
                 'packs' => Pack::orderBy('slug')->get()->map(fn (Pack $pack) => ['slug' => $pack->slug, 'version' => $pack->version])->all(),
-                'runtimes' => [...['frankenphp', 'apache-php-fpm', 'node', 'python', 'custom'], ...Pack::orderBy('slug')->pluck('slug')->all()],
+                // A PHP pack, a database pack and an app pack add no runtime.
+                'runtimes' => [...['frankenphp', 'apache-php-fpm', 'node', 'python', 'custom'], ...Pack::where('kind', PackManifest::KIND_RUNTIME)->orderBy('slug')->get()
+                    ->reject(fn (Pack $pack) => PackManifest::isPhp($pack->spec()))->pluck('slug')->all()],
             ],
             // The demonstration agent loads each certificate that the server must have.
             AgentAction::SetCertificates => ['certificates' => app(Certificates::class)->wanted($job->server)],
