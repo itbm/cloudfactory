@@ -36,12 +36,20 @@ export interface LiveLogs {
   paused: LivePause | null;
   /** The new entries that came while the view was paused. Resume adds them to the list. */
   waiting: number;
+  /** True when more new entries came while the view was paused than "waiting" counts. */
+  waitingMore: boolean;
+  /** The new entries that the view added to the list since it started. */
+  added: number;
   /** The old entries that the view removed from the list, to keep LIVE_MAX entries. */
   dropped: number;
-  /** The error of the last request. The view keeps its entries and tries again. */
+  /** True when a request found more than LIVE_MAX new entries. The view did not get the older of them. */
+  skipped: boolean;
+  /** The error of the last request. The view keeps its entries. */
   error: ApiError | null;
   /** The seconds until the next try after a failed request. */
   retrySeconds: number | null;
+  /** True after an error that a new try cannot correct, for example an invalid filter. A change of the search starts again. */
+  halted: boolean;
   pause(): void;
   /** Adds the waiting entries and goes to the top of the list. */
   resume(): void;
@@ -51,7 +59,9 @@ export interface LiveLogs {
 
 type View = Omit<LiveLogs, "pause" | "resume" | "viewRef">;
 
-const START: View = { entries: [], loading: true, paused: null, waiting: 0, dropped: 0, error: null, retrySeconds: null };
+const START: View = {
+  entries: [], loading: true, paused: null, waiting: 0, waitingMore: false, added: 0, dropped: 0, skipped: false, error: null, retrySeconds: null, halted: false,
+};
 
 /** The same time, source and text, or the same request, is the same entry. */
 export function entryKey(e: LogEntry): string {
@@ -97,12 +107,18 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
   let busy = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
+  // The time of the next try after a failed request.
+  let retryAt = 0;
+  let halted = false;
   let loading = true;
   let rows: LogEntry[] = [];
   // The new entries while the view is paused, at most LIVE_MAX, and the number of all of them.
   let waiting: LogEntry[] = [];
   let waitingCount = 0;
+  let waitingMore = false;
+  let added = 0;
   let dropped = 0;
+  let skipped = false;
   let keys = new Set<string>();
   let error: ApiError | null = null;
   let retrySeconds: number | null = null;
@@ -112,7 +128,7 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
 
   const show = () => publish({
     entries: rows, loading: loading && !error, paused: hidden ? "hidden" : manual ? "manual" : scrolled ? "scroll" : null,
-    waiting: waitingCount, dropped, error, retrySeconds,
+    waiting: waitingCount, waitingMore, added, dropped, skipped, error, retrySeconds, halted,
   });
 
   const newest = (): number | null => {
@@ -120,8 +136,11 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
     return times.length ? Math.max(...times) : null;
   };
 
-  /** Adds the entries that the view does not have. Gives false when all of them are duplicates. */
-  const add = (entries: LogEntry[], first: boolean): boolean => {
+  /**
+   * Adds the entries that the view does not have. "more" is true when the answer did not have
+   * all the new entries. Gives false when all of them are duplicates.
+   */
+  const add = (entries: LogEntry[], first: boolean, more: boolean): boolean => {
     const fresh: LogEntry[] = [];
     for (const e of entries) {
       const k = entryKey(e);
@@ -130,9 +149,11 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
         fresh.push(e);
       }
     }
-    if (fresh.length === 0) return false;
+    if (more) skipped = true;
+    if (fresh.length === 0) return more;
     if (!first && (manual || scrolled)) {
       waitingCount += fresh.length;
+      waitingMore ||= more;
       waiting = [...fresh, ...waiting].sort(newestFirst);
       if (waiting.length > LIVE_MAX) {
         waiting = waiting.slice(0, LIVE_MAX);
@@ -140,6 +161,7 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
       }
       return true;
     }
+    if (!first) added += fresh.length;
     const all = [...fresh, ...rows].sort(newestFirst);
     rows = all.slice(0, LIVE_MAX);
     if (all.length > rows.length) {
@@ -155,8 +177,10 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
     const all = [...waiting, ...rows].sort(newestFirst);
     rows = all.slice(0, LIVE_MAX);
     dropped += all.length - rows.length + waitingCount - waiting.length;
+    added += waitingCount;
     waiting = [];
     waitingCount = 0;
+    waitingMore = false;
     keys = new Set(rows.map(entryKey));
   };
 
@@ -166,7 +190,7 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
   };
 
   function poll() {
-    if (stopped || hidden || busy) return;
+    if (stopped || halted || hidden || busy) return;
     busy = true;
     const from = newest();
     const request: LogQuery = loading || from === null
@@ -177,7 +201,9 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
         busy = false;
         if (stopped) return;
         const first = loading;
-        const changed = add(r.entries, first) || first || error !== null;
+        // A next page after "from": more than LIVE_MAX new entries came, and the answer has the newest of them.
+        const more = request.from !== undefined && Boolean(r.next);
+        const changed = add(r.entries, first, more) || first || error !== null;
         loading = false;
         failures = 0;
         error = null;
@@ -188,10 +214,18 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
       (e: unknown) => {
         busy = false;
         if (stopped) return;
+        error = e instanceof ApiError ? e : new ApiError((e as Error).message);
+        // A new try of an invalid search gets the same answer.
+        if (Object.keys(error.fields).length > 0) {
+          halted = true;
+          retrySeconds = null;
+          show();
+          return;
+        }
         failures++;
         // 3, 6, 12 and 24 seconds, then 30 seconds. A 429 waits in the same way.
         const wait = Math.min(LIVE_INTERVAL_MS * 2 ** (failures - 1), LIVE_MAX_WAIT_MS);
-        error = e instanceof ApiError ? e : new ApiError((e as Error).message);
+        retryAt = Date.now() + wait;
         retrySeconds = wait / 1000;
         show();
         schedule(wait);
@@ -212,8 +246,17 @@ function startLive(target: LogTarget, query: LogQuery, viewRef: RefObject<HTMLDi
     if (now === hidden) return;
     hidden = now;
     clearTimeout(timer);
-    // When the page is visible again, the view asks for the new entries at once.
-    if (!hidden) poll();
+    if (!hidden) {
+      // When the page is visible again, the view asks for the new entries at once. After a
+      // failed request, it waits until the time of the next try.
+      const wait = failures > 0 ? retryAt - Date.now() : 0;
+      if (wait > 0) {
+        retrySeconds = Math.ceil(wait / 1000);
+        schedule(wait);
+      } else {
+        poll();
+      }
+    }
     show();
   };
 

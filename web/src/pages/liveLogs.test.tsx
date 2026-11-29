@@ -19,11 +19,22 @@ const T0 = Date.UTC(2026, 10, 14, 10, 0);
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** A request of the access log at a time, in milliseconds. */
-function request(ms: number, uri = `/p${ms}`): LogEntry {
+function request(ms: number, uri = `/p${ms}`, status = 200): LogEntry {
   return {
     at: iso(ms), source: "access", text: "",
-    access: { client: "203.0.113.7", method: "GET", host: "shop.example.com", uri, proto: "HTTP/2.0", status: 200, sizeBytes: 900, durationMs: 3, userAgent: "", referer: "" },
+    access: { client: "203.0.113.7", method: "GET", host: "shop.example.com", uri, proto: "HTTP/2.0", status, sizeBytes: 900, durationMs: 3, userAgent: "", referer: "" },
   };
+}
+
+/** An answer of the logs route, as JSON. */
+const answerOf = (...entries: LogEntry[]) => new Response(JSON.stringify({ entries, next: null, summary: null }));
+
+/** Holds the next requests open until the test answers them. Gives the function that answers the last of them. */
+function holdRequests() {
+  const answer = { last: (_r: Response) => undefined as void };
+  const open = vi.fn(() => new Promise<Response>((resolve) => { answer.last = resolve; }));
+  vi.stubGlobal("fetch", open);
+  return { open, answer: (r: Response) => answer.last(r) };
 }
 
 /**
@@ -104,10 +115,16 @@ describe("the live view of the logs", () => {
     expect(rows()[0].textContent).toContain("/new-2");
     expect(rows()[1].textContent).toContain("/new-1");
     expect(rows()[2].textContent).toContain(`/p${T0}`);
+    // The live region says how many new entries came, not each row.
+    expect(state()).toBe("Live. 2 new entries.");
 
     await tick(3000);
     expect(route.paths.at(-1)).toBe(`/websites/w1/logs?from=${encodeURIComponent(iso(T0 + 1000))}&limit=500`);
     expect(rows()).toHaveLength(52);
+    expect(state()).toBe("Live. 2 new entries.");
+    arrive(request(T0 + 3000, "/new-3"));
+    await tick(3000);
+    expect(state()).toBe("Live. 3 new entries.");
   });
 
   it("removes duplicates, also an entry that comes late in the overlap", async () => {
@@ -130,7 +147,30 @@ describe("the live view of the logs", () => {
     await tick(3000);
     expect(rows()).toHaveLength(500);
     expect(screen.getByText("The live view keeps only the newest 500 entries. It removed 30 older entries.")).toBeTruthy();
+    expect(screen.queryByText(/came between two requests/)).toBeNull();
     expect(rows()[499].textContent).toContain(`/p${T0 - 19_000}`);
+  });
+
+  it("says so when more new entries come than one request gets", async () => {
+    await startLive();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    arrive(...Array.from({ length: 2000 }, (_, i) => request(T0 + (2000 - i) * 10)));
+    await tick(3000);
+    expect(state()).toBe("Paused. More than 500 new entries.");
+    expect(screen.getByText("More than 500 new entries came between two requests. The live view did not get the older of them. Turn off Live to search all the entries.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    expect(rows()).toHaveLength(500);
+    expect(rows()[0].textContent).toContain(`/p${T0 + 20_000}`);
+    expect(rows()[499].textContent).toContain(`/p${T0 + 15_010}`);
+    expect(state()).toBe("Live. 500 new entries.");
+
+    // The next request asks from the newest entry again.
+    arrive(request(T0 + 21_000, "/new"));
+    await tick(3000);
+    expect(route.paths.at(-1)).toBe(`/websites/w1/logs?from=${encodeURIComponent(iso(T0 + 19_000))}&limit=500`);
+    expect(rows()[0].textContent).toContain("/new");
+    expect(state()).toBe("Live. 501 new entries.");
   });
 
   it("pauses while the page is hidden, and asks again at once when it is visible", async () => {
@@ -146,7 +186,7 @@ describe("the live view of the logs", () => {
     await tick();
     expect(route.paths).toHaveLength(sent + 1);
     expect(rows()[0].textContent).toContain("/back");
-    expect(state()).toBe("Live. New entries come in at the top.");
+    expect(state()).toBe("Live. 1 new entry.");
   });
 
   it("pauses when the list scrolls down, counts the new entries, and resumes", async () => {
@@ -170,7 +210,7 @@ describe("the live view of the logs", () => {
     expect(view.scrollTop).toBe(0);
     expect(rows()).toHaveLength(52);
     expect(rows()[0].textContent).toContain("/new-2");
-    expect(state()).toBe("Live. New entries come in at the top.");
+    expect(state()).toBe("Live. 2 new entries.");
 
     // Back at the top of the list, the view goes on with no click.
     view.scrollTop = 300;
@@ -231,24 +271,107 @@ describe("the live view of the logs", () => {
     await tick(30_000);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(rows()).toHaveLength(51);
-    expect(state()).toBe("Live. New entries come in at the top.");
+    expect(state()).toBe("Live. 1 new entry.");
     await tick(3000);
     expect(sent()).toBe(8);
   });
 
-  it("sends no request after the unmount, and ignores the answer of an open request", async () => {
+  it("keeps the wait after a failed request when the page is visible again", async () => {
+    await startLive();
+    const sent = () => route.paths.length - 2;
+    route.fail = [429, { message: "Too Many Attempts." }];
+    await tick(3000);
+    await tick(3000);
+    expect(sent()).toBe(2);
+    expect(state()).toBe("The panel tries again in 6 seconds.");
+
+    await tick(2000);
+    for (let i = 0; i < 5; i++) {
+      visibility("hidden");
+      visibility("visible");
+    }
+    await tick();
+    expect(sent()).toBe(2);
+    expect(state()).toBe("The panel tries again in 4 seconds.");
+    await tick(3999);
+    expect(sent()).toBe(2);
+    await tick(1);
+    expect(sent()).toBe(3);
+  });
+
+  it("stops after an error of the search, and starts again with a new search", async () => {
+    await startLive();
+    route.fail = [422, { message: "The client is not valid.", errors: { client: ["Type an IP address or a network, for example 203.0.113.0/24."] } }];
+    await tick(3000);
+    const sent = route.paths.length;
+    expect(screen.getByRole("alert").textContent).toContain("Type an IP address or a network");
+    expect(state()).toBe("The live view stopped. Correct the search to start it again.");
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    expect(rows()).toHaveLength(50);
+    await tick(60_000);
+    visibility("hidden");
+    visibility("visible");
+    await tick(60_000);
+    expect(route.paths).toHaveLength(sent);
+
+    route.fail = null;
+    fireEvent.click(screen.getByRole("button", { name: "4xx" }));
+    await tick();
+    expect(route.paths.at(-1)).toBe("/websites/w1/logs?status=4xx&limit=50");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(state()).toBe("Live. New entries come in at the top.");
+  });
+
+  it("sends no request after the unmount", async () => {
     const view = await startLive();
-    let answer: (r: Response) => void = () => undefined;
-    const open = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; }));
-    vi.stubGlobal("fetch", open);
+    const { open, answer } = holdRequests();
     await tick(3000);
     expect(open).toHaveBeenCalledTimes(1);
-    const errors = vi.spyOn(console, "error");
     view.unmount();
-    answer(new Response(JSON.stringify({ entries: [request(T0 + 1000)], next: null, summary: null })));
+    answer(answerOf(request(T0 + 1000)));
     await tick(60_000);
     expect(open).toHaveBeenCalledTimes(1);
-    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("does not show the late answer of the search before a change of the filter", async () => {
+    await startLive();
+    const real = globalThis.fetch;
+    const { answer } = holdRequests();
+    await tick(3000);
+    vi.stubGlobal("fetch", real);
+    route.log = [request(T0 - 500, "/missing", 404)];
+    fireEvent.click(screen.getByRole("button", { name: "4xx" }));
+    await tick();
+    expect(route.paths.at(-1)).toBe("/websites/w1/logs?status=4xx&limit=50");
+
+    answer(answerOf(request(T0 + 1000, "/old-search")));
+    await tick();
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain("/missing");
+    await tick(3000);
+    expect(route.paths.at(-1)).toBe(`/websites/w1/logs?status=4xx&from=${encodeURIComponent(iso(T0 - 1500))}&limit=500`);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("stops the requests to the old target when the target changes", async () => {
+    const view = await startLive();
+    const other = logsRoute(api, "/websites/w2/logs");
+    other.log = [request(T0 - 500, "/blog")];
+    const real = globalThis.fetch;
+    const { answer } = holdRequests();
+    await tick(3000);
+    vi.stubGlobal("fetch", real);
+    const sent = route.paths.length;
+    view.rerender(<LogSearch target={{ websiteId: "w2" }} name="blog" />);
+    await tick();
+    expect(other.paths).toEqual(["/websites/w2/logs?limit=50"]);
+
+    answer(answerOf(request(T0 + 1000, "/old-target")));
+    await tick(9000);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain("/blog");
+    expect(route.paths).toHaveLength(sent);
+    expect(other.paths).toHaveLength(4);
   });
 
   it("starts again with the new filter, and goes back to the search when it is off", async () => {

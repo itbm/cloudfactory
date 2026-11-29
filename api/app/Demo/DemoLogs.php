@@ -12,7 +12,7 @@ use Illuminate\Support\Carbon;
  * entries for the last two days and searches them as the agent does. The entries of a period
  * of ten minutes are the same for each request, so that "Load older" gives the next entries.
  * A search for new entries, as the live view of the web panel sends it, also gets one or two
- * requests of the current second. The answers have the form of the JSON of a real agent: no
+ * requests of the last whole second. The answers have the form of the JSON of a real agent: no
  * field with an empty value, and each 64-bit number as text.
  */
 class DemoLogs
@@ -128,19 +128,19 @@ class DemoLogs
     }
 
     /**
-     * One or two requests of the current second, and the lines for them. Each second has its
-     * own seed, so that two searches in the same second get the same entries.
+     * One or two requests of the last whole second, and the lines for them. Each second has its
+     * own seed, and all the times are before the current second, so that two searches in the
+     * same second get the same entries with the same times.
      *
      * @return list<array<string, mixed>>
      */
     private static function recent(Server $server, ?Website $website): array
     {
-        $now = Carbon::now()->getTimestampMs();
-        $second = intdiv($now, 1000) * 1000;
+        $second = (intdiv(Carbon::now()->getTimestampMs(), 1000) - 1) * 1000;
         mt_srand(crc32(self::seed($server, $website).':now:'.$second));
         $entries = [];
         for ($i = mt_rand(1, 2); $i > 0; $i--) {
-            $at = Carbon::createFromTimestampMsUTC(min($now, $second + mt_rand(0, 999)));
+            $at = Carbon::createFromTimestampMsUTC($second + mt_rand(0, 999));
             array_push($entries, ...($website === null ? self::serverRequest($server, $at) : self::websiteRequest($website, $at)));
         }
         mt_srand();
