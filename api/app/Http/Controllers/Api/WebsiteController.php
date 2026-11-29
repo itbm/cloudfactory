@@ -636,9 +636,13 @@ class WebsiteController extends Controller
             throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites in total, for you and your customers."]);
         }
         // R-07: the websites of the customers below a reseller count against the plan of the reseller.
+        // Only the direct reseller is the provider of the customer. The message does not show the
+        // plan of a reseller above it.
         foreach ($customer->ancestors()->load('plan') as $reseller) {
             if (Website::whereIn('customer_id', $reseller->treeIds())->count() >= $reseller->plan->websites) {
-                throw ValidationException::withMessages(['name' => "The {$reseller->plan->name} plan of your provider allows {$reseller->plan->websites} websites in total."]);
+                throw ValidationException::withMessages(['name' => $reseller->id === $customer->reseller_id
+                    ? "The {$reseller->plan->name} plan of your provider allows {$reseller->plan->websites} websites in total."
+                    : 'Your provider has no space for more websites.']);
             }
         }
     }

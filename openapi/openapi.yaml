@@ -6454,7 +6454,7 @@ paths:
                       name: { type: string }
                       email: { type: string }
                       role: { type: string, enum: [reseller, owner] }
-                      suspended: { type: boolean, description: True also when the reseller of the customer is suspended. }
+                      suspended: { type: boolean, description: True also when a reseller above the customer is suspended. }
                       createdAt: { type: string, format: date-time }
                   provider:
                     type: [object, 'null']
@@ -6468,13 +6468,13 @@ paths:
                     properties:
                       websites: { type: integer }
                       databases: { type: integer }
-                      dnsZones: { type: integer, description: The number of DNS zones. For a reseller, the zones of its customers count too. }
-                      networks: { type: integer, description: The number of named networks. For a reseller, the named networks of its customers count too. }
+                      dnsZones: { type: integer, description: The number of DNS zones. For a reseller, the zones of the customers below it count too. }
+                      networks: { type: integer, description: The number of named networks. For a reseller, the named networks of the customers below it count too. }
                       diskBytes: { type: integer }
                       mailboxes: { type: integer, description: The number of mailboxes of the customer. }
                       mailStorageBytes: { type: integer, description: The total of the sizes of the mailboxes. }
                       bandwidthBytes: { type: integer, description: The traffic of the websites in the current calendar month (UTC). }
-                      customers: { type: [integer, 'null'], description: Only for a reseller. The number of its customers. }
+                      customers: { type: [integer, 'null'], description: Only for a reseller. The number of the customers below it, at all depths. }
                   backups:
                     type: object
                     required: [available]

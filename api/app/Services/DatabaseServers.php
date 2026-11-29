@@ -103,10 +103,14 @@ class DatabaseServers
         if ($customer->role === 'reseller' && self::countFor($customer) >= $allowed) {
             throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} ".self::plural($allowed).' in total, for you and your customers.']);
         }
+        // Only the direct reseller is the provider of the customer. The message does not show the
+        // plan of a reseller above it.
         foreach ($customer->ancestors()->load('plan') as $reseller) {
             $total = $reseller->plan->database_servers;
             if (DatabaseServer::whereIn('customer_id', $reseller->treeIds())->count() >= $total) {
-                throw ValidationException::withMessages([$field => "The {$reseller->plan->name} plan of your provider allows {$total} ".self::plural($total).' in total.']);
+                throw ValidationException::withMessages([$field => $reseller->id === $customer->reseller_id
+                    ? "The {$reseller->plan->name} plan of your provider allows {$total} ".self::plural($total).' in total.'
+                    : 'Your provider has no space for more database servers.']);
             }
         }
     }

@@ -113,11 +113,41 @@ class CustomerTreeTest extends TestCase
 
         DB::enableQueryLog();
         Customer::lockForLimits($this->bottom->id);
-        $locked = collect(DB::getQueryLog())
+        $selects = collect(DB::getQueryLog())
             ->filter(fn (array $q) => str_starts_with($q['query'], 'select * from "customers" where "customers"."id" = ?'))
-            ->map(fn (array $q) => $q['bindings'][0])->values()->all();
+            ->values();
+        $locked = $selects->map(fn (array $q) => $q['bindings'][0])->all();
+        $queries = $selects->pluck('query')->all();
 
         $this->assertSame([$this->top->id, $this->middle->id, $this->bottom->id], array_slice($locked, -3));
+        // SQLite has no row locks, so its queries have no lock clause.
+        if (DB::getDriverName() !== 'sqlite') {
+            foreach (array_slice($queries, -3) as $query) {
+                $this->assertStringEndsWith('for update', $query);
+            }
+        }
+    }
+
+    public function test_a_suspension_of_a_reseller_reaches_the_customers_two_levels_down(): void
+    {
+        $this->tree();
+        $owner = $this->user(Role::Owner, $this->bottom);
+        $this->actingWith($this->user());
+        $this->patchJson("/api/v1/customers/{$this->top->id}", ['suspended' => true])->assertOk();
+
+        $this->assertTrue($this->bottom->fresh()->isSuspended());
+        $this->assertTrue($owner->fresh()->isSuspended());
+        $this->assertFalse($this->stranger->fresh()->isSuspended());
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($owner);
+        $this->getJson('/api/v1/websites')->assertForbidden()->assertJsonPath('message', 'This account is suspended. Contact your provider.');
+
+        // Bottom stays suspended while Middle is suspended, also when the suspension of Top ends.
+        $this->middle->update(['suspended' => true]);
+        $this->top->refresh()->update(['suspended' => false]);
+        $this->assertTrue($this->bottom->fresh()->isSuspended());
+        $this->middle->update(['suspended' => false]);
+        $this->assertFalse($this->bottom->fresh()->isSuspended());
     }
 
     public function test_a_reseller_two_levels_up_with_a_full_plan_refuses_a_new_website(): void
@@ -130,7 +160,7 @@ class CustomerTreeTest extends TestCase
 
         $this->postJson('/api/v1/websites', ['name' => 'one.example', 'imageId' => $image->id, 'planId' => $this->bottom->plan_id])->assertAccepted();
         $this->postJson('/api/v1/websites', ['name' => 'two.example', 'imageId' => $image->id, 'planId' => $this->bottom->plan_id])
-            ->assertJsonValidationErrors(['name' => 'The Top plan of your provider allows 2 websites in total.']);
+            ->assertJsonValidationErrors(['name' => 'Your provider has no space for more websites.']);
     }
 
     public function test_a_reseller_below_a_reseller_has_its_own_total(): void
@@ -164,9 +194,9 @@ class CustomerTreeTest extends TestCase
         $this->assertSame(1, Zones::countFor($this->top));
         $this->assertSame(1, Networks::countFor($this->top));
         foreach ([
-            'The Top plan of your provider allows 1 database server in total.' => fn () => DatabaseServers::checkLimit($bottom),
-            'The Top plan of your provider allows 1 DNS zone in total.' => fn () => Zones::checkLimit($bottom),
-            'The Top plan of your provider allows 1 named network in total.' => fn () => Networks::checkLimit($bottom),
+            'Your provider has no space for more database servers.' => fn () => DatabaseServers::checkLimit($bottom),
+            'Your provider has no space for more DNS zones.' => fn () => Zones::checkLimit($bottom),
+            'Your provider has no space for more named networks.' => fn () => Networks::checkLimit($bottom),
         ] as $message => $check) {
             try {
                 $check();

@@ -90,10 +90,10 @@ class Customer extends Model
         return array_values(array_unique([$this->plan_id, ...($this->plan_ids ?? [])]));
     }
 
-    /** CF-08: suspended by itself, or through its reseller. */
+    /** CF-08: suspended by itself, or through a reseller above it at any depth. */
     public function isSuspended(): bool
     {
-        return $this->suspended || ($this->reseller_id !== null && ($this->reseller?->suspended ?? false));
+        return $this->suspended || ($this->reseller_id !== null && $this->ancestors()->contains('suspended', true));
     }
 
     /**

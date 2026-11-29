@@ -1664,8 +1664,8 @@ that are down first, and the last incidents.
 - When 5 or more checks on 3 or more servers have no connection at the same time, the
   network of the panel is the probable cause. The panel records no result, writes a warning
   to the log, and tries again after 1 minute.
-- A check pauses when it is off, when the website does not run, or when the customer or its
-  reseller is suspended. A paused check sends no request. An open incident closes with no
+- A check pauses when it is off, when the website does not run, or when the customer or a
+  reseller above it is suspended. A paused check sends no request. An open incident closes with no
   email, and has the mark "ended by pause".
 - A change of the address or of the expected answer starts the check again, with no state.
 

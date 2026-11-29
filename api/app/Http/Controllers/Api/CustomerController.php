@@ -186,7 +186,8 @@ class CustomerController extends Controller
     private function applySuspension(Customer $customer): void
     {
         $ids = Customer::whereIn('id', $customer->treeIds())->get()
-            // A customer of a reseller stays stopped while its own suspension continues.
+            // A customer below the reseller stays stopped while it, or a reseller between them,
+            // is still suspended.
             ->filter(fn (Customer $c) => $customer->suspended || ! $c->isSuspended())
             ->pluck('id');
         $websites = Website::with('server')->whereIn('customer_id', $ids)->get();
