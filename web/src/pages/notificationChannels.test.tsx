@@ -157,22 +157,94 @@ describe("the chat and webhook channels", () => {
     expect(within(channels).queryByRole("button", { name: /^Actions for/ })).toBeNull();
   });
 
-  it("does not show the channels to a member with a list of websites", async () => {
-    // EnsureWebsiteList refuses the request.
-    await open("owner", () => { getState().session.user.limitedWebsites = true; });
-    expect(await screen.findByRole("switch", { name: "Email for Failed jobs" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Chat and webhooks" })).toBeNull();
+  it("shows only the personal channels to a member with a list of websites", async () => {
+    // The API gives such a member its personal channels only.
+    await open("owner", (api) => {
+      getState().session.user.limitedWebsites = true;
+      api.change<ChannelList>("/notification-channels", (list) => {
+        list.data = list.data.filter((c) => c.scope === "personal");
+        list.scopes = list.scopes.filter((s) => s.scope === "personal");
+      });
+    });
+    const channels = await card();
+    expect(await within(channels).findByText("#acme-alerts")).toBeTruthy();
+    expect(within(channels).queryByText("Acme on-call")).toBeNull();
+    fireEvent.click(within(channels).getByRole("button", { name: "Add channel" }));
+    expect(within(screen.getByRole("dialog")).queryByLabelText("Who gets it")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Notifications to your account" })).toBeNull();
+  });
+
+  it("does not offer a scope that has the largest number of channels", async () => {
+    await open("owner", (api) => api.change<ChannelList>("/notification-channels", (list) => {
+      list.limit = 1;
+    }));
+    const channels = await card();
+    await within(channels).findByText("#acme-alerts");
+    expect(channels.textContent).toContain("You can have 1 channels for each user, each account and the panel. Remove a channel to add a new one.");
+    expect((within(channels).getByRole("button", { name: "Add channel" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows the errors of the API in the dialog, each one time", async () => {
+    const api = await open("owner");
+    api.on("POST /notification-channels", () => [422, { message: "This is not an address of Slack. It starts with https://hooks.slack.com/services/.", errors: { url: ["This is not an address of Slack. It starts with https://hooks.slack.com/services/."] } }]);
+    fireEvent.click(within(await card()).getByRole("button", { name: "Add channel" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "#ops" } });
+    fireEvent.change(within(dialog).getByLabelText("Webhook URL"), { target: { value: "https://example.com/x" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add channel" }));
+    // The error is under the field, and the dialog stays open.
+    expect(await within(dialog).findByText(/This is not an address of Slack\./)).toBeTruthy();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).getByLabelText("Webhook URL").getAttribute("aria-invalid")).toBe("true");
+
+    // The limit of a scope shows one time.
+    api.on("POST /notification-channels", () => [422, { message: "You can have 10 channels here. Remove a channel first.", errors: { scope: ["You can have 10 channels here. Remove a channel first."] } }]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add channel" }));
+    await waitFor(() => expect(within(dialog).getAllByRole("alert")).toHaveLength(1));
+    expect(within(dialog).getByRole("alert").textContent).toBe("You can have 10 channels here. Remove a channel first.");
+
+    // An error of one event shows one time, under the events.
+    api.on("POST /notification-channels", () => [422, { message: "This channel cannot get this event.", errors: { "events.0": ["This channel cannot get this event."] } }]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add channel" }));
+    await waitFor(() => expect(within(dialog).queryByRole("alert")).toBeNull());
+    expect(within(dialog).getAllByText("This channel cannot get this event.")).toHaveLength(1);
+  });
+
+  it("makes a new signing secret for a webhook and shows it one time", async () => {
+    const api = await open("administrator");
+    api.on("PATCH /notification-channels/*", (body) => ({ ...saved({ name: "Incident tool", scope: "panel", type: "webhook" }), ...(body as object), newSecret: undefined, secret: "n3w-s3cr3t" }));
+    fireEvent.click(await within(await card()).findByRole("button", { name: "Actions for Incident tool" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Make a new signing secret/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    const secret = await screen.findByRole("dialog", { name: "Copy the signing secret" });
+    expect(within(secret).getByLabelText("Signing secret").textContent).toBe("n3w-s3cr3t");
+    expect(api.changes.at(-1)?.body).toMatchObject({ name: "Incident tool", newSecret: true });
+    expect(api.changes.at(-1)?.body).not.toHaveProperty("url");
   });
 
   it("shows the channel of a sent message, with no button to send it again", async () => {
     await open("administrator", (api) => api.change<{ data: NotificationDelivery[] }>("/notifications?perPage=50", (list) => {
       list.data[0] = { ...list.data[0], state: "failed", channel: { id: "01m7cqzs80k09pgk0000000004", type: "discord", name: "Operations" }, recipient: "Operations" };
     }));
-    const sent = (await screen.findByRole("heading", { name: "Sent emails" })).closest(".card") as HTMLElement;
+    const sent = (await screen.findByRole("heading", { name: "Sent notifications" })).closest(".card") as HTMLElement;
     const row = (await within(sent).findByText("Operations")).closest("tr")!;
-    expect(row.textContent).toContain("Discord");
+    const via = (r: HTMLElement) => within(r).getAllByRole("cell")[3].textContent;
+    expect(via(row)).toBe("Discord");
     expect(row.textContent).toContain("Failed");
     expect(within(row).queryByRole("button", { name: "Send again" })).toBeNull();
-    expect(within(sent).getAllByText("Email").length).toBeGreaterThan(0);
+    const email = within(sent).getAllByText("reseller@example.com")[0].closest("tr")!;
+    expect(via(email)).toBe("Email");
+  });
+
+  it("shows only the channel messages with the filter", async () => {
+    const api = await open("administrator");
+    api.on("GET /notifications?via=channel&perPage=50", () => ({ data: [], meta: { currentPage: 1, lastPage: 1, perPage: 50, total: 0 } }));
+    const sent = (await screen.findByRole("heading", { name: "Sent notifications" })).closest(".card") as HTMLElement;
+    await within(sent).findAllByText("reseller@example.com");
+    fireEvent.change(within(sent).getByLabelText("Via"), { target: { value: "channel" } });
+    expect(await within(sent).findByText("No messages.")).toBeTruthy();
+    expect(within(sent).queryAllByText("reseller@example.com")).toHaveLength(0);
   });
 });

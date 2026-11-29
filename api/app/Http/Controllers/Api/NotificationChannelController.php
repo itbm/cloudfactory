@@ -33,6 +33,7 @@ use Throwable;
  * - An account channel belongs to the customer of the user. It needs the scope notifications:
  *   read to see it, and write to change it.
  * - A panel channel belongs to the administrators, with the same scopes.
+ * - A member with a list of websites has only personal channels.
  *
  * The API never shows the address or the token of a channel again. It shows the signing
  * secret of a webhook one time only. The user of a plugin cannot use these routes.
@@ -117,8 +118,8 @@ class NotificationChannelController extends Controller
             if (($config['url'] ?? null) !== ($channel->config['url'] ?? null)) {
                 self::checkHost($channel->type, $config);
             }
-            // A new target has no error yet.
-            $changes += ['config' => $config, 'last_error' => null];
+            // A new target has no error yet, and the panel sends to it again.
+            $changes += ['config' => $config, 'last_error' => null, 'failures' => 0];
         }
         $secret = null;
         if (! empty($data['newSecret'])) {
@@ -128,7 +129,7 @@ class NotificationChannelController extends Controller
             $secret = Webhook::newSecret();
             $changes['config'] = ['secret' => $secret] + ($changes['config'] ?? $channel->config);
         }
-        $channel->update($changes);
+        $channel->forceFill($changes)->save();
         if ($secret !== null) {
             Audit::record($request, 'Made a new secret for notification channel', self::auditTarget($channel), $channel->customer_id);
         }
@@ -166,12 +167,13 @@ class NotificationChannelController extends Controller
                 report($e);
             }
             $error = $e instanceof ChannelFailed ? $e->getMessage() : Texts::failed($channel->type);
-            $channel->forceFill(['last_error' => $error])->save();
+            $channel->forceFill(['last_error' => $channel->paused() ? "{$error} ".Texts::PAUSED : $error])->save();
             Audit::record($request, 'Sent test message to notification channel', self::auditTarget($channel).': failed', $channel->customer_id);
 
             return response()->json(['ok' => false, 'message' => $error], 422);
         }
-        $channel->forceFill(['last_sent_at' => now(), 'last_error' => null])->save();
+        // A test message that succeeds starts the messages again after too many failures.
+        $channel->recordSuccess();
         Audit::record($request, 'Sent test message to notification channel', self::auditTarget($channel), $channel->customer_id);
 
         return response()->json(['ok' => true]);
@@ -201,7 +203,11 @@ class NotificationChannelController extends Controller
         return array_map(fn ($v) => (string) $v, $request->only(['url', 'botToken', 'chatId']));
     }
 
-    /** True when the user can see the channels of the scope. */
+    /**
+     * True when the user can see the channels of the scope. A member with a list of websites
+     * has only personal channels (EnsureWebsiteList), because an account channel gets the events
+     * of all websites.
+     */
     private static function reads(Request $request, string $scope): bool
     {
         $user = $request->user();
@@ -209,8 +215,8 @@ class NotificationChannelController extends Controller
 
         return match ($scope) {
             NotificationChannel::PERSONAL => true,
-            NotificationChannel::ACCOUNT => $user->customer_id !== null && AuthController::tokenHas($token, 'notifications:read'),
-            default => $user->isAdministrator() && AuthController::tokenHas($token, 'notifications:read'),
+            NotificationChannel::ACCOUNT => $user->customer_id !== null && ! $user->limited_websites && AuthController::tokenHas($token, 'notifications:read'),
+            default => $user->isAdministrator() && ! $user->limited_websites && AuthController::tokenHas($token, 'notifications:read'),
         };
     }
 
@@ -225,8 +231,8 @@ class NotificationChannelController extends Controller
             // change the sign-in settings.
             NotificationChannel::PERSONAL => SupportSession::staff($request) === null
                 && (AuthController::tokenHas($token, 'notifications:write') || AuthController::tokenHas($token, 'tokens:write')),
-            NotificationChannel::ACCOUNT => $user->customer_id !== null && AuthController::tokenHas($token, 'notifications:write'),
-            default => $user->isAdministrator() && AuthController::tokenHas($token, 'notifications:write'),
+            NotificationChannel::ACCOUNT => $user->customer_id !== null && ! $user->limited_websites && AuthController::tokenHas($token, 'notifications:write'),
+            default => $user->isAdministrator() && ! $user->limited_websites && AuthController::tokenHas($token, 'notifications:write'),
         };
     }
 

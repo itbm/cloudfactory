@@ -5,8 +5,8 @@ namespace App\Services\Notifications\Channels;
 use Illuminate\Validation\ValidationException;
 
 /**
- * A type of channel that posts to one HTTPS address: Slack, Microsoft Teams, Discord and the
- * generic webhook. Each type checks the host and the path of the address.
+ * A type of channel that posts to one HTTPS address that the owner gives. Each type checks the
+ * host and the path of the address.
  */
 abstract class UrlChannel implements Channel
 {

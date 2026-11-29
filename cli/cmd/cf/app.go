@@ -301,9 +301,10 @@ Usage:
   cf networks remove NETWORK [--website WEBSITE]... [--database-server DATABASE_SERVER]...
   cf networks rename NETWORK NAME
   cf networks delete NETWORK                           The members stay. The network "default" cannot be removed.
-  cf notifications list [--state STATE] [--event EVENT] [--limit N | --all]
-                                                       The emails that the panel sent. STATE is queued, sent, failed or skipped.
-  cf notifications get ID                              The text of one email.
+  cf notifications list [--state STATE] [--event EVENT] [--via email|channel] [--limit N | --all]
+                                                       The emails and the channel messages that the panel sent.
+                                                       STATE is queued, sent, failed or skipped.
+  cf notifications get ID                              The text of one email or channel message.
   cf notifications retry ID                            Send a failed or skipped email again.
   cf notifications preferences                         The events that send an email to you.
   cf notifications on|off EVENT...                     For example: cf notifications off job.failed usage.alert

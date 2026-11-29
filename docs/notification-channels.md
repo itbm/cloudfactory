@@ -36,14 +36,16 @@ The rules:
 - A channel gets one message for each event, also when many users of the account get the
   email.
 - The panel never sends `password.reset` to a channel, because the email has a secret link.
-- Only a personal channel can get `signin.new_device` and `signin.support`. These emails have
-  the IP address of a sign-in.
+- Only a personal channel can get `signin.new_device` and `signin.support`. These events are
+  about the sign-in of one user. The email of `signin.new_device` has the IP address of the
+  sign-in.
 - An account channel of a reseller gets the events of the reseller. These include the events
   of its customers that the reseller gets by email.
 - A message to a channel of a customer of a reseller has the brand and the template of the
   reseller, as the email has.
 - A support session cannot add, change or remove a personal channel.
-- A member with a list of websites cannot use the channels.
+- A member with a list of websites can use only personal channels. Such a member gets only
+  the events of the websites in the list.
 
 ## Add a channel
 
@@ -55,22 +57,29 @@ The rules:
 6. Type the webhook URL. For Telegram, type the bot token and the chat ID.
 7. Select the events.
 8. Select **Add channel**.
-9. Open the menu of the channel, then select **Send test message**. The panel sends the message
-   at once and shows the answer of the service.
+9. Open the menu of the channel.
+10. Select **Send test message**. The panel sends the message at once and shows the answer of
+    the service.
 
 The panel keeps the address and the token encrypted. It does not show them again. The list
 shows only a hint, for example `hooks.slack.com/…/a1B2`. To change the address, select
 **Edit** and type the new address. An empty field keeps the saved value.
 
-You can have 10 channels for each user, each account and the panel.
+You can have 10 channels for each user, each account and the panel. When a scope has 10
+channels, **Who gets it** does not show it.
 
 ### Slack
 
 1. In Slack, make an app at <https://api.slack.com/apps>, or open an app that you have.
-2. Select **Incoming Webhooks**, then turn on the incoming webhooks.
-3. Select **Add New Webhook to Workspace**.
-4. Select the channel, then select **Allow**.
-5. Copy the webhook URL. It starts with `https://hooks.slack.com/services/`.
+2. Select **Incoming Webhooks**.
+3. Turn on the incoming webhooks.
+4. Select **Add New Webhook to Workspace**.
+5. Select the channel.
+6. Select **Allow**.
+7. Copy the webhook URL. It starts with `https://hooks.slack.com/services/`.
+
+The panel escapes `&`, `<` and `>` in the text, so that a value cannot make a link or a
+mention.
 
 ### Microsoft Teams
 
@@ -78,13 +87,43 @@ Teams retired the Office 365 connectors. The panel refuses an address on
 `webhook.office.com`. Use a workflow:
 
 1. In Teams, open the channel.
-2. Select **More options** (…), then **Workflows**.
-3. Select the template **Send webhook alerts to a channel**.
-4. Type a name for the workflow, then select **Next**.
-5. Select the team and the channel, then select **Add workflow**.
-6. Copy the URL. Its host ends with `logic.azure.com` or with `api.powerplatform.com`.
+2. Select **More options** (…).
+3. Select **Workflows**.
+4. Select the template **Send webhook alerts to a channel**.
+5. Type a name for the workflow.
+6. Select **Next**.
+7. Select the team and the channel.
+8. Select **Add workflow**.
+9. Copy the URL. Its host ends with `logic.azure.com` or with `api.powerplatform.com`.
 
-The panel sends an Adaptive Card (version 1.4). The workflow posts the card in the channel.
+The panel sends a message with one Adaptive Card (version 1.4). The workflow posts the card in
+the channel. The title is a bold `TextBlock`. Each line of the text is a `TextBlock` with
+`wrap`:
+
+```json
+{
+  "type": "message",
+  "attachments": [
+    {
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "contentUrl": null,
+      "content": {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": [
+          { "type": "TextBlock", "text": "Failed: Create database", "weight": "Bolder", "size": "Medium", "wrap": true },
+          { "type": "TextBlock", "text": "This job did not complete:", "wrap": true, "spacing": "Medium" },
+          { "type": "TextBlock", "text": "Website: shop.example.com", "wrap": true, "spacing": "None" }
+        ]
+      }
+    }
+  ]
+}
+```
+
+A `TextBlock` shows Markdown. The panel puts a zero-width space between `]` and `(`, so that a
+value cannot make a link with a different text. An address alone stays a link.
 
 ### Discord
 
@@ -93,18 +132,22 @@ The panel sends an Adaptive Card (version 1.4). The workflow posts the card in t
 3. Select **New Webhook**.
 4. Select **Copy Webhook URL**. It starts with `https://discord.com/api/webhooks/`.
 
-The message has no mentions. The panel turns off `@everyone` and the other mentions.
+The message has no mentions. The panel turns off `@everyone` and the other mentions. The
+panel also escapes the Markdown characters of the text, except in an address. Thus a value
+cannot make a link with a different text, a heading or a mention.
 
 ### Telegram
 
 1. In Telegram, start a chat with `@BotFather`.
-2. Send `/newbot`, then follow the steps.
-3. Copy the token of the bot, for example `123456789:AAH…`.
-4. Add the bot to the group or to the channel. In a channel, the bot must be an administrator.
-5. Get the chat ID. For a public channel, use `@name`. For a group, send a message in the
-   group, then open `https://api.telegram.org/bot<token>/getUpdates`. The ID is in
-   `"chat":{"id":…}`, for example `-1001234567890`.
-6. In the panel, type the token and the chat ID.
+2. Send `/newbot`.
+3. Do the steps that BotFather gives.
+4. Copy the token of the bot, for example `123456789:AAH…`.
+5. Add the bot to the group or to the channel. In a channel, the bot must be an administrator.
+6. Get the chat ID. For a public channel, the chat ID is `@name`. For a group, do these steps:
+   1. Send a message in the group.
+   2. Open `https://api.telegram.org/bot<token>/getUpdates`.
+   3. Find `"chat":{"id":…}`. The number is the chat ID, for example `-1001234567890`.
+7. In the panel, type the token and the chat ID.
 
 The panel never shows the token in the API, in an error or in a log. The list shows the chat
 ID with its middle part hidden.
@@ -116,8 +159,12 @@ ID with its middle part hidden.
 3. Copy the signing secret. The panel shows it one time only.
 4. Keep the secret in the secret store of your service.
 
-To make a new secret, select **Edit**, then select **Make a new signing secret**. The old
-secret stops at once.
+To make a new secret, do these steps:
+
+1. Select **Edit**.
+2. Select **Make a new signing secret**.
+3. Select **Save**.
+4. Copy the new secret. The old secret stops at once.
 
 ## The webhook request
 
@@ -222,7 +269,8 @@ them. The panel uses these rules for each channel, also for a channel of the pan
   webhook host that has no public address when you add the channel.
 
 An error of a channel is a short text, for example `Slack answered with HTTP status 404.`. It
-has the host name, but never the path of the address or the token.
+has the host name, but never the path of the address, the token or the IP address of the
+host. Thus an error does not show the addresses of a private network.
 
 To send to a service in a private network, use a [plugin](plugins.md) with the event webhooks.
 
@@ -233,13 +281,21 @@ To send to a service in a private network, use a [plugin](plugins.md) with the e
   other messages of that hour.
 - The panel tries a message 3 times (after 1 minute and after 5 minutes). Then the message
   fails, and the list of channels shows the error in a warning colour.
-- The panel does not send a failed message to a channel again. Correct the channel, then send
-  a test message.
+- After 5 failed messages in a row, the panel stops the messages to the channel. The error of
+  the channel tells you this. The panel starts the messages again after a test message that
+  succeeds, or after you change the address or the token.
+- The panel does not send a failed message to a channel again. To correct a channel, do these
+  steps:
+  1. Correct the address or the token of the channel.
+  2. Send a test message.
 - A channel that is off gets no messages.
+- The messages to the channels have their own queue, `notifications`. The queue worker takes a
+  message from this queue only when the queue `default` is empty. Thus a slow address does not
+  stop the jobs to the agents or the emails.
 
-**Settings**, **Notifications**, **Sent emails** shows the messages to the channels too. The
-column **Via** shows the type of the channel. Only the user and the administrators see a
-sign-in message to a personal channel.
+**Settings**, **Notifications**, **Sent notifications** shows the messages to the channels
+too. The column **Via** shows the type of the channel. Only the user and the administrators
+see a `signin.new_device` message to a personal channel.
 
 ## Command line
 
@@ -251,6 +307,7 @@ CF_TELEGRAM_BOT_TOKEN='123456789:AAH…' \
   cf notifications channels add --type telegram --name 'On-call' --scope account --all-events --chat-id -1001234567890
 cf notifications channels test ID
 cf notifications channels remove ID
+cf notifications list --via channel
 ```
 
 The command reads the URL from `CF_CHANNEL_URL` and the bot token from

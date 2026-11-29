@@ -18,16 +18,16 @@ const STATE: Record<DeliveryState, { tone: Tone; label: string }> = {
 };
 
 /**
- * The email notifications of the signed-in user: the events that send an email, and the emails
- * that the panel sent. An administrator sees all emails, and a reseller the emails to its
- * customers too.
+ * The notifications of the signed-in user: the events that send an email, the chat and webhook
+ * channels, and the notifications that the panel sent. An administrator sees all notifications,
+ * and a reseller the notifications to its customers too.
  */
 export function NotificationSettings() {
   const state = useStore();
   const user = state.session.user;
-  // Each user chooses its own emails. The sent emails need the scope notifications, and a member
-  // with a list of websites cannot read them (EnsureWebsiteList).
-  const sentEmails = user.scopes.some((s) => s.startsWith("notifications:")) && !user.limitedWebsites;
+  // Each user chooses its own emails and channels. The sent notifications need the scope
+  // notifications, and a member with a list of websites cannot read them (EnsureWebsiteList).
+  const sent = user.scopes.some((s) => s.startsWith("notifications:")) && !user.limitedWebsites;
   const prefs = useLoad(readPreferences, []);
   const save = useAction(setPreferences);
   const toggle = async (p: NotificationPreference, on: boolean) => {
@@ -63,14 +63,14 @@ export function NotificationSettings() {
           </table>
         </TableWrap>
       </Card>
-      {!user.limitedWebsites && <NotificationChannels />}
-      {sentEmails && <SentEmails canRetry={user.role !== "owner" && user.scopes.includes("notifications:write")} everyone={user.role !== "owner"} />}
+      <NotificationChannels />
+      {sent && <SentNotifications canRetry={user.role !== "owner" && user.scopes.includes("notifications:write")} everyone={user.role !== "owner"} />}
     </div>
   );
 }
 
-/** The emails that the panel sent, with a filter, and the text of each email. */
-export function SentEmails({ canRetry, everyone }: { canRetry: boolean; everyone: boolean }) {
+/** The emails and the channel messages that the panel sent, with filters, and the text of each one. */
+export function SentNotifications({ canRetry, everyone }: { canRetry: boolean; everyone: boolean }) {
   const [filter, setFilter] = useState<DeliveryState | "">("");
   const [via, setVia] = useState<"email" | "channel" | "">("");
   const list = useLoad(() => readDeliveries({ state: filter || undefined, via: via || undefined }), [filter, via]);
@@ -86,11 +86,11 @@ export function SentEmails({ canRetry, everyone }: { canRetry: boolean; everyone
   };
   const rows = list.data?.data ?? [];
   return (
-    <Card title={everyone ? "Sent emails" : "Emails to your account"} actions={
+    <Card title={everyone ? "Sent notifications" : "Notifications to your account"} actions={
       <div className="filters">
         <label className="visually-hidden" htmlFor="email-via">Via</label>
         <select id="email-via" className="select" value={via} onChange={(e) => setVia(e.target.value as "email" | "channel" | "")}>
-          <option value="">Email and chat</option>
+          <option value="">Email, chat and webhooks</option>
           <option value="email">Email</option>
           <option value="channel">Chat and webhooks</option>
         </select>
@@ -107,7 +107,7 @@ export function SentEmails({ canRetry, everyone }: { canRetry: boolean; everyone
       <FormError error={list.error ?? retry.error} />
       <TableWrap>
         <table>
-          <thead><tr><th scope="col">Time</th><th scope="col">Email</th><th scope="col">To</th><th scope="col">Via</th><th scope="col">State</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th scope="col">Time</th><th scope="col">Message</th><th scope="col">To</th><th scope="col">Via</th><th scope="col">State</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             {rows.map((d) => (
               <tr key={d.id}>
@@ -125,7 +125,7 @@ export function SentEmails({ canRetry, everyone }: { canRetry: boolean; everyone
                 </td>
               </tr>
             ))}
-            {!list.loading && rows.length === 0 && <tr><td colSpan={6} className="muted">No emails.</td></tr>}
+            {!list.loading && rows.length === 0 && <tr><td colSpan={6} className="muted">No messages.</td></tr>}
           </tbody>
         </table>
       </TableWrap>

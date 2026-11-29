@@ -1,6 +1,6 @@
-// Chat and webhook channels of notifications (docs/notification-channels.md): Slack, Microsoft
-// Teams, Discord, Telegram and generic webhooks for each user, each account and the panel. The
-// card loads this data when it opens, so it is not in the state of the store.
+// Chat and webhook channels of notifications (docs/notification-channels.md) for each user, each
+// account and the panel. The card loads this data when it opens, so it is not in the state of
+// the store.
 
 import * as live from "./live";
 import type { NotificationEvent } from "./notifications";
@@ -56,7 +56,7 @@ export interface ChannelInput {
   name?: string;
   events?: NotificationEvent[];
   enabled?: boolean;
-  /** Slack, Teams, Discord and webhook. Undefined keeps the saved address. */
+  /** A type with an address (all types except Telegram). Undefined keeps the saved address. */
   url?: string;
   /** Telegram. Undefined keeps the saved token. */
   botToken?: string;

@@ -8,6 +8,7 @@ use App\Enums\NotificationEvent;
 use App\Enums\Role;
 use App\Enums\TeamRole;
 use App\Jobs\SendChannelNotification;
+use App\Models\AccessToken;
 use App\Models\AgentJob;
 use App\Models\AuditEntry;
 use App\Models\Customer;
@@ -18,11 +19,15 @@ use App\Models\Plugin;
 use App\Models\User;
 use App\Services\JobOutcome;
 use App\Services\Notifications\Channels\ChannelFailed;
+use App\Services\Notifications\Channels\ChannelTransport;
+use App\Services\Notifications\Channels\DemoChannelTransport;
 use App\Services\Notifications\Channels\Fanout;
 use App\Services\Notifications\Channels\StrictOutbound;
+use App\Services\Notifications\Channels\Texts;
 use App\Services\Notifications\Notifier;
 use App\Services\Plugins\Events;
 use App\Services\Plugins\Outbound;
+use App\Services\SupportSession;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
@@ -205,6 +210,46 @@ class NotificationChannelTest extends TestCase
         $this->assertSame(4096, mb_strlen($sent['discord.com']['embeds'][0]['description']));
     }
 
+    public function test_a_slack_header_stays_in_the_limit_after_the_escape(): void
+    {
+        $channel = $this->channel(['user_id' => $this->user(Role::Owner, $this->customer())->id]);
+        $message = Fanout::message($channel, 'test', str_repeat('a', 120).' <x> & <y> & <z>', 'Text', [], (string) Str::ulid());
+        $header = $channel->formatter()->request($channel->config, $message)->payload['blocks'][0]['text']['text'];
+        $this->assertLessThanOrEqual(150, mb_strlen($header));
+        $this->assertStringStartsWith(str_repeat('a', 120).' &lt;x&gt; &amp;', $header);
+        $this->assertStringEndsWith('…', $header);
+        $full = $channel->formatter()->request($channel->config, Fanout::message($channel, 'test', str_repeat('&', 300), 'Text', [], 'x'))->payload['blocks'][0]['text']['text'];
+        $this->assertLessThanOrEqual(150, mb_strlen($full));
+    }
+
+    public function test_a_value_cannot_make_a_link_in_discord_or_teams(): void
+    {
+        $customer = $this->customer();
+        $owner = $this->user(Role::Owner, $customer);
+        $this->channel(['customer_id' => $customer->id, 'name' => 'Discord', 'type' => 'discord', 'config' => ['url' => self::DISCORD], 'events' => ['uptime.down']]);
+        $this->channel(['customer_id' => $customer->id, 'name' => 'Teams', 'type' => 'teams', 'config' => ['url' => self::TEAMS], 'events' => ['uptime.down']]);
+        $sent = [];
+        Http::fake(function (HttpRequest $request) use (&$sent) {
+            $sent[parse_url($request->url(), PHP_URL_HOST)] = $request->data();
+
+            return Http::response('ok');
+        });
+        // The keyword of an uptime check is text of the customer.
+        $error = 'The answer does not have the text "[Sign in to the panel](https://evil.example/login)".';
+        app(Fanout::class)->send(NotificationEvent::UptimeDown, [$owner], ['website' => 'shop.example.com', 'url' => 'https://shop.example.com/', 'error' => $error, 'since' => 'now'], 'uptime:1');
+        $this->sendQueued();
+
+        $description = $sent['discord.com']['embeds'][0]['description'];
+        $this->assertStringContainsString('Error: The answer does not have the text "\\[Sign in to the panel\\]\\(https://evil.example/login\\)".', $description);
+        $this->assertStringNotContainsString('](', $description);
+        // An address stays a link.
+        $this->assertStringContainsString('https://panel.example.com/uptime', $description);
+        $texts = array_column($sent['prod-12.westeurope.logic.azure.com']['attachments'][0]['content']['body'], 'text');
+        $this->assertContains("Error: The answer does not have the text \"[Sign in to the panel]\u{200B}(https://evil.example/login)\".", $texts);
+        $this->assertStringNotContainsString('](', implode("\n", $texts));
+        $this->assertContains('https://panel.example.com/uptime', $texts);
+    }
+
     public function test_no_channel_gets_a_secret_event_and_a_sign_in_event_goes_only_to_personal_channels(): void
     {
         $customer = $this->customer();
@@ -293,14 +338,19 @@ class NotificationChannelTest extends TestCase
         $owner = $this->user(Role::Owner, $customer);
         $this->channel(['user_id' => $owner->id, 'name' => 'Mine', 'events' => ['usage.alert', 'uptime.down']]);
         $values = ['resource' => 'Disk', 'website' => 'shop', 'used' => '9 GB', 'limit' => '10 GB', 'percent' => 91, 'level' => 'warning'];
-        for ($i = 0; $i < Notifier::MAX_PER_HOUR + 3; $i++) {
+        for ($i = 0; $i < Notifier::MAX_PER_HOUR - 5; $i++) {
             app(Notifier::class)->usageAlert($customer, $values, "usage:{$i}");
         }
-        $this->assertSame(Notifier::MAX_PER_HOUR, NotificationDelivery::whereNotNull('channel_id')->where('event', 'usage.alert')->count());
+        // A channel that is added later has its own limit.
+        $this->channel(['customer_id' => $customer->id, 'name' => 'Account', 'events' => ['usage.alert']]);
+        for (; $i < Notifier::MAX_PER_HOUR + 3; $i++) {
+            app(Notifier::class)->usageAlert($customer, $values, "usage:{$i}");
+        }
+        $this->assertSame(['Account' => 8, 'Mine' => Notifier::MAX_PER_HOUR], NotificationDelivery::whereNotNull('channel_id')->where('event', 'usage.alert')->orderBy('recipient')->pluck('recipient')->countBy()->all());
         // A different event has its own limit, and the limit ends after one hour.
         $this->assertSame(1, app(Fanout::class)->send(NotificationEvent::UptimeDown, [$owner], ['website' => 'shop'], 'uptime:1'));
         $this->travel(61)->minutes();
-        $this->assertSame(1, app(Fanout::class)->send(NotificationEvent::UsageAlert, [$owner], $values, 'usage:new'));
+        $this->assertSame(2, app(Fanout::class)->send(NotificationEvent::UsageAlert, [$owner], $values, 'usage:new'));
     }
 
     public function test_the_hosts_of_each_type(): void
@@ -328,8 +378,9 @@ class NotificationChannelTest extends TestCase
             $add(['type' => 'webhook', 'url' => $url])->assertUnprocessable()->assertJsonValidationErrors('url');
         }
         // A host that resolves to a private address.
+        // The error does not show the private address.
         $add(['type' => 'webhook', 'url' => 'https://intranet.example.net/hook'])->assertUnprocessable()
-            ->assertJsonPath('errors.url.0', 'intranet.example.net has the address 10.0.0.7, which is not public. The panel connects only to public addresses.');
+            ->assertJsonPath('errors.url.0', 'intranet.example.net does not have a public address. The panel connects only to public addresses.');
         $add(['type' => 'webhook', 'url' => 'https://unknown.example.net/hook'])->assertUnprocessable()->assertJsonValidationErrors('url');
         $add(['type' => 'webhook', 'url' => self::WEBHOOK])->assertCreated()->assertJson(['target' => 'hooks.example.net/…/nbox']);
         $this->assertSame(7, NotificationChannel::where('user_id', $owner->id)->count());
@@ -353,12 +404,13 @@ class NotificationChannelTest extends TestCase
         $outbound = app(StrictOutbound::class);
         // IPv4 first.
         $this->assertSame(['203.0.113.13', '2001:db8::13'], $outbound->addresses('api.telegram.org'));
-        foreach (['intranet.example.net' => 'has the address 10.0.0.7, which is not public', 'nowhere.example.net' => 'cannot find the address'] as $host => $error) {
+        foreach (['intranet.example.net' => 'intranet.example.net does not have a public address', 'nowhere.example.net' => 'cannot find the address'] as $host => $error) {
             try {
                 $outbound->addresses($host);
                 $this->fail("The panel connected to {$host}.");
             } catch (ChannelFailed $e) {
                 $this->assertStringContainsString($error, $e->getMessage());
+                $this->assertStringNotContainsString('10.0.0.7', $e->getMessage());
             }
         }
 
@@ -372,10 +424,10 @@ class NotificationChannelTest extends TestCase
         foreach (['10.0.0.9', '::ffff:127.0.0.1', '169.254.169.254', 'fd00::1'] as $ip) {
             $this->dns['hooks.slack.com'] = ['203.0.113.10', $ip];
             $this->postJson("/api/v1/notification-channels/{$channel->id}/test")->assertUnprocessable()
-                ->assertJson(['ok' => false, 'message' => "The panel could not connect to Slack. hooks.slack.com has the address {$ip}, which is not public. The panel connects only to public addresses."]);
+                ->assertJson(['ok' => false, 'message' => 'The panel could not connect to Slack. hooks.slack.com does not have a public address. The panel connects only to public addresses.']);
         }
         Http::assertNothingSent();
-        $this->assertStringContainsString('which is not public', $channel->fresh()->last_error);
+        $this->assertStringContainsString('does not have a public address', $channel->fresh()->last_error);
 
         // The error of a connection has no address and no token.
         $this->dns['hooks.slack.com'] = ['203.0.113.10'];
@@ -412,6 +464,21 @@ class NotificationChannelTest extends TestCase
         $this->patchJson("/api/v1/notification-channels/{$account->id}", ['name' => 'Acme alerts'])->assertOk()->assertJson(['name' => 'Acme alerts']);
         $this->patchJson("/api/v1/notification-channels/{$panel->id}", ['name' => 'x'])->assertNotFound();
         $this->patchJson("/api/v1/notification-channels/{$resellerChannel->id}", ['name' => 'x'])->assertNotFound();
+
+        // A support session changes the account channels, but not the personal channels.
+        $support = $owner->createToken(SupportSession::NAME, $owner->sessionScopes(), now()->addHour());
+        $support->accessToken->forceFill(['kind' => AccessToken::SUPPORT, 'impersonator_id' => $admin->id])->save();
+        $this->app['auth']->forgetGuards();
+        $staff = fn () => $this->withToken($support->plainTextToken);
+        $staff()->getJson('/api/v1/notification-channels')->assertOk()
+            ->assertJsonPath('data.*.name', ['Acme alerts', 'Olu'])->assertJsonPath('data.*.canEdit', [true, false])->assertJsonPath('scopes.*.scope', ['account']);
+        $staff()->postJson('/api/v1/notification-channels', $new + ['scope' => 'personal'])->assertForbidden();
+        $staff()->patchJson("/api/v1/notification-channels/{$ownerChannel->id}", ['name' => 'x'])->assertForbidden();
+        $staff()->postJson("/api/v1/notification-channels/{$ownerChannel->id}/test")->assertForbidden();
+        $staff()->deleteJson("/api/v1/notification-channels/{$ownerChannel->id}")->assertForbidden();
+        $staff()->patchJson("/api/v1/notification-channels/{$account->id}", ['enabled' => true])->assertOk();
+        $this->assertSame('Olu', $ownerChannel->fresh()->name);
+        $this->app['auth']->forgetGuards();
 
         // A viewer reads the account channels and changes only its own channels.
         $this->actingWith($viewer, TeamRole::Viewer->scopes(Role::Owner));
@@ -499,6 +566,13 @@ class NotificationChannelTest extends TestCase
         $this->assertNotNull(NotificationChannel::find($id)->last_sent_at);
         $this->patchJson("/api/v1/notification-channels/{$id}", ['url' => 'https://hooks.example.net/new'])->assertOk()->assertJson(['target' => 'hooks.example.net']);
         $this->assertSame($secret, NotificationChannel::find($id)->config['secret']);
+        // A change checks the new address and the events again.
+        $this->patchJson("/api/v1/notification-channels/{$id}", ['url' => 'https://intranet.example.net/hook'])->assertUnprocessable()
+            ->assertJsonPath('errors.url.0', 'intranet.example.net does not have a public address. The panel connects only to public addresses.');
+        $this->patchJson("/api/v1/notification-channels/{$id}", ['url' => 'https://10.0.0.5/hook'])->assertUnprocessable()->assertJsonValidationErrors('url');
+        $this->patchJson("/api/v1/notification-channels/{$id}", ['events' => []])->assertUnprocessable()->assertJsonValidationErrors('events');
+        $this->patchJson("/api/v1/notification-channels/{$id}", ['events' => ['server.offline']])->assertUnprocessable()->assertJsonValidationErrors('events.0');
+        $this->assertSame(['https://hooks.example.net/new', ['job.failed']], [NotificationChannel::find($id)->config['url'], NotificationChannel::find($id)->events]);
         $this->assertSame(['Added notification channel', 'Changed notification channel', 'Made a new secret for notification channel', 'Sent test message to notification channel', 'Changed notification channel'], AuditEntry::orderBy('id')->pluck('action')->all());
         $this->assertStringNotContainsString('hooks.example.net', AuditEntry::pluck('target')->implode(' '));
 
@@ -557,6 +631,102 @@ class NotificationChannelTest extends TestCase
         $this->sendQueued();
         $this->assertSame('skipped', NotificationDelivery::where('dedupe_key', 'uptime:2')->value('state'));
         $this->assertSame(0, app(Fanout::class)->send(NotificationEvent::UptimeDown, [$owner], ['website' => 'shop'], 'uptime:3'));
+    }
+
+    public function test_the_messages_use_their_own_queue_and_stop_after_too_many_failures(): void
+    {
+        $owner = $this->user(Role::Owner, $this->customer());
+        $channel = $this->channel(['user_id' => $owner->id, 'name' => 'Mine', 'events' => ['uptime.down']]);
+        $respond = fn () => Http::response('', 500);
+        Http::fake(function () use (&$respond) {
+            return $respond();
+        });
+        $send = function (string $key) use ($owner): ?SendChannelNotification {
+            app(Fanout::class)->send(NotificationEvent::UptimeDown, [$owner], ['website' => 'shop'], $key);
+
+            return NotificationDelivery::where('dedupe_key', $key)->value('state') === 'queued' ? Queue::pushed(SendChannelNotification::class)->last() : null;
+        };
+        $fail = function (SendChannelNotification $job): void {
+            for ($i = 0; $i < SendChannelNotification::ATTEMPTS; $i++) {
+                app()->call([$job, 'handle']);
+            }
+        };
+        for ($n = 1; $n < NotificationChannel::MAX_FAILURES; $n++) {
+            $fail($send("uptime:{$n}"));
+        }
+        Queue::assertPushedOn(SendChannelNotification::QUEUE, SendChannelNotification::class);
+        $this->assertSame([NotificationChannel::MAX_FAILURES - 1, 'Slack answered with HTTP status 500.'], [$channel->fresh()->failures, $channel->fresh()->last_error]);
+
+        // Two messages in the queue: the first one fails, so the panel does not send the second one.
+        $last = $send('uptime:last');
+        $next = $send('uptime:next');
+        $fail($last);
+        app()->call([$next, 'handle']);
+        $this->assertSame(['skipped', Texts::PAUSED], [NotificationDelivery::where('dedupe_key', 'uptime:next')->value('state'), NotificationDelivery::where('dedupe_key', 'uptime:next')->value('error')]);
+        $this->assertSame('Slack answered with HTTP status 500. '.Texts::PAUSED, $channel->fresh()->last_error);
+        Http::assertSentCount(NotificationChannel::MAX_FAILURES * SendChannelNotification::ATTEMPTS);
+        // A new event gets no job in the queue.
+        $jobs = Queue::pushed(SendChannelNotification::class)->count();
+        $this->assertSame(0, app(Fanout::class)->send(NotificationEvent::UptimeDown, [$owner], ['website' => 'shop'], 'uptime:paused'));
+        $this->assertSame($jobs, Queue::pushed(SendChannelNotification::class)->count());
+        $this->assertSame('skipped', NotificationDelivery::where('dedupe_key', 'uptime:paused')->value('state'));
+
+        // A failed test message keeps the channel stopped. A test message that succeeds starts it again.
+        $this->actingWith($owner);
+        $this->postJson("/api/v1/notification-channels/{$channel->id}/test")->assertUnprocessable();
+        $this->assertSame('Slack answered with HTTP status 500. '.Texts::PAUSED, $channel->fresh()->last_error);
+        $respond = fn () => Http::response('ok');
+        $this->postJson("/api/v1/notification-channels/{$channel->id}/test")->assertOk();
+        $this->assertSame([0, null], [$channel->fresh()->failures, $channel->fresh()->last_error]);
+        $this->assertNotNull($send('uptime:again'));
+    }
+
+    public function test_the_demonstration_mode_sends_nothing_and_fails_on_request(): void
+    {
+        config(['demo.enabled' => true]);
+        $this->app->forgetInstance(ChannelTransport::class);
+        $transport = app(ChannelTransport::class);
+        $this->assertInstanceOf(DemoChannelTransport::class, $transport);
+        $owner = $this->actingWith($this->user(Role::Owner, $this->customer()));
+        $add = fn (string $name, string $url) => $this->postJson('/api/v1/notification-channels', ['scope' => 'personal', 'type' => 'webhook', 'name' => $name, 'url' => $url, 'events' => ['job.failed']]);
+
+        // The demonstration mode does not ask the DNS, but it has the same rules for the address.
+        $ok = $add('Inbox', 'https://nowhere.example.net/hook')->assertCreated()->json('id');
+        $add('Private', 'https://10.0.0.5/hook')->assertUnprocessable()->assertJsonValidationErrors('url');
+        $fail = $add('Broken', 'https://hooks.example.net/fail')->assertCreated()->json('id');
+        $this->postJson("/api/v1/notification-channels/{$ok}/test")->assertOk()->assertJson(['ok' => true]);
+        $this->postJson("/api/v1/notification-channels/{$fail}/test")->assertUnprocessable()->assertJson(['message' => 'Webhook answered with HTTP status 404.']);
+
+        $this->assertSame(2, app(Fanout::class)->send(NotificationEvent::JobFailed, [$owner], ['job' => 'Create database', 'website' => 'shop', 'server' => 'web-1', 'error' => 'Disk full', 'time' => 'now'], 'job:1'));
+        $this->sendQueued();
+        $this->assertSame('sent', NotificationDelivery::where('recipient', 'Inbox')->value('state'));
+        $this->assertSame(['queued', 'Webhook answered with HTTP status 404.'], [NotificationDelivery::where('recipient', 'Broken')->value('state'), NotificationDelivery::where('recipient', 'Broken')->value('error')]);
+        $this->assertSame(['test', 'job.failed'], array_column(array_column($transport->sent, 'payload'), 'event'));
+        Http::assertNothingSent();
+    }
+
+    public function test_a_member_with_a_list_of_websites_has_only_personal_channels(): void
+    {
+        $customer = $this->customer();
+        $website = $this->website($customer, $this->server(), $this->image(), 'shop.example.com');
+        $member = $this->user(Role::Owner, $customer);
+        $member->forceFill(['team_role' => TeamRole::Viewer, 'limited_websites' => true])->save();
+        $member->websites()->sync([$website->id]);
+        $account = $this->channel(['customer_id' => $customer->id, 'name' => 'Account']);
+        $new = ['type' => 'slack', 'name' => 'Mine', 'url' => self::SLACK, 'events' => ['job.failed']];
+
+        // Also with the scope notifications, the member does not see the account channels.
+        $this->actingWith($member, ['notifications:read', 'notifications:write', 'tokens:read', 'tokens:write']);
+        $this->getJson('/api/v1/notification-channels')->assertOk()->assertJsonPath('data', [])->assertJsonPath('scopes.*.scope', ['personal']);
+        $this->postJson('/api/v1/notification-channels', $new + ['scope' => 'account'])->assertForbidden();
+        $this->patchJson("/api/v1/notification-channels/{$account->id}", ['name' => 'x'])->assertNotFound();
+        $id = $this->postJson('/api/v1/notification-channels', $new + ['scope' => 'personal'])->assertCreated()->json('id');
+        $this->getJson('/api/v1/notification-channels')->assertOk()->assertJsonPath('data.*.id', [$id]);
+        Http::fake(['*' => Http::response('ok')]);
+        $this->postJson("/api/v1/notification-channels/{$id}/test")->assertOk();
+        $this->deleteJson("/api/v1/notification-channels/{$id}")->assertNoContent();
+        // The other routes of the account stay closed.
+        $this->getJson('/api/v1/notifications')->assertForbidden();
     }
 
     public function test_the_sent_list_shows_the_channel_messages_to_the_users_who_can_see_them(): void

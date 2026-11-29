@@ -57,8 +57,8 @@ Who gets the email of an event:
   emails are off by default for an administrator. Refer to
   [Uptime checks](architecture.md#uptime-checks).
 - **Password reset:** the user, when somebody asks for a link to set a new password on the
-  sign-in page. The template must have `{{resetUrl}}` in the text. **Sent emails** shows the
-  email with a placeholder in the place of the link, and you cannot send it again. Refer to
+  sign-in page. The template must have `{{resetUrl}}` in the text. **Sent notifications** shows
+  the email with a placeholder in the place of the link, and you cannot send it again. Refer to
   [security.md](security.md#users-and-api-tokens).
 - **Malware found:** the users of the customer of the website, the users of its reseller, and
   the administrators. You get one email for each malware scan that finds infected files. The
@@ -146,10 +146,11 @@ cf notifications preferences
 cf notifications off job.failed usage.alert
 ```
 
-## Sent emails
+## Sent notifications
 
-**Settings**, **Notifications**, **Sent emails** shows each email that the panel sent, or
-tried to send. Select an email to read its text.
+**Settings**, **Notifications**, **Sent notifications** shows each email that the panel sent,
+or tried to send. Select an email to read its text. A customer sees the card **Notifications
+to your account**.
 
 | State        | Meaning                                                              |
 | ------------ | -------------------------------------------------------------------- |

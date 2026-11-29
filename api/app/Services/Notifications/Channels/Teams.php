@@ -13,6 +13,12 @@ namespace App\Services\Notifications\Channels;
  *
  * The title is a bold TextBlock. Each line of the text is a TextBlock with "wrap", because
  * Teams does not always show a line break in a TextBlock.
+ *
+ * A TextBlock shows Markdown, also a link with a different text ("[text](address)"). A
+ * customer sets some values, for example the keyword of an uptime check, and an administrator
+ * can get the message. Thus the text puts a zero-width space between "]" and "(": the text
+ * looks the same, but it is not a link. An address alone stays a link with the address as the
+ * text.
  */
 class Teams extends UrlChannel
 {
@@ -41,14 +47,14 @@ class Teams extends UrlChannel
 
     public function request(array $config, Message $message): ChannelRequest
     {
-        $body = [['type' => 'TextBlock', 'text' => Message::cut($message->title, 300), 'weight' => 'Bolder', 'size' => 'Medium', 'wrap' => true]];
+        $body = [['type' => 'TextBlock', 'text' => self::noLink(Message::cut($message->title, 300)), 'weight' => 'Bolder', 'size' => 'Medium', 'wrap' => true]];
         $lines = 0;
         foreach ($message->paragraphs() as $paragraph) {
             foreach (explode("\n", $paragraph) as $i => $line) {
                 if (++$lines > 80) {
                     break 2;
                 }
-                $body[] = ['type' => 'TextBlock', 'text' => Message::cut($line, 1000), 'wrap' => true, 'spacing' => $i === 0 ? 'Medium' : 'None'];
+                $body[] = ['type' => 'TextBlock', 'text' => self::noLink(Message::cut($line, 1000)), 'wrap' => true, 'spacing' => $i === 0 ? 'Medium' : 'None'];
             }
         }
 
@@ -65,5 +71,11 @@ class Teams extends UrlChannel
                 ],
             ]],
         ]);
+    }
+
+    /** A text in which "[text](address)" is not a link. */
+    public static function noLink(string $text): string
+    {
+        return str_replace('](', "]\u{200B}(", $text);
     }
 }

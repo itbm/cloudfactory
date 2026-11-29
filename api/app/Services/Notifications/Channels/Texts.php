@@ -48,6 +48,8 @@ class Texts
 
     public const CHANNEL_OFF = 'The channel is off, or it was removed.';
 
+    public const PAUSED = 'The panel stopped the messages to this channel after '.NotificationChannel::MAX_FAILURES.' failed messages in a row. Correct the channel, then send a test message.';
+
     public const NOT_SENT = 'The panel could not send the message.';
 
     public const NOT_HTTPS = 'Use an https:// address.';
@@ -69,9 +71,10 @@ class Texts
 
     public const NO_ADDRESS = 'The host name has no address.';
 
-    public static function notPublic(string $host, string $ip): string
+    /** The text does not have the address, so that it does not show the addresses of a private network. */
+    public static function notPublic(string $host): string
     {
-        return "{$host} has the address {$ip}, which is not public. The panel connects only to public addresses.";
+        return "{$host} does not have a public address. The panel connects only to public addresses.";
     }
 
     public const TIMEOUT = 'No answer in 10 seconds.';

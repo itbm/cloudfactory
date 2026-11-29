@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\NotificationEvent;
 use App\Enums\Role;
 use App\Services\Notifications\Channels\Channel;
+use App\Services\Notifications\Channels\Texts;
 use App\Services\Notifications\Channels\Types;
 use App\Services\Notifications\Senders;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -46,6 +47,9 @@ class NotificationChannel extends Model
     /** The channels of one user, one account or the panel. */
     public const MAX_PER_OWNER = 10;
 
+    /** After this number of failed messages in a row, the panel stops the messages to the channel. */
+    public const MAX_FAILURES = 5;
+
     protected function casts(): array
     {
         return [
@@ -53,6 +57,7 @@ class NotificationChannel extends Model
             'events' => 'array',
             'enabled' => 'boolean',
             'last_sent_at' => 'datetime',
+            'failures' => 'integer',
         ];
     }
 
@@ -70,6 +75,28 @@ class NotificationChannel extends Model
     public function scope(): string
     {
         return $this->user_id !== null ? self::PERSONAL : ($this->customer_id !== null ? self::ACCOUNT : self::PANEL);
+    }
+
+    /** True when the panel stopped the messages after too many failures. A test message that succeeds starts them again. */
+    public function paused(): bool
+    {
+        return $this->failures >= self::MAX_FAILURES;
+    }
+
+    /** A message failed after its last try. */
+    public function recordFailure(string $error): void
+    {
+        $failures = $this->failures + 1;
+        $this->forceFill([
+            'failures' => $failures,
+            'last_error' => $failures >= self::MAX_FAILURES ? "{$error} ".Texts::PAUSED : $error,
+        ])->save();
+    }
+
+    /** A message or a test message succeeded. */
+    public function recordSuccess(): void
+    {
+        $this->forceFill(['last_sent_at' => now(), 'last_error' => null, 'failures' => 0])->save();
     }
 
     /** The class that makes the messages of the type of the channel. */
@@ -118,7 +145,7 @@ class NotificationChannel extends Model
             && ($scope === self::PERSONAL || ! self::personalOnly($e))));
     }
 
-    /** A sign-in event has the address of the person who signed in. Only a personal channel gets it. */
+    /** A sign-in event is about one user, and a new-device sign-in has its IP address. Only a personal channel gets it. */
     public static function personalOnly(NotificationEvent $event): bool
     {
         return in_array($event, [NotificationEvent::NewDeviceSignIn, NotificationEvent::SupportSignIn], true);

@@ -6,8 +6,8 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Chat and webhook channels for notifications (docs/notification-channels.md). A channel gets
- * the same events as the email: a message in Slack, Microsoft Teams, Discord or Telegram, or a
- * signed POST request to a webhook.
+ * the same events as the email: a message in a chat service, or a signed POST request to a
+ * webhook.
  *
  * - notification_channels: a channel with a user is a personal channel. A channel with a
  *   customer and no user is a channel of the account of an owner or a reseller. A channel with
@@ -25,7 +25,7 @@ return new class extends Migration
             $table->ulid('id')->primary();
             $table->foreignId('user_id')->nullable()->constrained()->cascadeOnDelete();
             $table->foreignUlid('customer_id')->nullable()->constrained()->cascadeOnDelete();
-            // slack, teams, discord, telegram or webhook.
+            // The type of the channel (Types::CLASSES).
             $table->string('type', 20);
             $table->string('name', 100);
             $table->text('config');
@@ -34,6 +34,8 @@ return new class extends Migration
             $table->boolean('enabled')->default(true);
             $table->text('last_error')->nullable();
             $table->timestamp('last_sent_at')->nullable();
+            // The failed messages in a row. At NotificationChannel::MAX_FAILURES the panel stops.
+            $table->unsignedSmallInteger('failures')->default(0);
             $table->timestamps();
             $table->index(['customer_id', 'user_id']);
         });

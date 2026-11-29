@@ -5,9 +5,9 @@ namespace App\Services\Notifications\Channels;
 use Illuminate\Validation\ValidationException;
 
 /**
- * One type of channel: Slack, Microsoft Teams, Discord, Telegram or a generic webhook. The
- * class checks the settings, makes the request of a message, and gives a short reason for an
- * answer with an error. Types::of() gives the class of a type.
+ * One type of channel (Types::CLASSES). The class checks the settings, makes the request of a
+ * message, and gives a short reason for an answer with an error. Types::of() gives the class of
+ * a type.
  */
 interface Channel
 {

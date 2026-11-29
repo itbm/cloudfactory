@@ -6,6 +6,11 @@ namespace App\Services\Notifications\Channels;
  * Discord: a webhook of a channel (https://discord.com/api/webhooks/{id}/{token}). The message
  * is one embed with the title, the text and the colour of the brand. "allowed_mentions" is
  * empty, so that no value of a message can ping a person or a role.
+ *
+ * The description of an embed shows Markdown, also a link with a different text
+ * ("[text](address)"). A customer sets some values, for example the keyword of an uptime check,
+ * and an administrator can get the message. Thus the text escapes the Markdown characters with
+ * a backslash, except in an address. The title of an embed shows no link.
  */
 class Discord extends UrlChannel
 {
@@ -28,12 +33,26 @@ class Discord extends UrlChannel
         return new ChannelRequest($config['url'], [
             'embeds' => [[
                 'title' => Message::cut($message->title, 256),
-                'description' => Message::cut(implode("\n\n", $message->paragraphs()), self::MAX_DESCRIPTION),
+                'description' => Message::fit(implode("\n\n", $message->paragraphs()), self::MAX_DESCRIPTION, self::escape(...)),
                 'color' => $colour,
                 'timestamp' => $message->sentAt->toIso8601String(),
             ]],
             'allowed_mentions' => ['parse' => []],
         ]);
+    }
+
+    /** Escapes the Markdown of a text, so that a value cannot make a link, a heading or a mention. */
+    public static function escape(string $text): string
+    {
+        $parts = preg_split('#(https?://[^\s<>\[\]()]+)#', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
+        $escaped = '';
+        foreach ($parts as $i => $part) {
+            // An address stays as it is: Discord shows it as a link with the address as the text.
+            $escaped .= $i % 2 === 1 ? $part : (string) preg_replace('/[\\\\*_~`|<>\[\]()]/', '\\\\$0', $part);
+        }
+
+        // A heading, a list or a quote starts a line.
+        return (string) preg_replace('/^([ \t]*)([#-])/m', '$1\\\\$2', $escaped);
     }
 
     /** Discord answers an error with JSON, for example {"message": "Unknown Webhook"}. */

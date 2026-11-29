@@ -6978,10 +6978,11 @@ paths:
       summary: List the chat and webhook channels
       description: >-
         The personal channels of the user, the channels of the account of the user (with the
-        scope notifications:read), and for administrators the channels of the panel. A channel
-        gets the same events as the email (docs/notification-channels.md). The API never shows
-        the address or the token of a channel: "target" is a hint only. "scopes" gives the scopes
-        in which the user can add a channel, with the events of each scope.
+        scope notifications:read), and for administrators the channels of the panel. A member
+        with a list of websites has only personal channels. A channel gets the same events as
+        the email (docs/notification-channels.md). The API never shows the address or the token
+        of a channel: "target" is a hint only. "scopes" gives the scopes in which the user can
+        add a channel, with the events of each scope.
       responses:
         '200':
           description: The channels, the oldest first.
@@ -10823,7 +10824,7 @@ components:
         events: { type: array, items: { $ref: '#/components/schemas/NotificationEvent' } }
         enabled: { type: boolean }
         target: { type: string, description: 'A hint of the target, for example "hooks.slack.com/…/a1B2" or "chat -100123…89". Never the token or the full address.' }
-        lastError: { type: [string, 'null'], description: The error of the last message that failed. It has no address and no token. }
+        lastError: { type: [string, 'null'], description: 'The error of the last message that failed. It has no address, no token and no IP address. After 5 failed messages in a row, the panel stops the messages to the channel and the error says so. A test message that succeeds, or a new address or token, starts them again.' }
         lastSentAt: { type: [string, 'null'], format: date-time }
         createdAt: { type: string, format: date-time }
         canEdit: { type: boolean, description: True when the user can change, test and remove the channel. }

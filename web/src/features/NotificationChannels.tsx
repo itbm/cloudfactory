@@ -30,9 +30,8 @@ export function channelLabel(type: ChannelType): string {
 }
 
 /**
- * The chat and webhook channels of the user: Slack, Microsoft Teams, Discord, Telegram and
- * generic webhooks. A channel gets the same events as the email. A user without write access
- * sees the channels with no actions.
+ * The chat and webhook channels of the user. A channel gets the same events as the email. A
+ * user without write access sees the channels with no actions.
  */
 export function NotificationChannels() {
   const list = useLoad(listChannels, []);
@@ -40,15 +39,22 @@ export function NotificationChannels() {
   const [removing, setRemoving] = useState<NotificationChannel | null>(null);
   const [secret, setSecret] = useState<{ name: string; value: string } | null>(null);
   const [result, setResult] = useState<{ name: string; error: string | null } | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
   const test = useAction(testChannel);
   const change = useAction(changeChannel);
   const remove = useAction(removeChannel);
   const channels = list.data?.data ?? [];
   const scopes = list.data?.scopes ?? [];
+  // Each user, each account and the panel has a limit of channels. A full scope takes no new channel.
+  const limit = list.data?.limit ?? Infinity;
+  const open = scopes.filter((s) => channels.filter((c) => c.scope === s.scope).length < limit);
+  const full = scopes.length > open.length;
 
   const sendTest = async (c: NotificationChannel) => {
     setResult(null);
+    setTesting(c.name);
     const r = await test.run(c.id);
+    setTesting(null);
     setResult({ name: c.name, error: r.ok ? null : r.error.message });
     list.reload();
   };
@@ -64,11 +70,13 @@ export function NotificationChannels() {
 
   return (
     <Card title="Chat and webhooks" actions={scopes.length > 0 && (
-      <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing({})}>Add channel</button>
+      <button type="button" className="btn btn-sm btn-primary" disabled={open.length === 0} onClick={() => setEditing({})}>Add channel</button>
     )}>
       <div className="card-body" style={{ paddingBottom: 8 }}>
         <p className="muted">The panel can also send the events to Slack, Microsoft Teams, Discord, Telegram or your own webhook. A channel gets its events also when you turn off the email.</p>
+        {full && <p className="hint" style={{ marginTop: 6 }}>You can have {limit} channels for each user, each account and the panel.{open.length === 0 && " Remove a channel to add a new one."}</p>}
         <FormError error={list.error ?? change.error ?? remove.error} />
+        {testing && <p role="status" style={{ marginTop: 10 }}>Sending a test message to {testing}…</p>}
         {result && (result.error
           ? <div className="alert alert-danger" role="alert" style={{ marginTop: 10 }}><p><strong>The test message to {result.name} failed.</strong> {result.error}</p></div>
           : <p role="status" style={{ marginTop: 10 }}><Status tone="success">Sent</Status> {result.name} accepted the test message.</p>)}
@@ -104,7 +112,7 @@ export function NotificationChannels() {
           </tbody>
         </table>
       </TableWrap>
-      {editing && <ChannelDialog channel={editing.channel} scopes={scopes} onClose={() => setEditing(null)} onSaved={saved} />}
+      {editing && <ChannelDialog channel={editing.channel} scopes={scopes} open={open} onClose={() => setEditing(null)} onSaved={saved} />}
       {removing && (
         <Modal title="Remove the channel?" onClose={() => setRemoving(null)} footer={<>
           <button type="button" className="btn" onClick={() => setRemoving(null)}>Cancel</button>
@@ -128,15 +136,19 @@ export function NotificationChannels() {
   );
 }
 
-/** Adds a channel, or changes one. The saved address and token stay when the fields are empty. */
-function ChannelDialog({ channel, scopes, onClose, onSaved }: {
+/**
+ * Adds a channel, or changes one. The saved address and token stay when the fields are empty.
+ * "scopes" has the events of each scope, and "open" the scopes that can take a new channel.
+ */
+function ChannelDialog({ channel, scopes, open, onClose, onSaved }: {
   channel?: NotificationChannel;
   scopes: ChannelScopeOption[];
+  open: ChannelScopeOption[];
   onClose: () => void;
   onSaved: (c: SavedChannel) => void;
 }) {
   const [type, setType] = useState<ChannelType>(channel?.type ?? "slack");
-  const [scope, setScope] = useState<ChannelScope>(channel?.scope ?? scopes[0]?.scope ?? "personal");
+  const [scope, setScope] = useState<ChannelScope>(channel?.scope ?? open[0]?.scope ?? "personal");
   const options = scopes.find((s) => s.scope === scope)?.events ?? [];
   const [name, setName] = useState(channel?.name ?? "");
   const [url, setUrl] = useState("");
@@ -148,6 +160,8 @@ function ChannelDialog({ channel, scopes, onClose, onSaved }: {
   const change = useAction(changeChannel);
   const action = channel ? change : add;
   const errors = action.error?.fields ?? {};
+  // The errors of the events show under the list of the events.
+  const eventErrors = Object.entries(errors).filter(([k]) => k.startsWith("events."));
   const all = options.length > 0 && options.every((o) => events.includes(o.event));
   const pick = (event: NotificationEvent, on: boolean) => setEvents(on ? [...events, event] : events.filter((e) => e !== event));
   const selectScope = (next: ChannelScope) => {
@@ -170,10 +184,10 @@ function ChannelDialog({ channel, scopes, onClose, onSaved }: {
   return (
     <Modal wide title={channel ? `Edit ${channel.name}` : "Add a channel"} onClose={onClose} footer={<>
       <button type="button" className="btn" onClick={onClose}>Cancel</button>
-      <button type="submit" form="notification-channel" className="btn btn-primary" disabled={action.busy}>{channel ? "Save" : "Add channel"}</button>
+      <button type="submit" form="notification-channel" className="btn btn-primary" disabled={action.busy}>{action.busy ? "Saving…" : channel ? "Save" : "Add channel"}</button>
     </>}>
       <form id="notification-channel" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <FormError error={action.error} shown={["name", "url", "botToken", "chatId", "events", "newSecret"]} />
+        <FormError error={action.error} shown={["name", "url", "botToken", "chatId", "events", "newSecret", ...eventErrors.map(([k]) => k)]} />
         {channel ? (
           <p style={{ marginBottom: 12 }}><strong>{info.label}</strong> · {SCOPES[channel.scope].label} · <span className="mono">{channel.target}</span></p>
         ) : (
@@ -188,13 +202,12 @@ function ChannelDialog({ channel, scopes, onClose, onSaved }: {
           </fieldset>
         )}
         <p className="hint" style={{ marginBottom: 12 }}>{info.help}</p>
-        {errors.scope && <div className="alert alert-danger" role="alert"><p>{errors.scope}</p></div>}
         <div className="form-grid">
           <Field label="Name" hint="For example the name of the chat channel." error={errors.name}>{(p) => <input {...p} className="input" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-          {!channel && scopes.length > 1 && (
+          {!channel && open.length > 1 && (
             <Field label="Who gets it" hint={SCOPES[scope].hint}>{(p) => (
               <select {...p} className="select" value={scope} onChange={(e) => selectScope(e.target.value as ChannelScope)}>
-                {scopes.map((s) => <option key={s.scope} value={s.scope}>{SCOPES[s.scope].label}</option>)}
+                {open.map((s) => <option key={s.scope} value={s.scope}>{SCOPES[s.scope].label}</option>)}
               </select>
             )}</Field>
           )}
@@ -232,7 +245,7 @@ function ChannelDialog({ channel, scopes, onClose, onSaved }: {
             ))}
           </div>
           {errors.events && <p className="error text-danger">{errors.events}</p>}
-          {Object.entries(errors).filter(([k]) => k.startsWith("events.")).map(([k, v]) => <p key={k} className="error text-danger">{v}</p>)}
+          {eventErrors.map(([k, v]) => <p key={k} className="error text-danger">{v}</p>)}
         </fieldset>
       </form>
     </Modal>

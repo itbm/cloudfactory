@@ -22,8 +22,8 @@ use Throwable;
  * - It uses HTTPS only, does not follow a redirect, stops after 10 seconds, and reads 16 KB of
  *   the answer at most.
  *
- * The errors are texts for people. They have the host name, but never the path of the address
- * or a token.
+ * The errors are texts for people. They have the host name, but never the path of the address,
+ * a token, or the address that a host name resolves to.
  */
 class StrictOutbound
 {
@@ -57,7 +57,7 @@ class StrictOutbound
         }
         foreach ($addresses as $ip) {
             if (! self::permits($ip)) {
-                throw new ChannelFailed(Texts::notPublic($host, $ip));
+                throw new ChannelFailed(Texts::notPublic($host));
             }
         }
         usort($addresses, fn (string $a, string $b) => str_contains($a, ':') <=> str_contains($b, ':'));

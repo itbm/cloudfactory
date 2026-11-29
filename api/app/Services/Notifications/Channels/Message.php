@@ -43,4 +43,22 @@ final class Message
     {
         return mb_strlen($text) <= $max ? $text : rtrim(mb_substr($text, 0, $max - 1)).'…';
     }
+
+    /**
+     * Cuts a text, then escapes it, so that the escaped text has a number of characters at most.
+     * An escape makes a text longer, so the text is cut shorter when necessary.
+     *
+     * @param  callable(string): string  $escape
+     */
+    public static function fit(string $text, int $max, callable $escape): string
+    {
+        $length = $max;
+        while (true) {
+            $escaped = $escape(self::cut($text, $length));
+            if (mb_strlen($escaped) <= $max || $length <= 1) {
+                return $escaped;
+            }
+            $length = max(1, min($length - 1, intdiv($length * $max, mb_strlen($escaped))));
+        }
+    }
 }

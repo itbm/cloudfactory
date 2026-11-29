@@ -21,8 +21,8 @@ type channelList struct {
 	Limit int `json:"limit"`
 }
 
-// notificationChannels: the Slack, Microsoft Teams, Discord, Telegram and webhook channels
-// that get the notifications (docs/notification-channels.md).
+// notificationChannels: the chat and webhook channels that get the notifications
+// (docs/notification-channels.md).
 func (a *app) notificationChannels(ctx context.Context, args []string) error {
 	sub, rest := "", []string(nil)
 	if len(args) > 0 {

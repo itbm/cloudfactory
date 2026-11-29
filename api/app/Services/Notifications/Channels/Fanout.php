@@ -30,7 +30,8 @@ use Throwable;
  * Each channel gets only the events that it selected and that the role of its scope can get.
  * No channel gets an event with a secret value, and only a personal channel gets a sign-in
  * event. Each delivery is a record, with one message for each channel and key, and at most
- * Notifier::MAX_PER_HOUR messages of one event for each channel in one hour.
+ * Notifier::MAX_PER_HOUR messages of one event for each channel in one hour. A channel with too
+ * many failed messages in a row gets a skipped record and no job (NotificationChannel::paused).
  */
 class Fanout
 {
@@ -109,6 +110,9 @@ class Fanout
             return false;
         }
         [$subject, $body, $filled] = self::text($event, $channel, $values);
+        // A channel that failed too many times gets no job in the queue. The list of sent
+        // notifications shows why.
+        $paused = $channel->paused();
         // The customer of the delivery gives who sees it in the list of sent notifications. A
         // panel channel has none, so only the administrators see its deliveries.
         $delivery = (new NotificationDelivery)->forceFill([
@@ -119,13 +123,17 @@ class Fanout
             'recipient' => $channel->name,
             'subject' => $subject,
             'body' => $body,
-            'state' => 'queued',
+            'state' => $paused ? 'skipped' : 'queued',
+            'error' => $paused ? Texts::PAUSED : null,
             'dedupe_key' => $dedupeKey,
         ]);
         try {
             $delivery->save();
         } catch (UniqueConstraintViolationException) {
             // A different process sent the same message at the same time.
+            return false;
+        }
+        if ($paused) {
             return false;
         }
         SendChannelNotification::dispatch($delivery->id, $filled)->afterCommit();

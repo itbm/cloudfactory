@@ -10,6 +10,11 @@ namespace App\Services\Notifications\Channels;
  */
 class Slack extends UrlChannel
 {
+    /** Slack refuses a message with a longer header or section, after the escape. */
+    private const MAX_HEADER = 150;
+
+    private const MAX_SECTION = 3000;
+
     protected function refusal(array $url): ?string
     {
         return $url['host'] === 'hooks.slack.com' && in_array($url['port'], [null, 443], true) && preg_match('#^/services/[A-Za-z0-9/_-]+$#', $url['path'])
@@ -19,9 +24,9 @@ class Slack extends UrlChannel
 
     public function request(array $config, Message $message): ChannelRequest
     {
-        $blocks = [['type' => 'header', 'text' => ['type' => 'plain_text', 'text' => self::escape(Message::cut($message->title, 140)), 'emoji' => true]]];
+        $blocks = [['type' => 'header', 'text' => ['type' => 'plain_text', 'text' => Message::fit($message->title, self::MAX_HEADER, self::escape(...)), 'emoji' => true]]];
         foreach (array_slice($message->paragraphs(), 0, 45) as $paragraph) {
-            $blocks[] = ['type' => 'section', 'text' => ['type' => 'mrkdwn', 'text' => self::section($paragraph)]];
+            $blocks[] = ['type' => 'section', 'text' => ['type' => 'mrkdwn', 'text' => Message::fit($paragraph, self::MAX_SECTION, self::escape(...))]];
         }
 
         return new ChannelRequest($config['url'], [
@@ -41,13 +46,5 @@ class Slack extends UrlChannel
     public static function escape(string $text): string
     {
         return strtr($text, ['&' => '&amp;', '<' => '&lt;', '>' => '&gt;']);
-    }
-
-    /** A section has 3000 characters at most, after the escape. */
-    private static function section(string $text): string
-    {
-        $escaped = self::escape(Message::cut($text, 2900));
-
-        return mb_strlen($escaped) <= 3000 ? $escaped : self::escape(Message::cut($text, 590));
     }
 }
