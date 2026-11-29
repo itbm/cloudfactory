@@ -34,9 +34,9 @@ type logForwarder struct {
 // FindWebsite, and an ID is never "forwarders".
 func logForwardersCommand(website string) bool { return website == "forwarders" }
 
-// logForwarders runs "cf logs forwarders list|add|remove|test WEBSITE".
+// logForwarders runs "cf logs forwarders list|add|set|remove|test WEBSITE".
 func (a *app) logForwarders(ctx context.Context, args []string) error {
-	if err := need(args, 1, "list, add, remove or test"); err != nil {
+	if err := need(args, 1, "list, add, set, remove or test"); err != nil {
 		return err
 	}
 	sub, args := args[0], args[1:]
@@ -63,6 +63,22 @@ func (a *app) logForwarders(ctx context.Context, args []string) error {
 			return err
 		}
 		return a.change(ctx, http.MethodPost, base, body)
+	case "set":
+		path, err := one()
+		if err != nil {
+			return err
+		}
+		fs := flag.NewFlagSet("set", flag.ContinueOnError)
+		fs.SetOutput(a.err)
+		on := fs.Bool("on", false, "send the logs")
+		off := fs.Bool("off", false, "stop sending the logs, and keep the forwarder")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		if *on == *off {
+			return errors.New("give --on or --off")
+		}
+		return a.change(ctx, http.MethodPatch, path, map[string]any{"enabled": *on})
 	case "remove", "rm", "delete":
 		path, err := one()
 		if err != nil {
@@ -84,7 +100,7 @@ func (a *app) logForwarders(ctx context.Context, args []string) error {
 		fmt.Fprintln(a.out, "The destination accepted the test entry.")
 		return nil
 	}
-	return fmt.Errorf("unknown command %q; use list, add, remove or test", sub)
+	return fmt.Errorf("unknown command %q; use list, add, set, remove or test", sub)
 }
 
 func (a *app) listLogForwarders(ctx context.Context, path string) error {
@@ -111,7 +127,11 @@ func (a *app) listLogForwarders(ctx context.Context, path string) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", f.ID, f.Kind, oneLine(f.Name), f.URL, strings.Join(f.Sources, ","), cell(f.Enabled), sent, dropped, last)
 	}
 	tw.Flush()
-	fmt.Fprintf(a.out, "The plan of the website permits %d log forwarders.\n", out.Limit)
+	if out.Limit == 0 {
+		fmt.Fprintln(a.out, "The plan of the website does not include log forwarding.")
+	} else {
+		fmt.Fprintf(a.out, "The plan of the website permits %s.\n", plural(out.Limit, "log forwarder", "log forwarders"))
+	}
 	return nil
 }
 
@@ -127,7 +147,7 @@ func (a *app) logForwarderInput(args []string) (map[string]any, error) {
 	sources := fs.String("source", "access,output,error", "the logs to send, with commas between them")
 	user := fs.String("user", "", "Loki: the user name. The password is the secret")
 	token := fs.Bool("token", false, "Loki: the secret is a bearer token")
-	tenant := fs.String("tenant", "", "Loki: the tenant (X-Scope-OrgID)")
+	tenant := fs.String("tenant", "", "Loki: the tenant (X-Scope-OrgID), also with no authentication")
 	header := fs.String("header", "", "HTTP: the name of the header, for example Authorization. Its value is the secret")
 	off := fs.Bool("off", false, "do not send logs yet")
 	if err := fs.Parse(args); err != nil {
@@ -155,8 +175,6 @@ func (a *app) logForwarderInput(args []string) (map[string]any, error) {
 		return nil, errors.New("--header is for an HTTP forwarder")
 	case *user != "" && *token:
 		return nil, errors.New("give --user or --token, not both")
-	case *tenant != "" && *user == "" && !*token:
-		return nil, errors.New("give --user or --token with --tenant")
 	}
 	var err error
 	switch {

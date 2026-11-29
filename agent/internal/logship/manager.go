@@ -42,6 +42,8 @@ type Manager struct {
 	routes atomic.Pointer[map[string]map[string][]*shipper]
 	// opts are the limits. The zero value means defaultOptions.
 	opts options
+	// queued is the size of the entries in the queues and the batches of all shippers.
+	queued atomic.Int64
 }
 
 // running is the log forwarding of one website.
@@ -225,7 +227,7 @@ func (m *Manager) apply(s Site) {
 			old.stop()
 			delete(r.shippers, f.ID)
 		}
-		sh, err := startShipper(m.ctx, f, info, m.options())
+		sh, err := startShipper(m.ctx, f, info, m.options(), &m.queued)
 		if err != nil {
 			slog.Warn("start a log forwarder", "website", s.WebsiteID, "forwarder", f.ID, "err", err)
 			continue

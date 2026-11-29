@@ -11,6 +11,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -47,7 +49,7 @@ func local(t *testing.T, roots *x509.CertPool) {
 }
 
 // fast are short limits for the tests.
-var fast = options{queue: 50, batchEntries: 3, batchBytes: 1 << 20, batchWait: 20 * time.Millisecond, minBackoff: 10 * time.Millisecond, maxBackoff: 40 * time.Millisecond}
+var fast = options{queue: 50, queueBytes: 1 << 20, totalBytes: 8 << 20, batchEntries: 3, batchBytes: 1 << 20, batchWait: 20 * time.Millisecond, minBackoff: 10 * time.Millisecond, maxBackoff: 40 * time.Millisecond}
 
 func manager(t *testing.T) *Manager {
 	t.Helper()
@@ -495,6 +497,122 @@ func TestAFullQueueDropsEntriesAndNeverWaits(t *testing.T) {
 	})
 	if s := state(m, fwdID); s.Sent > int64(fast.queue+fast.batchEntries) || s.Sent == 0 {
 		t.Errorf("state: %+v", s)
+	}
+}
+
+func TestTheQueuesHaveALimitOfBytes(t *testing.T) {
+	release := make(chan struct{})
+	var once sync.Once
+	srv, _ := httpServer(t, func(int) int {
+		<-release
+		return http.StatusOK
+	})
+	t.Cleanup(func() { once.Do(func() { close(release) }) })
+	m := &Manager{Dir: filepath.Join(t.TempDir(), "logship"), Hostname: "web-1", opts: fast}
+	m.opts.queue, m.opts.queueBytes, m.opts.totalBytes = 1000, 64<<10, 96<<10
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		m.Run(ctx)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	waitFor(t, "the start of the manager", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.ctx != nil
+	})
+	fwd := func(id string) Forwarder {
+		return Forwarder{ID: id, Kind: KindHTTP, URL: srv.URL + "/ingest", Sources: []string{"access"}, Enabled: true}
+	}
+	if err := m.Set(site(fwd(fwdID), fwd(otherID))); err != nil {
+		t.Fatal(err)
+	}
+	// Large entries: the limit of bytes applies long before the limit of 1000 entries.
+	big := access("/" + strings.Repeat("a", 2000))
+	big.UserAgent, big.Referer = strings.Repeat("u", 500), "https://example.com/"+strings.Repeat("r", 980)
+	const total = 200
+	for range total {
+		m.Access(siteID, big)
+	}
+	if q := m.queued.Load(); q > m.opts.totalBytes || q == 0 {
+		t.Errorf("bytes of all queues: %d, limit %d", q, m.opts.totalBytes)
+	}
+	m.mu.Lock()
+	for id, sh := range m.sites[siteID].shippers {
+		if b := sh.bytes.Load(); b > m.opts.queueBytes {
+			t.Errorf("%s: bytes %d, limit %d", id, b, m.opts.queueBytes)
+		}
+		if sh.dropped.Load() == 0 {
+			t.Errorf("%s: no entry dropped", id)
+		}
+	}
+	m.mu.Unlock()
+	// A forwarder that stops gives back the bytes of its queue and of its batch.
+	if err := m.Set(site(fwd(fwdID))); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the bytes of the stopped forwarder", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.queued.Load() == m.sites[siteID].shippers[fwdID].bytes.Load()
+	})
+	// Each entry is sent or dropped, and then the queues are empty.
+	once.Do(func() { close(release) })
+	waitFor(t, "the queue", func() bool {
+		s := state(m, fwdID)
+		return s.Sent+s.Dropped == total && m.queued.Load() == 0
+	})
+	if err := m.Set(site()); err != nil {
+		t.Fatal(err)
+	}
+	if q := m.queued.Load(); q != 0 {
+		t.Errorf("bytes after the removal: %d", q)
+	}
+}
+
+func TestAnErrorTextHasNoLocalAddress(t *testing.T) {
+	// A destination that resets the connection after the first byte.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			c.Read(make([]byte, 1))
+			c.(*net.TCPConn).SetLinger(0)
+			c.Close()
+		}
+	}()
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, reset := conn.Read(make([]byte, 1))
+	var oe *net.OpError
+	if !errors.As(reset, &oe) || oe.Source == nil {
+		t.Fatalf("the read after a reset: %v", reset)
+	}
+	local := conn.LocalAddr().String()
+	wrapped := fmt.Errorf("send the batch: %w", reset)
+	v6 := errors.New("read tcp [fd00::5%eth0]:40000->[2001:4860::1]:443: read: connection reset by peer")
+	for _, err := range []error{reset, wrapped, v6} {
+		text := errorText(err, nil)
+		if strings.Contains(text, local) || strings.Contains(text, "fd00::5") || strings.Contains(text, "->") || !strings.Contains(text, "connection reset by peer") {
+			t.Errorf("%v: %q", err, text)
+		}
+	}
+	if text := errorText(wrapped, nil); !strings.HasPrefix(text, "send the batch: read tcp "+ln.Addr().String()+": ") {
+		t.Errorf("the address of the destination is not in %q", text)
 	}
 }
 

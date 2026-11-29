@@ -9,7 +9,6 @@ use App\Models\Website;
 use App\Services\AgentCallException;
 use App\Services\Audit;
 use App\Services\LogForwarding;
-use App\Services\Notifications\SmtpHost;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
@@ -91,13 +90,21 @@ class LogForwarderController extends Controller
             'kind' => ['sometimes', 'string', 'in:'.implode(',', LogForwarder::KINDS)],
             ...self::rules('sometimes'),
         ]);
-        // A request without credentials keeps the credentials of the forwarder.
+        $kind = $data['kind'] ?? $forwarder->kind;
+        $url = $data['url'] ?? $forwarder->url;
+        $keep = (array) ($forwarder->credentials ?? []);
+        // A request without credentials keeps the credentials of the forwarder. A different
+        // destination would get them, so a change of the kind, the host or the port needs the
+        // credentials again: a user who cannot read them must not send them to a host of their own.
+        if (! array_key_exists('credentials', $data) && $keep !== [] && ($kind !== $forwarder->kind || self::origin($url) !== self::origin($forwarder->url))) {
+            throw ValidationException::withMessages(['credentials' => 'Enter the credentials again for the new destination, or remove them.']);
+        }
         $values = self::checked([
-            'kind' => $data['kind'] ?? $forwarder->kind,
+            'kind' => $kind,
             'name' => isset($data['name']) ? trim($data['name']) : $forwarder->name,
-            'url' => $data['url'] ?? $forwarder->url,
+            'url' => $url,
             'sources' => isset($data['sources']) ? array_values($data['sources']) : $forwarder->sources,
-            'credentials' => array_key_exists('credentials', $data) ? self::credentials($data['credentials'] ?? []) : (array) ($forwarder->credentials ?? []),
+            'credentials' => array_key_exists('credentials', $data) ? self::credentials($data['credentials'] ?? []) : $keep,
             'enabled' => $data['enabled'] ?? $forwarder->enabled,
         ]);
         $forwarder->update($values);
@@ -144,6 +151,14 @@ class LogForwarderController extends Controller
         abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension before you change the log forwarding.');
 
         return $website;
+    }
+
+    /** The scheme, the host and the port of an address, in lower case. */
+    private static function origin(string $url): string
+    {
+        $u = parse_url($url) ?: [];
+
+        return strtolower(($u['scheme'] ?? '').'://'.($u['host'] ?? '').':'.($u['port'] ?? ''));
     }
 
     /**
@@ -195,7 +210,7 @@ class LogForwarderController extends Controller
         // A host that is an IP address must be public. The agent checks each address of a host
         // name each time that it connects.
         $host = trim((string) parse_url(str_replace('syslog+tls://', 'https://', $f['url']), PHP_URL_HOST), '[]');
-        if (filter_var($host, FILTER_VALIDATE_IP) && ! SmtpHost::isPublic($host)) {
+        if (filter_var($host, FILTER_VALIDATE_IP) && ! LogForwarding::isPublic($host)) {
             $fail('url', "The address {$host} is not a public address.");
         }
         $c = $f['credentials'];

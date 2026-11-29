@@ -536,8 +536,8 @@ class JobOutcome
         if (array_key_exists('dnsPointsHere', $result)) {
             $website->domains()->where('name', $website->name)->update(['dns_points_here' => (bool) $result['dnsPointsHere']]);
         }
-        app(Zones::class)->websiteMoved($website);
         app(LogForwarding::class)->websiteMoved($website);
+        app(Zones::class)->websiteMoved($website);
         $jobs = app(JobDispatcher::class);
         // The databases stay: the job has no databases to remove.
         $jobs->dispatch($from, AgentAction::DeleteWebsite, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'databases' => [], 'databaseUsers' => [], 'moved' => true],

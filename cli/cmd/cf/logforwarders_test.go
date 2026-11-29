@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,9 +13,10 @@ import (
 )
 
 // forwardersPanel answers like the panel API for the log forwarders of one website.
-func forwardersPanel(t *testing.T) (*httptest.Server, *[]siteCall) {
+func forwardersPanel(t *testing.T) (*httptest.Server, *[]siteCall, *int) {
 	t.Helper()
 	var calls []siteCall
+	limit := 3
 	forwarder := `{"id":"F1","kind":"loki","name":"Grafana Cloud","url":"https://logs-prod-012.grafana.net/loki/api/v1/push","sources":["access","error"],"enabled":true,"hasCredentials":true,"createdAt":"2026-11-20T10:00:00+00:00","state":{"sent":18240,"dropped":12,"lastError":"status 503","lastSentAt":"2026-11-29T09:59:58Z"}}`
 	job := `{"id":"J1","title":"Add a log forwarder","state":"succeeded","steps":["Save the log forwarders"],"step":1}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -28,8 +30,11 @@ func forwardersPanel(t *testing.T) (*httptest.Server, *[]siteCall) {
 		case "GET /websites":
 			w.Write([]byte(`{"data":[{"id":"W1","name":"shop.example","status":"running","domains":[]}]}`))
 		case "GET /websites/W1/log-forwarders":
-			w.Write([]byte(`{"data":[` + forwarder + `],"limit":3}`))
+			fmt.Fprintf(w, `{"data":[%s],"limit":%d}`, forwarder, limit)
 		case "POST /websites/W1/log-forwarders":
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"logForwarder":` + forwarder + `,"job":` + job + `}`))
+		case "PATCH /websites/W1/log-forwarders/F1":
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"logForwarder":` + forwarder + `,"job":` + job + `}`))
 		case "DELETE /websites/W1/log-forwarders/F1":
@@ -48,20 +53,30 @@ func forwardersPanel(t *testing.T) (*httptest.Server, *[]siteCall) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return srv, &calls
+	return srv, &calls, &limit
 }
 
 func TestLogForwarders(t *testing.T) {
-	srv, calls := forwardersPanel(t)
+	srv, calls, limit := forwardersPanel(t)
 	a, out := testApp(srv)
 	ctx := context.Background()
 
 	if err := a.dispatch(ctx, []string{"logs", "forwarders", "list", "shop.example"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"F1", "loki", "Grafana Cloud", "access,error", "18240", "12", "status 503", "permits 3 log forwarders"} {
+	for _, s := range []string{"F1", "loki", "Grafana Cloud", "access,error", "18240", "12", "status 503", "permits 3 log forwarders."} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("list does not show %q:\n%s", s, out)
+		}
+	}
+	for n, want := range map[int]string{1: "The plan of the website permits 1 log forwarder.\n", 0: "The plan of the website does not include log forwarding.\n"} {
+		*limit = n
+		out.Reset()
+		if err := a.dispatch(ctx, []string{"logs", "forwarders", "list", "shop.example"}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(out.String(), want) {
+			t.Errorf("limit %d:\n%s", n, out)
 		}
 	}
 
@@ -93,6 +108,14 @@ func TestLogForwarders(t *testing.T) {
 		!reflect.DeepEqual(c.Body["sources"], []any{"access", "output", "error"}) {
 		t.Errorf("add http = %+v", c.Body)
 	}
+	// A Loki server of your own can have a tenant and no authentication.
+	if err := a.dispatch(ctx, []string{"logs", "forwarders", "add", "shop.example", "--kind", "loki", "--name", "Loki",
+		"--url", "https://loki.acme.example/loki/api/v1/push", "--tenant", "team-a"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := lastSite(calls); !reflect.DeepEqual(c.Body["credentials"], map[string]any{"tenant": "team-a"}) {
+		t.Errorf("add loki with a tenant = %+v", c.Body)
+	}
 	// A syslog forwarder has no credentials.
 	if err := a.dispatch(ctx, []string{"logs", "forwarders", "add", "shop.example", "--kind", "syslog", "--name", "Papertrail", "--url", "syslog+tls://logs5.papertrailapp.com:21234"}); err != nil {
 		t.Fatal(err)
@@ -107,10 +130,32 @@ func TestLogForwarders(t *testing.T) {
 		{"--kind", "syslog", "--name", "x", "--url", "syslog+tls://a.example:6514", "--user", "u"},
 		{"--kind", "loki", "--name", "x", "--url", "https://a.example/loki/api/v1/push", "--header", "X-Key"},
 		{"--kind", "loki", "--name", "x", "--url", "https://a.example/loki/api/v1/push", "--user", "u", "--token"},
-		{"--kind", "loki", "--name", "x", "--url", "https://a.example/loki/api/v1/push", "--tenant", "t"},
+		{"--kind", "http", "--name", "x", "--url", "https://a.example/ingest", "--tenant", "t"},
 	} {
 		if err := a.dispatch(ctx, append([]string{"logs", "forwarders", "add", "shop.example"}, args...)); err == nil {
 			t.Errorf("%v: accepted", args)
+		}
+	}
+	for _, c := range (*calls)[n:] {
+		if c.Method != http.MethodGet {
+			t.Errorf("a refused command sent %+v", c)
+		}
+	}
+
+	// On and off.
+	for _, on := range []bool{false, true} {
+		flag := map[bool]string{true: "--on", false: "--off"}[on]
+		if err := a.dispatch(ctx, []string{"logs", "forwarders", "set", "shop.example", "F1", flag}); err != nil {
+			t.Fatal(err)
+		}
+		if c := lastSite(calls); c.Method != http.MethodPatch || c.Path != "/websites/W1/log-forwarders/F1" || !reflect.DeepEqual(c.Body, map[string]any{"enabled": on}) {
+			t.Errorf("set %s = %+v", flag, c)
+		}
+	}
+	n = len(*calls)
+	for _, args := range [][]string{{"F1"}, {"F1", "--on", "--off"}, {}} {
+		if err := a.dispatch(ctx, append([]string{"logs", "forwarders", "set", "shop.example"}, args...)); err == nil {
+			t.Errorf("set %v: accepted", args)
 		}
 	}
 	for _, c := range (*calls)[n:] {
@@ -143,7 +188,7 @@ func TestLogForwarders(t *testing.T) {
 		t.Error("an unknown command is accepted")
 	}
 
-	if err := a.dispatch(ctx, []string{"logs", "forwarders"}); err == nil || !strings.Contains(err.Error(), "list, add, remove or test") {
+	if err := a.dispatch(ctx, []string{"logs", "forwarders"}); err == nil || !strings.Contains(err.Error(), "list, add, set, remove or test") {
 		t.Errorf("no command: %v", err)
 	}
 }

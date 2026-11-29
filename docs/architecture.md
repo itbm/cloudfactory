@@ -463,14 +463,14 @@ to [log-forwarding.md](log-forwarding.md).
 ```text
  Caddy (cf-edge) ──► sitelogs.Receiver ──► tap ──┐
                                                  ├──► queue of each forwarder ──► syslog+tls / Loki / HTTPS
- website.log ──► cf-agent log-follow ──► worker ─┘          (10,000 entries)
+ website.log ──► cf-agent log-follow ──► worker ─┘     (10,000 entries or 4 MiB)
               (as the website user)
 ```
 
 - The receiver gives each entry of the access log to its taps (`sitelogs.Receiver.Taps`)
   after it parses the entry. The tap of the log forwarding copies the entry to the bounded
   queue of each forwarder of the website, and returns at once. A full queue drops the entry
-  and counts it.
+  and counts it. All queues of the server together have at most 64 MiB.
 - For the output and the errors, the worker starts `cf-agent log-follow <file>` as the
   website user, as for the log search. The command writes each new line of the file as JSON
   to its standard output. It starts at the end of the file, and follows the inode and the

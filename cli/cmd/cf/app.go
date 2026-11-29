@@ -85,6 +85,8 @@ Usage:
                                                        Send the logs to a syslog server over TLS, Grafana Loki or an HTTP
                                                        log intake. The password, the token or the value of the header comes
                                                        from CF_LOG_SECRET or from the standard input.
+  cf logs forwarders set WEBSITE FORWARDER_ID --on | --off
+                                                       Turn a forwarder on or off. A forwarder that is off sends nothing.
   cf logs forwarders remove WEBSITE FORWARDER_ID
   cf logs forwarders test WEBSITE FORWARDER_ID         Send one test entry now.
   cf cron list WEBSITE

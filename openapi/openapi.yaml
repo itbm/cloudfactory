@@ -1811,8 +1811,8 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/LogForwarderJob' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website failed, moves to a different server, or its customer is suspended.' }
-        '422': { description: 'A value is not valid, or the website has the number of forwarders that its plan permits (field `plan`).' }
+        '409': { description: 'The website moves to a different server, or its customer is suspended.' }
+        '422': { description: 'A value is not valid, the website has the number of forwarders that its plan permits (field `plan`), or the website failed (field `website`).' }
 
   /v1/websites/{websiteId}/log-forwarders/{forwarderId}:
     parameters:
@@ -1823,7 +1823,9 @@ paths:
       summary: Change a log forwarder, or turn it on or off
       description: >-
         Changes the fields that the request has. A request with no `credentials` keeps the
-        credentials of the forwarder. A request with `credentials` replaces all of them.
+        credentials of the forwarder. A request with `credentials` replaces all of them. A
+        change of the kind, or of the host or the port of the address, of a forwarder with
+        credentials needs `credentials` (a new destination must not get the old credentials).
       requestBody:
         required: true
         content:
@@ -1832,15 +1834,16 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/LogForwarderJob' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website failed, moves to a different server, or its customer is suspended.' }
-        '422': { $ref: '#/components/responses/Invalid' }
+        '409': { description: 'The website moves to a different server, or its customer is suspended.' }
+        '422': { description: 'A value is not valid, the destination changes with no `credentials` (field `credentials`), or the website failed (field `website`).' }
     delete:
       tags: [Websites]
       summary: Remove a log forwarder
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website failed, moves to a different server, or its customer is suspended.' }
+        '409': { description: 'The website moves to a different server, or its customer is suspended.' }
+        '422': { description: 'The website failed (field `website`).' }
 
   /v1/websites/{websiteId}/log-forwarders/{forwarderId}/test:
     parameters:
@@ -1862,8 +1865,8 @@ paths:
                 properties:
                   ok: { type: boolean, example: true }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website failed, has no server, moves to a different server, or its customer is suspended.' }
-        '422': { description: The destination did not accept the entry. The message has its error. }
+        '409': { description: 'The website has no server, moves to a different server, or its customer is suspended.' }
+        '422': { description: 'The destination did not accept the entry (field `url`; the message has its error), or the website failed (field `website`).' }
         '429': { description: Too many tests. }
         '503': { description: The panel cannot connect to the server of the website. }
 

@@ -146,6 +146,10 @@ class LogForwarderTest extends TestCase
             [['url' => 'https://[::1]/loki/api/v1/push'], 'url'],
             [['url' => 'https://[::ffff:192.168.1.1]/loki/api/v1/push'], 'url'],
             [['url' => 'https://169.254.169.254/loki/api/v1/push'], 'url'],
+            // The agent refuses these addresses too (validate.PublicAddress).
+            [['url' => 'https://[2001:db8::1]/loki/api/v1/push'], 'url'],
+            [['url' => 'https://[64:ff9b:1::a00:1]/loki/api/v1/push'], 'url'],
+            [['url' => 'https://[64:ff9b::808:808]/loki/api/v1/push'], 'url'],
             [['kind' => 'datadog'], 'kind'],
             [['sources' => []], 'sources'],
             [['sources' => ['debug']], 'sources.0'],
@@ -178,6 +182,59 @@ class LogForwarderTest extends TestCase
         $this->patchJson("{$this->base()}/{$id}", ['kind' => 'syslog', 'url' => 'syslog+tls://logs.example.com:6514'])->assertJsonValidationErrors('credentials');
         $this->patchJson("{$this->base()}/{$id}", ['kind' => 'syslog', 'url' => 'syslog+tls://logs.example.com:6514', 'credentials' => null])->assertAccepted();
         $this->assertNull(LogForwarder::findOrFail($id)->credentials);
+    }
+
+    public function test_a_new_destination_needs_the_credentials_again(): void
+    {
+        $this->actingWith($this->owner);
+        $id = $this->postJson($this->base(), self::loki())->assertAccepted()->json('logForwarder.id');
+        $count = AgentJob::count();
+        // A user who cannot read the credentials must not send them to a host of their own.
+        foreach (['https://attacker.example/loki/api/v1/push', 'https://logs-prod-012.grafana.net:8443/loki/api/v1/push'] as $url) {
+            $this->patchJson("{$this->base()}/{$id}", ['url' => $url])->assertJsonValidationErrors('credentials');
+        }
+        $this->patchJson("{$this->base()}/{$id}", ['kind' => 'http', 'url' => 'https://logs-prod-012.grafana.net/push'])->assertJsonValidationErrors('credentials');
+        $this->assertSame($count, AgentJob::count());
+        $this->assertSame('https://logs-prod-012.grafana.net/loki/api/v1/push', LogForwarder::findOrFail($id)->url);
+        // A different path on the same host keeps the credentials.
+        $this->patchJson("{$this->base()}/{$id}", ['url' => 'https://LOGS-prod-012.grafana.net/eu/loki/api/v1/push'])->assertAccepted();
+        $this->assertSame('glc_secret', self::lastJob()->payload['forwarders'][0]['credentials']['password']);
+        // A new host with new credentials, or with no credentials.
+        $this->patchJson("{$this->base()}/{$id}", ['url' => 'https://loki.acme.example/loki/api/v1/push', 'credentials' => ['token' => 'acme_token']])->assertAccepted();
+        $this->assertSame(['token' => 'acme_token'], self::lastJob()->payload['forwarders'][0]['credentials']);
+        $this->patchJson("{$this->base()}/{$id}", ['url' => 'https://loki.other.example/loki/api/v1/push', 'credentials' => null])->assertAccepted();
+        $this->assertArrayNotHasKey('credentials', self::lastJob()->payload['forwarders'][0]);
+        // A forwarder with no credentials changes its host freely.
+        $this->patchJson("{$this->base()}/{$id}", ['url' => 'https://loki.example.net/loki/api/v1/push'])->assertAccepted();
+    }
+
+    public function test_the_agent_gets_a_forwarder_with_no_credentials_as_a_message(): void
+    {
+        $this->actingWith($this->owner);
+        $this->postJson($this->base(), ['kind' => 'syslog', 'name' => 'Papertrail', 'url' => 'syslog+tls://logs5.papertrailapp.com:21234', 'sources' => ['error']])->assertAccepted();
+        $this->postJson($this->base(), self::loki())->assertAccepted();
+        Http::fake([self::AGENT.'SetLogForwarding' => Http::response(['jobId' => self::lastJob()->id])]);
+        // The panel reads the payload of the job again before it sends the job. Empty credentials
+        // must not become a list, because the agent does not accept a list for a message.
+        app(AgentClient::class)->send(self::lastJob()->fresh());
+        Http::assertSent(function ($r) {
+            $body = $r->body();
+            $forwarders = json_decode($body, false)->forwarders;
+
+            return str_ends_with($r->url(), '/SetLogForwarding') && ! str_contains($body, '"credentials":[]')
+                && ! property_exists($forwarders[0], 'credentials') && $forwarders[1]->credentials->password === 'glc_secret';
+        });
+    }
+
+    public function test_the_agent_gets_the_new_name_of_the_website(): void
+    {
+        $this->actingWith($this->owner);
+        $this->postJson($this->base(), self::loki())->assertAccepted();
+        $this->site->domains()->create(['name' => 'www.acme.example', 'kind' => 'alias', 'verification_token' => 'cf-x', 'verified_at' => now()]);
+        $count = AgentJob::where('action', AgentAction::SetLogForwarding->value)->count();
+        $this->postJson("/api/v1/websites/{$this->site->id}/domains/www.acme.example/primary")->assertAccepted();
+        $this->assertSame($count + 1, AgentJob::where('action', AgentAction::SetLogForwarding->value)->count());
+        $this->assertSame('www.acme.example', self::lastJob()->payload['websiteName']);
     }
 
     public function test_the_plan_limits_the_number_of_forwarders(): void

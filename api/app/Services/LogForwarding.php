@@ -7,6 +7,7 @@ use App\Models\AgentJob;
 use App\Models\LogForwarder;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
+use App\Services\Notifications\SmtpHost;
 use App\Validation\InputRules;
 
 /**
@@ -21,6 +22,13 @@ class LogForwarding
 
     /** The time limit of a test entry, in seconds. The agent itself waits 15 seconds. */
     public const TEST_TIMEOUT = 20;
+
+    /**
+     * IPv6 ranges that the agent refuses (validate.PublicAddress) and SmtpHost::isPublic
+     * accepts. NAT64 (64:ff9b::/96 and 64:ff9b:1::/48) can reach a private IPv4 network through
+     * a gateway, and 2001:db8::/32 is for documentation.
+     */
+    private const NOT_PUBLIC_V6 = [['64:ff9b::', 96], ['64:ff9b:1::', 48], ['2001:db8::', 32]];
 
     public function __construct(private JobDispatcher $jobs, private AgentClient $agent) {}
 
@@ -56,6 +64,17 @@ class LogForwarding
     public function websiteMoved(Website $website): void
     {
         if (LogForwarder::where('website_id', $website->id)->exists()) {
+            $this->dispatch($website, "Forward the logs of {$website->name}");
+        }
+    }
+
+    /**
+     * The agent writes the name of the website in each entry. After a change of the name, the
+     * agent gets the forwarders again with the new name.
+     */
+    public function websiteRenamed(Website $website): void
+    {
+        if ($website->server !== null && LogForwarder::where('website_id', $website->id)->exists()) {
             $this->dispatch($website, "Forward the logs of {$website->name}");
         }
     }
@@ -110,19 +129,40 @@ class LogForwarding
 
     /**
      * A forwarder for the agent, with its credentials. Only the payload of the job has them,
-     * and the panel keeps the payload encrypted.
+     * and the panel keeps the payload encrypted. A forwarder with no credentials has no field
+     * `credentials`: the payload of a job is an array again when the panel reads it, so empty
+     * credentials become `[]`, and the agent does not accept a list for a message.
      *
      * @return array<string, mixed>
      */
     public static function forAgent(LogForwarder $f): array
     {
+        $credentials = array_filter((array) ($f->credentials ?? []), fn ($v) => is_string($v) && $v !== '');
+
         return [
             'id' => $f->id,
             'kind' => $f->kind,
             'url' => $f->url,
             'sources' => array_values($f->sources ?? []),
             'enabled' => $f->enabled,
-            'credentials' => (object) array_filter((array) ($f->credentials ?? []), fn ($v) => is_string($v) && $v !== ''),
+            ...($credentials === [] ? [] : ['credentials' => $credentials]),
         ];
+    }
+
+    /** True for an address that the agent connects to (validate.PublicAddress in the agent). */
+    public static function isPublic(string $ip): bool
+    {
+        if (! SmtpHost::isPublic($ip)) {
+            return false;
+        }
+        $bin = (string) @inet_pton($ip);
+        foreach (self::NOT_PUBLIC_V6 as [$net, $bits]) {
+            $prefix = (string) inet_pton($net);
+            if (strlen($bin) === 16 && substr($bin, 0, intdiv($bits, 8)) === substr($prefix, 0, intdiv($bits, 8))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

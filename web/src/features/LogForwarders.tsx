@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import {
   addLogForwarder, forwarderHost, listLogForwarders, LOG_SOURCES, removeLogForwarder, setLogForwarder, testLogForwarder,
@@ -34,13 +34,16 @@ export const SOURCE: Record<LogSource, string> = {
 
 type LokiAuth = "basic" | "token" | "none";
 
+/** The panel loads the forwarders again after this time, so the state from the agent stays current. */
+const RELOAD_MS = 30_000;
+
 /** The state of a forwarder: on or off, and what the agent sent since its last start. */
 function StateCell({ f }: { f: LogForwarder }) {
   if (!f.enabled) return <Status tone="neutral">Off</Status>;
   if (!f.state) return <><Status tone="info">On</Status><span className="cell-sub">The server did not give the state.</span></>;
   return (
     <>
-      <Status tone={f.state.lastError ? "warning" : "success"}>{f.state.lastError ? "Errors" : "On"}</Status>
+      <Status tone={f.state.lastError ? "warning" : "success"}>{f.state.lastError ? "Failing" : "On"}</Status>
       <span className="cell-sub">{count(f.state.sent)} sent{f.state.dropped > 0 ? ` · ${count(f.state.dropped)} dropped` : ""}</span>
       {f.state.lastError && <span className="cell-sub text-danger">{f.state.lastError}</span>}
     </>
@@ -54,18 +57,20 @@ function ForwarderForm({ website, forwarder, onClose, onSaved }: { website: Webs
   const [url, setUrl] = useState(forwarder?.url ?? "");
   const [sources, setSources] = useState<LogSource[]>(forwarder?.sources ?? ["access", "output", "error"]);
   const [enabled, setEnabled] = useState(forwarder?.enabled ?? true);
-  // A change keeps the credentials, unless the user changes them or the kind.
+  // A change keeps the credentials, unless the user changes them, the kind or the host. The
+  // panel does not send the credentials to a different host: the user enters them again.
   const [changeCredentials, setChangeCredentials] = useState(!forwarder?.hasCredentials);
   const [auth, setAuth] = useState<LokiAuth>("basic");
   const [c, setC] = useState<LogForwarderCredentials>({});
   const setCred = (key: keyof LogForwarderCredentials, value: string) => setC((x) => ({ ...x, [key]: value }));
-  const credentialsChange = changeCredentials || kind !== forwarder?.kind;
+  const newHost = !!forwarder?.hasCredentials && kind === forwarder.kind && forwarderHost(url.trim()).toLowerCase() !== forwarderHost(forwarder.url).toLowerCase();
+  const credentialsChange = changeCredentials || kind !== forwarder?.kind || newHost;
 
   const save = useAction(async () => {
     const credentials: LogForwarderCredentials = {};
     if (kind === "loki" && auth === "basic") Object.assign(credentials, { username: c.username, password: c.password });
     if (kind === "loki" && auth === "token") credentials.token = c.token;
-    if (kind === "loki" && auth !== "none" && c.tenant?.trim()) credentials.tenant = c.tenant.trim();
+    if (kind === "loki" && c.tenant?.trim()) credentials.tenant = c.tenant.trim();
     if (kind === "http" && (c.headerName?.trim() || c.headerValue)) Object.assign(credentials, { headerName: c.headerName?.trim(), headerValue: c.headerValue });
     const body: LogForwarderInput = { kind, name: name.trim(), url: url.trim(), sources, enabled };
     if (credentialsChange) body.credentials = Object.values(credentials).some((v) => v) ? credentials : null;
@@ -104,10 +109,11 @@ function ForwarderForm({ website, forwarder, onClose, onSaved }: { website: Webs
           </Field>
         </div>
         {kind !== "syslog" && (
-          <fieldset className="checkbox-list" style={{ marginTop: 14 }}>
+          <fieldset className="form-section">
             <legend>Credentials</legend>
-            {forwarder?.hasCredentials && kind === forwarder.kind && (
-              <label className="check">
+            {newHost && <p className="hint">The address has a different host. Enter the credentials for the new host.</p>}
+            {forwarder?.hasCredentials && kind === forwarder.kind && !newHost && (
+              <label className="check" style={{ marginBottom: credentialsChange ? 12 : 0 }}>
                 <input type="checkbox" checked={changeCredentials} onChange={(e) => setChangeCredentials(e.target.checked)} />
                 Change the credentials. The panel does not show the credentials that it has.
               </label>
@@ -138,11 +144,9 @@ function ForwarderForm({ website, forwarder, onClose, onSaved }: { website: Webs
                     {(p) => <input {...p} {...secret} value={c.token ?? ""} onChange={(e) => setCred("token", e.target.value)} />}
                   </Field>
                 )}
-                {auth !== "none" && (
-                  <Field label="Tenant" hint="Optional. The agent sends it in the header X-Scope-OrgID." error={f["credentials.tenant"]}>
-                    {(p) => <input {...p} className="input mono" value={c.tenant ?? ""} onChange={(e) => setCred("tenant", e.target.value)} spellCheck={false} autoCapitalize="none" />}
-                  </Field>
-                )}
+                <Field label="Tenant" hint="Optional. The agent sends it in the header X-Scope-OrgID." error={f["credentials.tenant"]}>
+                  {(p) => <input {...p} className="input mono" value={c.tenant ?? ""} onChange={(e) => setCred("tenant", e.target.value)} spellCheck={false} autoCapitalize="none" />}
+                </Field>
               </div>
             )}
             {credentialsChange && kind === "http" && (
@@ -156,7 +160,7 @@ function ForwarderForm({ website, forwarder, onClose, onSaved }: { website: Webs
               </div>
             )}
             {credentialError && !f["credentials.username"] && !f["credentials.password"] && !f["credentials.token"] && !f["credentials.tenant"] && !f["credentials.headerName"] && !f["credentials.headerValue"] && (
-              <p className="text-danger small" role="alert">{credentialError}</p>
+              <p className="text-danger small" role="alert" style={{ marginTop: 8 }}>{credentialError}</p>
             )}
           </fieldset>
         )}
@@ -169,7 +173,7 @@ function ForwarderForm({ website, forwarder, onClose, onSaved }: { website: Webs
               {SOURCE[s]}
             </label>
           ))}
-          {(f.sources ?? f["sources.0"]) && <p className="text-danger small" role="alert">{f.sources ?? f["sources.0"]}</p>}
+          {(f.sources ?? f["sources.0"]) && <p className="text-danger small" role="alert" style={{ gridColumn: "1 / -1" }}>{f.sources ?? f["sources.0"]}</p>}
         </fieldset>
         <div style={{ marginTop: 16 }}>
           <Toggle checked={enabled} label="The forwarder is on" onChange={setEnabled}>The forwarder is on</Toggle>
@@ -188,6 +192,13 @@ export function LogForwarders({ website }: { website: Website }) {
   const canChange = useStore().session.user.scopes.includes("websites:write");
   const list = useLoad(() => listLogForwarders(id), [id]);
   const forwarders = list.data?.forwarders ?? [];
+  const sending = forwarders.some((f) => f.enabled);
+  const reload = list.reload;
+  useEffect(() => {
+    if (!sending) return;
+    const timer = window.setInterval(reload, RELOAD_MS);
+    return () => window.clearInterval(timer);
+  }, [reload, sending]);
   const limit = list.data?.limit ?? 0;
   const [form, setForm] = useState<{ forwarder: LogForwarder | null } | null>(null);
   const [removing, setRemoving] = useState<LogForwarder | null>(null);
@@ -248,7 +259,7 @@ export function LogForwarders({ website }: { website: Website }) {
                     <td>{f.name}<span className="cell-sub">{KIND[f.kind].label} · <span className="mono">{forwarderHost(f.url)}</span></span></td>
                     <td>{f.sources.map((s) => SOURCE[s]).join(", ")}</td>
                     <td><StateCell f={f} /></td>
-                    <td className="nowrap">{f.state?.lastSentAt ? relativeTime(f.state.lastSentAt) : <span className="muted">Not yet</span>}</td>
+                    <td className="nowrap">{!f.state ? <span className="muted">—</span> : f.state.lastSentAt ? relativeTime(f.state.lastSentAt) : <span className="muted">Not yet</span>}</td>
                     {canChange && (
                       <td>
                         <RowMenu label={`Actions for ${f.name}`} actions={[
@@ -266,7 +277,7 @@ export function LogForwarders({ website }: { website: Website }) {
             </table>
           </TableWrap>
           <p className="card-body muted small" style={{ paddingTop: 12 }}>
-            The server sends new entries within a few seconds. When a destination is slow or does not answer, the server keeps up to 10,000 entries for it and tries again. Then it drops the new entries and counts them. The counts start again when the agent of the server starts.{full ? ` ${limitText}` : ""}
+            The server sends new entries within a few seconds. When a destination is slow or does not answer, the server keeps up to 10,000 entries (4 MiB) for it and tries again. Then it drops the new entries and counts them. The counts start again when the agent of the server starts.{full ? ` ${limitText}` : ""}
           </p>
         </>
       )}

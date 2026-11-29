@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,11 @@ const userAgent = "cloudfactory-agent"
 type options struct {
 	// queue is the number of entries that wait for one destination.
 	queue int
+	// queueBytes is the size of the entries that wait for one destination, with its batch.
+	// totalBytes is the same for all destinations of the server. An entry of the access log or
+	// a line of a container can have some KB, so the number of entries alone does not limit the
+	// memory of the worker.
+	queueBytes, totalBytes int64
 	// batchEntries, batchBytes and batchWait end a batch: the first one that the batch gets to.
 	batchEntries, batchBytes int
 	batchWait                time.Duration
@@ -31,6 +37,8 @@ type options struct {
 
 var defaultOptions = options{
 	queue:        10000,
+	queueBytes:   4 << 20,
+	totalBytes:   64 << 20,
 	batchEntries: 500,
 	batchBytes:   1 << 20,
 	batchWait:    time.Second,
@@ -109,13 +117,25 @@ func post(client *http.Client, req *http.Request) error {
 	return &statusError{code: resp.StatusCode, body: strings.TrimSpace(sitelogs.Clean(string(b)))}
 }
 
-// errorText gives an error for people: one line of at most 300 characters, with no credential.
+// localAddress is the local end of a connection in the text of a network error, for example
+// "10.0.0.5:51798->" in "write tcp 10.0.0.5:51798->203.0.113.9:443: ...".
+var localAddress = regexp.MustCompile(`(?:[0-9.]+|\[[^\]\s]+\]):\d+->`)
+
+// errorText gives an error for people: one line of at most 300 characters, with no credential
+// and with no local address of the server. People who are not administrators see the text.
 func errorText(err error, secrets []string) string {
 	var ne net.Error
 	text := err.Error()
 	if errors.As(err, &ne) && ne.Timeout() {
 		text = "the destination did not answer in time: " + text
 	}
+	var oe *net.OpError
+	if errors.As(err, &oe) && oe.Source != nil {
+		clean := *oe
+		clean.Source = nil
+		text = strings.ReplaceAll(text, oe.Error(), clean.Error())
+	}
+	text = localAddress.ReplaceAllString(text, "")
 	for _, s := range secrets {
 		text = strings.ReplaceAll(text, s, "***")
 	}
@@ -136,36 +156,77 @@ type shipper struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
+	// bytes is the size of the entries in the queue and in the batch. total is the size for
+	// all shippers of the manager.
+	bytes atomic.Int64
+	total *atomic.Int64
+	// closed is true after stop: an entry does not go in the queue then, because nothing
+	// takes it out of the queue. offer holds the read lock only for a send that does not wait.
+	closeMu sync.RWMutex
+	closed  bool
+
 	sent, dropped atomic.Int64
 	mu            sync.Mutex
 	lastError     string
 	lastSentAt    time.Time
 }
 
-func startShipper(parent context.Context, f Forwarder, site siteInfo, opts options) (*shipper, error) {
+func startShipper(parent context.Context, f Forwarder, site siteInfo, opts options, total *atomic.Int64) (*shipper, error) {
 	snd, err := newSender(&f, site)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &shipper{fwd: f, site: site, opts: opts, queue: make(chan Entry, opts.queue), sender: snd, cancel: cancel, done: make(chan struct{})}
+	s := &shipper{fwd: f, site: site, opts: opts, queue: make(chan Entry, opts.queue), sender: snd, cancel: cancel, done: make(chan struct{}), total: total}
 	go s.run(ctx)
 	return s, nil
 }
 
 // offer puts an entry in the queue. It never waits: when the queue is full, it drops the entry.
 func (s *shipper) offer(e Entry) {
+	n := int64(e.size())
+	s.closeMu.RLock()
+	defer s.closeMu.RUnlock()
+	if s.closed || !s.reserve(n) {
+		s.dropped.Add(1)
+		return
+	}
 	select {
 	case s.queue <- e:
 	default:
+		s.release(n)
 		s.dropped.Add(1)
 	}
+}
+
+// reserve counts n bytes for a new entry. It is false when the entry does not fit in the
+// bytes of the shipper or in the bytes of all shippers.
+func (s *shipper) reserve(n int64) bool {
+	if s.bytes.Add(n) > s.opts.queueBytes {
+		s.bytes.Add(-n)
+		return false
+	}
+	if s.total.Add(n) > s.opts.totalBytes {
+		s.release(n)
+		return false
+	}
+	return true
+}
+
+// release gives back the bytes of entries that went.
+func (s *shipper) release(n int64) {
+	s.bytes.Add(-n)
+	s.total.Add(-n)
 }
 
 // stop stops the shipper and waits for its end. The entries in the queue go.
 func (s *shipper) stop() {
 	s.cancel()
 	<-s.done
+	s.closeMu.Lock()
+	s.closed = true
+	s.closeMu.Unlock()
+	s.total.Add(-s.bytes.Swap(0))
 }
 
 func (s *shipper) state() State {
@@ -206,6 +267,7 @@ func (s *shipper) run(ctx context.Context) {
 		if !s.flush(ctx, batch, &backoff) {
 			return
 		}
+		s.release(int64(size))
 		batch, size = batch[:0], 0
 	}
 }
