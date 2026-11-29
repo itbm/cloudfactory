@@ -370,6 +370,8 @@ describe("the UI items of the audit", () => {
     const notice = () => screen.getByText("This website has used its bandwidth for this month.").closest<HTMLElement>(".alert")!;
     render(<MemoryRouter initialEntries={[`/websites/${website("dashboard.acme.example.com").id}`]}><App /></MemoryRouter>);
     expect(notice().textContent).toContain(`The block ends on ${nextMonthUtc()} (UTC), or when the bandwidth limit becomes larger.`);
+    // The date does not break across lines.
+    expect(notice().textContent).toMatch(/ends on \d+\u00a0[A-Z][a-z]+\u00a0\d{4} \(UTC\)/);
     expect(notice().textContent).toContain("ask your provider for a larger plan");
     expect(within(notice()).queryByRole("link")).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).closest(".detail-title")!.textContent).toContain("Traffic blocked");
@@ -378,6 +380,7 @@ describe("the UI items of the audit", () => {
     // The usage tab also says when the block ends.
     render(<MemoryRouter initialEntries={[`/websites/${website("dashboard.acme.example.com").id}/usage`]}><App /></MemoryRouter>);
     await waitFor(() => expect(screen.getByRole("main").textContent).toContain(`The edge proxy blocks the visitors of the website until ${nextMonthUtc()} (UTC).`));
+    expect(screen.getByRole("main").textContent).toMatch(/until \d+\u00a0[A-Z][a-z]+\u00a0\d{4} \(UTC\)/);
     cleanup();
 
     render(<MemoryRouter initialEntries={[`/websites/${website("shop.acme.example.com").id}`]}><App /></MemoryRouter>);

@@ -37,9 +37,9 @@ describe("format", () => {
   });
 
   it("gives the first day of the next month in UTC", () => {
-    expect(nextMonthUtc(new Date(now))).toBe("1 November 2026");
-    expect(nextMonthUtc(new Date("2026-12-31T23:30:00Z"))).toBe("1 January 2027");
+    expect(nextMonthUtc(new Date(now))).toBe("1\u00a0November\u00a02026");
+    expect(nextMonthUtc(new Date("2026-12-31T23:30:00Z"))).toBe("1\u00a0January\u00a02027");
     // 00:30 on 1 December in UTC is still 30 November in a time zone west of UTC.
-    expect(nextMonthUtc(new Date("2026-12-01T00:30:00Z"))).toBe("1 January 2027");
+    expect(nextMonthUtc(new Date("2026-12-01T00:30:00Z"))).toBe("1\u00a0January\u00a02027");
   });
 });
