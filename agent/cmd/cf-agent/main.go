@@ -90,6 +90,20 @@ func main() {
 		}
 		return
 	}
+	// The new lines of the log of the containers of a website, for the log forwarding. The
+	// worker starts this command as the Unix user of the website (actions.FollowContainerLog),
+	// so it is not in the usage text. It reads no settings of the agent, and it runs until the
+	// worker stops it.
+	if len(os.Args) == 3 && os.Args[1] == sitelogs.FollowCommand {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := sitelogs.Follow(ctx, os.Args[2], 0, os.Stdout)
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	// The archive of the files of a website for an account export. The worker starts this
 	// command as the Unix user of a website (actions.ExportWebsite), so it is not in the usage
 	// text. It reads no settings of the agent, and it writes the archive to the standard output.
