@@ -415,9 +415,11 @@ export interface WordPressInstall {
   adminUser: string;
   adminEmail: string;
   locale: string;
+  /** The plugins from WordPress.org that the panel installs and activates, for example "woocommerce". */
+  plugins?: string[];
 }
 
-const wordpressBody = (w: WordPressInstall) => ({ title: w.title.trim(), adminUser: w.adminUser.trim(), adminEmail: w.adminEmail.trim(), locale: w.locale || undefined });
+const wordpressBody = (w: WordPressInstall) => ({ title: w.title.trim(), adminUser: w.adminUser.trim(), adminEmail: w.adminEmail.trim(), locale: w.locale || undefined, plugins: w.plugins?.length ? w.plugins : undefined });
 
 export function createWebsite(input: NewWebsite): Promise<{ websiteId: string; job: Promise<Job>; wordpress?: WordPressAdmin }> {
   return call(async () => {

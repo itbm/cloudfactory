@@ -509,6 +509,9 @@ final class InputRules
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
 
+    /** The largest number of plugins that the agent installs with a new WordPress site. */
+    public const MAX_WORDPRESS_PLUGINS = 10;
+
     /** The largest number of plugins or themes in one update of a WordPress site. */
     public const MAX_WORDPRESS_UPDATES = 200;
 

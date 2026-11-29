@@ -123,7 +123,7 @@ enum AgentAction: string
             // again with no stop.
             self::InstallDependencies => ['Install dependencies', ...self::SetRuntime->steps()],
             self::InstallHostUpdates => ['Download packages', 'Install packages', 'Restart changed services only'],
-            self::InstallWordPress => ['Check the website', 'Create database', 'Download WordPress', 'Install WordPress', 'Check WordPress'],
+            self::InstallWordPress => ['Check the website', 'Create database', 'Download WordPress', 'Install WordPress', 'Install plugins', 'Check WordPress'],
             self::MakeArchive => ['Make the archive'],
             self::OpenTerminal => ['Open the terminal'],
             self::PrepareMailNode => ['Make keys'],

@@ -86,7 +86,7 @@ Usage:
   cf cron run WEBSITE CRON_ID                          Run the command now. The command fails when its exit code is not 0.
   cf cron delete WEBSITE CRON_ID
   cf wordpress show WEBSITE                            The versions, the updates, the plugins, the themes and the restore point.
-  cf wordpress install WEBSITE --title TITLE --admin-user USER --admin-email EMAIL [--locale en_GB]
+  cf wordpress install WEBSITE --title TITLE --admin-user USER --admin-email EMAIL [--locale en_GB] [--plugins woocommerce]
                                                        Install WordPress with a new MariaDB database. The document root must be
                                                        empty. The command shows the password of the administrator once.
   cf wordpress check WEBSITE                           Read the versions and the updates. On a website with no WordPress record,
