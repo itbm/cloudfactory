@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useAction, useStore } from "../api/hooks";
+import { useAction, useLoad, useStore } from "../api/hooks";
 import { ApiError, createWebsite, makeCustomer } from "../api/store";
 import type { WordPressAdmin } from "../api/types";
 import { contextCustomers } from "../api/selectors";
+import { listServerGroups } from "../api/serverGroups";
 import type { RuntimeImage, WebsiteKind } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, PageHeader } from "../components/ui";
@@ -123,7 +124,11 @@ export function NewWebsitePage() {
   const newCustomer = platform && customerId === NEW_CUSTOMER;
   const reseller = state.session.user.role === "reseller";
   const [planId, setPlanId] = useState(() => state.customers.find((c) => c.id === customerId)?.planId ?? state.plans[0]?.id ?? "");
-  const [serverId, setServerId] = useState(webServers[0]?.id ?? "");
+  // Empty: the panel selects the server by the server group and the policy of the plan
+  // (docs/server-groups.md). An administrator can select a server.
+  const [serverId, setServerId] = useState("");
+  const serverGroups = useLoad(() => (state.session.user.role === "administrator" ? listServerGroups() : Promise.resolve([])), []);
+  const groupName = (id?: string) => serverGroups.data?.find((g) => g.id === id)?.name;
   // FR-206: the panel installs WordPress in a new public PHP website.
   const wordpressApp = application === "WordPress" || application === "WooCommerce";
   const php = image?.family === "frankenphp" || image?.family === "apache-php-fpm";
@@ -316,10 +321,15 @@ export function NewWebsitePage() {
                 </p>
               )}
               {webServers.length > 0 && <div style={{ marginTop: 16 }}>
-                <Field label="Server" error={err.serverId}>
+                <Field label="Server" hint="A server that you select can be outside the server group of the plan, or not accept new websites." error={err.serverId}>
                   {(p) => (
                     <select {...p} className="select" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-                      {webServers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.location ? ` (${s.location})` : ""} · CPU {s.cpuPercent}%</option>)}
+                      <option value="">Automatic: the server group and the policy of the plan</option>
+                      {webServers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}{s.location ? ` (${s.location})` : ""} · CPU {s.cpuPercent}%{groupName(s.serverGroupId) ? ` · Group ${groupName(s.serverGroupId)}` : ""}{s.acceptsWebsites ? "" : " · No new websites"}
+                        </option>
+                      ))}
                     </select>
                   )}
                 </Field>

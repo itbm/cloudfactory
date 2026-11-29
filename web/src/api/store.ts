@@ -120,8 +120,6 @@ export function emptyState(): State {
     exports: [],
     images: [],
     jobs: [],
-    joinCaSha256: undefined,
-    joinToken: "",
     mailAliases: [],
     mailClusters: [],
     mailDomains: [],
@@ -2021,13 +2019,19 @@ export function updateAgent(serverId: string) {
   return call(() => live.request<JobAnswer>("POST", `/servers/${serverId}/update-agent`)).then((r) => track(r.job));
 }
 
+/** A token for the join command of a new server. */
+export interface JoinToken {
+  token: string;
+  /** The fingerprint of the panel CA. */
+  caSha256?: string;
+  /** The installation script of the release of the panel. */
+  installUrl?: string;
+}
+
 /** The new server gets the server group and the location of the token (docs/server-groups.md). */
-export function newJoinToken(server: { serverGroupId?: string | null; location?: string } = {}) {
-  return call(() => live.request<{ token: string; panelCaSha256?: string | null; installUrl?: string }>("POST", "/servers/join-tokens", server)).then((r) => update((d) => {
-    d.joinToken = r.token;
-    d.joinCaSha256 = r.panelCaSha256 ?? undefined;
-    d.joinInstallUrl = r.installUrl;
-  }));
+export function newJoinToken(server: { serverGroupId?: string | null; location?: string } = {}): Promise<JoinToken> {
+  return call(() => live.request<{ token: string; panelCaSha256?: string | null; installUrl?: string }>("POST", "/servers/join-tokens", server))
+    .then((r) => ({ token: r.token, caSha256: r.panelCaSha256 ?? undefined, installUrl: r.installUrl }));
 }
 
 /**

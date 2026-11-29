@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { ServerGroup } from "../api/serverGroups";
 import { getState } from "../api/store";
@@ -28,6 +28,10 @@ async function open(path: string | (() => string), answers: (api: PanelApi) => v
   render(<MemoryRouter initialEntries={[typeof path === "string" ? path : path()]}><App /></MemoryRouter>);
   return api;
 }
+
+/** The answer of the API to a new join token. */
+const joinToken = (token: string) => ({ token, expiresAt: "2026-11-15T10:00:00+00:00", command: "", installUrl: "https://example.com/install.sh", panelCaSha256: null });
+const groupOf = (body: unknown) => (body as { serverGroupId: string | null }).serverGroupId;
 
 const row = (name: string) => within(screen.getByRole("main")).getByText(name, { selector: "strong" }).closest("tr")!;
 const change = (api: PanelApi, method: string, path: string) => api.changes.find((c) => c.method === method && c.path === path);
@@ -165,6 +169,76 @@ describe("the server group of a server", () => {
     expect(api.changes.filter((c) => c.path === "/servers/join-tokens")[2].body).toEqual({ serverGroupId: group("Europe").id, location: "Frankfurt" });
     expect(await within(dialog).findByText("The new server gets the server group Europe and the location Frankfurt.")).toBeTruthy();
     expect(within(dialog).getByLabelText("Join command").textContent).toContain("--join cfj_3");
+  });
+
+  it("shows no command when the panel could not make the token of the new group", async () => {
+    const message = "The selected server group id is invalid.";
+    await open("/servers?add=1", (a) => a.on("POST /servers/join-tokens", (body) => groupOf(body)
+      ? [422, { message, errors: { serverGroupId: [message] } }]
+      : [201, joinToken("cfj_first")]));
+    const dialog = await screen.findByRole("dialog", { name: "Add server" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Join command").textContent).toContain("--join cfj_first"));
+
+    const select = within(dialog).getByLabelText("Server group");
+    await waitFor(() => expect(within(select).getByRole("option", { name: "Europe" })).toBeTruthy());
+    fireEvent.change(select, { target: { value: group("Europe").id } });
+    expect(await within(dialog).findByText(message)).toBeTruthy();
+    // The token with no group must not stay next to the text of the group.
+    expect(within(dialog).getByText("The panel could not make a token.")).toBeTruthy();
+    expect(within(dialog).queryByLabelText("Join command")).toBeNull();
+    expect(within(dialog).queryByText(/The new server gets/)).toBeNull();
+  });
+
+  it("shows the token of the last request when the answers come in a different order", async () => {
+    let release = () => {};
+    const late = new Promise<void>((resolve) => { release = resolve; });
+    await open("/servers?add=1", (a) => {
+      a.on("POST /servers/join-tokens", (body) => [201, joinToken(`cfj_${groupOf(body) ?? "none"}`)]);
+      // The answer for the group Europe comes after the answer for the group United States.
+      const fetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        const answer = await fetch(url, init);
+        if (typeof init?.body === "string" && init.body.includes(group("Europe").id)) await late;
+        return answer;
+      });
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Add server" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Join command").textContent).toContain("--join cfj_none"));
+
+    const select = within(dialog).getByLabelText("Server group");
+    await waitFor(() => expect(within(select).getByRole("option", { name: "Europe" })).toBeTruthy());
+    fireEvent.change(select, { target: { value: group("Europe").id } });
+    fireEvent.change(select, { target: { value: group("United States").id } });
+    await waitFor(() => expect(within(dialog).getByLabelText("Join command").textContent).toContain(`--join cfj_${group("United States").id}`));
+    await act(async () => {
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(within(dialog).getByLabelText("Join command").textContent).toContain(`--join cfj_${group("United States").id}`);
+    expect(within(dialog).getByText("The new server gets the server group United States.")).toBeTruthy();
+  });
+});
+
+describe("the server of a new website", () => {
+  it("is automatic by default, so that the panel uses the server group and the policy of the plan", async () => {
+    const api = await open("/websites/new");
+    api.on("POST /websites", () => [422, { message: "x", errors: { name: ["Stop here."] } }]);
+    const select = await screen.findByLabelText("Server");
+    expect((select as HTMLSelectElement).value).toBe("");
+    expect(within(select).getAllByRole("option")[0].textContent).toBe("Automatic: the server group and the policy of the plan");
+    await waitFor(() => expect(within(select).getByRole("option", { name: /^web-3 / }).textContent).toContain("· Group Europe · No new websites"));
+    expect(within(select).getByRole("option", { name: /^web-2 / }).textContent).not.toContain("No new websites");
+
+    fireEvent.change(screen.getByLabelText("Primary domain"), { target: { value: "new.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create website" }));
+    await waitFor(() => expect(change(api, "POST", "/websites")).toBeTruthy());
+    expect(change(api, "POST", "/websites")!.body).not.toHaveProperty("serverId");
+
+    // An administrator can still select a server.
+    fireEvent.change(select, { target: { value: server("web-3").id } });
+    fireEvent.click(screen.getByRole("button", { name: "Create website" }));
+    await waitFor(() => expect(api.changes.filter((c) => c.method === "POST" && c.path === "/websites")).toHaveLength(2));
+    expect(api.changes.filter((c) => c.method === "POST" && c.path === "/websites")[1].body).toMatchObject({ serverId: server("web-3").id });
   });
 });
 

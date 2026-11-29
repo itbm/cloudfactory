@@ -1,5 +1,5 @@
 import { UsagePanel } from "../components/UsageCharts";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { failedServices } from "../api/selectors";
@@ -76,7 +76,6 @@ function quote(value: string): string {
 const ROLES: ServerRole[] = ["web", "database", "email", "dns", "backup"];
 
 function AddServerDialog({ onClose }: { onClose: () => void }) {
-  const state = useStore();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [roles, setRoles] = useState<ServerRole[]>(["web"]);
@@ -85,15 +84,16 @@ function AddServerDialog({ onClose }: { onClose: () => void }) {
   const [groupId, setGroupId] = useState("");
   const [location, setLocation] = useState("");
   const [tokenFor, setTokenFor] = useState({ groupId: "", location: "" });
-  const token = useAction(newJoinToken);
-  const makeToken = token.run;
-  // Each dialog gets a new token, because the panel shows a token only once.
-  useEffect(() => { void makeToken({ serverGroupId: tokenFor.groupId || null, location: tokenFor.location }); }, [makeToken, tokenFor]);
+  // Each dialog gets a new token, because the panel shows a token only once. useLoad keeps only
+  // the answer to the last request, so the command has the token of the group and the location
+  // that the dialog shows.
+  const token = useLoad(() => newJoinToken({ serverGroupId: tokenFor.groupId || null, location: tokenFor.location }), [tokenFor]);
+  const ready = token.data && !token.loading && !token.error ? token.data : null;
   const renew = (next: { groupId: string; location: string }) => {
     if (next.groupId !== tokenFor.groupId || next.location !== tokenFor.location) setTokenFor(next);
   };
   const name_ = name.trim().toLowerCase();
-  const cmd = joinCommand({ installUrl: state.joinInstallUrl, token: state.joinToken, panelHost: window.location.host, caSha256: state.joinCaSha256, name: name_, roles });
+  const cmd = ready ? joinCommand({ installUrl: ready.installUrl, token: ready.token, panelHost: window.location.host, caSha256: ready.caSha256, name: name_, roles }) : "";
   // A different server cannot connect to a name such as panel.localhost.
   const local = loopbackName(window.location.hostname);
   return (
@@ -119,16 +119,16 @@ function AddServerDialog({ onClose }: { onClose: () => void }) {
           </div>
         )}
         {/* The panel shows a token only once. Before the token comes, there is no command to copy. */}
-        {!state.joinToken || token.busy
-          ? <p className="muted" role="status">{token.error ? "The panel could not make a token." : "The panel makes a token…"}</p>
+        {!ready
+          ? <p className="muted" role="status">{token.loading ? "The panel makes a token…" : "The panel could not make a token."}</p>
           : <CopyField value={cmd} label="Join command" />}
-        {(tokenFor.groupId || tokenFor.location) && !token.busy && (
+        {(tokenFor.groupId || tokenFor.location) && ready && (
           <p className="muted small">The new server gets {[
             tokenFor.groupId && `the server group ${groups.data?.find((g) => g.id === tokenFor.groupId)?.name ?? ""}`,
             tokenFor.location && `the location ${tokenFor.location}`,
           ].filter(Boolean).join(" and ")}.</p>
         )}
-        <p className="muted small">The token is for one server and expires in 24 hours. <button type="button" className="btn-link" disabled={token.busy} onClick={() => void token.run({ serverGroupId: tokenFor.groupId || null, location: tokenFor.location })}>Make a new token</button></p>
+        <p className="muted small">The token is for one server and expires in 24 hours. <button type="button" className="btn-link" disabled={token.loading} onClick={token.reload}>Make a new token</button></p>
         <p className="muted small">The panel must also connect to the new server, on port 7443. If the new server is behind NAT, add <code>--address</code> with its public IP address to the command.</p>
         <FormError error={token.error} shown={["location", "serverGroupId"]} />
         <div className="form-row">

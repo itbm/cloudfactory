@@ -1312,11 +1312,6 @@ export interface State {
   exports: AccountExport[];
   images: RuntimeImage[];
   jobs: Job[];
-  /** The fingerprint of the panel CA for the join command. */
-  joinCaSha256?: string;
-  /** The installation script of the release of the panel, for the join command. */
-  joinInstallUrl?: string;
-  joinToken: string;
   mailAliases: MailAlias[];
   mailClusters: MailCluster[];
   mailDomains: MailDomain[];
