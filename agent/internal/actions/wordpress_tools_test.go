@@ -1,9 +1,11 @@
 package actions
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
 	"github.com/itbm/cloudfactory/agent/internal/execx"
@@ -85,14 +87,21 @@ func TestConfigureWordPressRunsTheCommandsAndReadsTheSiteAgain(t *testing.T) {
 	}
 }
 
-func TestConfigureWordPressWritesThePluginOfTheSignInLinks(t *testing.T) {
+// signInRequest is a request for a sign-in link with no WP-CLI commands.
+func signInRequest() *agentv1.ConfigureWordPressRequest {
+	req := configureRequest()
+	req.SignIn = &agentv1.WordPressSignIn{TokenHash: strings.Repeat("ab", 32), UserId: 7, Seconds: 300}
+	req.NoCheck = true
+	return req
+}
+
+func TestConfigureWordPressWritesTheSignInLink(t *testing.T) {
 	d, f := withWordPressTools(t)
-	req := configureRequest(&agentv1.WpCliStep{Args: []string{"option", "update", "cloudfactory_sign_in", "--format=json", "--autoload=no"}, Stdin: `{"hash":"ab","user":1,"expires":1}`})
-	req.SignInPlugin, req.NoCheck = true, true
-	job, err := d.ConfigureWordPress(req)
+	job, err := d.ConfigureWordPress(signInRequest())
 	if err != nil {
 		t.Fatal(err)
 	}
+	before := time.Now().Unix()
 	if err := runSteps(t, job, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -101,27 +110,56 @@ func TestConfigureWordPressWritesThePluginOfTheSignInLinks(t *testing.T) {
 		t.Errorf("call %q, plugin %q", call, in)
 	}
 	write := callIndex(f.Calls, asSite+"sh -c d=\"$1/wp-content\"")
-	option := callIndex(f.Calls, wpInput+"option update cloudfactory_sign_in --format=json --autoload=no")
+	call, in = called(f, wpInput+"option update cloudfactory_sign_in --format=json --autoload=no --skip-plugins --skip-themes")
+	option := callIndex(f.Calls, wpInput+"option update cloudfactory_sign_in")
 	if write < 0 || option < write {
 		t.Errorf("write %d, option %d", write, option)
 	}
-	// A sign-in link does not change the inventory.
-	if f.Called(wpCmd+"core version") || job.Result()["wordpress"] != nil {
+	// The 5 minutes start when the agent writes the link, not when the panel makes the job.
+	var link struct {
+		Hash    string `json:"hash"`
+		User    any    `json:"user"`
+		Expires int64  `json:"expires"`
+	}
+	if err := json.Unmarshal([]byte(in), &link); err != nil || link.Hash != strings.Repeat("ab", 32) || link.User != float64(7) || link.Expires < before+300 || link.Expires > time.Now().Unix()+300 {
+		t.Errorf("option %q: %+v %v", in, link, err)
+	}
+	// A sign-in link does not change the inventory, and is not in the output.
+	if f.Called(wpCmd+"core version") || job.Result()["wordpress"] != nil || job.Result()["output"] != "" {
 		t.Errorf("the agent read the site: %v", job.Result())
 	}
+
+	// A user name when the panel does not know the ID.
+	req := signInRequest()
+	req.SignIn.UserId, req.SignIn.UserLogin = 0, "site-admin"
+	if err := run(t)(d.ConfigureWordPress(req)); err != nil {
+		t.Fatal(err)
+	}
+	_, in = called(f, wpInput+"option update cloudfactory_sign_in")
+	if _, in2 := lastCalled(f, wpInput+"option update cloudfactory_sign_in"); !strings.Contains(in2, `"user":"site-admin"`) {
+		t.Errorf("option = %q (first %q)", in2, in)
+	}
+}
+
+// lastCalled gives the last call with the prefix and its stdin.
+func lastCalled(f *execx.Fake, prefix string) (string, string) {
+	for i := len(f.Calls) - 1; i >= 0; i-- {
+		if strings.HasPrefix(f.Calls[i], prefix) {
+			return f.Calls[i], f.Inputs[i]
+		}
+	}
+	return "", ""
 }
 
 func TestConfigureWordPressNeedsWpContentForTheSignInPlugin(t *testing.T) {
 	d, f := withWordPressTools(t)
 	f.Rules = append([]execx.Rule{{Prefix: asSite + "sh -c d=\"$1/wp-content\"", Err: errors.New("runuser: exit status 3")}}, f.Rules...)
-	req := configureRequest(wpStep("option", "update", "x", "y"))
-	req.SignInPlugin = true
-	err := run(t)(d.ConfigureWordPress(req))
+	err := run(t)(d.ConfigureWordPress(signInRequest()))
 	if err == nil || !strings.Contains(err.Error(), "no wp-content directory in /app/public") {
 		t.Fatalf("err = %v", err)
 	}
 	if f.Called(wpCmd + "option update") {
-		t.Error("the command ran with no plugin")
+		t.Error("the agent wrote the link with no plugin")
 	}
 }
 
@@ -162,6 +200,88 @@ func TestConfigureWordPressStopsAtACommandThatFails(t *testing.T) {
 	}
 }
 
+// The panel gets the output of a failed change, and the state of the site after it.
+func TestConfigureWordPressSendsTheResultOfAFailedChange(t *testing.T) {
+	d, f := withWordPressTools(t)
+	f.Rules = append([]execx.Rule{{Prefix: wpCmd + "plugin uninstall", Err: errors.New("runuser: exit status 1: Error: x")}}, f.Rules...)
+	job, err := d.ConfigureWordPress(configureRequest(wpStep("plugin", "uninstall", "x")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runSteps(t, job, nil); err == nil {
+		t.Fatal("the change did not fail")
+	}
+	r := job.Result()
+	if !job.ResultOnFailure || !strings.Contains(r["output"].(string), "$ wp plugin uninstall\nError: wp plugin uninstall: Error: x") || r["wordpress"] == nil {
+		t.Errorf("result = %v", r)
+	}
+}
+
+// An activation can fail after WordPress made the plugin active, for example a plugin with
+// output. The agent then checks that WordPress loads, and undoes the change when it does not.
+func TestConfigureWordPressChecksTheSiteAfterAFailedActivation(t *testing.T) {
+	d, f := withWordPressTools(t)
+	f.Rules = append([]execx.Rule{
+		{Prefix: wpCmd + "plugin activate", Err: errors.New("runuser: exit status 1: Warning: Failed to activate plugin. The plugin generated 3 characters of unexpected output.")},
+		{Prefix: wpCmd + "eval", Err: errors.New("runuser: exit status 255: PHP Fatal error:  x")},
+	}, f.Rules...)
+	req := configureRequest(wpStep("plugin", "activate", "noisy"))
+	req.CheckLoads = true
+	req.Undo = []*agentv1.WpCliStep{wpStep("plugin", "deactivate", "noisy", "--skip-plugins", "--skip-themes")}
+	err := run(t)(d.ConfigureWordPress(req))
+	if err == nil || !strings.HasPrefix(err.Error(), "wp plugin activate: Warning: Failed to activate plugin") || !strings.Contains(err.Error(), "; WordPress does not load: PHP Fatal error") || !strings.HasSuffix(err.Error(), "; the agent undid the change") {
+		t.Fatalf("err = %v", err)
+	}
+	if !f.Called(wpCmd + "plugin deactivate noisy --skip-plugins --skip-themes") {
+		t.Error("no undo")
+	}
+
+	// When WordPress loads, the agent does not undo a failed command.
+	d, f = withWordPressTools(t)
+	f.Rules = append([]execx.Rule{{Prefix: wpCmd + "plugin install", Err: errors.New("runuser: exit status 1: Error: Download failed.")}}, f.Rules...)
+	req = configureRequest(wpStep("plugin", "install", "x", "--activate"))
+	req.CheckLoads = true
+	req.Undo = []*agentv1.WpCliStep{wpStep("plugin", "deactivate", "x", "--skip-plugins", "--skip-themes")}
+	if err := run(t)(d.ConfigureWordPress(req)); err == nil || err.Error() != "wp plugin install: Error: Download failed." {
+		t.Fatalf("err = %v", err)
+	}
+	if !f.Called(wpCmd+"eval") || f.Called(wpCmd+"plugin deactivate") {
+		t.Errorf("calls = %v", f.Calls)
+	}
+}
+
+// The undo of a theme activates the theme that was active just before the change, also when
+// a user changed the theme in wp-admin after the last check.
+func TestConfigureWordPressActivatesThePreviousTheme(t *testing.T) {
+	d, f := withWordPressTools(t)
+	f.Rules = append([]execx.Rule{
+		{Prefix: wpCmd + "option get stylesheet --skip-plugins --skip-themes", Output: "Divi\n"},
+		{Prefix: wpCmd + "eval", Err: errors.New("runuser: exit status 255: PHP Fatal error:  x")},
+	}, f.Rules...)
+	req := configureRequest(wpStep("theme", "activate", "broken"))
+	req.CheckLoads, req.UndoTheme = true, true
+	err := run(t)(d.ConfigureWordPress(req))
+	if err == nil || !strings.HasSuffix(err.Error(), "; the agent undid the change") {
+		t.Fatalf("err = %v", err)
+	}
+	read := callIndex(f.Calls, wpCmd+"option get stylesheet")
+	activate := callIndex(f.Calls, wpCmd+"theme activate broken")
+	undo := callIndex(f.Calls, wpCmd+"theme activate Divi --skip-plugins --skip-themes")
+	if read < 0 || activate < read || undo < activate {
+		t.Errorf("read %d, activate %d, undo %d: %v", read, activate, undo, f.Calls)
+	}
+
+	// With no active theme that the agent can read, the job fails with no undo.
+	d, f = withWordPressTools(t)
+	f.Rules = append([]execx.Rule{
+		{Prefix: wpCmd + "option get stylesheet", Output: "--evil\n"},
+		{Prefix: wpCmd + "eval", Err: errors.New("runuser: exit status 255: PHP Fatal error:  x")},
+	}, f.Rules...)
+	if err := run(t)(d.ConfigureWordPress(req)); err == nil || strings.Contains(err.Error(), "undid") || f.Called(wpCmd+"theme activate --evil") {
+		t.Errorf("err = %v, calls = %v", err, f.Calls)
+	}
+}
+
 // A plugin that stops WordPress goes off again.
 func TestConfigureWordPressUndoesAChangeWhenWordPressDoesNotLoad(t *testing.T) {
 	d, f := withWordPressTools(t)
@@ -192,14 +312,20 @@ func TestConfigureWordPressRefusesBadInput(t *testing.T) {
 		many[i] = wpStep("plugin", "list")
 	}
 	for name, req := range map[string]*agentv1.ConfigureWordPressRequest{
-		"no command":         configureRequest(),
-		"many commands":      configureRequest(many...),
-		"control":            configureRequest(wpStep("eval", "a\nb")),
-		"empty command":      configureRequest(wpStep()),
-		"NUL on stdin":       configureRequest(&agentv1.WpCliStep{Args: []string{"option", "update", "x"}, Stdin: "a\x00b"}),
-		"large stdin":        configureRequest(&agentv1.WpCliStep{Args: []string{"option", "update", "x"}, Stdin: strings.Repeat("a", 64<<10+1)}),
-		"undo with no check": {JobId: jobID2, WebsiteId: websiteID, Steps: []*agentv1.WpCliStep{wpStep("plugin", "list")}, Undo: []*agentv1.WpCliStep{wpStep("plugin", "list")}},
-		"bad website":        {JobId: jobID2, WebsiteId: "../x", Steps: []*agentv1.WpCliStep{wpStep("plugin", "list")}},
+		"no command":               configureRequest(),
+		"many commands":            configureRequest(many...),
+		"control":                  configureRequest(wpStep("eval", "a\nb")),
+		"empty command":            configureRequest(wpStep()),
+		"NUL on stdin":             configureRequest(&agentv1.WpCliStep{Args: []string{"option", "update", "x"}, Stdin: "a\x00b"}),
+		"large stdin":              configureRequest(&agentv1.WpCliStep{Args: []string{"option", "update", "x"}, Stdin: strings.Repeat("a", 64<<10+1)}),
+		"undo with no check":       {JobId: jobID2, WebsiteId: websiteID, Steps: []*agentv1.WpCliStep{wpStep("plugin", "list")}, Undo: []*agentv1.WpCliStep{wpStep("plugin", "list")}},
+		"theme undo with no check": {JobId: jobID2, WebsiteId: websiteID, Steps: []*agentv1.WpCliStep{wpStep("theme", "activate", "x")}, UndoTheme: true},
+		"sign-in bad hash":         {JobId: jobID2, WebsiteId: websiteID, SignIn: &agentv1.WordPressSignIn{TokenHash: "AB", UserId: 1, Seconds: 300}},
+		"sign-in no user":          {JobId: jobID2, WebsiteId: websiteID, SignIn: &agentv1.WordPressSignIn{TokenHash: strings.Repeat("ab", 32), Seconds: 300}},
+		"sign-in two users":        {JobId: jobID2, WebsiteId: websiteID, SignIn: &agentv1.WordPressSignIn{TokenHash: strings.Repeat("ab", 32), UserId: 1, UserLogin: "a", Seconds: 300}},
+		"sign-in bad login":        {JobId: jobID2, WebsiteId: websiteID, SignIn: &agentv1.WordPressSignIn{TokenHash: strings.Repeat("ab", 32), UserLogin: "a\nb", Seconds: 300}},
+		"sign-in long":             {JobId: jobID2, WebsiteId: websiteID, SignIn: &agentv1.WordPressSignIn{TokenHash: strings.Repeat("ab", 32), UserId: 1, Seconds: 3600}},
+		"bad website":              {JobId: jobID2, WebsiteId: "../x", Steps: []*agentv1.WpCliStep{wpStep("plugin", "list")}},
 	} {
 		if _, err := d.ConfigureWordPress(req); err == nil {
 			t.Errorf("%s: the request was accepted", name)
@@ -224,6 +350,11 @@ func TestWordPressDebugMode(t *testing.T) {
 	f.Rules = append([]execx.Rule{{Prefix: wpCmd + "config get WP_DEBUG", Err: errors.New("runuser: exit status 1: Error: The constant or variable 'WP_DEBUG' is not defined in the 'wp-config.php' file.")}}, wpRules()...)
 	if v := d.wpDebug(t.Context(), site); v == nil || *v {
 		t.Errorf("debug = %v", v)
+	}
+	// A different error gives no value: the panel does not know the debug mode.
+	f.Rules = append([]execx.Rule{{Prefix: wpCmd + "config get WP_DEBUG", Err: errors.New("runuser: exit status 255: Error: Error establishing a database connection.")}}, wpRules()...)
+	if v := d.wpDebug(t.Context(), site); v != nil {
+		t.Errorf("debug = %v", *v)
 	}
 }
 

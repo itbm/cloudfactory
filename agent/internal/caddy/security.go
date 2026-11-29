@@ -72,11 +72,18 @@ type Security struct {
 }
 
 // wordPressAdminPaths are the paths of the administration of WordPress, also of a WordPress
-// in a directory. wordPressAdminOpen are the paths in it that the pages of a site use, so they
-// stay open: Ajax requests and forms of the visitors.
+// in a directory. "*/wp-login.php*" is a substring match: PHP also runs wp-login.php for
+// /wp-login.php/x (PATH_INFO), and FrankenPHP for /wp-login.phpx (split_path .php). The
+// cleaned path of each request agrees, so "//", "/./" and the letter case do not help.
+//
+// wordPressAdminOpen are the scripts in it that the pages of a site use, so they stay open:
+// the Ajax requests and the forms of the visitors. A path with two ".php"
+// (wordPressScriptInPath) does not stay open, because PHP runs the first script, for example
+// /wp-admin/options.php/wp-admin/admin-ajax.php runs options.php.
 var (
-	wordPressAdminPaths = []string{"*/wp-admin", "*/wp-admin/*", "*/wp-login.php"}
-	wordPressAdminOpen  = []string{"*/wp-admin/admin-ajax.php", "*/wp-admin/admin-post.php"}
+	wordPressAdminPaths   = []string{"*/wp-admin", "*/wp-admin/*", "*/wp-login.php*"}
+	wordPressAdminOpen    = []string{"*/wp-admin/admin-ajax.php", "*/wp-admin/admin-post.php"}
+	wordPressScriptInPath = `(?i)\.php.*\.php`
 )
 
 // ProtectedPath is a path with HTTP basic authentication.
@@ -136,6 +143,21 @@ func pathPatterns(paths []string) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// scriptPatterns gives the patterns of pathPatterns, and for a path of a PHP script also the
+// paths after it: PHP runs /wp-login.php for /wp-login.php/x (PATH_INFO), and FrankenPHP for
+// /wp-login.phpx (split_path .php). Thus the sign-in limit and a password-protected script
+// also apply to these paths.
+func scriptPatterns(paths []string) []string {
+	out := pathPatterns(paths)
+	for _, p := range out {
+		if strings.HasSuffix(p, ".php") && !strings.Contains(p, "*") {
+			out = append(out, p+"*")
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // FirewallDirectives gives the directives of the firewall for a mode and the rules that a
@@ -202,13 +224,13 @@ func securityRoutes(websiteID string, s *Security) []any {
 	}
 	if len(s.AdminAllow) > 0 {
 		routes = append(routes, deny(map[string]any{"path": wordPressAdminPaths, "not": []any{
-			map[string]any{"path": wordPressAdminOpen},
+			map[string]any{"path": wordPressAdminOpen, "not": []any{map[string]any{"path_regexp": map[string]any{"pattern": wordPressScriptInPath}}}},
 			map[string]any{"remote_ip": map[string]any{"ranges": s.AdminAllow}},
 		}}))
 	}
 	if s.SignInLimit > 0 && len(s.SignInPaths) > 0 {
 		routes = append(routes, map[string]any{
-			"match": []any{map[string]any{"method": []string{"POST"}, "path": pathPatterns(s.SignInPaths)}},
+			"match": []any{map[string]any{"method": []string{"POST"}, "path": scriptPatterns(s.SignInPaths)}},
 			"handle": []any{map[string]any{
 				"handler": "rate_limit",
 				// The rate limit module keeps the counters of a zone by its name, for all routes.
@@ -227,7 +249,7 @@ func securityRoutes(websiteID string, s *Security) []any {
 			accounts = append(accounts, map[string]any{"username": u.Name, "password": u.PasswordHash})
 		}
 		routes = append(routes, map[string]any{
-			"match": []any{map[string]any{"path": pathPatterns([]string{p.Path})}},
+			"match": []any{map[string]any{"path": scriptPatterns([]string{p.Path})}},
 			"handle": []any{map[string]any{
 				"handler": "authentication",
 				"providers": map[string]any{"http_basic": map[string]any{

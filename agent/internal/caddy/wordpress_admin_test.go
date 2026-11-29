@@ -2,6 +2,7 @@ package caddy
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -21,8 +22,8 @@ func TestWordPressAdminAllowList(t *testing.T) {
 	b, _ := json.Marshal(routes[1])
 	text := string(b)
 	for _, want := range []string{
-		`"path":["*/wp-admin","*/wp-admin/*","*/wp-login.php"]`,
-		`"not":[{"path":["*/wp-admin/admin-ajax.php","*/wp-admin/admin-post.php"]},{"remote_ip":{"ranges":["203.0.113.10","2001:db8::/32"]}}]`,
+		`"path":["*/wp-admin","*/wp-admin/*","*/wp-login.php*"]`,
+		`"not":[{"not":[{"path_regexp":{"pattern":"(?i)\\.php.*\\.php"}}],"path":["*/wp-admin/admin-ajax.php","*/wp-admin/admin-post.php"]},{"remote_ip":{"ranges":["203.0.113.10","2001:db8::/32"]}}]`,
 		`"status_code":403`,
 		`"terminal":true`,
 	} {
@@ -42,5 +43,15 @@ func TestWordPressAdminAllowList(t *testing.T) {
 func TestWordPressAdminAllowListIsProtection(t *testing.T) {
 	if !(&Security{AdminAllow: []string{"203.0.113.10"}}).active() {
 		t.Error("the protection is not active")
+	}
+}
+
+// The sign-in limit and a password-protected script also apply to the paths after the script,
+// which PHP runs as the same script.
+func TestScriptPatterns(t *testing.T) {
+	got := scriptPatterns([]string{"/wp-login.php", "/xmlrpc.php", "/admin/", "/"})
+	want := []string{"*", "/admin", "/admin/*", "/wp-login.php", "/wp-login.php*", "/xmlrpc.php", "/xmlrpc.php*"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("patterns = %v, want %v", got, want)
 	}
 }

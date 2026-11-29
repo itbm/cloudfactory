@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
@@ -31,6 +32,8 @@ const (
 	wpToolOutputMax = 16000
 	// signInPluginName is the file of the must-use plugin of the sign-in links.
 	signInPluginName = "cloudfactory-sign-in.php"
+	// signInOption is the option of the sign-in link that the plugin reads.
+	signInOption = "cloudfactory_sign_in"
 )
 
 // signInPlugin is the must-use plugin of the one-time sign-in links. The plugin accepts the
@@ -98,12 +101,16 @@ func (d *Deps) wpUsers(ctx context.Context, site *Site) []wpUser {
 }
 
 // wpDebug reads WP_DEBUG in wp-config.php. A site with no WP_DEBUG has no debug mode. It
-// gives nil for a value that is not true or false.
+// gives nil when WP-CLI cannot read the value, or for a value that is not true or false.
 func (d *Deps) wpDebug(ctx context.Context, site *Site) *bool {
 	off := false
 	out, err := d.wp(ctx, site, "", "config", "get", "WP_DEBUG", "--format=json")
 	if err != nil {
-		return &off
+		// WP-CLI: "The constant or variable 'WP_DEBUG' is not defined in the 'wp-config.php' file."
+		if ctx.Err() == nil && strings.Contains(err.Error(), "is not defined in the") {
+			return &off
+		}
+		return nil
 	}
 	switch strings.TrimSpace(out) {
 	case "true", "1":
@@ -129,16 +136,37 @@ func checkWpCliStep(s *agentv1.WpCliStep) error {
 	return nil
 }
 
+// checkSignIn checks a sign-in link of a request.
+func checkSignIn(s *agentv1.WordPressSignIn) error {
+	var errs []error
+	if len(s.GetTokenHash()) != 64 || strings.Trim(s.GetTokenHash(), "0123456789abcdef") != "" {
+		errs = append(errs, errors.New("the hash of the token of a sign-in link must have 64 hexadecimal digits"))
+	}
+	switch {
+	case s.GetUserId() < 0, s.GetUserId() > 0 && s.GetUserLogin() != "", s.GetUserId() == 0 && s.GetUserLogin() == "":
+		errs = append(errs, errors.New("a sign-in link needs a user ID or a user name"))
+	case s.GetUserLogin() != "":
+		errs = append(errs, validate.WordpressUser(s.GetUserLogin()))
+	}
+	if s.GetSeconds() < 60 || s.GetSeconds() > 900 {
+		errs = append(errs, errors.New("a sign-in link works for 60 to 900 seconds"))
+	}
+	return errors.Join(errs...)
+}
+
 // checkConfigureWordPress checks a request to change a WordPress site.
 func checkConfigureWordPress(req *agentv1.ConfigureWordPressRequest) error {
 	errs := []error{validate.ID(req.GetWebsiteId())}
-	if n := len(req.GetSteps()); n == 0 || n > validate.MaxWordpressSteps {
+	if n := len(req.GetSteps()); (n == 0 && req.GetSignIn() == nil) || n > validate.MaxWordpressSteps {
 		errs = append(errs, fmt.Errorf("a change of a WordPress site has 1 to %d WP-CLI commands", validate.MaxWordpressSteps))
+	}
+	if req.GetSignIn() != nil {
+		errs = append(errs, checkSignIn(req.GetSignIn()))
 	}
 	if len(req.GetUndo()) > validate.MaxWordpressSteps {
 		errs = append(errs, fmt.Errorf("the undo of a change can have %d WP-CLI commands", validate.MaxWordpressSteps))
 	}
-	if len(req.GetUndo()) > 0 && !req.GetCheckLoads() {
+	if (len(req.GetUndo()) > 0 || req.GetUndoTheme()) && !req.GetCheckLoads() {
 		errs = append(errs, errors.New("a change with undo commands needs the check that WordPress loads"))
 	}
 	for _, s := range append(append([]*agentv1.WpCliStep{}, req.GetSteps()...), req.GetUndo()...) {
@@ -161,6 +189,25 @@ func (d *Deps) writeSignInPluginFile(ctx context.Context, site *Site) error {
 	return commandError("write the plugin of the sign-in links", err)
 }
 
+// writeSignIn adds a sign-in link to a site: the must-use plugin, then the hash of the token,
+// the user and the end time in the option cloudfactory_sign_in. The time starts now, so a job
+// that waited for a different job still gives a link for the full time.
+func (d *Deps) writeSignIn(ctx context.Context, site *Site, s *agentv1.WordPressSignIn) error {
+	if err := d.writeSignInPluginFile(ctx, site); err != nil {
+		return err
+	}
+	var user any = s.GetUserId()
+	if s.GetUserId() == 0 {
+		user = s.GetUserLogin()
+	}
+	value, err := json.Marshal(map[string]any{"hash": s.GetTokenHash(), "user": user, "expires": time.Now().Unix() + int64(s.GetSeconds())})
+	if err != nil {
+		return err
+	}
+	_, err = d.wp(ctx, site, string(value), append([]string{"option", "update", signInOption, "--format=json", "--autoload=no"}, wpMaintenance...)...)
+	return err
+}
+
 // wpToolOutput keeps the output of the commands of a change, with the command before each
 // output. It has no values of the arguments: only the WP-CLI command.
 type wpToolOutput struct{ b strings.Builder }
@@ -180,7 +227,8 @@ func (o *wpToolOutput) String() string { return lastLines(o.b.String(), wpToolOu
 // ConfigureWordPress runs the WP-CLI commands of a change of a WordPress site, then reads the
 // inventory of the site again. A command that is not optional stops the change. With
 // check_loads, the agent then checks that WordPress loads with its plugins and its theme, and
-// runs the undo commands when it does not.
+// runs the undo commands when it does not. The panel also gets the result of a failed change:
+// the output of the commands, and the inventory that the agent reads after the failure.
 func (d *Deps) ConfigureWordPress(req *agentv1.ConfigureWordPressRequest) (jobs.Job, error) {
 	if err := checkConfigureWordPress(req); err != nil {
 		return jobs.Job{}, err
@@ -198,11 +246,20 @@ func (d *Deps) ConfigureWordPress(req *agentv1.ConfigureWordPressRequest) (jobs.
 			}
 			// A step that runs again after a restart runs all commands again.
 			output, failed = wpToolOutput{}, nil
-			if req.GetSignInPlugin() {
-				if err := d.writeSignInPluginFile(ctx, site); err != nil {
+			if req.GetSignIn() != nil {
+				if err := d.writeSignIn(ctx, site, req.GetSignIn()); err != nil {
 					return err
 				}
 			}
+			theme := ""
+			if req.GetUndoTheme() {
+				out, err := d.wp(ctx, site, "", append([]string{"option", "get", "stylesheet"}, wpMaintenance...)...)
+				theme = strings.TrimSpace(out)
+				if err != nil || theme == "" || strings.HasPrefix(theme, "-") || strings.ContainsAny(theme, "/\\\n") || checkWpCli([]string{"theme", "activate", theme}) != nil {
+					theme = ""
+				}
+			}
+			var stepErr error
 			for _, s := range req.GetSteps() {
 				out, err := d.wp(ctx, site, s.GetStdin(), s.GetArgs()...)
 				output.add(s.GetArgs(), out, err)
@@ -210,19 +267,29 @@ func (d *Deps) ConfigureWordPress(req *agentv1.ConfigureWordPressRequest) (jobs.
 					continue
 				}
 				if !s.GetOptional() {
-					return err
+					stepErr = err
+					break
 				}
 				failed = append(failed, map[string]any{"command": "wp " + wpCommandName(s.GetArgs()), "subject": wpSubject(s.GetArgs()), "error": err.Error()})
 			}
-			if !req.GetCheckLoads() {
-				return nil
+			if !req.GetCheckLoads() || ctx.Err() != nil {
+				return stepErr
 			}
+			// A command can fail after it changed the site, for example an activation with
+			// output. Thus the check runs also after a failed command.
 			loadErr := d.wpLoads(ctx, site)
 			if loadErr == nil {
-				return nil
+				return stepErr
+			}
+			if stepErr != nil {
+				loadErr = fmt.Errorf("%w; %w", stepErr, loadErr)
+			}
+			undo := req.GetUndo()
+			if theme != "" {
+				undo = append(append([]*agentv1.WpCliStep{}, undo...), &agentv1.WpCliStep{Args: append([]string{"theme", "activate", theme}, wpMaintenance...)})
 			}
 			var undoErrs []error
-			for _, s := range req.GetUndo() {
+			for _, s := range undo {
 				out, err := d.wp(context.WithoutCancel(ctx), site, s.GetStdin(), s.GetArgs()...)
 				output.add(s.GetArgs(), out, err)
 				undoErrs = append(undoErrs, err)
@@ -230,7 +297,7 @@ func (d *Deps) ConfigureWordPress(req *agentv1.ConfigureWordPressRequest) (jobs.
 			if err := errors.Join(undoErrs...); err != nil {
 				return fmt.Errorf("%w; the agent could not undo the change: %v", loadErr, err)
 			}
-			if len(req.GetUndo()) == 0 {
+			if len(undo) == 0 {
 				return loadErr
 			}
 			return fmt.Errorf("%w; the agent undid the change", loadErr)
@@ -250,7 +317,18 @@ func (d *Deps) ConfigureWordPress(req *agentv1.ConfigureWordPressRequest) (jobs.
 			inv = &got
 			return nil
 		}},
-	}, Result: func() map[string]any {
+	}, OnFailure: func(ctx context.Context) {
+		// After a failed change, the panel gets the state of the site as it is now.
+		site, err := d.wordpressSite(req.GetWebsiteId())
+		if req.GetNoCheck() || inv != nil || err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		if got, err := d.checkWordPress(ctx, site); err == nil {
+			inv = &got
+		}
+	}, ResultOnFailure: true, Result: func() map[string]any {
 		r := map[string]any{"output": output.String(), "failed": failed}
 		if failed == nil {
 			r["failed"] = []map[string]any{}
