@@ -465,11 +465,17 @@ message Autoresponder {
   // The period of the autoresponder, in RFC 3339 (UTC). Empty: no start, or no end.
   string starts_at = 4;
   string ends_at = 5;
-  // Only in an answer: the name of the active Sieve script of the mailbox, for example the
-  // filter rules that the user made in the webmail. The mail server runs one script for each
-  // mailbox, so the autoresponder stops this script when it is on. Empty: no other script is
-  // active.
+  // Only in an answer: the name of the Sieve script with the filter rules of the mailbox that
+  // stop while the autoresponder is on, for example the rules of a mail program. While the
+  // autoresponder is off, the script is active. While it is on, the script stopped. The mail
+  // server runs one script for each mailbox. The filter rules of the webmail include the
+  // autoresponder, so they do not stop. Empty: no rules stop, or the autoresponder is on and
+  // the mailbox has more than one script, so the agent does not know which script stopped.
+  // The answer of SetAutoresponder names the script that it stopped.
   string filter_script = 6;
+  // Only in an answer: true when the agent makes filter_script active again when it turns off
+  // the autoresponder.
+  bool filter_script_restarts = 7;
 }
 
 message SetAutoresponderRequest {

@@ -191,7 +191,7 @@ one feature. In the list **Where**, put one path on each line.
   - `images/mail`
   - `web/src/pages/EmailPage.tsx`
 
-- Autoresponder: a mailbox can have an autoresponder with a first and a last day
+- Autoresponder: a mailbox can have an autoresponder with a first and a last day. The filter rules of the webmail continue to operate while the autoresponder is on
 
   Where:
 
@@ -225,6 +225,14 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/MailLogs.php`
   - `web/src/pages/MailLogs.tsx`
   - `cli/cmd/cf/maillogs.go`
+
+- Filter rules: the user of a mailbox makes filter rules in the webmail. A rule moves, copies, marks, tags, forwards, refuses or deletes a message. On the Email page, the menu of a mailbox opens the filter rules in the webmail
+
+  Where:
+
+  - `agent/internal/stalwart/filters.go`
+  - `agent/internal/stalwart/autoresponder.go`
+  - `web/src/pages/FilterRules.tsx`
 
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
@@ -473,7 +481,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Delivery log on a real server**: The tests use the lines of a real Stalwart 1.1.1 and a journal file. Nobody has read the journal of a real mail container with Podman and gVisor yet. Test that the journal has the lines of `cf-mail.service` with the user `cf-mail`. The spam filter, the milters and the hooks write some refusals with no sender and no recipients: the agent takes them from the earlier lines of the same SMTP connection, so a refusal can show no recipient when those lines are more than 500 lines before it. Entries of a mail server with much traffic can need several pages ("Load older entries"). The owner of a forwarder sees the delivery to a destination only when the destination is in a domain of the owner, and the owner of a mailbox does not see the replies of its autoresponder.
 
-- **Autoresponder**: A test with a Stalwart container showed that the mail server answers a message. Nobody has received an answer on a real server yet. When the autoresponder is on, the filter rules of the mailbox stop, and they do not start again when it is off (refer to [the autoresponder](architecture.md#autoresponder)).
+- **Autoresponder**: A test with a Stalwart container showed that the mail server answers a message, and that the filter rules of the webmail move the same message to a folder. Nobody has received an answer on a real server yet. While the autoresponder is on, the filter rules of a mail program stop. They start again when the panel turns off the autoresponder, but only when the mailbox has one script that is not `vacation`. A full mailbox refuses the change of the filter rules of the webmail, so the panel does not turn on the autoresponder until the mailbox has space. The panel does not change the period of the vacation forwarding of the webmail (refer to [Filter rules and the autoresponder](architecture.md#filter-rules-and-the-autoresponder)).
 
 - **Backups of the mailboxes**: Tests with a Stalwart container and a local restic repository made a backup, a second backup that added less than 1 KB, and a restore of the deleted messages and folders. Nobody has made a backup to real object storage yet. A backup has the folders and the messages only. It does not have the filter rules (Sieve scripts), the autoresponder, the files of the mailbox (for example the OpenPGP key file), the contacts or the calendars. A restore does not add a message that is larger than the upload limit of the mail server. The panel does not restore the backup of a removed mailbox: restore it with restic. Refer to [Backups of the mailboxes](architecture.md#backups-of-the-mailboxes).
 
