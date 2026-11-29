@@ -16,6 +16,7 @@ enum AgentAction: string
     case BackupMailbox = 'BackupMailbox';
     case CheckWordPress = 'CheckWordPress';
     case ConfigureHost = 'ConfigureHost';
+    case ConfigureWordPress = 'ConfigureWordPress';
     case CreateDatabase = 'CreateDatabase';
     case CreateWebsite = 'CreateWebsite';
     case DeleteDatabase = 'DeleteDatabase';
@@ -96,6 +97,8 @@ enum AgentAction: string
             self::BackupMailbox => ['Export and upload the messages', 'Apply retention'],
             self::CheckWordPress => ['Check WordPress'],
             self::ConfigureHost => ['Save settings', 'Restart websites', 'Restart services'],
+            // The WordPress tools (WordPressTools): WP-CLI commands that the panel makes.
+            self::ConfigureWordPress => ['Change WordPress', 'Check WordPress'],
             self::CreateDatabase => ['Create database', 'Create user', 'Allow the website container only'],
             self::CreateWebsite => ['Create Unix user', 'Copy databases', 'Pull and check image signature', 'Start container in gVisor', 'Configure edge proxy', 'Get TLS certificate'],
             self::DeleteDatabase => ['Remove access of users', 'Remove database'],

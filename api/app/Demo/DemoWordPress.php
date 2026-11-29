@@ -46,11 +46,13 @@ final class DemoWordPress
     }
 
     /** @return array<string, mixed> */
-    private static function inventoryOf(WordPressSite $site): array
+    public static function inventoryOf(WordPressSite $site): array
     {
         return [
             'version' => $site->version, 'coreMinor' => $site->core_minor, 'coreLatest' => $site->core_latest,
             'siteUrl' => $site->site_url, 'plugins' => $site->plugins ?? [], 'themes' => $site->themes ?? [],
+            // The users and the debug mode, when the panel knows them (WordPressTools).
+            ...array_filter(['users' => $site->users, 'debug' => $site->debug], fn ($v) => $v !== null),
             'checkedAt' => now()->toIso8601String(),
         ];
     }

@@ -33,7 +33,7 @@ final class WordPress
     public const FEATURE = 'wordpress';
 
     /** The WordPress actions of the agent. */
-    public const ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::StageWordPress];
+    public const ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::ConfigureWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::StageWordPress];
 
     /** The health check after an update: most answers of the site in 60 seconds are not server errors. */
     public const HEALTH_CHECK = ['status' => 0, 'maxErrorRate' => 0.1, 'seconds' => 60];
@@ -393,6 +393,7 @@ final class WordPress
             AgentAction::StageWordPress => $site && ($succeeded
                 ? self::apply($site, $result['wordpress'] ?? [], ['status' => WordPressSite::READY, 'error' => null])
                 : $site->update(['status' => WordPressSite::READY, 'error' => 'The panel did not change the site address of the copy: '.JobResource::publicError($job)])),
+            AgentAction::ConfigureWordPress => WordPressTools::jobFinished($job, $site, $succeeded, $result),
             default => null,
         };
     }
@@ -529,7 +530,7 @@ final class WordPress
      * @param  array<string, mixed>  $inventory
      * @param  array<string, mixed>  $changes
      */
-    private static function apply(WordPressSite $site, mixed $inventory, array $changes = []): bool
+    public static function apply(WordPressSite $site, mixed $inventory, array $changes = []): bool
     {
         if (is_array($inventory) && is_string($inventory['version'] ?? null)) {
             $changes += [
@@ -538,6 +539,9 @@ final class WordPress
                 'core_latest' => is_string($inventory['coreLatest'] ?? null) ? Str::limit($inventory['coreLatest'], 40, '') : null,
                 'plugins' => self::items($inventory['plugins'] ?? []),
                 'themes' => self::items($inventory['themes'] ?? []),
+                // An agent that could not read the users gives no list. The panel keeps the last list.
+                ...(array_key_exists('users', $inventory) ? ['users' => WordPressTools::users($inventory['users'])] : []),
+                'debug' => is_bool($inventory['debug'] ?? null) ? $inventory['debug'] : null,
                 'site_url' => is_string($inventory['siteUrl'] ?? null) ? Str::limit($inventory['siteUrl'], 300, '') : null,
                 'checked_at' => self::time($inventory['checkedAt'] ?? null) ?? now(),
             ];
@@ -633,6 +637,7 @@ final class WordPress
             'databaseId' => $site->database_id,
             'plugins' => $site->plugins ?? [],
             'themes' => $site->themes ?? [],
+            'debug' => $site->debug,
             'checkedAt' => $site->checked_at?->toIso8601String(),
             'autoUpdates' => ['core' => $site->auto_update_core, 'plugins' => $site->auto_update_plugins, 'themes' => $site->auto_update_themes],
             'lastUpdate' => $site->last_update,
