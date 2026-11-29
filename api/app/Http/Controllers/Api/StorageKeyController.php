@@ -11,6 +11,7 @@ use App\Models\StorageInstance;
 use App\Models\StorageKey;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
+use App\Services\Storage\StorageBuckets;
 use App\Services\Storage\StorageKeys;
 use App\Services\Storage\StorageOutcome;
 use Illuminate\Database\Eloquent\Builder;
@@ -102,6 +103,20 @@ class StorageKeyController extends Controller
         Audit::record($request, 'Changed storage key', "{$key->customer->name} {$key->fresh()->name}", $key->customer_id);
 
         return response()->json(['storageKey' => StorageKeys::present($key->fresh()), 'job' => $job ? new JobResource($job) : null]);
+    }
+
+    /** Writes the keys again after the job of a key failed. */
+    public function retry(Request $request, string $id): JsonResponse
+    {
+        $key = $this->find($request, $id);
+        abort_if($key->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you change a key.');
+        StorageBuckets::checkUsable($key->storageInstance, 'storageKey');
+        StorageKeys::retry($key);
+        $key->refresh();
+        $job = $this->dispatch($key->storageInstance, $key->version, "Write the keys again for key {$key->name}");
+        Audit::record($request, 'Wrote storage key again', "{$key->customer->name} {$key->name}", $key->customer_id);
+
+        return response()->json(['storageKey' => StorageKeys::present($key), 'job' => new JobResource($job)], 202);
     }
 
     /** Removes a key. The panel removes the record when the agent wrote the other keys. */

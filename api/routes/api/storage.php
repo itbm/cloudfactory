@@ -29,4 +29,5 @@ Route::middleware(['signed-in', 'scope:storage'])->group(function () {
     Route::get('storage-keys/{id}', [StorageKeyController::class, 'show']);
     Route::patch('storage-keys/{id}', [StorageKeyController::class, 'update']);
     Route::delete('storage-keys/{id}', [StorageKeyController::class, 'destroy']);
+    Route::post('storage-keys/{id}/retry', [StorageKeyController::class, 'retry']);
 });

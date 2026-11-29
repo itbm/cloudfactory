@@ -243,6 +243,14 @@ class StorageBucketsTest extends TestCase
         $this->finish($change->json('job.id'), JobState::Failed);
         $this->assertSame(['failed', 'active'], [StorageKey::findOrFail($a)->status, StorageKey::findOrFail($b)->status]);
         $this->getJson("/api/v1/storage-keys/{$a}")->assertJsonPath('status', 'failed');
+        // A key that failed can be written again. Only a key that failed.
+        $this->postJson("/api/v1/storage-keys/{$b}/retry")->assertJsonValidationErrors(['storageKey' => 'could not write']);
+        $retry = $this->postJson("/api/v1/storage-keys/{$a}/retry")->assertAccepted()->assertJsonPath('storageKey.status', 'pending');
+        $this->assertSame(AgentAction::SetStorageKeys, AgentJob::findOrFail($retry->json('job.id'))->action);
+        $this->finish($retry->json('job.id'), JobState::Failed);
+        $this->assertSame('failed', StorageKey::findOrFail($a)->status);
+        $this->finish($this->postJson("/api/v1/storage-keys/{$a}/retry")->assertAccepted()->json('job.id'));
+        $this->assertSame('active', StorageKey::findOrFail($a)->status);
 
         // A removed key operates until the agent wrote the other keys. It is not in the keys of
         // a job that the panel sends after the removal.
@@ -274,9 +282,14 @@ class StorageBucketsTest extends TestCase
         $this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertJsonValidationErrors(['storageBucket' => 'removes this bucket']);
         $this->patchJson("/api/v1/storage-keys/{$key->json('storageKey.id')}", ['grants' => [['bucketId' => $bucket->id, 'access' => 'read']]])->assertJsonValidationErrors('grants.0.bucketId');
 
-        // A removal that fails gives the bucket its status again.
+        // A removal that fails gives the bucket its status again, and the keys get their
+        // grants for the bucket again.
         $this->finish($job->id, JobState::Failed);
         $this->assertSame('ready', $bucket->fresh()->status);
+        $again = AgentJob::where('action', AgentAction::SetStorageKeys)->get()->firstWhere('payload.keysVersion', 3);
+        $this->assertNotNull($again);
+        $this->assertSame([['bucket' => 'acme-backups', 'access' => 'read'], ['bucket' => 'acme-photos', 'access' => 'write']], StorageKeys::forAgent($again)['storageKeys']['keys'][0]['grants']);
+        $this->finish($again->id);
         $this->finish($this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertAccepted()->json('job.id'));
         $this->assertNull(StorageBucket::find($bucket->id));
         $this->getJson("/api/v1/storage-keys/{$key->json('storageKey.id')}")->assertJsonPath('grants', [['bucketId' => $keep->id, 'bucketName' => 'acme-backups', 'access' => 'read']]);

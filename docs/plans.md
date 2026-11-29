@@ -13,11 +13,16 @@ A plan sets the largest number of these items of a customer:
 
 - Websites. A staging copy and a preview of a pull request are also websites.
 - Database servers.
+- S3 buckets (`storage_buckets`). The default is 0, which turns S3 storage off.
+- S3 storage (`storage_bytes`): the total disk limit of the storage instances. The default is
+  10 GB.
 - Mailboxes, and the total size of the mailboxes.
 - DNS zones.
 - Named networks, in addition to the network "default".
 
-The use of the customers of a reseller also counts against the plan of the reseller.
+The use of the customers of a reseller also counts against the plan of the reseller. The S3
+storage is different: it applies to each customer alone. Refer to
+[storage.md](storage.md#plan-limits).
 
 ## Limits of each website
 

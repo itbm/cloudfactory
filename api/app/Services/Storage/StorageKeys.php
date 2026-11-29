@@ -7,6 +7,7 @@ use App\Models\AgentJob;
 use App\Models\StorageBucket;
 use App\Models\StorageInstance;
 use App\Models\StorageKey;
+use App\Services\JobDispatcher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -153,6 +154,37 @@ class StorageKeys
         return $instance->keys_version;
     }
 
+    /**
+     * Gives a key that failed a new version, so that the agent writes the keys again.
+     *
+     * @throws ValidationException
+     */
+    public static function retry(StorageKey $key): void
+    {
+        DB::transaction(function () use ($key) {
+            $instance = self::lock($key->storageInstance);
+            $key = StorageKey::lockForUpdate()->findOrFail($key->id);
+            if ($key->status !== StorageKey::FAILED) {
+                throw ValidationException::withMessages(['storageKey' => 'Only a key that the panel could not write can be written again.']);
+            }
+            $key->update(['status' => StorageKey::PENDING, 'version' => self::nextVersion($instance)]);
+        });
+    }
+
+    /**
+     * Writes all keys of a storage instance again, with a new keys version. For example, a
+     * removal of a bucket that failed wrote the keys with no grants for the bucket.
+     */
+    public static function writeAgain(StorageInstance $instance, string $title): AgentJob
+    {
+        $version = DB::transaction(fn () => self::nextVersion(self::lock($instance)));
+
+        return app(JobDispatcher::class)->dispatch($instance->server, AgentAction::SetStorageKeys, [
+            'storageInstance' => $instance->forAgent(),
+            'keysVersion' => $version,
+        ], $title, ref: StorageOutcome::REF.$instance->id, customerId: $instance->customer_id);
+    }
+
     /** The storage instance with a lock on its row. Each change of the keys version holds it. */
     public static function lock(StorageInstance $instance): StorageInstance
     {
@@ -172,6 +204,7 @@ class StorageKeys
         if (! $instance) {
             return [];
         }
+
         // The version and the keys are from one moment.
         return DB::transaction(function () use ($instance) {
             $instance = self::lock($instance);
