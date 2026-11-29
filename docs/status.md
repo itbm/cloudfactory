@@ -389,6 +389,10 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/images`
 
+- Container images of the customers: a customer adds an image from a public or private registry, the panel pins the digest of its tag, and the websites of the customer run it in gVisor. The agent pulls the digest as the website user with a policy that accepts an image with no signature, and removes the sign-in file after the pull. A plan switch permits it. Not tested on a real server: the pull with that policy and the pull from a private registry
+
+  Where: `agent/internal/actions/containerimages.go`, `api/app/Services/ContainerImages.php`, `api/app/Services/Registry/ContainerRegistry.php`, `api/app/Http/Controllers/Api/ContainerImageController.php`, `web/src/pages/ContainerImagesPage.tsx`, `cli/cmd/cf/containerimages.go`, [container-images.md](container-images.md)
+
 - Node.js (22, 24 and 26) and Python (3.13 and 3.14) websites: a start command, an install command that runs in a build container, a change of version with no stop, Git deploys, private websites and workers. Environment variables for each website, encrypted in the panel and written to a file that only the website user can read
 
   Where: `images/node`, `images/python`, `agent/internal/actions/deploy.go`, `api/app/Http/Controllers/Api/RuntimeController.php`, `web/src/pages/website/RuntimeTab.tsx`

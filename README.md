@@ -94,6 +94,7 @@ the script before you run it.
 - [Packs: runtimes from publishers](docs/packs.md)
 - [Installation](docs/installation.md)
 - [Private networks: a guide for customers](docs/private-networks.md)
+- [Container images of the customers](docs/container-images.md)
 - [Import an account from a different panel](docs/imports.md)
 - [Email notifications](docs/email-notifications.md)
 - [Account export](docs/account-export.md)

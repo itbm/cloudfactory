@@ -605,6 +605,29 @@ var rulePHPVersion = rule{
 // The version of PHP in one image of a PHP pack (cf-php/1): the major version and the minor version, for example "8.3".
 func PHPVersion(s string) error { return rulePHPVersion.check(s) }
 
+var ruleRegistryPassword = rule{
+	what:      "registry password",
+	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
+	maxLength: 4096,
+}
+
+// RegistryPassword checks a value with the rule "registryPassword" of schema/input-rules.json.
+//
+// The password or the access token of a user of a private container registry. It is on one line and has no control characters.
+func RegistryPassword(s string) error { return ruleRegistryPassword.check(s) }
+
+var ruleRegistryUser = rule{
+	what:      "registry user name",
+	pattern:   regexp.MustCompile(`^[^\x00-\x20\x7f:]+$`),
+	maxLength: 255,
+	echo:      true,
+}
+
+// RegistryUser checks a value with the rule "registryUser" of schema/input-rules.json.
+//
+// The user name of a private container registry. It has no space, no control characters and no ":".
+func RegistryUser(s string) error { return ruleRegistryUser.check(s) }
+
 var ruleRestorePath = rule{
 	what:      "path",
 	pattern:   regexp.MustCompile(`^(/|(/[^/\x00]+)+)$`),
@@ -870,6 +893,8 @@ func init() {
 	rules["pathUser"] = &rulePathUser
 	rules["phpExtension"] = &ruleExtension
 	rules["phpVersion"] = &rulePHPVersion
+	rules["registryPassword"] = &ruleRegistryPassword
+	rules["registryUser"] = &ruleRegistryUser
 	rules["restorePath"] = &ruleRestorePath
 	rules["routePath"] = &ruleRoutePath
 	rules["secretName"] = &ruleSecretName

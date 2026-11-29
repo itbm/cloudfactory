@@ -79,6 +79,10 @@ export interface Runtime {
   documentRoot?: string;
   /** The digest of the image that the website runs. Empty when the panel knows the image by tag only. */
   digest?: string;
+  /** The website runs a container image of its customer (docs/container-images.md). */
+  ownImage?: boolean;
+  /** The website runs an older version of its own container image: its last update failed, or it moved during the update. */
+  behind?: boolean;
   signatureVerified?: boolean;
 }
 

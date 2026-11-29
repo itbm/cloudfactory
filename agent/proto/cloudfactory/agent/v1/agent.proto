@@ -15,6 +15,7 @@ option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v
 
 // The messages of each area are in a file of the area. One import on each line, in alphabetical
 // order (docs/development.md#agent-protocol).
+import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/storage.proto";
 
@@ -210,8 +211,12 @@ message Website {
   string unix_user = 2;
   // The image reference with the tag, for example "ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1".
   string image = 3;
-  // The digest that the agent pulls, for example "sha256:...". Empty for a custom image.
+  // The digest that the agent pulls, for example "sha256:...". Empty for a custom image that
+  // has no digest yet.
   string image_digest = 4;
+  // Set for an image of the customer (docs/container-images.md), with runtime "custom" and a
+  // digest. Empty for each other image.
+  ContainerImage container_image = 30;
   // "frankenphp", "apache-php-fpm", "node", "python" or "custom".
   string runtime = 5;
   string php_version = 6;

@@ -26,6 +26,7 @@ use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
@@ -135,7 +136,8 @@ class WebsiteController extends Controller
         if ($image->family === 'edge') {
             throw ValidationException::withMessages(['imageId' => 'Select an image for websites.']);
         }
-        if (! $user->isAdministrator() && ($image->custom || isset($data['serverId']))) {
+        ContainerImages::refuseUse($image, $customer, $user, 'imageId');
+        if (! $user->isAdministrator() && (($image->custom && ! $image->ofCustomer()) || isset($data['serverId']))) {
             throw ValidationException::withMessages($image->custom
                 ? ['imageId' => 'Select an official image.']
                 : ['serverId' => 'Only an administrator can select the server.']);
@@ -344,7 +346,8 @@ class WebsiteController extends Controller
             // does not keep.
             throw ValidationException::withMessages(['website' => 'The panel could not make this staging copy. Delete it, and make the staging copy again.']);
         }
-        $website->update(['status' => WebsiteStatus::Starting]);
+        // The website gets the current version of its own container image (docs/container-images.md).
+        $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
 
         return $jobs->dispatch($website->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($website->fresh(['image', 'domains'])), "Create website {$website->name}", $website);
     }

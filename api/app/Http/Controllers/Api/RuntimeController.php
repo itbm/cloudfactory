@@ -11,6 +11,7 @@ use App\Models\AgentJob;
 use App\Models\Image;
 use App\Models\Website;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
 use App\Validation\InputRules;
@@ -75,12 +76,18 @@ class RuntimeController extends Controller
             }
             // R-02: as for a new website, only an administrator selects a custom image. The owner
             // can go back to the previous image, which only an administrator could select.
-            if ($image->custom && ! $request->user()->isAdministrator() && $image->id !== $website->previous_image_id) {
+            ContainerImages::refuseUse($image, $website->customer, $request->user(), 'imageId');
+            if ($image->custom && ! $image->ofCustomer() && ! $request->user()->isAdministrator() && $image->id !== $website->previous_image_id) {
                 throw ValidationException::withMessages(['imageId' => 'Select an official image.']);
             }
             WebsiteController::refuseImageOnServer($image, $website->server, 'imageId');
             // FR-303: keep the previous image, so that the owner can go back in one action.
             $changes += ['previous_image_id' => $website->image_id, 'previous_image_tag' => $website->currentTag(), 'image_id' => $image->id, 'image_tag' => null];
+            // The website runs the current version of the new image (docs/container-images.md).
+            // Only a change of the image puts back the version: an update of the image can come
+            // after a different change.
+            $changes['image_pin'] = null;
+            $revert['image_pin'] = $website->image_pin;
             $newImage = $image;
         }
         if (isset($data['command']) && $data['command'] !== $website->command) {

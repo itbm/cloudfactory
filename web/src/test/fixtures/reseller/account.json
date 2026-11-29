@@ -49,6 +49,7 @@
             "dnsZones": 50,
             "networks": 10,
             "features": {
+                "container_images": true,
                 "dns": true,
                 "email": true,
                 "git_deploys": true,

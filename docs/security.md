@@ -979,6 +979,10 @@ directory with mode 0700:
   network address.
 - Only an administrator selects a custom image, for a new website and for a runtime change. The
   owner can go back to the previous image.
+- A container image of a customer is only for the websites of that customer, also for an
+  administrator. The plan switch `container_images` permits it. The panel connects only to a
+  public address of the registry of the customer, and it follows no redirect. Refer to
+  [container-images.md](container-images.md#security).
 - Only a reseller can set a brand. The panel domain of the brand cannot be a reserved domain. A
   reseller must prove that it controls the panel domain, with a verified domain of its own or a
   DNS TXT record. The brand reserves only that exact name, not the names below it.
@@ -1166,6 +1170,10 @@ session and go back to your own session.
   refuses all other images, except from a registry that the administrator gave with
   `--allow-unsigned`. The file `/etc/containers/policy.json` sets this rule. The rule does not
   check the tag of an image (refer to [Known limits](#known-limits)).
+- A container image of a customer has no signature. The agent pulls it by its digest, as the
+  website user, with the policy `/etc/cloudfactory/container-images-policy.json`, which root
+  owns. The image never goes into the shared image store. Refer to
+  [container-images.md](container-images.md#security).
 - The release pipeline signs the agent binary, the CLI and the installation script. Each
   release has a `.sig` file and a `.sha256` file for each file.
 - The agent and the CLI build with the Go release in the `toolchain` line of `go.mod`. CI runs

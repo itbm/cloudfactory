@@ -1067,6 +1067,17 @@ cat >/etc/containers/policy.json <<POLICY
   }
 }
 POLICY
+# The container images of the customers (docs/container-images.md) have no signature of the
+# release key. The agent pulls each one by its digest, as the Unix user of its website, with
+# this policy. Root owns the file, so a website user cannot change it.
+cat >"$CF_ETC/container-images-policy.json" <<'POLICY'
+{
+  "default": [{ "type": "reject" }],
+  "transports": {
+    "docker": { "": [{ "type": "insecureAcceptAnything" }] }
+  }
+}
+POLICY
 cat >/etc/containers/registries.d/cloudfactory.yaml <<REGISTRIES
 docker:
   $REGISTRY:

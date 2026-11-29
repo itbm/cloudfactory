@@ -6253,6 +6253,122 @@ paths:
                             command: { type: string }
                             install: { type: string }
 
+  /v1/container-images:
+    get:
+      tags: [Images]
+      summary: List the container images of the customers
+      description: >-
+        Needs the websites:read scope. The container images of the customers that you can see
+        (docs/container-images.md). Only the websites of its customer can use an image. The
+        API never gives the password of a registry.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The images, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ContainerImage' } }
+                  canAdd: { type: boolean, description: 'True for an administrator, a reseller, and an owner with a plan that has the switch "container_images".' }
+    post:
+      tags: [Images]
+      summary: Add a container image of a customer
+      description: >-
+        The panel asks the registry for the digest of the tag, and pins the image to that
+        digest. The panel connects only to a public address of the registry. The response is
+        422 when the plan of the customer does not have the switch "container_images" (an
+        administrator can add the image), when the registry has no such tag, and when the
+        registry refuses the sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, reference, tag]
+              properties:
+                customerId: { type: [string, 'null'], description: Default is the customer of the user. }
+                name: { type: string, maxLength: 100 }
+                reference: { type: string, maxLength: 200, description: 'With the host name of the registry and no tag, for example "ghcr.io/acme/shop".' }
+                tag: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' }
+                containerPort: { type: integer, minimum: 1, maximum: 65535, description: The HTTP port of the container. Default 8080. }
+                command: { type: [array, 'null'], items: { type: string }, description: The start command. Empty for the command of the image. }
+                registryUsername: { type: [string, 'null'], maxLength: 255, description: The user name for a private registry. }
+                registryPassword: { type: string, maxLength: 4096, description: The password or the token for a private registry. }
+      responses:
+        '201':
+          description: The image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImage' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/container-images/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Images]
+      summary: Get a container image of a customer
+      responses:
+        '200':
+          description: The image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImage' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Images]
+      summary: Change or update a container image of a customer
+      description: >-
+        A request with the tag (also the same tag) or with a new sign-in gets the digest from
+        the registry again. Then each website of the image that does not run the current
+        version (the digest, the port and the start command) gets it with a SetRuntime job,
+        also a website whose last update failed. When the job of a website fails, the website
+        keeps the version that it had. A request with no password keeps the password. A null
+        user name removes the sign-in. A user who is not an administrator can change only the
+        name when the plan of the customer does not permit own container images.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                tag: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' }
+                containerPort: { type: integer, minimum: 1, maximum: 65535 }
+                command: { type: [array, 'null'], items: { type: string } }
+                registryUsername: { type: [string, 'null'], maxLength: 255 }
+                registryPassword: { type: string, maxLength: 4096 }
+      responses:
+        '200':
+          description: The image. No website needed a change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImageChange' }
+        '202':
+          description: The image, and the jobs that update its websites.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImageChange' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Images]
+      summary: Remove a container image of a customer
+      description: >-
+        The response is 409 when a website uses the image, or when an open job can put the
+        image back on a website. A website that used the image before cannot go back to it.
+      responses:
+        '204': { description: The image is removed. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website uses the image, or an open job can go back to it. }
+
   /v1/images:
     get:
       tags: [Images]
@@ -9035,7 +9151,9 @@ components:
             imageId: { type: string }
             family: { type: string }
             image: { type: string }
-            digest: { type: [string, 'null'] }
+            digest: { type: [string, 'null'], description: The digest that the website runs. }
+            ownImage: { type: boolean, description: True for a container image of the customer (docs/container-images.md). }
+            behind: { type: boolean, description: True when the website runs an older version of its own image. Its last update failed, or it moved to a different server during the update. }
             signatureVerified: { type: boolean }
             phpVersion: { type: [string, 'null'] }
             version: { type: [string, 'null'], description: 'The version of Node.js or Python, for example "24".' }
@@ -10357,6 +10475,27 @@ components:
         containerPort: { type: integer }
         command: { type: array, items: { type: string } }
         websites: { type: [integer, 'null'] }
+    ContainerImage:
+      type: object
+      description: A container image of a customer (docs/container-images.md). The API never gives the password of the registry.
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        customerName: { type: [string, 'null'] }
+        name: { type: string }
+        reference: { type: string }
+        tag: { type: string }
+        digest: { type: string, description: The digest that the panel pinned. The agent pulls this digest only. }
+        containerPort: { type: integer }
+        command: { type: array, items: { type: string } }
+        registryUsername: { type: [string, 'null'], description: The user name for a private registry. Null for a public image. }
+        checkedAt: { type: [string, 'null'], format: date-time, description: The time that the panel got the digest. }
+        websites: { type: integer }
+    ContainerImageChange:
+      type: object
+      properties:
+        image: { $ref: '#/components/schemas/ContainerImage' }
+        jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
     Rollout:
       type: object
       properties:

@@ -300,6 +300,15 @@ Usage:
   cf certificates replace CERTIFICATE --cert FILE --key FILE   Replace an uploaded certificate.
   cf certificates renew CERTIFICATE                    Start a new order now. The panel also renews by itself.
   cf certificates delete CERTIFICATE                   Its domains get a different certificate.
+  cf container-images list [--customer ID]             The container images of the customers, with the digest that the panel pinned.
+  cf container-images add NAME --image IMAGE [--tag TAG] [--port N] [--arg ARG]... [--user USER] [--customer ID]
+                                                       The panel pins the digest of the tag. With --user, cf reads the password
+                                                       or the token from CF_REGISTRY_PASSWORD or stdin.
+  cf container-images get IMAGE                        IMAGE is the ID or the name.
+  cf container-images update IMAGE [--tag TAG]         Get the latest digest of the tag. Each website of the image gets it.
+  cf container-images set IMAGE [--name NAME] [--port N] [--arg ARG]... [--no-command]
+                         [--user USER | --password | --no-sign-in]
+  cf container-images remove IMAGE                     Only an image that no website uses.
   cf networks list [--customer ID]                     The private networks. Each customer has the network "default".
   cf networks create NAME [--customer ID] [--website WEBSITE]... [--database-server DATABASE_SERVER]...
                                                        The plan of the customer gives the number of named networks.
@@ -628,6 +637,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.dns(ctx, sub, rest)
 	case "certificates", "certificate", "certs":
 		return a.certificates(ctx, sub, rest)
+	case "container-images", "container-image":
+		return a.containerImages(ctx, sub, rest)
 	case "networks", "network":
 		return a.networks(ctx, sub, rest)
 	case "notifications", "notification":
