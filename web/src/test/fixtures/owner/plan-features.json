@@ -25,6 +25,13 @@
                 "default": true
             },
             {
+                "key": "page_cache",
+                "kind": "switch",
+                "label": "Page cache",
+                "description": "A website can keep its pages in the page cache of the edge proxy.",
+                "default": true
+            },
+            {
                 "key": "self_restore",
                 "kind": "switch",
                 "label": "Restore by owners",

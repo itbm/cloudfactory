@@ -92,6 +92,7 @@ class Fixtures
      * line, in alphabetical order.
      */
     public const WEBSITE_PATHS = [
+        '/websites/{id}/cache',
         '/websites/{id}/commands',
         '/websites/{id}/cron-jobs',
         '/websites/{id}/databases',

@@ -136,6 +136,8 @@ class JobOutcome
             }
             // FR-206: the WordPress sites, and the install that waits for a new website.
             WordPress::jobFinished($job, $state === JobState::Succeeded, $result);
+            // A change of the files or the database of a website empties its page cache.
+            WebsiteCache::jobFinished($job, $state === JobState::Succeeded);
             // A part of an account export is complete, or the export failed.
             if ($job->action === AgentAction::ExportWebsite) {
                 AccountExports::jobFinished($job, $state === JobState::Succeeded, $error, $result);

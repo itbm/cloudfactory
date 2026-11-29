@@ -588,6 +588,16 @@ not trust it:
 - The root helper reads the firewall log of the edge proxy only as a regular file of the user
   `cf-edge`, with no symbolic links. The worker gives only the ID of a website that the agent
   knows, and gets only the events of that website.
+- The page cache never keeps a page for a request with a sign-in, cart or comment cookie of
+  WordPress or WooCommerce, a request with `Authorization`, or an answer with `Set-Cookie`.
+  Thus the cache does not give the page of one visitor to a different visitor. The firewall
+  and the other protection examine each request before the cache. Refer to
+  [edge.md](edge.md#page-cache).
+- The purge path of a website goes to the agent on `169.254.77.1:19515`. The edge route sets
+  the ID of the website, and replaces the ID that the request gives. The agent purges only
+  with the token of that website: an HMAC-SHA256 of the ID with a secret of the agent in
+  `<dataDir>/edgehooks/key` (mode `0600`). Thus a website can purge only its own pages. The
+  agent purges at most one time each second for each website.
 
 ## Malware scan
 

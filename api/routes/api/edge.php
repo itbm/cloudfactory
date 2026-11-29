@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\CacheController;
 use App\Http\Controllers\Api\EdgePageController;
 use App\Http\Controllers\Api\MaintenanceController;
 use Illuminate\Support\Facades\Route;
@@ -7,6 +8,9 @@ use Illuminate\Support\Facades\Route;
 // The settings of each website in the edge proxy that are not its protection, and the pages
 // that the visitors see in place of a website (docs/edge.md).
 Route::middleware(['signed-in', 'scope:websites'])->group(function () {
+    Route::get('websites/{websiteId}/cache', [CacheController::class, 'show']);
+    Route::patch('websites/{websiteId}/cache', [CacheController::class, 'update']);
+    Route::post('websites/{websiteId}/cache/purge', [CacheController::class, 'purge'])->middleware('throttle:30,1,post-cache-purge');
     Route::get('websites/{websiteId}/maintenance', [MaintenanceController::class, 'show']);
     Route::patch('websites/{websiteId}/maintenance', [MaintenanceController::class, 'update']);
     Route::get('websites/{websiteId}/maintenance/page', [MaintenanceController::class, 'page']);

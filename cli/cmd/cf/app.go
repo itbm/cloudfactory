@@ -152,6 +152,14 @@ Usage:
                                                        is 1 when the scan finds malware.
   cf security scans WEBSITE                            The malware scan schedule and the last scans.
   cf security scan-schedule WEBSITE weekly|off
+  cf cache show WEBSITE                                The page cache of the website in the edge proxy.
+  cf cache on WEBSITE [--ttl TIME]                     The edge proxy keeps the pages for the visitors who did not sign in.
+                                                       TIME: seconds, or a time such as 10m. The website does not restart.
+  cf cache off WEBSITE
+  cf cache ttl WEBSITE TIME                            The time that the edge proxy keeps a page, from 60 seconds to 24h.
+  cf cache exclude WEBSITE [--add PATH]... [--remove PATH]... [--none]
+                                                       The paths that the cache does not keep, for example /members/.
+  cf cache purge WEBSITE                               Remove the pages of the website from the cache now.
   cf maintenance show WEBSITE                          The maintenance mode of the website in the edge proxy.
   cf maintenance on WEBSITE [--allow RANGE]... [--allow-me] [--message TEXT]
                                                        The visitors get the maintenance page with the status 503. The
@@ -687,6 +695,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.deploys(ctx, sub, rest)
 	case "security":
 		return a.security(ctx, sub, rest)
+	case "cache":
+		return a.cache(ctx, sub, rest)
 	case "maintenance":
 		return a.maintenance(ctx, sub, rest)
 	case "previews", "preview":
