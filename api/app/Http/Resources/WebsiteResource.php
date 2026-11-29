@@ -7,6 +7,7 @@ use App\Models\Domain;
 use App\Models\Website;
 use App\Services\Certificates\Certificates;
 use App\Services\Networks;
+use App\Services\Projects\Projects;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -39,6 +40,9 @@ class WebsiteResource extends JsonResource
             'installCommand' => $image->isApp() ? $this->install_command : null,
             // The names of the environment variables. The API never gives the values.
             'environment' => array_keys($this->variables()),
+            // The project and the environment of the website (docs/projects.md), with the names
+            // of the variables that the website gets from them. Null: the website is in no project.
+            'project' => Projects::memberOf($this->resource),
             'status' => $this->status->value,
             'runtime' => [
                 'imageId' => $this->image_id,

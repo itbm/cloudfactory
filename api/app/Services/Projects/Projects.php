@@ -1,0 +1,178 @@
+<?php
+
+namespace App\Services\Projects;
+
+use App\Enums\AgentAction;
+use App\Enums\WebsiteStatus;
+use App\Models\AgentJob;
+use App\Models\Customer;
+use App\Models\DatabaseServer;
+use App\Models\Project;
+use App\Models\ProjectEnvironment;
+use App\Models\Website;
+use App\Services\JobDispatcher;
+use App\Validation\InputRules;
+use Illuminate\Support\Collection;
+
+/**
+ * Projects (docs/projects.md): the shared variables of a project and of its environments, and
+ * the jobs that give new variables to the websites of the project.
+ */
+class Projects
+{
+    public function __construct(private JobDispatcher $jobs) {}
+
+    /**
+     * Starts a new container with the new variables for each website whose variables change,
+     * with no stop (a job SetRuntime), as a change of the variables of one website does. A
+     * website that the panel could not make has no container: it gets the variables when the
+     * panel makes it again.
+     *
+     * @param  iterable<array{0: Website, 1: array<string, string>, 2: array<string, string>}>  $changes  the website, its variables before and after
+     * @return list<AgentJob>
+     */
+    public function apply(iterable $changes, string $title): array
+    {
+        $jobs = [];
+        foreach ($changes as [$website, $before, $after]) {
+            if ($before === $after || $website->status === WebsiteStatus::Failed) {
+                continue;
+            }
+            $jobs[] = $this->jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website), $title, $website);
+        }
+
+        return $jobs;
+    }
+
+    /**
+     * The variables of each website of the environments before and after a change. $project
+     * and $environments give the new shared variables. The callers then check the totals and
+     * call apply().
+     *
+     * @param  Collection<int, ProjectEnvironment>  $environments
+     * @param  array<string, string>  $project  the new variables of the project
+     * @param  array<string, array<string, string>>  $changed  the new variables of an environment, by its ID
+     * @return list<array{0: Website, 1: array<string, string>, 2: array<string, string>}>
+     */
+    public static function changes(Project $old, Collection $environments, array $project, array $changed = []): array
+    {
+        $rows = [];
+        foreach ($environments as $environment) {
+            foreach ($environment->websites()->with(['image', 'domains', 'server'])->get() as $website) {
+                $rows[] = [
+                    $website,
+                    Variables::merge($old->variables(), $environment->variables(), $website->variables()),
+                    Variables::merge($project, $changed[$environment->id] ?? $environment->variables(), $website->variables()),
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Checks the totals after a change. The agent refuses a website with too many variables.
+     *
+     * @param  list<array{0: Website, 1: array<string, string>, 2: array<string, string>}>  $changes
+     */
+    public static function checkCounts(array $changes, string $field = 'variables'): void
+    {
+        foreach ($changes as [$website, , $after]) {
+            Variables::checkCount($website, $after, $field);
+        }
+    }
+
+    /**
+     * The new jobs must not go to a website that moves to a different server: the old server
+     * would send the files from before the change.
+     *
+     * @param  list<array{0: Website, 1: array<string, string>, 2: array<string, string>}>  $changes
+     */
+    public static function refuseMoving(array $changes): void
+    {
+        foreach ($changes as [$website, $before, $after]) {
+            abort_if($before !== $after && $website->status === WebsiteStatus::Moving, 409, "The website {$website->name} moves to a different server now. Try again when the move is complete.");
+        }
+    }
+
+    /**
+     * A change that gives new variables to the websites of a suspended customer would start
+     * their containers. The person who can lift the suspension must lift it first.
+     *
+     * @param  list<array{0: Website, 1: array<string, string>, 2: array<string, string>}>  $changes
+     */
+    public static function refuseSuspended(Customer $customer, array $changes): void
+    {
+        $starts = collect($changes)->contains(fn (array $row) => $row[1] !== $row[2]);
+        abort_if($starts && $customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension first.');
+    }
+
+    /**
+     * The environment of a staging copy or of a preview of a website in a project: the
+     * environment with the name $name in the same project, when the project has one. Else the
+     * environment of the website when $keep is true, or no environment.
+     */
+    public static function environmentForCopy(Website $source, string $name, bool $keep): ?string
+    {
+        $environment = $source->projectEnvironment;
+        if (! $environment) {
+            return null;
+        }
+        $named = $environment->project->environments()->where('name', $name)->first();
+        if ($named) {
+            // The agent refuses a website with too many variables. The copy then stays in the
+            // environment of its source.
+            $total = count(Variables::merge($environment->project->variables(), $named->variables(), $source->variables()));
+            if ($total <= InputRules::MAX_ENVIRONMENT_VARIABLES) {
+                return $named->id;
+            }
+        }
+
+        return $keep ? $environment->id : null;
+    }
+
+    /** A project for the API. The API gives the names of the variables, never the values. */
+    public static function present(Project $project): array
+    {
+        $project->loadMissing(['environments.websites', 'environments.databaseServers']);
+
+        return [
+            'id' => $project->id,
+            'customerId' => $project->customer_id,
+            'name' => $project->name,
+            'description' => $project->description,
+            // The names of the shared variables of the project.
+            'environment' => array_keys($project->variables()),
+            'environments' => $project->environments->map(fn (ProjectEnvironment $e) => [
+                'id' => $e->id,
+                'name' => $e->name,
+                // The names of the shared variables of the environment.
+                'environment' => array_keys($e->variables()),
+                'websites' => $e->websites->map(fn (Website $w) => ['id' => $w->id, 'name' => $w->name, 'kind' => $w->kind ?? Website::PUBLIC, 'status' => $w->status->value])->values()->all(),
+                'databaseServers' => $e->databaseServers->map(fn (DatabaseServer $s) => ['id' => $s->id, 'name' => $s->name, 'engine' => $s->engine, 'status' => $s->status])->values()->all(),
+            ])->values()->all(),
+            'createdAt' => $project->created_at?->toIso8601String(),
+            'updatedAt' => $project->updated_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * The project of a website or a database server, for the API: the project, the environment
+     * and, for a website, the names of the variables that it gets from them.
+     */
+    public static function memberOf(Website|DatabaseServer $member): ?array
+    {
+        $environment = $member->projectEnvironment;
+        if (! $environment) {
+            return null;
+        }
+
+        return [
+            'id' => $environment->project_id,
+            'name' => $environment->project->name,
+            'environmentId' => $environment->id,
+            'environmentName' => $environment->name,
+            ...($member instanceof Website ? ['variables' => array_keys(Variables::inherited($member))] : []),
+        ];
+    }
+}

@@ -12,6 +12,7 @@ use App\Models\Image;
 use App\Models\Website;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
+use App\Services\Projects\Variables;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
@@ -229,6 +230,8 @@ class RuntimeController extends Controller
         if (count($env) > InputRules::MAX_ENVIRONMENT_VARIABLES) {
             throw ValidationException::withMessages(['variables' => 'A website can have '.InputRules::MAX_ENVIRONMENT_VARIABLES.' environment variables. Remove one first.']);
         }
+        // The website also gets the shared variables of its project (docs/projects.md).
+        Variables::checkCount($website, Variables::merge(Variables::inherited($website), [], $env));
         ksort($env);
         if ($env === $website->variables()) {
             return response()->json(['website' => new WebsiteResource($website), 'job' => null]);

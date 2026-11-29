@@ -7,6 +7,7 @@ use App\Models\DnsZone;
 use App\Models\Import;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
+use App\Models\Project;
 use App\Models\UptimeCheck;
 use App\Models\User;
 use App\Models\Website;
@@ -70,6 +71,7 @@ class Fixtures
         '/plugin-pages',
         '/plugin-settings',
         '/plugins',
+        '/projects',
         '/rollouts',
         '/runtime-images',
         '/servers',
@@ -119,6 +121,7 @@ class Fixtures
     public const RECORD_PATHS = [
         '/certificates/{id}' => Certificate::class,
         '/dns-zones/{id}' => DnsZone::class,
+        '/projects/{id}' => Project::class,
     ];
 
     /**

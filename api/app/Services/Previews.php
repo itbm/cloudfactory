@@ -11,11 +11,13 @@ use App\Models\AgentJob;
 use App\Models\Domain;
 use App\Models\GitSource;
 use App\Models\Preview;
+use App\Models\ProjectEnvironment;
 use App\Models\Website;
 use App\Services\Deploys\Deploys;
 use App\Services\Deploys\PullRequest;
 use App\Services\Dns\Zones;
 use App\Services\Plugins\Hooks;
+use App\Services\Projects\Projects;
 use App\Validation\Input;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -293,6 +295,8 @@ class Previews
                 // The first deploy sets the document root of its release.
                 'document_root' => $website->image->isApp() ? '.' : 'public',
                 'environment' => $source->preview_environment ? $website->variables() : [],
+                // The environment "preview" of the project of the website (docs/projects.md).
+                'project_environment_id' => Projects::environmentForCopy($website, ProjectEnvironment::PREVIEW, (bool) $source->preview_environment),
             ])->save();
             // The customer controls the domain of the previews (checkDomain), so the name is
             // verified at once.
