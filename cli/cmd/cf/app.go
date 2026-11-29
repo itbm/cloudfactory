@@ -380,6 +380,8 @@ Usage:
   cf mail-server test [--to ADDRESS]                   Send a test email at once.
   cf mail-server remove
   cf backups list|create WEBSITE
+  cf backups download WEBSITE SNAPSHOT [--output FILE]
+                       An archive of the snapshot in the format of an account export. Load it with an import.
   cf backups restore WEBSITE SNAPSHOT [--scope website|database|file] [--item ITEM] [--remove-new-files] [--no-databases]
                        A full website includes its databases. --no-databases restores the files only.
                        --remove-new-files is for a full website. It deletes the files that are not in the backup.
@@ -1743,6 +1745,8 @@ func (a *app) backups(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/snapshots", nil)
 	case "settings":
 		return a.backupSettings(ctx, w.ID, args[1:])
+	case "download":
+		return a.backupDownload(ctx, w.ID, args[1:])
 	case "restore":
 		if err := need(args, 2, "a website and a snapshot ID"); err != nil {
 			return err
