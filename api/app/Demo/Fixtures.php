@@ -117,6 +117,7 @@ class Fixtures
     public const RECORD_PATHS = [
         '/certificates/{id}' => Certificate::class,
         '/dns-zones/{id}' => DnsZone::class,
+        '/mail/domains/{id}/logs?limit=50' => MailDomain::class,
     ];
 
     /**

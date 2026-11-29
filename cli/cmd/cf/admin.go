@@ -249,6 +249,8 @@ func (a *app) server(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodPut, path+"/mail", map[string]any{"hostname": *hostname})
 	case "mail-settings":
 		return a.mailSettings(ctx, s, path, fs, args[1:])
+	case "mail-logs":
+		return a.searchMailLogs(ctx, path+"/mail/logs", true, args[1:])
 	case "update":
 		policy := fs.String("policy", "", `security, all, or tools for the held container tools. The default is the policy of the server.`)
 		if err := fs.Parse(args[1:]); err != nil {

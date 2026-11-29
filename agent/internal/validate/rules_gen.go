@@ -831,6 +831,9 @@ func init() {
 // The types of DNS record that a user can make.
 var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"}
 
+// The states of an entry of the delivery log of a mail server.
+var mailLogStatuses = []string{"accepted", "delivered", "junk", "deferred", "bounced", "refused"}
+
 // The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.
 var phpRuntimes = []string{"frankenphp", "apache-php-fpm"}
 
@@ -920,6 +923,9 @@ const MaxLogFilters = 10
 
 // MinLowSignInLimit: The smallest sign-in limit of a website that is not 0.
 const MinLowSignInLimit = 3
+
+// MaxMailLogDomains: The largest number of mail domains in one search of the delivery log.
+const MaxMailLogDomains = 100
 
 // MaxPackImages: The largest number of images in one pack.
 const MaxPackImages = 10

@@ -351,6 +351,15 @@ The product specification, section 6.4, gives the requirements.
   job. The API never shows it again.
 - The mail server refuses mail for a domain that it does not have (no open relay). A mail
   program must sign in to send mail.
+- The delivery log of a mail server has the mail of all its customers. The panel always sends
+  the domains of the user to the agent, and the agent gives only the entries of those
+  domains. An entry from a mailbox of a different customer has only the recipients in the
+  domains, with no mailbox and no address of the client. The sender does not see the
+  destinations of an alias or a forwarder of a different customer. The search of a domain
+  starts when the panel added the domain, so a new owner of a domain name does not see the
+  mail of the earlier owner. Only an administrator searches a full mail server. The root helper reads the journal only for the user `cf-mail` and the unit
+  `cf-mail.service`, and takes only numbers from the worker. The agent removes the control
+  characters from the texts of the senders and of the other mail servers.
 - A private key that the panel makes is protected with the password of the mailbox, and the
   panel keeps it encrypted with the key of the application. Only the customer of the mailbox,
   its reseller and an administrator can download it, and each download is an audit event.

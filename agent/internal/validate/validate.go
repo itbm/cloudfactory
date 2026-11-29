@@ -168,6 +168,15 @@ func Port(p int32) error {
 	return nil
 }
 
+// MailLogStatus checks the state of an entry of the delivery log: one of the set
+// "mailLogStatuses" of schema/input-rules.json.
+func MailLogStatus(s string) error {
+	if !slices.Contains(mailLogStatuses, s) {
+		return fmt.Errorf("validate: %q is not a state of the delivery log", s)
+	}
+	return nil
+}
+
 // TSIGAlgorithm checks the algorithm of a TSIG key: one of the set "tsigAlgorithms" of
 // schema/input-rules.json.
 func TSIGAlgorithm(s string) error {

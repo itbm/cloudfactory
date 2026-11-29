@@ -660,6 +660,8 @@ class DemoSeeder extends Seeder
                 'records' => array_map(fn (array $r) => $r + ['found' => $found ? $found($r) : null], DemoMailDns::records($name, $host)),
                 'dns_checked_at' => $found ? now()->subHours(2) : null,
             ]);
+            // The delivery log of a domain starts when the panel added it.
+            $domain->forceFill(['created_at' => now()->subMonths(3)])->save();
             foreach ($mailboxes as [$local, $size, $used]) {
                 Mailbox::create(['customer_id' => $owner->id, 'mail_domain_id' => $domain->id, 'local_part' => $local, 'quota_bytes' => $size * self::MB, 'used_bytes' => $used * self::MB, 'status' => MailDomain::ACTIVE]);
             }
@@ -698,6 +700,7 @@ class DemoSeeder extends Seeder
             'customer_id' => $owner->id, 'server_id' => $server->id, 'name' => 'northwind.example.com', 'status' => MailDomain::ACTIVE,
             'records' => array_map(fn (array $r) => $r + ['found' => true], DemoMailDns::records('northwind.example.com', $host)), 'dns_checked_at' => now()->subHours(5),
         ]);
+        $domain->forceFill(['created_at' => now()->subYear()])->save();
         $first = ['ada', 'ben', 'chloe', 'dev', 'elif', 'femi', 'grace', 'hugo', 'ines', 'jonas', 'kofi', 'lena'];
         $last = ['adams', 'bello', 'chen', 'diaz', 'evans', 'fischer', 'garcia', 'haddad', 'ito', 'jensen', 'khan', 'lopez', 'meyer', 'novak', 'okoro'];
         $n = 0;

@@ -4426,6 +4426,42 @@ paths:
               schema: { $ref: '#/components/schemas/MailDomain' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/mail/domains/{id}/logs:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Email]
+      summary: Search the delivery log of a mail domain
+      description: >-
+        The delivery log has one entry for each step of a message: the mail server accepted,
+        delivered, deferred, bounced or refused it, or put it in a junk folder. The agent reads
+        the log of the mail server from the journal of the server. One mail server has the
+        mail of many customers, so the answer has only the entries of this mail domain. A
+        message from a different sender shows only its recipients in this domain. A message
+        from this domain does not show the destinations of a forwarder of a different
+        customer. The search starts when the panel added the domain. Each member of a mail
+        cluster has its own journal: the panel asks each member that is not offline and merges
+        the entries. The newest entry comes first. To read older entries, send the same search
+        again with `cursor` set to `next`.
+      parameters:
+        - { $ref: '#/components/parameters/MailLogAddress' }
+        - { $ref: '#/components/parameters/MailLogStatus' }
+        - { $ref: '#/components/parameters/LogText' }
+        - { $ref: '#/components/parameters/LogFrom' }
+        - { $ref: '#/components/parameters/LogTo' }
+        - { $ref: '#/components/parameters/LogCursor' }
+        - { $ref: '#/components/parameters/LogLimit' }
+      responses:
+        '200':
+          description: The entries that agree with the search.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailLogSearchResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The mail server is not ready. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { description: The panel cannot connect to the mail server. }
+
   /v1/mail/domains/{id}/retry:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -5714,6 +5750,37 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/servers/{id}/mail/logs:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Servers]
+      summary: Search the delivery log of the mail server of a server
+      description: >-
+        Only for administrators. The search and the answer are the same as for a mail domain.
+        With no `domain`, the answer has all the entries of the mail server. The panel asks
+        only this server, also when the server is a member of a mail cluster.
+      parameters:
+        - { $ref: '#/components/parameters/MailLogDomain' }
+        - { $ref: '#/components/parameters/MailLogAddress' }
+        - { $ref: '#/components/parameters/MailLogStatus' }
+        - { $ref: '#/components/parameters/LogText' }
+        - { $ref: '#/components/parameters/LogFrom' }
+        - { $ref: '#/components/parameters/LogTo' }
+        - { $ref: '#/components/parameters/LogCursor' }
+        - { $ref: '#/components/parameters/LogLimit' }
+      responses:
+        '200':
+          description: The entries that agree with the search.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailLogSearchResult' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Email is not turned on for this server, or its mail server is not ready.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { description: The panel cannot connect to the mail server. }
 
   /v1/servers/{id}/mail/settings:
     parameters:
@@ -7651,6 +7718,27 @@ components:
       in: query
       schema: { type: boolean, default: false }
       description: Also count all the entries that agree with the search, on all pages.
+    MailLogAddress:
+      name: address
+      in: query
+      schema: { type: string, example: info@acme.example.com }
+      description: >-
+        Only the entries with this mail address as the sender, the mailbox that sent the
+        message or a recipient. Use lower-case letters.
+    MailLogStatus:
+      name: status
+      in: query
+      schema: { type: string, example: 'bounced,refused' }
+      description: >-
+        The states of the entries, with commas between them: accepted, delivered, junk,
+        deferred, bounced and refused. The default is all states.
+    MailLogDomain:
+      name: domain
+      in: query
+      schema: { type: string, example: acme.example.com }
+      description: >-
+        Only the entries of this mail domain. A message from a different sender shows only
+        its recipients in this domain. The default is all the entries of the mail server.
 
   responses:
     DatabaseUserJob:
@@ -8245,6 +8333,51 @@ components:
       properties:
         value: { type: string }
         count: { type: integer }
+    MailLogSearchResult:
+      type: object
+      required: [entries, next, readBackTo, partial]
+      properties:
+        entries:
+          type: array
+          description: The newest entry first.
+          items: { $ref: '#/components/schemas/MailLogEntry' }
+        next: { type: [string, 'null'], description: 'The cursor of the next page of older entries, or null at the last page.' }
+        readBackTo:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            The search read the journal back to this time. Null when it read the full journal.
+            A page with no entries and a `next` means that no entries since this time agree
+            with the search.
+        partial:
+          type: boolean
+          description: >-
+            True when a member of the mail cluster did not answer. Then the list can be
+            incomplete.
+    MailLogEntry:
+      type: object
+      required: [at, status, event, queueId, sender, recipients, account, remote, code, detail, size]
+      properties:
+        at: { type: string, format: date-time, description: 'The time of the line in the journal, with microseconds.' }
+        status:
+          type: string
+          enum: [accepted, delivered, junk, deferred, bounced, refused]
+          description: >-
+            `accepted`: the mail server took the message from a different mail server or from
+            a mailbox. `delivered`: a mailbox or the mail server of the recipient has it.
+            `junk`: a mailbox has it in its junk folder. `deferred`: the mail server tries
+            again later. `bounced`: the mail server stops and sends a bounce message to the
+            sender. `refused`: the mail server refused the message or a recipient, and the
+            sender gets the error.
+        event: { type: string, example: delivery.delivered, description: The event of the mail server. }
+        queueId: { type: [string, 'null'], description: The ID of the message in the queue of the mail server. }
+        sender: { type: string, description: The address of the sender. Empty for a bounce message. }
+        recipients: { type: array, items: { type: string } }
+        account: { type: [string, 'null'], description: The mailbox that signed in and sent the message. }
+        remote: { type: [string, 'null'], description: 'The IP address of the client, or the host name of the mail server of the recipient.' }
+        code: { type: [integer, 'null'], description: The SMTP reply code. }
+        detail: { type: string, description: 'The reply of the other mail server, or the text of the event.' }
+        size: { type: [integer, 'null'], description: The size of the message in bytes. }
     UsageHistory:
       type: object
       properties:

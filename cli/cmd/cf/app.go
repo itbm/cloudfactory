@@ -196,6 +196,11 @@ Usage:
   cf mail domains check DOMAIN             Read the DNS records of the domain now.
   cf mail domains retry DOMAIN             Add a mail domain again after the first job failed.
   cf mail domains remove DOMAIN            Remove a mail domain that has no mailboxes and no addresses.
+  cf mail logs DOMAIN [--address ADDRESS] [--status STATUS,...] [--search WORDS] [--since 15m|2h|7d|TIME]
+               [--until TIME] [--limit N]
+                                           The delivery log of the domain: one entry for each step of a message. The
+                                           oldest entry comes first. STATUS is accepted, delivered, junk, deferred,
+                                           bounced or refused. "<>" is the sender of a bounce message.
   cf mail mailboxes list [--domain DOMAIN] [--customer ID]
   cf mail mailboxes create ADDRESS [--quota-mb N] [--encrypt]
                                            The panel shows the password one time. With --encrypt, the panel
@@ -328,6 +333,10 @@ Usage:
                         [--relay HOST:PORT [--relay-user USER [--new-relay-password]] | --no-relay]
                        The spam filter and the outbound relay of the mail server. Only the given values change.
                        A new user, or --new-relay-password, reads the password from CF_RELAY_PASSWORD or stdin.
+  cf servers mail-logs SERVER [--domain DOMAIN] [--address ADDRESS] [--status STATUS,...] [--search WORDS]
+                              [--since 15m|2h|7d|TIME] [--until TIME] [--limit N]
+                                           The delivery log of the mail server: all its mail domains, or only the
+                                           domain of --domain. The oldest entry comes first.
   cf servers reboot SERVER
   cf servers update-agent SERVER [--version VERSION] [--allow-downgrade]
   cf servers join-token
@@ -1685,7 +1694,7 @@ func (a *app) servers(ctx context.Context, sub string, args []string) error {
 	switch sub {
 	case "list", "ls":
 		return a.simpleList(ctx, "/servers", []string{"name", "state", "roles", "agentVersion", "rebootRequired", "id"})
-	case "get", "set", "mail", "mail-settings", "update", "reboot", "update-agent", "check", "remove", "rm", "access-log":
+	case "get", "set", "mail", "mail-settings", "mail-logs", "update", "reboot", "update-agent", "check", "remove", "rm", "access-log":
 		return a.server(ctx, sub, args)
 	case "join-token":
 		var out struct {
