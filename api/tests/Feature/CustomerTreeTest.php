@@ -218,6 +218,36 @@ class CustomerTreeTest extends TestCase
         $this->assertSame($one, [self::queries($list), self::queries($run)]);
     }
 
+    public function test_only_the_direct_reseller_changes_the_plan_and_the_suspension_of_a_customer(): void
+    {
+        $this->tree();
+        $extra = $this->plan(['name' => 'Extra']);
+        $this->top->update(['plan_ids' => [$extra->id]]);
+        $message = 'Only the direct reseller of this customer can change its plan or its suspension.';
+        $this->actingWith($this->user(Role::Reseller, $this->top));
+
+        $this->patchJson("/api/v1/customers/{$this->bottom->id}", ['suspended' => true])->assertForbidden()->assertJsonPath('message', $message);
+        $this->patchJson("/api/v1/customers/{$this->bottom->id}", ['planId' => $extra->id])->assertForbidden()->assertJsonPath('message', $message);
+        $this->assertFalse($this->bottom->fresh()->suspended);
+        $this->assertSame('Bottom', $this->bottom->fresh()->plan->name);
+        // The same values are no change. Top can change the other fields.
+        $this->patchJson("/api/v1/customers/{$this->bottom->id}", ['name' => 'Bottom Ltd', 'planId' => $this->bottom->plan_id, 'suspended' => false])->assertOk();
+        $this->patchJson("/api/v1/customers/{$this->sibling->id}", ['planId' => $extra->id])->assertOk();
+        // Top suspends Middle, and thus also Bottom. Middle cannot lift it.
+        $this->patchJson("/api/v1/customers/{$this->middle->id}", ['suspended' => true])->assertOk();
+        $this->assertTrue($this->bottom->fresh()->isSuspended());
+
+        // Middle suspends its own customer. Top cannot lift that suspension.
+        $this->middle->update(['suspended' => false]);
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($this->user(Role::Reseller, $this->middle));
+        $this->patchJson("/api/v1/customers/{$this->bottom->id}", ['suspended' => true])->assertOk();
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($this->user(Role::Reseller, $this->top));
+        $this->patchJson("/api/v1/customers/{$this->bottom->id}", ['suspended' => false])->assertForbidden()->assertJsonPath('message', $message);
+        $this->assertTrue($this->bottom->fresh()->suspended);
+    }
+
     public function test_a_reseller_two_levels_up_with_a_full_plan_refuses_a_new_website(): void
     {
         $this->tree(['websites' => 2]);
