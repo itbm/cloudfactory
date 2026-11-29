@@ -11,6 +11,8 @@ export interface TeamMember {
   name: string;
   email: string;
   teamRole: TeamRole;
+  /** A collaborator or a viewer of a website owner can see only these websites. Null: all websites. */
+  websiteIds: string[] | null;
   totpEnabled: boolean;
   /** The member has a temporary password and must set a new one at the next sign-in. */
   mustChangePassword: boolean;
@@ -34,6 +36,7 @@ interface ApiMember {
   name: string;
   email: string;
   teamRole: TeamRole;
+  websiteIds?: string[] | null;
   totpEnabled: boolean;
   mustChangePassword: boolean;
   createdAt: string | null;
@@ -44,6 +47,7 @@ const toMember = (m: ApiMember): TeamMember => ({
   name: m.name,
   email: m.email,
   teamRole: m.teamRole,
+  websiteIds: m.websiteIds ?? null,
   totpEnabled: m.totpEnabled,
   mustChangePassword: m.mustChangePassword,
   createdAt: m.createdAt ?? "",
@@ -71,16 +75,19 @@ export function listTeam(): Promise<Team> {
 }
 
 /** Adds a member with a temporary password. The panel shows the password one time only. */
-export function addMember(input: { name: string; email: string; teamRole: TeamRole }, confirm?: Confirmation): Promise<NewAccess> {
+export function addMember(input: { name: string; email: string; teamRole: TeamRole; websiteIds?: string[] | null }, confirm?: Confirmation): Promise<NewAccess> {
   return call(async () => {
-    const r = await live.request<ApiMember & { temporaryPassword: string }>("POST", "/team", { name: input.name.trim(), email: input.email.trim(), teamRole: input.teamRole, ...confirmation(confirm) });
+    const r = await live.request<ApiMember & { temporaryPassword: string }>("POST", "/team", { name: input.name.trim(), email: input.email.trim(), teamRole: input.teamRole, ...(input.websiteIds ? { websiteIds: input.websiteIds } : {}), ...confirmation(confirm) });
     return { email: r.email, temporaryPassword: r.temporaryPassword };
   });
 }
 
-/** Gives the member a different role. The panel signs the member out. */
-export function changeMember(id: string, teamRole: TeamRole, confirm?: Confirmation): Promise<TeamMember> {
-  return call(async () => toMember(await live.request<ApiMember>("PATCH", `/team/${id}`, { teamRole, ...confirmation(confirm) })));
+/**
+ * Gives the member a different role or a different list of websites (null: all websites). A new
+ * role signs the member out.
+ */
+export function changeMember(id: string, change: { teamRole: TeamRole; websiteIds?: string[] | null }, confirm?: Confirmation): Promise<TeamMember> {
+  return call(async () => toMember(await live.request<ApiMember>("PATCH", `/team/${id}`, { ...change, ...confirmation(confirm) })));
 }
 
 export function removeMember(id: string, confirm?: Confirmation): Promise<void> {

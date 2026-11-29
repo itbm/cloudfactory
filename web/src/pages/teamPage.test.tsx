@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
-import { signIn } from "../api/store";
+import { getState, signIn } from "../api/store";
 import type { Role } from "../api/types";
 import { EMAIL, panelApi, reset, signedIn, type PanelApi } from "../test/panelApi";
 
@@ -44,15 +44,33 @@ describe("the team page", () => {
     expect(api.changes.find((c) => c.path === "/team")?.body).toEqual({ name: "Dev", email: "dev@acme.example.com", teamRole: "collaborator" });
   });
 
+  it("gives a collaborator a list of chosen websites", async () => {
+    const api = await open("owner");
+    api.on("POST /team", () => [201, { id: 99, email: "free@lancer.example", teamRole: "collaborator", websiteIds: ["x"], temporaryPassword: "TempPassword12345678" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Add member" }));
+    const dialog = screen.getByRole("dialog", { name: "Add member" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Free Lancer" } });
+    fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "free@lancer.example" } });
+    fireEvent.change(within(dialog).getByLabelText("Team role"), { target: { value: "collaborator" } });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /^Only chosen websites/ }));
+    const site = getState().websites[0];
+    fireEvent.click(within(within(dialog).getByRole("group", { name: "Chosen websites" })).getByRole("checkbox", { name: site.name }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add member" }));
+    await screen.findByRole("dialog", { name: "Temporary password for free@lancer.example" });
+    expect(api.changes.find((c) => c.path === "/team")?.body).toEqual({ name: "Free Lancer", email: "free@lancer.example", teamRole: "collaborator", websiteIds: [site.id] });
+  });
+
   it("asks an administrator for the password to change a role", async () => {
     const api = await open("administrator");
     api.on("PATCH /team/*", () => ({ id: 2, teamRole: "viewer" }));
     fireEvent.click(within(await row("operations@example.com")).getByRole("button", { name: "Actions for operations@example.com" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Change team role…" }));
-    const dialog = screen.getByRole("dialog", { name: "Change the team role of Priya Operations" });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change access…" }));
+    const dialog = screen.getByRole("dialog", { name: "Change the access of Priya Operations" });
+    // An administrator has no list of websites.
+    expect(within(dialog).queryByText("Only chosen websites")).toBeNull();
     fireEvent.change(within(dialog).getByLabelText("Team role"), { target: { value: "viewer" } });
     fireEvent.change(within(dialog).getByLabelText("Your password"), { target: { value: "password" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Change team role" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save access" }));
     await waitFor(() => expect(api.changes.some((c) => c.method === "PATCH")).toBe(true));
     expect(api.changes.find((c) => c.method === "PATCH")?.body).toEqual({ teamRole: "viewer", password: "password" });
   });

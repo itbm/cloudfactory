@@ -386,6 +386,8 @@ class AuthController extends Controller
             // The web panel shows only the pages of these scopes.
             'teamRole' => $user->team_role->value,
             'scopes' => self::scopes($user->currentAccessToken()),
+            // The member sees only the websites of its list (EnsureWebsiteList).
+            'limitedWebsites' => (bool) $user->limited_websites,
             'customerId' => $user->customer_id,
             'totpEnabled' => $user->totp_secret !== null,
             // The user has a temporary password. The API refuses all other work until the user

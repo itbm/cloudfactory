@@ -15,6 +15,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Audit finding B5: a user with a temporary password can only read its own account, set a new
  * password and sign out. The person who made the user knows the temporary password.
+ *
+ * Team roles: a member with a list of websites uses only some routes (EnsureWebsiteList).
  */
 class EnsureActive
 {
@@ -38,6 +40,9 @@ class EnsureActive
         }
         if (self::totpSetupRequired($request) && ! in_array($request->route()?->uri(), self::BEFORE_TOTP, true)) {
             return response()->json(['message' => 'Set up TOTP first. Administrators and resellers sign in with a password and a code from an authenticator app.', 'code' => 'totp_setup_required'], 403);
+        }
+        if ($response = EnsureWebsiteList::refuse($request)) {
+            return $response;
         }
 
         return $next($request);

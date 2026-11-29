@@ -42,6 +42,7 @@
             "team:read",
             "team:write"
         ],
+        "limitedWebsites": false,
         "customerId": null,
         "totpEnabled": false,
         "mustChangePassword": false,

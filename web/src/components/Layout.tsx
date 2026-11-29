@@ -231,7 +231,7 @@ export function Layout() {
           <ContextSwitcher />
           {/* Each role has its own menu. A setup that is complete needs no link. */}
           {[...NAVIGATION[user.role], ...pluginSection(state.pluginPages)]
-            .map((section) => ({ ...section, items: section.items.filter((item) => (item.to !== "/setup" || (state.setup ? !state.setup.complete : false)) && canOpen(user.role, item.to, user.scopes)) }))
+            .map((section) => ({ ...section, items: section.items.filter((item) => (item.to !== "/setup" || (state.setup ? !state.setup.complete : false)) && canOpen(user.role, item.to, user.scopes, user.limitedWebsites)) }))
             .filter((section) => section.items.length > 0)
             .map((section, i) => <NavGroup key={section.title ?? i} section={section} index={i} />)}
           {/* White label: the customers of a reseller ask the reseller for help. */}

@@ -89,3 +89,18 @@ func TestTeamSendsThePasswordForAdministrators(t *testing.T) {
 		t.Fatalf("call = %s", got)
 	}
 }
+
+// Team roles: a collaborator of a website owner sees only the websites of its list.
+func TestTeamSetsTheWebsitesOfAMember(t *testing.T) {
+	a, _, calls := teamPanel(t, "owner")
+	ctx := context.Background()
+	if err := a.dispatch(ctx, []string{"team", "set-websites", "4", "--all"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := last(calls); got != `PATCH /team/4 {"websiteIds":null}` {
+		t.Fatalf("call = %s", got)
+	}
+	if err := a.dispatch(ctx, []string{"team", "set-websites", "4"}); err == nil {
+		t.Fatal("set-websites with no --all and no --website passed")
+	}
+}

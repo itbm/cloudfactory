@@ -172,7 +172,7 @@ const shown = new Set<string>();
 // Shapes of the API (openapi/openapi.yaml, components/schemas).
 
 interface ApiMe {
-  id: number; name: string; email: string; role: User["role"]; teamRole: User["teamRole"]; scopes: User["scopes"]; customerId: string | null; totpEnabled: boolean; mustChangePassword?: boolean;
+  id: number; name: string; email: string; role: User["role"]; teamRole: User["teamRole"]; scopes: User["scopes"]; limitedWebsites?: boolean; customerId: string | null; totpEnabled: boolean; mustChangePassword?: boolean;
   totpSetupRequired?: boolean; securityNotices?: { action: string; target: string; actor: string; at: string | null }[];
   brand?: Brand;
 }
@@ -508,7 +508,7 @@ async function allNamed<T extends object>(promises: T): Promise<{ [K in keyof T]
 /** Loads the full state for the signed-in user from the API. */
 export async function load(previous: State): Promise<State> {
   const me = await request<ApiMe>("GET", "/me");
-  const user: User = { id: String(me.id), name: me.name, email: me.email, role: me.role, teamRole: me.teamRole, scopes: me.scopes };
+  const user: User = { id: String(me.id), name: me.name, email: me.email, role: me.role, teamRole: me.teamRole, scopes: me.scopes, limitedWebsites: me.limitedWebsites ?? false };
   // Audit finding B5: with a temporary password, the API refuses each other request. The
   // panel shows only the form for a new password.
   if (me.mustChangePassword) {

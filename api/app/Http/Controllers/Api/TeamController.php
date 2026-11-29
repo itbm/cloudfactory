@@ -6,12 +6,14 @@ use App\Enums\Role;
 use App\Enums\TeamRole;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\Website;
 use App\Services\Audit;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The team of the own account of the user: the other users of the same customer, or the other
@@ -26,6 +28,8 @@ use Illuminate\Validation\Rule;
  * - A change to the administrators needs a sign-in session, the password and, when TOTP is on,
  *   a code (audit finding F09).
  * - A new role removes the sessions and the API tokens of the member, so the old scopes stop.
+ * - A collaborator or a viewer of a website owner can have a list of websites
+ *   (EnsureWebsiteList). Null gives all websites of the account.
  */
 class TeamController extends Controller
 {
@@ -48,12 +52,19 @@ class TeamController extends Controller
             'name' => ['required', 'string', 'max:200'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')],
             'teamRole' => ['required', Rule::in(array_map(fn (TeamRole $r) => $r->value, TeamRole::for($user->role)))],
+            ...self::WEBSITE_RULES,
         ]);
         $role = TeamRole::from($data['teamRole']);
+        $websites = $this->websiteList($user, $role, $data['websiteIds'] ?? null);
         $this->refuseWider($request, $role);
         $this->confirmForAdministrators($request);
-        [$member, $password] = UserController::make($data['name'], $data['email'], $user->customer);
-        $member->forceFill(['team_role' => $role])->save();
+        $member = DB::transaction(function () use ($data, $user, $role, $websites, &$password) {
+            [$member, $password] = UserController::make($data['name'], $data['email'], $user->customer);
+            $member->forceFill(['team_role' => $role, 'limited_websites' => $websites !== null])->save();
+            $member->websites()->sync($websites ?? []);
+
+            return $member;
+        });
         Audit::record($request, $user->isAdministrator() ? 'Created administrator' : 'Added team member', "{$member->email} ({$role->label()})", $user->customer_id);
 
         return response()->json(self::present($member) + ['temporaryPassword' => $password], 201);
@@ -64,21 +75,36 @@ class TeamController extends Controller
         $user = $request->user();
         $member = $this->find($user, $id);
         $data = $request->validate([
-            'teamRole' => ['required', Rule::in(array_map(fn (TeamRole $r) => $r->value, TeamRole::for($user->role)))],
+            'teamRole' => ['sometimes', 'required', Rule::in(array_map(fn (TeamRole $r) => $r->value, TeamRole::for($user->role)))],
+            ...self::WEBSITE_RULES,
         ]);
-        $role = TeamRole::from($data['teamRole']);
+        $role = isset($data['teamRole']) ? TeamRole::from($data['teamRole']) : $member->team_role;
+        // Without websiteIds, the member keeps its list. A manager has no list.
+        $websites = $this->websiteList($user, $role, array_key_exists('websiteIds', $data) ? $data['websiteIds'] : ($member->visibleWebsiteIds() ?? null), array_key_exists('websiteIds', $data));
         abort_if($member->id === $user->id, 403, 'You cannot change your own team role. Ask a different manager.');
         $this->refuseWider($request, $member->team_role);
         $this->refuseWider($request, $role);
         $this->keepManager($user, $member, $role);
         $this->confirmForAdministrators($request);
-        if ($member->team_role !== $role) {
-            DB::transaction(function () use ($member, $role) {
-                $member->forceFill(['team_role' => $role])->save();
-                // The sessions and the tokens of the member have the scopes of the old role.
+        $limited = $websites !== null;
+        $scopesChange = $member->team_role !== $role || $member->limited_websites !== $limited;
+        $old = $member->visibleWebsiteIds();
+        if ($old !== null) {
+            sort($old);
+        }
+        $listChange = $limited && $websites !== $old;
+        DB::transaction(function () use ($member, $role, $websites, $limited, $scopesChange) {
+            $member->forceFill(['team_role' => $role, 'limited_websites' => $limited])->save();
+            $member->websites()->sync($websites ?? []);
+            // The sessions and the tokens of the member have the scopes of the old role.
+            if ($scopesChange) {
                 $member->tokens()->delete();
-            });
-            Audit::record($request, $user->isAdministrator() ? 'Changed role of administrator' : 'Changed team role', "{$member->email} ({$role->label()})", $user->customer_id);
+            }
+        });
+        if ($scopesChange) {
+            Audit::record($request, $user->isAdministrator() ? 'Changed role of administrator' : 'Changed team role', "{$member->email} ({$role->label()}".($limited ? ', chosen websites' : '').')', $user->customer_id);
+        } elseif ($listChange) {
+            Audit::record($request, 'Changed websites of team member', $member->email, $user->customer_id);
         }
 
         return response()->json(self::present($member->fresh()));
@@ -104,7 +130,49 @@ class TeamController extends Controller
     /** @return array<string, mixed> */
     public static function present(User $u): array
     {
-        return UserController::present($u);
+        $websites = $u->visibleWebsiteIds();
+        if ($websites !== null) {
+            sort($websites);
+        }
+
+        // Null: all websites of the account.
+        return UserController::present($u) + ['websiteIds' => $websites];
+    }
+
+    /** The rules for the list of websites of a member. */
+    private const WEBSITE_RULES = [
+        'websiteIds' => ['sometimes', 'nullable', 'array', 'max:1000'],
+        'websiteIds.*' => ['string', 'max:26', 'distinct'],
+    ];
+
+    /**
+     * The list of websites for a member with this role, in the form that the panel keeps: the
+     * IDs in lower case and in order. Null gives all websites of the account.
+     *
+     * @param  list<string>|null  $ids
+     * @return list<string>|null
+     */
+    private function websiteList(User $user, TeamRole $role, ?array $ids, bool $given = true): ?array
+    {
+        if ($ids === null) {
+            return null;
+        }
+        if ($user->role !== Role::Owner || ! in_array($role, [TeamRole::Collaborator, TeamRole::Viewer], true)) {
+            // A change to a manager removes the list, unless the request gives one.
+            if ($given) {
+                throw ValidationException::withMessages(['websiteIds' => 'Only a collaborator or a viewer of a website owner can have a list of websites.']);
+            }
+
+            return null;
+        }
+        $ids = array_values(array_unique(array_map('strtolower', $ids)));
+        sort($ids);
+        $found = Website::where('customer_id', $user->customer_id)->whereIn('id', $ids)->count();
+        if ($found !== count($ids)) {
+            throw ValidationException::withMessages(['websiteIds' => 'Give only websites of your account.']);
+        }
+
+        return $ids;
     }
 
     /** The users of the account of the user. The users of plugins are not members. */

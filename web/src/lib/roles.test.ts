@@ -49,3 +49,16 @@ describe("canOpen with the scopes of the session", () => {
     expect(canOpen("owner", "/servers", ["servers:read"])).toBe(false);
   });
 });
+
+describe("a member with a list of websites", () => {
+  it("opens only the pages of websites", () => {
+    expect(canOpen("owner", "/websites", undefined, true)).toBe(true);
+    expect(canOpen("owner", "/websites/abc/files", undefined, true)).toBe(true);
+    expect(canOpen("owner", "/settings/tokens", undefined, true)).toBe(true);
+    expect(canOpen("owner", "/websites/new", undefined, true)).toBe(false);
+    expect(canOpen("owner", "/dns", undefined, true)).toBe(false);
+    expect(canOpen("owner", "/account", undefined, true)).toBe(false);
+    expect(canOpen("owner", "/team", undefined, true)).toBe(false);
+    expect(canOpen("owner", "/certificates", undefined, true)).toBe(false);
+  });
+});

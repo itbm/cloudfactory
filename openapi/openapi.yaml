@@ -6406,7 +6406,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  data: { type: array, items: { $ref: '#/components/schemas/ManagedUser' } }
+                  data: { type: array, items: { $ref: '#/components/schemas/TeamMember' } }
                   roles:
                     type: array
                     items:
@@ -6431,6 +6431,7 @@ paths:
                 name: { type: string, maxLength: 200 }
                 email: { type: string, format: email }
                 teamRole: { $ref: '#/components/schemas/TeamRole' }
+                websiteIds: { $ref: '#/components/schemas/WebsiteList' }
                 password: { type: string, description: Your password. Necessary for an administrator. }
                 totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for an administrator when your TOTP is on. }
       responses:
@@ -6448,17 +6449,17 @@ paths:
       - { name: id, in: path, required: true, schema: { type: integer } }
     patch:
       tags: [Users]
-      summary: Change the team role of a member
-      description: The panel deletes the sessions and the API tokens of the member, because they have the scopes of the old role. You cannot change your own role, and the account must keep at least one manager. The rules of POST /v1/team apply.
+      summary: Change the team role or the websites of a member
+      description: A new role, or a change between all websites and a list, deletes the sessions and the API tokens of the member, because they have the old scopes. You cannot change your own role, and the account must keep at least one manager. The rules of POST /v1/team apply.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [teamRole]
               properties:
                 teamRole: { $ref: '#/components/schemas/TeamRole' }
+                websiteIds: { $ref: '#/components/schemas/WebsiteList' }
                 password: { type: string, description: Your password. Necessary for an administrator. }
                 totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for an administrator when your TOTP is on. }
       responses:
@@ -6466,7 +6467,7 @@ paths:
           description: Changed.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ManagedUser' }
+              schema: { $ref: '#/components/schemas/TeamMember' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: The member is the last manager of the account. }
@@ -8212,6 +8213,7 @@ components:
         - type: object
           properties:
             scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: The scopes of the token of the request. }
+            limitedWebsites: { type: boolean, description: The user sees only the websites of its list. Refer to WebsiteList. }
             totpSetupRequired: { type: boolean, description: The user is an administrator or a reseller in a sign-in session with no TOTP. The user must turn on TOTP before all other work. }
             securityNotices:
               type: array
@@ -8230,6 +8232,21 @@ components:
         - type: object
           properties:
             createdAt: { type: string, format: date-time }
+    TeamMember:
+      allOf:
+        - { $ref: '#/components/schemas/ManagedUser' }
+        - type: object
+          properties:
+            websiteIds: { $ref: '#/components/schemas/WebsiteList' }
+    WebsiteList:
+      type: [array, 'null']
+      items: { type: string }
+      description: >-
+        The websites that a collaborator or a viewer of a website owner can see. Null gives all
+        websites of the account. A member with a list uses only the routes of its own user, of
+        these websites, and the lists of the websites, the jobs, the uptime checks, the usage
+        alerts, the plans, the runtime images and the database servers. Such a member gets only
+        the scopes of the websites, the databases, the backups and the tokens.
     NewUser:
       allOf:
         - { $ref: '#/components/schemas/ManagedUser' }

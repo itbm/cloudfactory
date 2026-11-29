@@ -12,7 +12,8 @@
                 "customerId": "01m7cqzs80h56kh10000000001",
                 "totpEnabled": false,
                 "mustChangePassword": false,
-                "createdAt": "2026-11-14T10:00:00+00:00"
+                "createdAt": "2026-11-14T10:00:00+00:00",
+                "websiteIds": null
             }
         ],
         "roles": [

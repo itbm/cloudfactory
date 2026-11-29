@@ -152,7 +152,13 @@ export const pluginPagePath = (pluginId: string, pageId: string) => `/plugin/${p
  * True when a user with the role can open the page. With the scopes of the session, the page
  * also needs the scope of its menu link.
  */
-export function canOpen(role: Role, path: string, scopes?: readonly TokenScope[]): boolean {
+/**
+ * The pages of a member with a list of websites (users.limited_websites). The member cannot add
+ * a website or see the pages of the whole account (EnsureWebsiteList in the API).
+ */
+const WEBSITE_LIST_PAGES = ["/backups", "/databases", "/files", "/jobs", "/alerts", "/settings", "/uptime", "/websites"];
+
+export function canOpen(role: Role, path: string, scopes?: readonly TokenScope[], limitedWebsites = false): boolean {
   // Adversarial review, finding W1-03: the router ignores the case of the letters and reads
   // "%73" as "s". The check uses the same form of the path.
   let clean = path;
@@ -165,6 +171,7 @@ export function canOpen(role: Role, path: string, scopes?: readonly TokenScope[]
   const under = (prefix: string) => clean === prefix || clean.startsWith(`${prefix}/`);
   const rule = ONLY.find(([prefix]) => under(prefix));
   if (rule && !rule[1].includes(role)) return false;
+  if (limitedWebsites && (!WEBSITE_LIST_PAGES.some(under) || under("/websites/new"))) return false;
   const area = NAVIGATION[role].flatMap((section) => section.items).find((item) => under(item.to))?.scope;
   return !scopes || !area || scopes.includes(`${area}:read` as TokenScope) || scopes.includes(`${area}:write` as TokenScope);
 }

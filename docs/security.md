@@ -1014,6 +1014,29 @@ Obey these rules:
 - On the **Users** tab of the customers page, only a manager can make, reset or delete an
   administrator. Support staff change only the users of the customers.
 
+#### Members with a list of websites
+
+A manager of a website owner can give a collaborator or a viewer a list of websites, for
+example a freelancer who works on one website. The column `users.limited_websites` turns the
+list on. The table `user_websites` keeps the websites. When a website is deleted, it leaves the
+list. An empty list gives no website.
+
+Such a member:
+
+- Gets only the scopes of the websites, the databases, the backups and the tokens.
+- Uses only the routes of its own user (`me`, `auth`, `tokens`) and the routes of its websites
+  (`websites/{id}/...`). The API gives 404 for a different website.
+- Reads only these lists: the websites, the jobs, the uptime checks, the uptime incidents and
+  the usage alerts of its websites, the plans, the runtime images, the database engines and the
+  database servers.
+- Gets 403 for all other routes, also for the routes that a later change adds
+  (`api/app/Http/Middleware/EnsureWebsiteList.php`). The rule applies to the API tokens of the
+  member too.
+- Gets only the emails about its websites (`Notifier::usersOf`).
+
+A change between all websites and a list deletes the sessions and the API tokens of the member,
+because the scopes change. A change of the websites in the list applies at the next request.
+
 ## Signed software
 
 - The release pipeline signs each image with cosign. It also attaches an SBOM and scans each

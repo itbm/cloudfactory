@@ -18,5 +18,16 @@ class TeamSeeder extends AreaSeeder
 
         $support = User::create(['name' => 'Jo Support', 'email' => 'helpdesk@example.com', 'password' => Hash::make(DemoSeeder::PASSWORD)]);
         $support->forceFill(['role' => Role::Administrator, 'team_role' => TeamRole::Support, 'created_at' => now()->subDays(12)])->save();
+
+        // A freelancer who works on one website of Acme only.
+        $freelancer = User::create(['name' => 'Dev Freelancer', 'email' => 'dev@freelance.example', 'password' => Hash::make(DemoSeeder::PASSWORD)]);
+        $freelancer->forceFill([
+            'role' => Role::Owner,
+            'customer_id' => $this->customer('it@acme.example.com')->id,
+            'team_role' => TeamRole::Collaborator,
+            'limited_websites' => true,
+            'created_at' => now()->subDays(5),
+        ])->save();
+        $freelancer->websites()->sync([$this->website('api.acme.example.com')->id]);
     }
 }

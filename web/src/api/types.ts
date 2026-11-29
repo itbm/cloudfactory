@@ -12,6 +12,8 @@ export interface User {
   teamRole: TeamRole;
   /** The scopes of the session. The panel shows only the pages of these scopes. */
   scopes: TokenScope[];
+  /** The user sees only the websites of its list. The panel shows only the pages of websites. */
+  limitedWebsites?: boolean;
 }
 
 /** The role of a user in the team of its account (api/app/Enums/TeamRole.php). */

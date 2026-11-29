@@ -66,7 +66,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Http/Controllers/Api/UserController.php`, `web/src/pages/CustomersPage.tsx`, `cli/cmd/cf/admin.go`
 
-- Team roles: each user has a team role in its account: manager, support, operator, collaborator or viewer. A sign-in session has the scopes of the role. The settings of the panel that apply to all customers need the scope `platform`, and a request that shows a secret needs the write scope. The web panel shows only the pages of the scopes of the session. A manager adds members to the team of the own account, changes their roles and removes them. A new role signs the member out. Each account keeps at least one manager
+- Team roles: each user has a team role in its account: manager, support, operator, collaborator or viewer. A sign-in session has the scopes of the role. The settings of the panel that apply to all customers need the scope `platform`, and a request that shows a secret needs the write scope. The web panel shows only the pages of the scopes of the session. A manager adds members to the team of the own account, changes their roles and removes them. A new role signs the member out. Each account keeps at least one manager. A collaborator or a viewer of a website owner can have a list of websites: the member then sees and changes only those websites
 
   Where:
 
@@ -74,6 +74,7 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Http/Controllers/Api/AuthController.php`
   - `api/app/Http/Controllers/Api/TeamController.php`
   - `api/app/Http/Middleware/EnsureScope.php`
+  - `api/app/Http/Middleware/EnsureWebsiteList.php`
   - `api/app/Models/AccessToken.php`
   - `cli/cmd/cf/team.go`
   - `web/src/lib/roles.ts`

@@ -42,6 +42,7 @@
             "team:read",
             "team:write"
         ],
+        "limitedWebsites": false,
         "customerId": "01m7cqzs80h56kh10000000004",
         "totpEnabled": false,
         "mustChangePassword": false,
