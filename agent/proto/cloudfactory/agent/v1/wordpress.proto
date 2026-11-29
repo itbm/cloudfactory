@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+// The tools of a WordPress site (docs/wordpress.md): the plugins, the themes, the users, the
+// one-time sign-in links and the settings in wp-config.php. The panel makes the WP-CLI
+// commands. The agent runs them in the container of the website, as the website user, with no
+// shell, as for RunWpCli.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// One WP-CLI command of a change of a WordPress site.
+message WpCliStep {
+  // The arguments of WP-CLI, with no "wp". Each argument goes to WP-CLI as it is.
+  repeated string args = 1;
+  // The standard input of WP-CLI, for a value that must not be in the arguments: a password
+  // for --prompt, or the value of "option update". Empty: no standard input. The panel removes
+  // it from the job when the job ends.
+  string stdin = 2;
+  // True when the change continues after this command fails. The result has the error.
+  bool optional = 3;
+}
+
+// Changes a WordPress site with WP-CLI commands, then reads the inventory of the site again.
+message ConfigureWordPressRequest {
+  string job_id = 1;
+  string website_id = 2;
+  // The commands, in order. 1 to 50 commands.
+  repeated WpCliStep steps = 3;
+  // Writes the must-use plugin of the one-time sign-in links
+  // (wp-content/mu-plugins/cloudfactory-sign-in.php) before the commands.
+  bool sign_in_plugin = 4;
+  // After the commands, the agent checks that WordPress loads with its plugins and its theme.
+  // When WordPress does not load, the agent runs the commands of undo, and the job fails.
+  bool check_loads = 5;
+  repeated WpCliStep undo = 6;
+  // True when the agent does not read the inventory again after the commands, for a change
+  // that does not change it, for example a sign-in link. Then the result has no inventory.
+  bool no_check = 7;
+}

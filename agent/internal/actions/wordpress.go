@@ -80,7 +80,11 @@ type wpInventory struct {
 	DatabaseName string   `json:"databaseName,omitempty"`
 	Plugins      []wpItem `json:"plugins"`
 	Themes       []wpItem `json:"themes"`
-	CheckedAt    string   `json:"checkedAt"`
+	// Users are the first users of the site (wpUsers). No value: WP-CLI did not give the list.
+	Users []wpUser `json:"users,omitempty"`
+	// Debug is the value of WP_DEBUG in wp-config.php. No value: the agent could not read it.
+	Debug     *bool  `json:"debug,omitempty"`
+	CheckedAt string `json:"checkedAt"`
 }
 
 func (inv wpInventory) result() map[string]any {
@@ -302,6 +306,10 @@ func (d *Deps) checkWordPress(ctx context.Context, site *Site) (wpInventory, err
 	if out, err = d.wp(ctx, site, "", append([]string{"config", "get", "DB_NAME"}, wpMaintenance...)...); err == nil && validate.DatabaseName(strings.TrimSpace(out)) == nil {
 		inv.DatabaseName = strings.TrimSpace(out)
 	}
+	// The users and the debug mode are for the tools of the site (wordpress_tools.go). A site
+	// where WP-CLI cannot read them is still a WordPress site.
+	inv.Users = d.wpUsers(ctx, site)
+	inv.Debug = d.wpDebug(ctx, site)
 	inv.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	return inv, nil
 }
@@ -628,12 +636,8 @@ var wpHealth = &agentv1.HealthCheck{Status: 0, MaxErrorRate: 0.1, Seconds: 30}
 // wpHealthCheck checks that WordPress loads with its plugins and its theme, and that the site
 // answers.
 func (d *Deps) wpHealthCheck(ctx context.Context, site *Site, hc *agentv1.HealthCheck) error {
-	out, err := d.wp(ctx, site, "", "eval", `echo "cf-wordpress-ok";`)
-	if err != nil {
-		return fmt.Errorf("WordPress does not load: %w", err)
-	}
-	if !strings.Contains(out, "cf-wordpress-ok") {
-		return errors.New("WordPress does not load: WP-CLI gave no answer")
+	if err := d.wpLoads(ctx, site); err != nil {
+		return err
 	}
 	if hc == nil {
 		hc = wpHealth
@@ -641,6 +645,18 @@ func (d *Deps) wpHealthCheck(ctx context.Context, site *Site, hc *agentv1.Health
 	// An update has no switch: the error names the update, not the switch of a deploy.
 	if err := d.watch(ctx, site.Port, primaryDomain(site.Website), hc); err != nil {
 		return fmt.Errorf("the health check failed after the update: %s", strings.TrimPrefix(err.Error(), healthFailed+": "))
+	}
+	return nil
+}
+
+// wpLoads checks that WordPress loads with its plugins and its theme.
+func (d *Deps) wpLoads(ctx context.Context, site *Site) error {
+	out, err := d.wp(ctx, site, "", "eval", `echo "cf-wordpress-ok";`)
+	if err != nil {
+		return fmt.Errorf("WordPress does not load: %w", err)
+	}
+	if !strings.Contains(out, "cf-wordpress-ok") {
+		return errors.New("WordPress does not load: WP-CLI gave no answer")
 	}
 	return nil
 }

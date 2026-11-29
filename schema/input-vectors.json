@@ -1519,6 +1519,10 @@
       "valid": ["en_GB", "de_DE_formal", "fr_FR", "ja", "pt_PT_ao90", "haw_US"],
       "invalid": ["", "EN_GB", "en-GB", "en_GBR", "e", "english", "en_GB\n"]
     },
+    "wordpressPackageUrl": {
+      "valid": ["https://example.com/plugin.zip", "https://downloads.example.org:8443/themes/shop-2.1.zip?key=abc&v=2", "https://cdn.example.com/a%20b/plugin.zip"],
+      "invalid": ["", "http://example.com/plugin.zip", "https://user:pw@example.com/plugin.zip", "https://example.com", "https://-x.example/p.zip", "https://example.com/a b.zip", "https://example.com/\"x.zip", "ftp://example.com/p.zip", "/tmp/plugin.zip", "https://example.com/p.zip\n", {"repeat": ["https://example.com/", ["a", 990]]}]
+    },
     "wordpressSlug": {
       "valid": ["akismet", "woocommerce", "twentytwentyfive", "hello", "my_plugin.v2", "Plugin-Name"],
       "invalid": ["", "-x", "--all", ".hidden", "../x", "a..b", "a/b", "a b", {"repeat": [["a", 101]]}]

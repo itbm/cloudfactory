@@ -529,6 +529,13 @@
       "maxLength": 20,
       "message": "Enter a WordPress locale, for example en_GB."
     },
+    "wordpressPackageUrl": {
+      "what": "plugin or theme address",
+      "doc": "The address of the ZIP file of a WordPress plugin or theme that is not in the directory of wordpress.org: https:// and a host name, with no user name, no password and no space. WP-CLI downloads the file in the container of the website.",
+      "pattern": "^https://{hostName}(:[0-9]{1,5})?/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$",
+      "maxLength": 1000,
+      "message": "Enter the https:// address of a ZIP file, for example https://example.com/plugin.zip."
+    },
     "wordpressSlug": {
       "what": "plugin or theme",
       "doc": "The name of a WordPress plugin or theme: the name of its directory in wp-content. It cannot start with \"-\", so that WP-CLI does not read it as an option.",
@@ -742,6 +749,14 @@
     "signInPaths": {
       "doc": "The largest number of sign-in paths of a website.",
       "value": 20
+    },
+    "wordpressDefaults": {
+      "doc": "The largest number of plugins, or of themes, that a plan installs in each new WordPress site.",
+      "value": 20
+    },
+    "wordpressSteps": {
+      "doc": "The largest number of WP-CLI commands in one change of a WordPress site.",
+      "value": 50
     },
     "wordpressUpdates": {
       "doc": "The largest number of plugins or themes in one update of a WordPress site.",

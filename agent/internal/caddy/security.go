@@ -18,7 +18,8 @@ import (
 // The route of a website with protection is a subroute. The edge proxy applies the parts in
 // this order, before the request goes to the website container:
 //
-//  1. The IP address rules: the block list, then the allow list. Status 403.
+//  1. The IP address rules: the block list, the allow list, then the allow list of the
+//     administration of WordPress. Status 403.
 //  2. The sign-in limit: POST requests to the sign-in paths from one IP address. Status 429.
 //  3. The password-protected paths: HTTP basic authentication. Status 401.
 //  4. The firewall: Coraza with the OWASP Core Rule Set (CRS). Status 403 in the mode "block".
@@ -65,7 +66,18 @@ type Security struct {
 	// SignInPaths. 0 is no limit.
 	SignInLimit int
 	SignInPaths []string
+	// AdminAllow are the IP addresses and ranges that can open the administration of
+	// WordPress (wordPressAdminPaths). No value: each address can open it.
+	AdminAllow []string
 }
+
+// wordPressAdminPaths are the paths of the administration of WordPress, also of a WordPress
+// in a directory. wordPressAdminOpen are the paths in it that the pages of a site use, so they
+// stay open: Ajax requests and forms of the visitors.
+var (
+	wordPressAdminPaths = []string{"*/wp-admin", "*/wp-admin/*", "*/wp-login.php"}
+	wordPressAdminOpen  = []string{"*/wp-admin/admin-ajax.php", "*/wp-admin/admin-post.php"}
+)
 
 // ProtectedPath is a path with HTTP basic authentication.
 type ProtectedPath struct {
@@ -85,7 +97,7 @@ func (s *Security) active() bool {
 		return false
 	}
 	return s.firewallOn() || len(s.Allow) > 0 || len(s.Block) > 0 || len(s.ProtectedPaths) > 0 ||
-		(s.SignInLimit > 0 && len(s.SignInPaths) > 0)
+		(s.SignInLimit > 0 && len(s.SignInPaths) > 0) || len(s.AdminAllow) > 0
 }
 
 func (s *Security) firewallOn() bool {
@@ -187,6 +199,12 @@ func securityRoutes(websiteID string, s *Security) []any {
 	}
 	if len(s.Allow) > 0 {
 		routes = append(routes, deny(map[string]any{"not": []any{map[string]any{"remote_ip": map[string]any{"ranges": s.Allow}}}}))
+	}
+	if len(s.AdminAllow) > 0 {
+		routes = append(routes, deny(map[string]any{"path": wordPressAdminPaths, "not": []any{
+			map[string]any{"path": wordPressAdminOpen},
+			map[string]any{"remote_ip": map[string]any{"ranges": s.AdminAllow}},
+		}}))
 	}
 	if s.SignInLimit > 0 && len(s.SignInPaths) > 0 {
 		routes = append(routes, map[string]any{

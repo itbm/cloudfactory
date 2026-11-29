@@ -213,6 +213,9 @@ final class InputRules
     /** The language of a WordPress site, as a WordPress locale, for example en_GB or de_DE_formal. */
     public const WORDPRESS_LOCALE = '/^(?=[\\s\\S]{0,20}\\z)(?:^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]+)?$)/D';
 
+    /** The address of the ZIP file of a WordPress plugin or theme that is not in the directory of wordpress.org: https:// and a host name, with no user name, no password and no space. WP-CLI downloads the file in the container of the website. */
+    public const WORDPRESS_PACKAGE_URL = '/^(?=[\\s\\S]{0,1000}\\z)(?:^https:\\/\\/[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?\\/[A-Za-z0-9._~!$&\'()*+,;=:@%\\/?-]*$)/D';
+
     /** The name of a WordPress plugin or theme: the name of its directory in wp-content. It cannot start with "-", so that WP-CLI does not read it as an option. */
     public const WORDPRESS_SLUG = '/^(?![\\s\\S]*?(?:\\.\\.))(?:^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$)/D';
 
@@ -295,6 +298,7 @@ final class InputRules
         'unixUser' => self::UNIX_USER,
         'version' => self::VERSION,
         'wordpressLocale' => self::WORDPRESS_LOCALE,
+        'wordpressPackageUrl' => self::WORDPRESS_PACKAGE_URL,
         'wordpressSlug' => self::WORDPRESS_SLUG,
         'wordpressTitle' => self::WORDPRESS_TITLE,
         'wordpressUser' => self::WORDPRESS_USER,
@@ -371,6 +375,7 @@ final class InputRules
         'unixUser' => 'Use a name such as acme_x7k2: a letter, at most 15 letters or digits, an underscore, and 4 letters or digits.',
         'version' => 'Enter a version, for example 0.1.0.',
         'wordpressLocale' => 'Enter a WordPress locale, for example en_GB.',
+        'wordpressPackageUrl' => 'Enter the https:// address of a ZIP file, for example https://example.com/plugin.zip.',
         'wordpressSlug' => 'Enter the name of a plugin or a theme, for example akismet.',
         'wordpressTitle' => 'Enter a title of 1 to 100 characters on one line.',
         'wordpressUser' => 'Use 3 to 60 letters, digits, dots, underscores, hyphens and @ signs. Do not use admin or administrator.',
@@ -508,6 +513,12 @@ final class InputRules
 
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
+
+    /** The largest number of plugins, or of themes, that a plan installs in each new WordPress site. */
+    public const MAX_WORDPRESS_DEFAULTS = 20;
+
+    /** The largest number of WP-CLI commands in one change of a WordPress site. */
+    public const MAX_WORDPRESS_STEPS = 50;
 
     /** The largest number of plugins or themes in one update of a WordPress site. */
     public const MAX_WORDPRESS_UPDATES = 200;

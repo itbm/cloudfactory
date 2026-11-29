@@ -789,6 +789,18 @@ var ruleWordpressLocale = rule{
 // The language of a WordPress site, as a WordPress locale, for example en_GB or de_DE_formal.
 func WordpressLocale(s string) error { return ruleWordpressLocale.check(s) }
 
+var ruleWordpressPackageUrl = rule{
+	what:      "plugin or theme address",
+	pattern:   regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$`),
+	maxLength: 1000,
+	echo:      true,
+}
+
+// WordpressPackageUrl checks a value with the rule "wordpressPackageUrl" of schema/input-rules.json.
+//
+// The address of the ZIP file of a WordPress plugin or theme that is not in the directory of wordpress.org: https:// and a host name, with no user name, no password and no space. WP-CLI downloads the file in the container of the website.
+func WordpressPackageUrl(s string) error { return ruleWordpressPackageUrl.check(s) }
+
 var ruleWordpressSlug = rule{
 	what:    "plugin or theme",
 	pattern: regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`),
@@ -909,6 +921,7 @@ func init() {
 	rules["unixUser"] = &ruleUnixUser
 	rules["version"] = &ruleVersion
 	rules["wordpressLocale"] = &ruleWordpressLocale
+	rules["wordpressPackageUrl"] = &ruleWordpressPackageUrl
 	rules["wordpressSlug"] = &ruleWordpressSlug
 	rules["wordpressTitle"] = &ruleWordpressTitle
 	rules["wordpressUser"] = &ruleWordpressUser
@@ -1046,6 +1059,12 @@ const MaxSignInLimit = 600
 
 // MaxSignInPaths: The largest number of sign-in paths of a website.
 const MaxSignInPaths = 20
+
+// MaxWordpressDefaults: The largest number of plugins, or of themes, that a plan installs in each new WordPress site.
+const MaxWordpressDefaults = 20
+
+// MaxWordpressSteps: The largest number of WP-CLI commands in one change of a WordPress site.
+const MaxWordpressSteps = 50
 
 // MaxWordpressUpdates: The largest number of plugins or themes in one update of a WordPress site.
 const MaxWordpressUpdates = 200
