@@ -76,8 +76,9 @@ expiry date.
 5. In **Scopes**, select only read scopes, for example `websites:read`, `dns:read` and
    `backups:read`.
 6. In **Your password**, type your password.
-7. Select **Create token**.
-8. Copy the token. The panel shows it only one time.
+7. If your account has TOTP, type the code of your authenticator app in **6-digit code**.
+8. Select **Create token**.
+9. Copy the token. The panel shows it only one time.
 
 You can also make the token with the CLI:
 
@@ -173,7 +174,8 @@ Give the AI tool these values for a server with the transport `stdio`:
   a notification.
 - A batch of messages is accepted only with the version `2025-03-26`.
 - The result of a tool has the answer of the API as JSON text. With the version `2025-06-18`
-  or newer, it also has the answer as `structuredContent`.
+  or newer, it also has the answer as `structuredContent` when the answer is a JSON object
+  that is not cut.
 - An error of the API, for example status 403 or 422, is a tool result with `isError`. The
   text has the message of the panel.
 - A path argument must be an ID of letters, digits, `-` and `_`. Thus an argument cannot
