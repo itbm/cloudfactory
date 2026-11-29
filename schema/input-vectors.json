@@ -9,6 +9,52 @@
       "valid": ["", "I am away until Monday.", "Hello,\n\nI am away.\r\n\tAnn\n", "Café ünïcode \"; discard; \"", {"repeat": [["a", 2000]]}],
       "invalid": ["Away\u0000", "Away\u001b[31m", "Away\u007f", "Away\u000c", {"repeat": [["a", 2001]]}, {"repeat": [["é", 1001]]}]
     },
+    "backupTarget": {
+      "valid": [
+        "s3:s3.amazonaws.com/bucket/path",
+        "s3:https://s3.example.com/bucket",
+        "b2:bucket:path",
+        "azure:container:/path",
+        "gs:bucket:/",
+        "rest:https://backup.example.com:8000/",
+        "rest:https://backup.example.com:8000/cloudfactory",
+        "rest:http://10.0.0.5:8000/repo/sub",
+        "rest:https://[2001:db8::1]:8000/repo",
+        "sftp:u123456@u123456.your-storagebox.de:/home/backups",
+        "sftp:backup@192.0.2.10:backups/cloudfactory",
+        "sftp:storage.example.com:/srv/restic",
+        "sftp://u123456@u123456.your-storagebox.de:23//home/backups",
+        "sftp://backup@[2001:db8::1]:2222/repo",
+        "sftp:u1@backup.example.com:/home/backups/",
+        {"repeat": ["s3:", ["a", 997]]}
+      ],
+      "invalid": [
+        "",
+        "local:/srv/backups",
+        "/srv/backups",
+        "rclone:remote:path",
+        "s3:",
+        "s3:bucket path",
+        "s3:s3.amazonaws.com/bucket/../other",
+        "rest:https://user:password@backup.example.com/",
+        "rest:ftp://backup.example.com/",
+        "rest:https://backup.example.com/../x",
+        "rest:https://backup.example.com:99999/",
+        "rest:https://-backup.example.com/",
+        "sftp:-oProxyCommand=id:/x",
+        "sftp:user@-oProxyCommand=id:/x",
+        "sftp:-l@host:/x",
+        "sftp:user name@host:/x",
+        "sftp:user@host",
+        "sftp:user@host:",
+        "sftp:user@host:/srv/../etc",
+        "sftp:user@host:/srv/restic\n",
+        "sftp://user:password@host/repo",
+        "sftp://user@host:99999//repo",
+        "sftp://user@-host//repo",
+        {"repeat": ["s3:", ["a", 998]]}
+      ]
+    },
     "commandArgument": {
       "valid": [
         "node",
@@ -560,6 +606,14 @@
           ]
         }
       ]
+    },
+    "edgePageMessage": {
+      "valid": ["We are making changes.", "Line one\nLine two\r\n\nCafé ünïcode <b>not HTML</b>", {"repeat": [["a", 1000]]}],
+      "invalid": ["", "Tab\tnot permitted", "Escape\u001b[31m", "Null\u0000", "Delete\u007f", {"repeat": [["a", 1001]]}, {"repeat": [["é", 501]]}]
+    },
+    "edgePageTitle": {
+      "valid": ["Back soon", "Wartungsarbeiten – zurück um 14:00", "<script> stays text", {"repeat": [["a", 120]]}],
+      "invalid": ["", "Two\nlines", "Tab\tin title", "Null\u0000", {"repeat": [["a", 121]]}]
     },
     "envName": {
       "valid": [
@@ -1184,6 +1238,14 @@
       "valid": ["8.2", "8.3", "7.4", "10.0", "8.10"],
       "invalid": ["", "8", "8.2.1", "8.x", ".2", "8.", "8.2-fpm", "123.1", "8.2\n"]
     },
+    "registryPassword": {
+      "valid": ["ghp_abc123", "p@ss word!", "ä-token", {"repeat": [["a", 4096]]}],
+      "invalid": ["", "a\nb", "a\tb", "a\u0000b", "a\u007fb", {"repeat": [["a", 4097]]}]
+    },
+    "registryUser": {
+      "valid": ["octocat", "robot$acme+ci", "user@example.com", "AWS", {"repeat": [["a", 255]]}],
+      "invalid": ["", "a b", "a:b", "a\n", "a\tb", {"repeat": [["a", 256]]}]
+    },
     "restorePath": {
       "valid": [
         "/",
@@ -1357,6 +1419,46 @@
             ]
           ]
         }
+      ]
+    },
+    "sshKnownHosts": {
+      "valid": [
+        "backup.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
+        "[u123456.your-storagebox.de]:23 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ\n[u123456.your-storagebox.de]:23 ssh-rsa AAAAB3NzaC1yc2E=\n",
+        "|1|c2FsdA==|aGFzaA== ecdsa-sha2-nistp256 AAAA",
+        "@cert-authority *.example.com ssh-ed25519 AAAA host CA",
+        {"repeat": ["h ssh-rsa ", ["A", 8182]]}
+      ],
+      "invalid": [
+        "",
+        "\n",
+        "backup.example.com",
+        "backup.example.com ssh-ed25519",
+        "# backup.example.com:22 SSH-2.0-OpenSSH_9.6\nbackup.example.com ssh-ed25519 AAAA",
+        "a.example.com ssh-ed25519 AAAA\n\nb.example.com ssh-ed25519 AAAA",
+        "backup.example.com ssh-ed25519 AAAA\r\n",
+        "backup.example.com ssh-ed25519 AAAA\u0000",
+        "backup.example.com ssh-ed25519 AAAA caf\u00e9",
+        {"repeat": ["h ssh-rsa ", ["A", 8183]]}
+      ]
+    },
+    "sshPrivateKey": {
+      "valid": [
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACBob3N0IGtleSBmb3IgdGVzdHMgb25seSE=\n-----END OPENSSH PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\n-----END OPENSSH PRIVATE ", "KEY-----"]},
+        {"repeat": ["-----BEGIN RSA PRIVATE ", "KEY-----\nMIIEowIBAAKCAQEAt2Vz\n-----END RSA PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN PRIVATE ", "KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\n", ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", 114], "-----END OPENSSH PRIVATE ", "KEY-----\n"]}
+      ],
+      "invalid": [
+        "",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
+        {"repeat": ["-----BEGIN RSA PRIVATE ", "KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\nMIIEowIBAAKCAQEAt2Vz\n-----END RSA PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\r\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\r\n-----END OPENSSH PRIVATE ", "KEY-----\r\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\n"]},
+        {"repeat": ["-----BEGIN DSA PRIVATE ", "KEY-----\nMIIBuwIBAAKBgQ==\n-----END DSA PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\n-----END OPENSSH PRIVATE ", "KEY-----\n\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\n", ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", 115], "-----END OPENSSH PRIVATE ", "KEY-----\n"]}
       ]
     },
     "tsigName": {

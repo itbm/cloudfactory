@@ -260,7 +260,7 @@ var (
 // restore job. The policy lets restic read and write no other path. The backup of a mailbox
 // reads stdin, and its restore writes to stdout (Deps.resticStream): they use no path.
 //
-//	restic --repo <target> [--password-file <key file>] --json --retry-lock 30m <command>
+//	restic --repo <target> [--password-file <key file>] [-o sftp.args=<ssh options>] --json --retry-lock 30m <command>
 func (d *Deps) allowRestic(args, env []string) error {
 	c, err := d.checkRestic(args, env)
 	if err != nil {
@@ -293,9 +293,12 @@ func (d *Deps) allowJail(args, env []string) error {
 	if c.command != "backup" || c.stdin {
 		return errors.New("only a backup of files runs in a jail")
 	}
-	shown := c.paths
+	shown := slices.Clone(c.paths)
 	if c.keyFile && d.ResticPasswordFile != "" {
-		shown = append(slices.Clone(shown), d.ResticPasswordFile)
+		shown = append(shown, d.ResticPasswordFile)
+	}
+	if c.sshDir != "" {
+		shown = append(shown, c.sshDir)
 	}
 	if !slices.Equal(o.ReadOnly, shown) || o.Tmp != d.resticTmp() {
 		return errors.New("the jail of a backup shows only the paths of the backup")
@@ -312,6 +315,8 @@ type resticCommand struct {
 	keyFile bool
 	// stdin is true for a backup of the data on stdin: the backup of a mailbox.
 	stdin bool
+	// sshDir is the directory of the SSH files of a command on an SFTP target.
+	sshDir string
 }
 
 // checkRestic checks a restic command against the forms of the policy (resticArgs).
@@ -329,9 +334,10 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 			return err
 		}
 	}
-	if len(args) < 2 || args[0] != "--repo" || !targetRE.MatchString(args[1]) {
+	if len(args) < 2 || args[0] != "--repo" || validate.BackupTarget(args[1]) != nil {
 		return errors.New("restic needs a valid backup target")
 	}
+	sftp := isSFTP(args[1])
 	args = args[2:]
 	if len(args) >= 2 && args[0] == "--password-file" {
 		if args[1] != d.ResticPasswordFile {
@@ -339,6 +345,18 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		}
 		c.keyFile = true
 		args = args[2:]
+	}
+	// An SFTP target: ssh gets only the fixed options with the SSH files of this command, not
+	// the keys and the configuration of root (backup_targets.go).
+	if len(args) >= 2 && args[0] == "-o" {
+		dir, ok := d.sftpArgsDir(args[1])
+		if !ok || !sftp {
+			return errors.New("restic can have only the ssh options of the agent, for an SFTP target")
+		}
+		c.sshDir = dir
+		args = args[2:]
+	} else if sftp {
+		return errors.New("restic needs the SSH files of the agent for an SFTP target")
 	}
 	if len(args) < 4 || !slices.Equal(args[:3], []string{"--json", "--retry-lock", "30m"}) {
 		return errors.New("the policy of the root helper does not have this restic command")
@@ -415,7 +433,8 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		c.paths = []string{args[0], args[1]}
 		return nil
 	case "restore":
-		if len(args) != 5 || !snapshotID.MatchString(args[0]) || args[1] != "--target" || args[3] != "--include" {
+		// One include, or two for a full website with its databases: the files and the dumps.
+		if (len(args) != 5 && len(args) != 7) || !snapshotID.MatchString(args[0]) || args[1] != "--target" || args[3] != "--include" || (len(args) == 7 && args[5] != "--include") {
 			break
 		}
 		// The target is the directory of a restore job, which only root can read.
@@ -428,9 +447,11 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		if entries, err := os.ReadDir(args[2]); err != nil || len(entries) != 0 {
 			return errors.New("restic can restore only into a new, empty directory of a restore job")
 		}
-		include := args[4]
-		if filepath.Clean(include) != include || !(strings.HasPrefix(include, d.Host.SitesDir+"/") || strings.HasPrefix(include, filepath.Join(d.DataDir, "dumps")+"/")) {
-			return errors.New("restic can restore only the files and the database dumps of a website")
+		for i := 4; i < len(args); i += 2 {
+			include := args[i]
+			if filepath.Clean(include) != include || !(strings.HasPrefix(include, d.Host.SitesDir+"/") || strings.HasPrefix(include, filepath.Join(d.DataDir, "dumps")+"/")) {
+				return errors.New("restic can restore only the files and the database dumps of a website")
+			}
 		}
 		return nil
 	}

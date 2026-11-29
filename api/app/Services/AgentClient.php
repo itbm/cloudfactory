@@ -35,10 +35,6 @@ class AgentClient
     {
         $server = $job->server;
         $payload = $job->payload;
-        // Audit finding S2: each server has its own repository password. A restore of a
-        // snapshot from before that change uses the password that all servers had.
-        $shared = (bool) ($payload['sharedRepository'] ?? false);
-        unset($payload['sharedRepository']);
 
         self::connection($server)
             ->acceptJson()
@@ -46,6 +42,8 @@ class AgentClient
             ->post('/'.self::SERVICE.'/'.$job->action->value, [
                 'jobId' => $job->id,
                 ...self::withWebsiteValues($job, $payload),
+                // The pages of the brand and the maintenance mode, with their current values.
+                ...WebsiteEdge::forJob($job),
                 // The secrets of a mail cluster are not in the job.
                 ...MailClusters::secretsFor($job),
                 ...Mail::keyFileFor($job),
@@ -66,8 +64,8 @@ class AgentClient
                 // agent gets the certificates that the server must have when the panel sends the job.
                 ...($job->action === AgentAction::SetCertificates ? ['certificates' => app(Certificates::class)->forAgent($server)] : []),
                 ...($job->action->usesBackupRepository() ? ['credentials' => (object) [
-                    ...BackupController::credentialsFor($server, $shared),
-                    'RESTIC_PASSWORD' => $shared ? (string) BackupController::sharedRepositoryPassword() : $server->backupPassword(),
+                    ...BackupController::credentialsFor($server),
+                    'RESTIC_PASSWORD' => $server->backupPassword(),
                 ]] : []),
                 ...($job->action === AgentAction::Deploy ? self::deploySecrets($job) : []),
                 // The ticket of the terminal relay is not in the job either.
@@ -105,6 +103,11 @@ class AgentClient
         if ($security !== null) {
             $payload['website']['security'] = $security;
         }
+        if ($website) {
+            $payload['website']['edge'] = WebsiteEdge::forAgent($website);
+        }
+        // The sign-in to the registry of a container image of the customer.
+        $payload['website'] = ContainerImages::withLogin($website, $payload['website']);
 
         return $payload;
     }

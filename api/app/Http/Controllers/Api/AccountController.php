@@ -79,8 +79,6 @@ class AccountController extends Controller
      */
     private static function backups(): array
     {
-        $target = (string) (BackupController::policy()['target'] ?? '');
-
-        return ['available' => preg_match(BackupController::TARGET, $target) === 1 && BackupController::hasCredentials()];
+        return ['available' => BackupController::hasTarget() && BackupController::hasCredentials()];
     }
 }

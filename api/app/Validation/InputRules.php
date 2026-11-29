@@ -15,6 +15,9 @@ final class InputRules
     /** The text of the answer of an autoresponder. It can have line breaks and tabs, but no other control characters. The mail server accepts a text of less than 2048 bytes. */
     public const AUTORESPONDER_TEXT = '/^(?:\\z|(?=[\\s\\S]{0,2000}\\z)(?:^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]+$))/D';
 
+    /** The restic repository of the backups. It is S3 or compatible storage, Backblaze B2, Azure Blob Storage, Google Cloud Storage, an SFTP server or a restic REST server. The address has no user name or password of the REST server: they are credentials. The host of an SFTP server starts with a letter or a digit, so that ssh cannot read it as an option. */
+    public const BACKUP_TARGET = '/^(?=[\\s\\S]{0,1000}\\z)(?![\\s\\S]*?(?:(^|[\\/:])\\.\\.?(\\/|$)))(?:^(s3:\\S+|(b2|azure|gs):\\S+|rest:https?:\\/\\/([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(\\/[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)*)?\\/?|sftp:([A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?:\\/?[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)*\\/?|sftp:\\/\\/([A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?\\/\\/?[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)*\\/?)$)/D';
+
     /** One argument of the start command of a custom image. It has no control characters. */
     public const COMMAND_ARGUMENT = '/^(?=[\\s\\S]{0,1024}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
 
@@ -62,6 +65,12 @@ final class InputRules
 
     /** A domain name in lower case. Each label has 1 to 63 characters. The last label is not a number, so that the name is not an IP address (audit finding R5). */
     public const DOMAIN = '/^(?=[\\s\\S]{0,253}\\z)(?![\\s\\S]*?(?:\\.[0-9]+$))(?:^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$)/D';
+
+    /** The message of a page that the edge proxy gives for a website: the maintenance page, the page of a suspended or a stopped website, or the first page of a new website. It can have line breaks, but no other control characters. The panel puts the text in the page as plain text, never as HTML. */
+    public const EDGE_PAGE_MESSAGE = '/^(?=[\\s\\S]{0,1000}\\z)(?:^[^\\x00-\\x09\\x0b\\x0c\\x0e-\\x1f\\x7f]+$)/D';
+
+    /** The title of a page that the edge proxy gives for a website (edgePageMessage). It is on one line and has no control characters. The panel puts the text in the page as plain text, never as HTML. */
+    public const EDGE_PAGE_TITLE = '/^(?=[\\s\\S]{0,120}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
 
     /** The name of an environment variable of a website container. PORT, HOST, HOME, PATH, PWD, SERVER_NAME and the names that start with CF_, FRANKENPHP_, CADDY_, XDG_ or APACHE_ are for the agent and the image: they change the web server of the container. */
     public const ENV_NAME = '/^(?![\\s\\S]*?(?:^(PORT|HOST|HOME|PATH|PWD|SERVER_NAME)$))(?![\\s\\S]*?(?:^(CF|FRANKENPHP|CADDY|XDG|APACHE)_))(?:^[A-Za-z_][A-Za-z0-9_]{0,63}$)/D';
@@ -156,6 +165,12 @@ final class InputRules
     /** The version of PHP in one image of a PHP pack (cf-php/1): the major version and the minor version, for example "8.3". */
     public const PHP_VERSION = '/^(?:^[0-9]{1,2}\\.[0-9]{1,2}$)/D';
 
+    /** The password or the access token of a user of a private container registry. It is on one line and has no control characters. */
+    public const REGISTRY_PASSWORD = '/^(?=[\\s\\S]{0,4096}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
+
+    /** The user name of a private container registry. It has no space, no control characters and no ":". */
+    public const REGISTRY_USER = '/^(?=[\\s\\S]{0,255}\\z)(?:^[^\\x00-\\x20\\x7f:]+$)/D';
+
     /** The path of a file or a directory in a website. It starts with "/". It has no empty part, no "." part, no ".." part and no "/" at the end. */
     public const RESTORE_PATH = '/^(?=[\\s\\S]{0,4096}\\z)(?![\\s\\S]*?(?:\\/\\.\\.?(\\/|$)))(?:^(\\/|(\\/[^\\/\\x00]+)+)$)/D';
 
@@ -176,6 +191,12 @@ final class InputRules
 
     /** One public key in the format of authorized_keys, with no options. */
     public const SSH_KEY = '/^(?=[\\s\\S]{0,8192}\\z)(?:^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh\\.com|sk-ecdsa-sha2-nistp256@openssh\\.com) [A-Za-z0-9+\\/]+={0,3}( [ -~]{0,200})?$)/D';
+
+    /** The public host keys of an SFTP server, in the format of known_hosts: one key on each line, for example the output of ssh-keyscan. It has no comments and no empty lines. */
+    public const SSH_KNOWN_HOSTS = '/^(?=[\\s\\S]{0,8192}\\z)(?:^((@cert-authority |@revoked )?[!-~]+ [A-Za-z0-9@.-]{1,64} [A-Za-z0-9+\\/]+={0,3}( [ -~]{0,200})?(\\n|$))+$)/D';
+
+    /** A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree. */
+    public const SSH_PRIVATE_KEY = '/^(?=[\\s\\S]{0,8192}\\z)(?:^-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n([A-Za-z0-9+\\/=]{1,76}\\n)+-----END (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n?$)/D';
 
     /** The name of a TSIG key (RFC 8945) for zone transfers: a DNS name in lower case, with no dot at the end. Both servers of a transfer use the same name. */
     public const TSIG_NAME = '/^(?=[\\s\\S]{0,253}\\z)(?:^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$)/D';
@@ -208,6 +229,7 @@ final class InputRules
     public const PATTERNS = [
         'autoresponderSubject' => self::AUTORESPONDER_SUBJECT,
         'autoresponderText' => self::AUTORESPONDER_TEXT,
+        'backupTarget' => self::BACKUP_TARGET,
         'commandArgument' => self::COMMAND_ARGUMENT,
         'commandLine' => self::COMMAND_LINE,
         'cronSchedule' => self::CRON_SCHEDULE,
@@ -224,6 +246,8 @@ final class InputRules
         'dnssecKey' => self::DNSSEC_KEY,
         'documentRoot' => self::DOCUMENT_ROOT,
         'domain' => self::DOMAIN,
+        'edgePageMessage' => self::EDGE_PAGE_MESSAGE,
+        'edgePageTitle' => self::EDGE_PAGE_TITLE,
         'envName' => self::ENV_NAME,
         'envValue' => self::ENV_VALUE,
         'environmentValue' => self::ENVIRONMENT_VALUE,
@@ -255,6 +279,8 @@ final class InputRules
         'pathUser' => self::PATH_USER,
         'phpExtension' => self::PHP_EXTENSION,
         'phpVersion' => self::PHP_VERSION,
+        'registryPassword' => self::REGISTRY_PASSWORD,
+        'registryUser' => self::REGISTRY_USER,
         'restorePath' => self::RESTORE_PATH,
         'routePath' => self::ROUTE_PATH,
         'secretName' => self::SECRET_NAME,
@@ -262,6 +288,8 @@ final class InputRules
         'securityPath' => self::SECURITY_PATH,
         'sha256' => self::SHA256,
         'sshKey' => self::SSH_KEY,
+        'sshKnownHosts' => self::SSH_KNOWN_HOSTS,
+        'sshPrivateKey' => self::SSH_PRIVATE_KEY,
         'tsigName' => self::TSIG_NAME,
         'tsigSecret' => self::TSIG_SECRET,
         'unixUser' => self::UNIX_USER,
@@ -277,6 +305,7 @@ final class InputRules
     public const MESSAGES = [
         'autoresponderSubject' => 'Enter a subject of up to 200 characters on one line.',
         'autoresponderText' => 'Enter a text of up to 2000 characters. A letter with an accent counts as two characters.',
+        'backupTarget' => 'Enter a restic repository, for example s3:s3.amazonaws.com/bucket/path, sftp:user@host:/path or rest:https://host:8000/path.',
         'commandArgument' => 'Each argument must have 1 to 1024 characters and no control characters.',
         'commandLine' => 'Enter a command of 1 to 1000 characters on one line.',
         'cronSchedule' => 'Enter 5 fields: minute, hour, day of the month, month and day of the week. For example */5 * * * * or 0 3 * * 1.',
@@ -293,6 +322,8 @@ final class InputRules
         'dnssecKey' => 'Enter a private key in the PKCS #8 PEM format.',
         'documentRoot' => 'Enter a directory in /app, for example public or web/htdocs. Use letters, digits, dots, underscores and hyphens, and at most 8 parts.',
         'domain' => 'Enter a domain name in lower-case letters, for example shop.example.com.',
+        'edgePageMessage' => 'Enter a message of up to 1000 characters. A letter with an accent counts as two characters.',
+        'edgePageTitle' => 'Enter a title of up to 120 characters on one line.',
         'envName' => 'Use 1 to 64 letters, digits and underscores. Do not start with a digit. PORT, HOST, HOME, PATH, PWD, SERVER_NAME and names that start with CF_, FRANKENPHP_, CADDY_, XDG_ or APACHE_ are not available.',
         'envValue' => 'Enter a value of up to 4096 characters on one line.',
         'environmentValue' => 'Use 1 to 1024 letters, digits and the characters _ . , : / | @ + = ~ -.',
@@ -324,6 +355,8 @@ final class InputRules
         'pathUser' => 'Use 1 to 32 letters, digits, dots, underscores and hyphens. Start with a letter or a digit.',
         'phpExtension' => 'Use 1 to 40 lower-case letters, digits and underscores.',
         'phpVersion' => 'Use a PHP version such as 8.3: two numbers with a dot between them.',
+        'registryPassword' => 'Enter a password or a token of 1 to 4096 characters on one line.',
+        'registryUser' => 'Enter a user name of 1 to 255 characters with no spaces and no ":".',
         'restorePath' => 'Enter a path that starts with /, for example /public/index.php. Do not use "//", "." or ".." parts, or a / at the end.',
         'routePath' => 'Use a path such as /01jbq3z5k8n6/: a slash, 1 to 40 lower-case letters and digits, and a slash.',
         'secretName' => 'Use 1 to 64 capital letters, digits and underscores. Do not start with a digit.',
@@ -331,6 +364,8 @@ final class InputRules
         'securityPath' => 'Enter a path that starts with /, for example /wp-login.php or /admin/. Use letters, digits and . _ ~ @ : + , = -. Do not use "//", "." or ".." parts.',
         'sha256' => 'Enter 64 hexadecimal digits in lower case.',
         'sshKey' => 'Enter one public SSH key on one line, for example: ssh-ed25519 AAAA... name. Do not put options before the key.',
+        'sshKnownHosts' => 'Paste the public host keys of the SFTP server, one key on each line, for example the output of ssh-keyscan -p PORT HOST.',
+        'sshPrivateKey' => 'Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----.',
         'tsigName' => 'Enter a key name in lower-case letters, digits, "-" and ".", for example cf-transfer.example.net.',
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',
         'unixUser' => 'Use a name such as acme_x7k2: a letter, at most 15 letters or digits, an underscore, and 4 letters or digits.',
@@ -344,6 +379,9 @@ final class InputRules
 
     /** The types of DNS record that a user can make. */
     public const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'];
+
+    /** The states of an entry of the delivery log of a mail server. */
+    public const MAIL_LOG_STATUSES = ['accepted', 'delivered', 'junk', 'deferred', 'bounced', 'refused'];
 
     /** The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them. */
     public const PHP_RUNTIMES = ['frankenphp', 'apache-php-fpm'];
@@ -368,6 +406,12 @@ final class InputRules
 
     /** The largest number of build commands of a deploy. */
     public const MAX_BUILD_COMMANDS = 10;
+
+    /** The largest number of paths that the page cache of a website does not keep. */
+    public const MAX_CACHE_EXCLUDE_PATHS = 50;
+
+    /** The longest time in seconds that the page cache keeps a page of a website. */
+    public const MAX_CACHE_TTL = 86400;
 
     /** The largest size of a certificate chain or of a private key in PEM format, in bytes. */
     public const MAX_CERTIFICATE_BYTES = 65536;
@@ -411,6 +455,9 @@ final class InputRules
     /** The largest number of DNS zones in one job of the agent. */
     public const MAX_DNS_ZONES_PER_JOB = 100;
 
+    /** The largest size of a page that the edge proxy gives for a website, in bytes: the maintenance page, the page of a stopped website and the first page of a new website. The panel makes the pages. */
+    public const MAX_EDGE_PAGE_BYTES = 32768;
+
     /** The largest number of environment variables of a website. */
     public const MAX_ENVIRONMENT_VARIABLES = 50;
 
@@ -432,8 +479,14 @@ final class InputRules
     /** The largest number of status codes or of methods in a search in the logs. */
     public const MAX_LOG_FILTERS = 10;
 
+    /** The shortest time in seconds that the page cache keeps a page of a website. */
+    public const MIN_LOW_CACHE_TTL = 60;
+
     /** The smallest sign-in limit of a website that is not 0. */
     public const MIN_LOW_SIGN_IN_LIMIT = 3;
+
+    /** The largest number of mail domains in one search of the delivery log. */
+    public const MAX_MAIL_LOG_DOMAINS = 100;
 
     /** The largest number of images in one pack. */
     public const MAX_PACK_IMAGES = 10;
@@ -455,6 +508,9 @@ final class InputRules
 
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
+
+    /** The largest number of plugins that the agent installs with a new WordPress site. */
+    public const MAX_WORDPRESS_PLUGINS = 10;
 
     /** The largest number of plugins or themes in one update of a WordPress site. */
     public const MAX_WORDPRESS_UPDATES = 200;

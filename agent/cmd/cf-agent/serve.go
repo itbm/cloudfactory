@@ -349,6 +349,9 @@ func prepareWorker(cfg config.Config, uid, gid int) error {
 	if err := ownLogs(cfg.DataDir, uid, gid); err != nil {
 		return err
 	}
+	if err := ownWorkerDir(cfg.DataDir, edgeHooksDir, uid, gid); err != nil {
+		return err
+	}
 	return ownImports(cfg.DataDir, uid, gid)
 }
 
@@ -619,6 +622,8 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	deps.AccessLogs = &sitelogs.Store{Dir: filepath.Join(cfg.DataDir, logsDir)}
 	receiver := &sitelogs.Receiver{Addr: net.JoinHostPort(quadlet.ServiceAddress, strconv.Itoa(quadlet.EdgeLogPort)), Store: deps.AccessLogs}
 	go receiver.Run(ctx)
+	// The calls of the edge proxy: a purge of the page cache from a website.
+	startEdgeHooks(ctx, cfg, deps)
 	// The edge proxy operates in gVisor like all other containers. Its image is signed (FR-1101).
 	if err := deps.EnsureEdge(ctx, deps.EdgeImage, cfg.DataDir); err != nil {
 		slog.Error("start edge proxy", "err", err)
@@ -650,6 +655,12 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	go func() {
 		if err := deps.RefreshMail(ctx); err != nil {
 			slog.Error("start the mail server", "err", err)
+		}
+	}()
+	// The storage instances, on a storage server. The agent does not wait for them.
+	go func() {
+		if err := deps.RefreshStorage(ctx); err != nil {
+			slog.Error("start the storage instances", "err", err)
 		}
 	}()
 	runner := &jobs.Runner{Dir: filepath.Join(cfg.DataDir, "jobs"), Reporter: reporter,

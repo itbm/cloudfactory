@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *   allows() and limit(): they give the default value of a feature that the plan does not set.
  * - "reseller_id" is the reseller that made the plan. Only the customers below that reseller
  *   can have the plan (App\Plans\PlanAccess). Null: a plan of the provider.
+ * - "server_group_id" is the server group of the new websites of the plan (App\Services\Placement).
  */
 #[Fillable([
     'database_limits',
@@ -39,6 +40,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'networks',
     'php_extensions',
     'reseller_id',
+    'server_group_id',
     'websites',
 ])]
 class Plan extends Model
@@ -121,6 +123,12 @@ class Plan extends Model
     public function reseller(): BelongsTo
     {
         return $this->belongsTo(Customer::class, 'reseller_id');
+    }
+
+    /** The server group of the new websites of the plan, or null for each server that is not reserved. */
+    public function serverGroup(): BelongsTo
+    {
+        return $this->belongsTo(ServerGroup::class);
     }
 
     /** The database servers that have this plan. */
