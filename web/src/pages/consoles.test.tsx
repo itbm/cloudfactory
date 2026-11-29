@@ -331,21 +331,22 @@ describe("the UI items of the audit", () => {
     cleanup();
     reset();
 
-    // web-2 has user quotas. The sample data says that it does not apply the disk speed, the
-    // disk operations and the files limits of storefront.acme.example.com. Its plan has no
-    // disk operations limit, thus that limit has no note.
+    // web-2 has user quotas, and its file system of the websites is not on a block device.
+    // storefront.acme.example.com has a directory: web-2 applies its disk and files limits,
+    // but not its disk speed limit. Its plan has no disk operations limit.
     await open("administrator", () => `/websites/${website("storefront.acme.example.com").id}`);
     expect(row("Disk")).not.toContain(DISK_LIMIT_NOT_APPLIED);
     expect(row("Disk I/O")).toContain(DISK_LIMIT_NOT_APPLIED);
     expect(row("Disk operations")).toContain("No limit");
     expect(row("Disk operations")).not.toContain(DISK_LIMIT_NOT_APPLIED);
-    expect(row("Files")).toContain(DISK_LIMIT_NOT_APPLIED);
+    expect(row("Files")).not.toContain(DISK_LIMIT_NOT_APPLIED);
     cleanup();
     reset();
     await open("administrator", () => `/websites/${website("storefront.acme.example.com").id}/settings`);
     expect(screen.getByRole("spinbutton", { name: "Disk (GB)" }).getAttribute("aria-describedby")).toBeNull();
     expect(screen.getByRole("spinbutton", { name: "Disk I/O (MB/s)", description: DISK_LIMIT_NOT_APPLIED })).toBeTruthy();
     expect(screen.getByRole("spinbutton", { name: "Disk operations (IOPS, 0 is no limit)" }).getAttribute("aria-describedby")).toBeNull();
+    expect(screen.getByRole("spinbutton", { name: "Files (0 is from the disk limit)" }).getAttribute("aria-describedby")).toBeNull();
     cleanup();
     reset();
 

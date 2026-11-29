@@ -582,13 +582,14 @@ class DemoSeeder extends Seeder
         $this->servers['web-2'] = Server::create([
             ...$common, 'name' => 'web-2', 'location' => 'Amsterdam', 'roles' => ['web', 'database', 'dns'], 'state' => 'healthy', 'os' => 'Ubuntu 26.04 LTS', 'kernel' => '6.17.0-8', 'arch' => 'arm64',
             'podman_version' => '5.6.0', 'agent_url' => 'https://web-2.panel.example:7443', 'reboot_required' => true, 'update_policy' => 'manual', ...$dns(2),
-            // One website has no disk image, and the file system of the websites is not on a
-            // block device: the website does not get its disk speed limit.
+            // The other websites got a disk image before the user quotas were on. One website
+            // has no disk image, and the file system of the websites is not on a block device:
+            // the website does not get its disk speed limit. The text is the text of the agent.
             'services' => [
                 ...$services,
                 ...$dnsService,
                 ['name' => 'disk-quotas', 'state' => 'running', 'optional' => true],
-                ['name' => 'disk-io-limits', 'state' => 'stopped', 'optional' => true, 'detail' => 'The file system of the websites is not on a block device, and some websites have no disk image. Websites with a disk speed or disk operations limit that do not get it: 1 of 6. Only a new website gets a disk image.'],
+                ['name' => 'disk-io-limits', 'state' => 'stopped', 'optional' => true, 'detail' => 'The file system of the websites is not on a block device that the agent can find, for example a ZFS file system or a file system of a container host. The websites with a directory thus get no disk speed and disk operations limits. A website with a disk image gets them on the loop device of its image. Websites with a disk speed or a disk operations limit and no disk image: 1 of 6. This server does not apply these limits to them. To apply the limits to each website, put the directory of the websites on a file system of a disk or of an LVM volume, and start the agent again. At its start, the agent applies the limits to each website with a directory. Refer to "Disk quotas" in the installation guide.'],
             ],
             'pending_updates' => [
                 ['name' => 'openssl', 'from' => '3.5.1-1', 'to' => '3.5.1-2', 'security' => true],
@@ -763,9 +764,9 @@ class DemoSeeder extends Seeder
                 'allow' => [], 'block' => [], 'protectedPaths' => [], 'signInLimit' => 0, 'signInPaths' => [],
             ]]],
             ['api.acme.example.com', 'Laravel', 'acme', 'web-1', 'frankenphp-8.5', 'running', 95, [9, 300, 840, 12], ['worker_mode' => true]],
-            // This website is from before the disk images: web-2 does not apply its disk speed
-            // and its files limits.
-            ['storefront.acme.example.com', 'Node.js app', 'acme', 'web-2', 'node', 'running', 20, [5, 210, 380, 9], ['limits_not_applied' => ['diskIoBytesPerSecond', 'diskIops', 'inodes']]],
+            // This website is from before the disk images, and it has a directory. web-2
+            // applies its disk and files limits with user quotas, but not its disk speed limit.
+            ['storefront.acme.example.com', 'Node.js app', 'acme', 'web-2', 'node', 'running', 20, [5, 210, 380, 9], ['limits_not_applied' => ['diskIoBytesPerSecond']]],
             ['old.acme.example.com', 'Website', 'acme', 'web-1', 'apache-8.4', 'stopped', 390, [0, 0, 1900, 0], []],
             ['northwind.example.com', 'WordPress', 'northwind', 'web-2', 'frankenphp-8.5', 'running', 290, [12, 380, 3100, 19], []],
             ['cornerbakery.example.org', 'WordPress', 'bakery', 'web-2', 'apache-8.4', 'running', 110, [7, 260, 9100, 14], ['sftp_enabled' => true, 'sftp_keys' => [$key]]],

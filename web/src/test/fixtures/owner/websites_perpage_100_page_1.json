@@ -788,9 +788,7 @@
                     "bandwidthBytes": 536870912000
                 },
                 "limitsNotApplied": [
-                    "diskIoBytesPerSecond",
-                    "diskIops",
-                    "inodes"
+                    "diskIoBytesPerSecond"
                 ],
                 "usage": {
                     "cpuPercent": 5,

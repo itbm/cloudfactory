@@ -292,7 +292,7 @@
                         "name": "disk-io-limits",
                         "state": "stopped",
                         "optional": true,
-                        "detail": "The file system of the websites is not on a block device, and some websites have no disk image. Websites with a disk speed or disk operations limit that do not get it: 1 of 6. Only a new website gets a disk image."
+                        "detail": "The file system of the websites is not on a block device that the agent can find, for example a ZFS file system or a file system of a container host. The websites with a directory thus get no disk speed and disk operations limits. A website with a disk image gets them on the loop device of its image. Websites with a disk speed or a disk operations limit and no disk image: 1 of 6. This server does not apply these limits to them. To apply the limits to each website, put the directory of the websites on a file system of a disk or of an LVM volume, and start the agent again. At its start, the agent applies the limits to each website with a directory. Refer to \"Disk quotas\" in the installation guide."
                     }
                 ],
                 "sftpPort": 2222,
