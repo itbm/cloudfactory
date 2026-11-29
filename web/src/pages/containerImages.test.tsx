@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import type { ContainerImage } from "../api/containerImages";
-import { signIn } from "../api/store";
+import { getState, signIn } from "../api/store";
 import type { Role } from "../api/types";
 import { EMAIL, fixture, panelApi, reset, signedIn, website, type PanelApi } from "../test/panelApi";
 
@@ -261,6 +261,27 @@ describe("the container images of the customers", () => {
     fireEvent.click(within(card).getByRole("radio", { name: /Product docs/ }));
     fireEvent.click(within(card).getByRole("button", { name: "Change image" }));
     await waitFor(() => expect(api.changes.at(-1)).toEqual({ method: "PUT", path: `/websites/${site.id}/runtime`, body: { imageId: docs.id } }));
+  });
+
+  it("shows the own image to a member with a list of websites, who cannot read the images of the customer", async () => {
+    const shop = image("Shop API");
+    const api = panelApi("owner");
+    api.change<{ data: { name: string; runtime: Record<string, unknown> }[] }>("/websites?perPage=100&page=1", (body) => {
+      const w = body.data.find((x) => x.name === "storefront.acme.example.com")!;
+      w.runtime = { ...w.runtime, imageId: shop.id, family: "custom", image: `${shop.reference}:${shop.tag}`, digest: shop.digest, ownImage: true, behind: true };
+    });
+    // The API refuses the list of the images to such a member. The card does not ask for it.
+    let asked = 0;
+    api.on("GET /container-images", () => { asked += 1; return [403, { message: "Your access is limited to some websites of the account." }]; });
+    await signIn(EMAIL.owner, "password");
+    getState().session.user.limitedWebsites = true;
+    const site = website("storefront.acme.example.com");
+    render(<MemoryRouter initialEntries={[`/websites/${site.id}/runtime`]}><App /></MemoryRouter>);
+    const card = (await screen.findByRole("heading", { name: "Container image" })).closest("section")!;
+    await waitFor(() => expect(card.textContent).toContain(`The website runs the container image ${shop.reference}:${shop.tag} of the customer.`));
+    expect(card.textContent).toContain("Ask a manager of the account to update the image.");
+    expect(card.textContent).not.toContain("Your access is limited");
+    expect(asked).toBe(0);
   });
 
   it("warns when the last update of a website failed and the website runs an older version", async () => {

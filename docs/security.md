@@ -964,6 +964,175 @@ directory with mode 0700:
   memory limit above the memory of the website.
 - The panel writes an audit event for each change.
 
+### Team roles
+
+Each user has a team role in its account. The kind of the account (administrator, reseller or
+owner) gives the console. The team role gives the scopes of the sign-in session in that
+console (`api/app/Enums/TeamRole.php`):
+
+- **Manager**: all scopes. Each user that the panel made before team roles is a manager.
+- **Support** (administrator and reseller accounts): the customers, their users, websites,
+  databases, mail, DNS and backups. It can read the audit log, the servers and the images. It
+  cannot change the settings of the panel, the staff, the plugins or the packs.
+- **Operator** (administrator accounts): the servers and the images. It can read the websites,
+  the databases, the backups, the customers, the packs and the audit log.
+- **Collaborator** (owner accounts): the websites, the databases and the backups. It can read
+  DNS and mail.
+- **Viewer**: all read scopes, except the account exports.
+
+Each role can also make and remove its own API tokens. A new token cannot have scopes that the
+token of the request does not have, so a role cannot make a token with more access.
+
+Obey these rules:
+
+- Only a token of the kind `session` is a sign-in session. An API token with all scopes is not
+  a sign-in session. It cannot change the password, TOTP or the passkeys. With the scope
+  `tokens:write`, it can make API tokens with its own scopes only, and it can delete each API
+  token of the user.
+- The token of a page or an action of a plugin has only the scopes of the plugin that the
+  session of the user also has. A plugin does not give a member more access than its team
+  role.
+- The settings that apply to all customers need the scope `platform`: the plans, the default
+  brand, the backup policy, the secondary DNS servers and the single sign-on providers.
+- A request that shows a secret needs the write scope, also when the request is a `GET`: the
+  password of the backup repository (`platform:write`), the TSIG key of a secondary DNS server
+  (`platform:write`) and the TSIG key of the zone transfers (`dns:write`).
+- The members of an own account need the scope `team`. A plugin cannot get the scope `team`.
+- `GET /v1/me` gives the team role and the scopes of the token. The web panel shows only the
+  pages of these scopes. The API checks the scopes on each request.
+
+#### Team members
+
+A manager changes the team of its own account on the **Team** page, with `cf team` or with
+`/v1/team` (`api/app/Http/Controllers/Api/TeamController.php`). For an administrator, the team
+is the administrators of the panel. For a reseller or a website owner, the team is the users of
+the same customer. The new member gets a temporary password. The panel sends no email.
+
+Obey these rules:
+
+- A user cannot give a role with a scope that its token does not have. A user also cannot
+  change a member whose role has such a scope.
+- A user cannot change its own role and cannot remove its own user.
+- Each account keeps at least one manager. The API refuses a change that removes the last
+  manager with the status 409.
+- A new role deletes the sessions and the API tokens of the member, because they have the
+  scopes of the old role.
+- A change to the administrators needs a sign-in session, the password and, when TOTP is on,
+  a code (audit finding F09). The other administrators see the change in the notices of the
+  panel.
+- On the **Users** tab of the customers page, only a manager can make, reset or delete an
+  administrator. Support staff change only the users of the customers.
+
+#### Members with a list of websites
+
+A manager of a website owner can give a collaborator or a viewer a list of websites, for
+example a freelancer who works on one website. The column `users.limited_websites` turns the
+list on. The table `user_websites` keeps the websites. When a website is deleted, it leaves the
+list. An empty list gives no website.
+
+Such a member:
+
+- Gets only the scopes of the websites, the databases, the backups and the tokens.
+- Uses only the routes of its own user (`me`, `auth`, `tokens`) and the routes of its websites
+  (`websites/{id}/...`). The API gives 404 for a different website.
+- Reads only these lists: the websites, the jobs, the uptime checks, the uptime incidents and
+  the usage alerts of its websites, the runtime images, the database engines and the database
+  servers.
+- Cannot add websites. The API also refuses a staging copy and a preview of a website in the
+  list, because they are new websites. The member cannot turn on the previews or change their
+  settings. When a manager turns on the previews of a website, a pull request in the repository
+  still makes a preview.
+- Gets 403 for all other routes, also for the routes that a later change adds
+  (`api/app/Http/Middleware/EnsureWebsiteList.php`). The rule applies to the API tokens of the
+  member too.
+- Gets only the emails about its websites (`Notifier::usersOf`).
+
+A change between all websites and a list deletes the sessions and the API tokens of the member,
+because the scopes change. A change of the websites in the list applies at the next request.
+
+### Session controls
+
+Each user sees its sign-in sessions in **Settings > Sessions** (`GET /v1/me/sessions`). Each
+session shows the device and the client address of the sign-in. The user can sign out one
+session, or all sessions except the current session. A sign-out of all other sessions also
+ends the support sessions that the user started. A manager can sign out all sessions of a team
+member on the **Team** page. Each of these sign-outs also deletes the tokens of the plugin pages
+and actions of the user. An open plugin page gets a new token at the next renewal (each 12
+minutes), or when the user opens the page again. The API tokens stay. `GET /v1/tokens` lists only the API tokens.
+
+An administrator sets the session controls of the panel in **Settings > Session controls**
+(`/v1/security-policy`, scope `platform`):
+
+- **Administrator networks**: IP addresses and networks in CIDR form. When the list is not
+  empty, an administrator can sign in and use the panel only from these networks. The rule
+  applies to each request, with a session or an API token. It does not apply to the users of
+  plugins, resellers or website owners. It also does not apply to the 15-minute token of a
+  page or an action of a plugin: the administrator made it from an allowed network, and the
+  plugin server uses it from its own address. These tokens cannot make the requests that no
+  plugin can make (`AuthController::refusePlugin`).
+- **Blocked domain names**: nobody can add these names, or their sub-domains, as a website
+  domain, a DNS zone or a mail domain (`DomainPolicy::isBlocked`). The rule applies to
+  administrators too. A zone above a blocked name stays possible. The domains and the
+  certificates that customers have now stay.
+
+Obey these rules:
+
+- The list of networks must contain the address of the request, so that the administrator
+  cannot lock out the panel.
+- A change to the networks needs a sign-in session, the password and, when TOTP is on, a code.
+- When no administrator can sign in, run this command on the panel server as root. It adds the
+  address to the list:
+
+  ```sh
+  cf-agent panel unlock admin@example.com --address 203.0.113.9
+  ```
+
+- The panel records a refused sign-in in the audit log.
+
+The **Team** page and the **Users** tab show which users use TOTP.
+
+### Support sessions
+
+A member of the support staff can sign in as a user of a customer, and see the panel as that
+user sees it. This is a support session (`POST /v1/users/{id}/support-session`). To start one,
+open **Customers > Users**, open the menu of the user, and select **Sign in as this user**.
+
+- An administrator signs in as a user of a customer or of a reseller. A reseller signs in as a
+  user of its own customers.
+- Nobody signs in as an administrator, or as a user of the own account.
+- The staff member needs a sign-in session with the scope `users:write`. An API token cannot
+  start a support session.
+- The staff member gives a reason, the password and, when TOTP is on, a code.
+- The panel refuses a user of a suspended customer, and a user with a temporary password.
+
+A support session has these limits:
+
+- It ends after 60 minutes. The staff member cannot make it longer.
+- It has the scopes of the user that the session of the staff member also has. It never has
+  `tokens:write`, so it cannot make API tokens or sign out the sessions of the user.
+- It cannot change the password, TOTP, passkeys or single sign-on accounts of the user.
+- The rules for the staff member apply to each request: the administrator networks, and the
+  suspension of a reseller.
+- A new team role, a sign-out of the staff member everywhere, a sign-out of its other
+  sessions, a new password and a password reset of the staff member end its support sessions.
+  A support session also stops when the team role of the staff member no longer has the scope
+  `users:write`.
+- The command logs of WordPress and the account exports show "Administrator" or "Your
+  provider" to the customer, as the audit log does.
+
+The panel tells the customer:
+
+- The user gets the email "Support session" (`signin.support`) with the reason. The user cannot
+  turn off this email.
+- The user sees the support session in **Settings > Sessions**, with no device and no address,
+  and can end it.
+- The audit log of the customer records the start, each change and the end of the session. The
+  customer sees "Administrator" or "Your provider" as the person who made the change. The audit
+  log of the provider shows the name of the staff member.
+
+The panel shows a banner during a support session. Select **Back to your account** to end the
+session and go back to your own session.
+
 ## Signed software
 
 - The release pipeline signs each image with cosign. It also attaches an SBOM and scans each
@@ -1044,8 +1213,8 @@ agent or to the root helper.
   permits frames from `https:` only.
 - **Actions.** An action is a button of a plugin on a website, a server or a customer. Only a
   sign-in session runs an action, and only on a target that the user can see. The plugin gets
-  a token of that user for 15 minutes, with the scopes of the plugin, so the rights of the user
-  still apply. The token of an action cannot make a token or run an action. The web panel shows
+  a token of that user for 15 minutes, with only the scopes of the plugin that the team role of
+  the user also has, so the rights of the user still apply. The token of an action cannot make a token or run an action. The web panel shows
   a link from the answer only when the link is on the address of the plugin.
 - **Before hooks.** A before hook lets a plugin refuse a change. It cannot change the request.
   The panel waits 5 seconds or less for each plugin. The panel does not ask a plugin about its

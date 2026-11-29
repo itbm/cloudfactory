@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { listContainerImages, shortDigest } from "../../api/containerImages";
+import { listContainerImages, shortDigest, type ContainerImageList } from "../../api/containerImages";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import { changeRuntime, revertRuntime } from "../../api/store";
 import type { Website } from "../../api/types";
@@ -15,7 +15,9 @@ import { jobActive } from "../../lib/labels";
  */
 export function OwnImageCard({ website }: { website: Website }) {
   const state = useStore();
-  const list = useLoad(listContainerImages, []);
+  // A member with a list of websites cannot read the images of the customer (EnsureWebsiteList).
+  const limited = state.session.user.limitedWebsites ?? false;
+  const list = useLoad(() => (limited ? Promise.resolve<ContainerImageList>({ images: [], canAdd: false }) : listContainerImages()), [limited]);
   const own = (list.data?.images ?? []).filter((i) => i.customerId === website.customerId);
   const current = own.find((i) => i.id === website.runtime.imageId);
   const canChange = list.data?.canAdd ?? false;
@@ -29,14 +31,21 @@ export function OwnImageCard({ website }: { website: Website }) {
 
   if (!current) {
     return (
-      <Card title="Image">
+      <Card title={website.runtime.ownImage ? "Container image" : "Image"}>
         <div className="card-body">
           <FormError error={list.error} />
           {list.loading && !list.data ? <p className="muted">Loading…</p> : (
             <>
               <FormError error={revert.error} />
-              <p>The website runs the custom image <code>{website.imageReference ?? "of an administrator"}</code>. An administrator selected it.</p>
+              {website.runtime.ownImage
+                ? <p>The website runs the container image <code>{website.imageReference}</code> of the customer.</p>
+                : <p>The website runs the custom image <code>{website.imageReference ?? "of an administrator"}</code>. An administrator selected it.</p>}
               {digest && <p className="muted small">Digest <code title={digest}>{shortDigest(digest)}</code></p>}
+              {website.runtime.behind && (
+                <div className="alert alert-warning" style={{ marginTop: 10 }}>
+                  <p>The website runs an older version of the image. The last update of the website failed, or the website moved to a different server during the update.{limited ? " Ask a manager of the account to update the image." : ""}</p>
+                </div>
+              )}
               {previous && <button type="button" className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={() => void revert.run(website.id)}>Go back to {previous.name}</button>}
             </>
           )}
