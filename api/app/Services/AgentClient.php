@@ -106,6 +106,8 @@ class AgentClient
         if ($website) {
             $payload['website']['edge'] = WebsiteEdge::forAgent($website);
         }
+        // The sign-in to the registry of a container image of the customer.
+        $payload['website'] = ContainerImages::withLogin($website, $payload['website']);
 
         return $payload;
     }

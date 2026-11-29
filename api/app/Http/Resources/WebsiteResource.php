@@ -6,6 +6,7 @@ use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\Website;
 use App\Services\Certificates\Certificates;
+use App\Services\ContainerImages;
 use App\Services\Networks;
 use App\Services\WebsiteEdge;
 use Illuminate\Http\Request;
@@ -47,7 +48,12 @@ class WebsiteResource extends JsonResource
                 'imageId' => $this->image_id,
                 'family' => $image->family,
                 'image' => $image->reference.':'.$this->currentTag(),
-                'digest' => $image->digest,
+                'digest' => ContainerImages::pinned($this->resource, 'digest', $image->digest),
+                // A container image of the customer (docs/container-images.md).
+                'ownImage' => $image->ofCustomer(),
+                // The website runs an older version of its own image: its last update failed, or
+                // the website moved to a different server during the update.
+                'behind' => ContainerImages::behind($this->resource),
                 'signatureVerified' => $image->signature_verified,
                 'phpVersion' => $image->php_version,
                 // The version of Node.js or Python, for example "24" or "3.14".

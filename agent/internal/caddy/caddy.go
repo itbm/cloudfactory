@@ -41,6 +41,9 @@ type Client struct {
 	HTTP  *http.Client
 	// Upstream is the host name that Caddy uses to reach the website ports on the host.
 	Upstream string
+	// CacheEntries is the size of the store of the page cache. 0 is the value for the memory
+	// of this server (CacheEntriesFor).
+	CacheEntries int
 }
 
 // New gives a client with a short timeout. The address is "unix:///path/to/admin.sock" or an
@@ -90,6 +93,8 @@ type Site struct {
 	Maintenance *Maintenance
 	// StoppedPage is the page for each request while the website is stopped. "" is StoppedPage.
 	StoppedPage string
+	// Cache is the page cache of the website (cache.go). Nil is no page cache.
+	Cache *Cache
 }
 
 // PathRoute sends the requests for some paths to a port. A path that ends with "*" is a prefix.
@@ -125,9 +130,14 @@ func (c *Client) EnsureBase(ctx context.Context) error {
 		return err
 	}
 	if status != http.StatusOK {
-		return c.expect(ctx, http.MethodPost, "/load", BaseConfig(), http.StatusOK)
+		base := BaseConfig()
+		base["apps"].(map[string]any)["cache"] = CacheConfig(c.cacheEntries())
+		return c.expect(ctx, http.MethodPost, "/load", base, http.StatusOK)
 	}
-	return c.ensureLogging(ctx)
+	if err := c.ensureLogging(ctx); err != nil {
+		return err
+	}
+	return c.ensureCache(ctx)
 }
 
 // ensureLogging sets the logging configuration of this agent version (LoggingConfig) when the
@@ -193,7 +203,7 @@ func logField(websiteID string) map[string]any {
 }
 
 // BaseConfig is the configuration of a new edge proxy. It sends the access log to the agent,
-// keeps the firewall log, and counts the traffic of each host.
+// keeps the firewall log, counts the traffic of each host, and has the page cache.
 func BaseConfig() map[string]any {
 	return map[string]any{
 		// CF-13: a Unix socket, not a TCP port. Only the edge user and root can open it.
@@ -215,7 +225,10 @@ func BaseConfig() map[string]any {
 				// (SetCertificates).
 				"automatic_https": AutomaticHTTPS(nil),
 			}},
-		}},
+		},
+			// The page cache of the websites (cache.go).
+			"cache": CacheConfig(DefaultCacheEntries),
+		},
 	}
 }
 
@@ -326,12 +339,21 @@ func SiteRoute(s Site, upstream string) map[string]any {
 		routes = append(routes, map[string]any{"handle": []any{handler}})
 		handler = map[string]any{"handler": "subroute", "routes": routes}
 	}
+	// The page cache comes after the protection. The routes with paths to other ports and the
+	// routes with a path prefix are for the services of the panel, which have no cache.
+	cached := s.Cache != nil && !s.Stopped && s.Page == "" && s.Path == "" && len(s.Paths) == 0
+	if cached {
+		handler = cacheHandler(s.Cache, handler)
+	}
 	if protect {
 		routes := append(securityRoutes(s.WebsiteID, s.Security), map[string]any{"handle": []any{handler}})
 		handler = map[string]any{"handler": "subroute", "routes": routes}
 	}
 	if s.Maintenance != nil && !s.Stopped && s.Page == "" {
 		handler = maintenanceHandler(s.Maintenance, handler)
+	}
+	if cached {
+		handler = purgeHandler(s.WebsiteID, handler)
 	}
 	if s.Stopped {
 		handler = stoppedResponse(s.StoppedPage)

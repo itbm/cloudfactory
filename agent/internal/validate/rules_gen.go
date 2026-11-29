@@ -603,6 +603,29 @@ var rulePHPVersion = rule{
 // The version of PHP in one image of a PHP pack (cf-php/1): the major version and the minor version, for example "8.3".
 func PHPVersion(s string) error { return rulePHPVersion.check(s) }
 
+var ruleRegistryPassword = rule{
+	what:      "registry password",
+	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
+	maxLength: 4096,
+}
+
+// RegistryPassword checks a value with the rule "registryPassword" of schema/input-rules.json.
+//
+// The password or the access token of a user of a private container registry. It is on one line and has no control characters.
+func RegistryPassword(s string) error { return ruleRegistryPassword.check(s) }
+
+var ruleRegistryUser = rule{
+	what:      "registry user name",
+	pattern:   regexp.MustCompile(`^[^\x00-\x20\x7f:]+$`),
+	maxLength: 255,
+	echo:      true,
+}
+
+// RegistryUser checks a value with the rule "registryUser" of schema/input-rules.json.
+//
+// The user name of a private container registry. It has no space, no control characters and no ":".
+func RegistryUser(s string) error { return ruleRegistryUser.check(s) }
+
 var ruleRestorePath = rule{
 	what:      "path",
 	pattern:   regexp.MustCompile(`^(/|(/[^/\x00]+)+)$`),
@@ -879,6 +902,8 @@ func init() {
 	rules["pathUser"] = &rulePathUser
 	rules["phpExtension"] = &ruleExtension
 	rules["phpVersion"] = &rulePHPVersion
+	rules["registryPassword"] = &ruleRegistryPassword
+	rules["registryUser"] = &ruleRegistryUser
 	rules["restorePath"] = &ruleRestorePath
 	rules["routePath"] = &ruleRoutePath
 	rules["secretName"] = &ruleSecretName
@@ -906,6 +931,9 @@ var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "
 // The values of a php.ini setting that is on or off.
 var iniBooleans = []string{"On", "Off", "on", "off", "1", "0"}
 
+// The states of an entry of the delivery log of a mail server.
+var mailLogStatuses = []string{"accepted", "delivered", "junk", "deferred", "bounced", "refused"}
+
 // The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.
 var phpRuntimes = []string{"frankenphp", "apache-php-fpm"}
 
@@ -929,6 +957,12 @@ const MaxArchivePaths = 2000
 
 // MaxBuildCommands: The largest number of build commands of a deploy.
 const MaxBuildCommands = 10
+
+// MaxCacheExcludePaths: The largest number of paths that the page cache of a website does not keep.
+const MaxCacheExcludePaths = 50
+
+// MaxCacheTtl: The longest time in seconds that the page cache keeps a page of a website.
+const MaxCacheTtl = 86400
 
 // MaxCertificateBytes: The largest size of a certificate chain or of a private key in PEM format, in bytes.
 const MaxCertificateBytes = 65536
@@ -996,8 +1030,14 @@ const MaxLogEntries = 1000
 // MaxLogFilters: The largest number of status codes or of methods in a search in the logs.
 const MaxLogFilters = 10
 
+// MinLowCacheTtl: The shortest time in seconds that the page cache keeps a page of a website.
+const MinLowCacheTtl = 60
+
 // MinLowSignInLimit: The smallest sign-in limit of a website that is not 0.
 const MinLowSignInLimit = 3
+
+// MaxMailLogDomains: The largest number of mail domains in one search of the delivery log.
+const MaxMailLogDomains = 100
 
 // MaxPackImages: The largest number of images in one pack.
 const MaxPackImages = 10

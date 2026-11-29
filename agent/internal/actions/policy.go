@@ -433,7 +433,8 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		c.paths = []string{args[0], args[1]}
 		return nil
 	case "restore":
-		if len(args) != 5 || !snapshotID.MatchString(args[0]) || args[1] != "--target" || args[3] != "--include" {
+		// One include, or two for a full website with its databases: the files and the dumps.
+		if (len(args) != 5 && len(args) != 7) || !snapshotID.MatchString(args[0]) || args[1] != "--target" || args[3] != "--include" || (len(args) == 7 && args[5] != "--include") {
 			break
 		}
 		// The target is the directory of a restore job, which only root can read.
@@ -446,9 +447,11 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		if entries, err := os.ReadDir(args[2]); err != nil || len(entries) != 0 {
 			return errors.New("restic can restore only into a new, empty directory of a restore job")
 		}
-		include := args[4]
-		if filepath.Clean(include) != include || !(strings.HasPrefix(include, d.Host.SitesDir+"/") || strings.HasPrefix(include, filepath.Join(d.DataDir, "dumps")+"/")) {
-			return errors.New("restic can restore only the files and the database dumps of a website")
+		for i := 4; i < len(args); i += 2 {
+			include := args[i]
+			if filepath.Clean(include) != include || !(strings.HasPrefix(include, d.Host.SitesDir+"/") || strings.HasPrefix(include, filepath.Join(d.DataDir, "dumps")+"/")) {
+				return errors.New("restic can restore only the files and the database dumps of a website")
+			}
 		}
 		return nil
 	}

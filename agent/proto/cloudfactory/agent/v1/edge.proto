@@ -1,7 +1,7 @@
 syntax = "proto3";
 
 // The settings of a website in the edge proxy that are not its protection (docs/edge.md):
-// the maintenance mode and the page of a stopped website.
+// the maintenance mode, the page of a stopped website and the page cache.
 package cloudfactory.agent.v1;
 
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
@@ -17,6 +17,19 @@ message WebsiteEdge {
   // suspended customer, and one page for a website that its owner stopped. Empty: the built-in
   // page.
   string stopped_page = 2;
+  // The page cache. No value: the edge proxy keeps no page of the website.
+  WebsiteCache cache = 3;
+}
+
+// The page cache of a website (docs/edge.md#page-cache). The edge proxy keeps the answers of the
+// website in memory, and gives them to the next visitors. The requests of a visitor who signed
+// in, and the paths of the administration, go to the website.
+message WebsiteCache {
+  // The time that the edge proxy keeps a page, in seconds, when the website gives no time.
+  int32 ttl_seconds = 1;
+  // Paths that the edge proxy never keeps, as the paths of the protection: a path that ends
+  // with "/" is the directory and all paths in it.
+  repeated string exclude = 2;
 }
 
 // In maintenance mode, the edge proxy gives a page with the status 503 to each visitor. It
@@ -35,4 +48,13 @@ message SetWebsiteEdgeRequest {
   string unix_user = 3;
   // The panel adds the current value each time that it sends the job.
   WebsiteEdge edge = 4;
+}
+
+// Removes the pages of a website from the page cache. For WordPress, the agent also writes the
+// must-use plugin that purges the cache when the content changes, or removes it when the website
+// has no page cache.
+message PurgeWebsiteCacheRequest {
+  string job_id = 1;
+  string website_id = 2;
+  string unix_user = 3;
 }

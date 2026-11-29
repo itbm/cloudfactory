@@ -79,7 +79,7 @@ func CheckWebsite(w *agentv1.Website) error {
 			}
 		}
 	}
-	errs = append(errs, checkLimits(w.GetLimits()), checkSecurity(w.GetSecurity()), checkEdge(w.GetEdge()))
+	errs = append(errs, checkLimits(w.GetLimits()), checkSecurity(w.GetSecurity()), checkEdge(w.GetEdge()), checkContainerImage(w))
 	_, err := instanceKey(w.GetDatabaseInstance())
 	return errors.Join(append(errs, err)...)
 }
@@ -141,6 +141,9 @@ func (d *Deps) shared(w *agentv1.Website) bool {
 // image goes in the shared store once for all websites. A new website with an image that the
 // server has already starts with no pull (NFR-03).
 func (d *Deps) pullImage(ctx context.Context, w *agentv1.Website) error {
+	if w.GetContainerImage() != nil {
+		return d.pullContainerImage(ctx, w)
+	}
 	if d.shared(w) {
 		return d.Images.Ensure(ctx, imageRef(w))
 	}

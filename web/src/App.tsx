@@ -3,6 +3,7 @@ import { useStore } from "./api/hooks";
 import { retryLoad, signOut } from "./api/store";
 import { BrandTheme } from "./components/Brand";
 import { Layout } from "./components/Layout";
+import { PanelLanguage } from "./i18n/Language";
 import { HOME, canOpen } from "./lib/roles";
 import { AccountPage } from "./pages/AccountPage";
 import { AlertsPage } from "./pages/AlertsPage";
@@ -10,6 +11,7 @@ import { AppsPage } from "./pages/AppsPage";
 import { BackupsPage } from "./pages/BackupsPage";
 import { BrandPage } from "./pages/BrandPage";
 import { CertificatesPage } from "./pages/CertificatesPage";
+import { ContainerImagesPage } from "./pages/ContainerImagesPage";
 import { CustomersPage } from "./pages/CustomersPage";
 import { DatabasesPage } from "./pages/DatabasesPage";
 import { DnsPage } from "./pages/DnsPage";
@@ -84,6 +86,7 @@ export function App() {
   return (
     <>
       <BrandTheme />
+      <PanelLanguage />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -118,6 +121,7 @@ export function App() {
             <Route path="networks" element={<NetworksPage />} />
             <Route path="backups" element={<BackupsPage />} />
             <Route path="apps" element={<AppsPage />} />
+            <Route path="container-images" element={<ContainerImagesPage />} />
             <Route path="jobs" element={<JobsPage />} />
             <Route path="alerts" element={<AlertsPage />} />
             <Route path="uptime" element={<UptimePage />} />

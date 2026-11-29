@@ -11,10 +11,13 @@ syntax = "proto3";
 // lowerCamelCase, for example "jobId".
 package cloudfactory.agent.v1;
 
+import "cloudfactory/agent/v1/mail_logs.proto";
+
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
 
 // The messages of each area are in a file of the area. One import on each line, in alphabetical
 // order (docs/development.md#agent-protocol).
+import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/storage.proto";
 
@@ -76,6 +79,7 @@ service AgentService {
   rpc OpenTerminal(OpenTerminalRequest) returns (JobAccepted);
   rpc PrepareMailNode(PrepareMailNodeRequest) returns (JobAccepted);
   rpc PruneBackups(PruneBackupsRequest) returns (JobAccepted);
+  rpc PurgeWebsiteCache(PurgeWebsiteCacheRequest) returns (JobAccepted);
   rpc Reboot(HostRequest) returns (JobAccepted);
   rpc ReceiveDatabaseServer(ReceiveDatabaseServerRequest) returns (JobAccepted);
   rpc ReceiveWebsite(ReceiveWebsiteRequest) returns (JobAccepted);
@@ -175,6 +179,10 @@ service AgentService {
   // for the requests that are not for a website: the panel, the webmail and the mail host.
   // This method does not make a job.
   rpc SearchLogs(SearchLogsRequest) returns (LogSearchResult);
+  // Searches the delivery log of the mail server. The root helper reads the log of the mail
+  // server from the journal of the host. The agent gives only the entries of the domains of
+  // the request. This method does not make a job.
+  rpc SearchMailLogs(SearchMailLogsRequest) returns (MailLogSearchResult);
   rpc SetAutoresponder(SetAutoresponderRequest) returns (Autoresponder);
   rpc SetFileMode(SetFileModeRequest) returns (FileModeSet);
   rpc WriteFile(WriteFileRequest) returns (FileEntry);
@@ -210,8 +218,12 @@ message Website {
   string unix_user = 2;
   // The image reference with the tag, for example "ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1".
   string image = 3;
-  // The digest that the agent pulls, for example "sha256:...". Empty for a custom image.
+  // The digest that the agent pulls, for example "sha256:...". Empty for a custom image that
+  // has no digest yet.
   string image_digest = 4;
+  // Set for an image of the customer (docs/container-images.md), with runtime "custom" and a
+  // digest. Empty for each other image.
+  ContainerImage container_image = 30;
   // "frankenphp", "apache-php-fpm", "node", "python" or "custom".
   string runtime = 5;
   string php_version = 6;
@@ -763,6 +775,20 @@ message RestoreRequest {
   // Scope "database": the ID of the customer of the website. It is necessary for a website
   // of a different server.
   string customer = 12;
+  // Scope "website": the databases to restore with the files. The agent checks the dump of
+  // each database before it changes the website. Then it restores the files, and then the
+  // databases.
+  repeated DatabaseRestore databases = 13;
+}
+
+// A database of a full restore of a website.
+message DatabaseRestore {
+  string engine = 1;
+  string name = 2;
+  // The SHA-256 hash of the dump at backup time.
+  string dump_sha256 = 3;
+  // The ID of its database server.
+  string database_server = 4;
 }
 
 // Makes a backup of one mailbox. The snapshot has the tags "mailbox=<mailbox_id>" and

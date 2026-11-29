@@ -37,6 +37,7 @@ class Fixtures
         '/audit?perPage=100',
         '/backup-policy',
         '/certificates',
+        '/container-images',
         '/customers',
         '/database-engines',
         '/database-servers',
@@ -93,6 +94,7 @@ class Fixtures
      * line, in alphabetical order.
      */
     public const WEBSITE_PATHS = [
+        '/websites/{id}/cache',
         '/websites/{id}/commands',
         '/websites/{id}/cron-jobs',
         '/websites/{id}/databases',
@@ -123,6 +125,7 @@ class Fixtures
     public const RECORD_PATHS = [
         '/certificates/{id}' => Certificate::class,
         '/dns-zones/{id}' => DnsZone::class,
+        '/mail/domains/{id}/logs?limit=50' => MailDomain::class,
     ];
 
     /**
@@ -179,8 +182,7 @@ class Fixtures
     {
         $query = Website::query()->orderBy('name');
         if (! $user->isAdministrator()) {
-            $own = $user->customer_id;
-            $query->whereHas('customer', fn ($q) => $q->where('id', $own)->orWhere('reseller_id', $own));
+            $query->whereIn('customer_id', $user->customer?->treeIds() ?? []);
         }
 
         return $query->pluck('id')->all();

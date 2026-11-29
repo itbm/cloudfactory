@@ -1881,6 +1881,85 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
         '503': { description: The panel cannot connect to the server of the website. }
 
+  /v1/websites/{websiteId}/cache:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the page cache of a website
+      description: >-
+        The page cache of the website in the edge proxy, and whether the plan of the website
+        permits a page cache.
+      responses:
+        '200':
+          description: The page cache.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cache: { $ref: '#/components/schemas/WebsiteCache' }
+                  planAllows: { type: boolean, description: True when the plan of the website permits a page cache (the plan feature `page_cache`). }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change the page cache of a website
+      description: >-
+        Changes the parts of the page cache that the request has. A part that the request does not
+        have keeps its value. The edge proxy keeps the pages that the website gives to visitors
+        who did not sign in, in the memory of the server. It does not keep a page for a request
+        that is not GET or HEAD, a request with a sign-in, cart or comment cookie of WordPress or
+        WooCommerce, a request with `Authorization`, a file that is not a page, the paths of the
+        administration and of the cart, a path that the request excludes, or an answer with a
+        cookie. The agent changes only the route of the website in the edge proxy (a job
+        `SetWebsiteEdge`), and empties the cache of the website. The container does not restart.
+        Only a website with domains has a page cache. The plan of the website must permit a page
+        cache to turn it on: if not, the error is on `plan`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebsiteCacheChange' }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cache: { $ref: '#/components/schemas/WebsiteCache' }
+                  planAllows: { type: boolean }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/cache/purge:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Purge the page cache of a website
+      description: >-
+        Removes the pages of the website from the page cache (a job `PurgeWebsiteCache`). The panel
+        also purges the cache after each deploy, restore, import, WordPress update and WP-CLI
+        command. In a WordPress site, a must-use plugin of the agent purges the cache when the
+        content changes.
+      responses:
+        '202':
+          description: The job removes the pages.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The page cache of the website is off, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '429': { description: Too many purges. Try again after one minute. }
+
   /v1/websites/{websiteId}/maintenance:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -4743,6 +4822,42 @@ paths:
               schema: { $ref: '#/components/schemas/MailDomain' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/mail/domains/{id}/logs:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Email]
+      summary: Search the delivery log of a mail domain
+      description: >-
+        The delivery log has one entry for each step of a message: the mail server accepted,
+        delivered, deferred, bounced or refused it, or put it in a junk folder. The agent reads
+        the log of the mail server from the journal of the server. One mail server has the
+        mail of many customers, so the answer has only the entries of this mail domain. A
+        message from a different sender shows only its recipients in this domain. A message
+        from this domain does not show the destinations of a forwarder of a different
+        customer. The search starts when the panel added the domain. Each member of a mail
+        cluster has its own journal: the panel asks each member that is not offline and merges
+        the entries. The newest entry comes first. To read older entries, send the same search
+        again with `cursor` set to `next`.
+      parameters:
+        - { $ref: '#/components/parameters/MailLogAddress' }
+        - { $ref: '#/components/parameters/MailLogStatus' }
+        - { $ref: '#/components/parameters/LogText' }
+        - { $ref: '#/components/parameters/LogFrom' }
+        - { $ref: '#/components/parameters/LogTo' }
+        - { $ref: '#/components/parameters/LogCursor' }
+        - { $ref: '#/components/parameters/LogLimit' }
+      responses:
+        '200':
+          description: The entries that agree with the search.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailLogSearchResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The mail server is not ready. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { description: The panel cannot connect to the mail server. }
+
   /v1/mail/domains/{id}/retry:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -5075,6 +5190,14 @@ paths:
         website keeps the files that are not in the snapshot, unless removeNewFiles is true.
         A snapshot with the part `databases` has only databases: the scope must be `database`,
         and the agent of the server of the snapshot does the restore.
+
+
+        G18: a restore of the full website also restores the databases of the snapshot, unless
+        includeDatabases is false. The agent checks the dump of each database before it
+        changes the website. Then it restores the files, and then the databases. The restore
+        includes each database that the website has now, in a database server on the server
+        of the snapshot. skippedDatabases gives the other databases, with the reason. The
+        token needs the scopes websites:write and databases:write.
       requestBody:
         required: true
         content:
@@ -5091,8 +5214,34 @@ paths:
                   description: >-
                     Only with the scope "website". The agent removes all files of the website
                     that are not in the snapshot, for example files that an attacker added.
+                includeDatabases:
+                  type: boolean
+                  default: true
+                  description: >-
+                    Only with the scope "website". False restores the files only, and the token
+                    then needs only the scope websites:write.
       responses:
-        '202': { $ref: '#/components/responses/JobOnly' }
+        '202':
+          description: The restore job is in the queue.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+                  databases:
+                    type: array
+                    description: The databases that the restore includes, as "engine:name".
+                    items: { type: string }
+                  skippedDatabases:
+                    type: array
+                    description: The databases of the snapshot that a full restore does not include.
+                    items:
+                      type: object
+                      properties:
+                        database: { type: string, description: '"engine:name"' }
+                        reason: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/exports:
@@ -6024,6 +6173,37 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/servers/{id}/mail/logs:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Servers]
+      summary: Search the delivery log of the mail server of a server
+      description: >-
+        Only for administrators. The search and the answer are the same as for a mail domain.
+        With no `domain`, the answer has all the entries of the mail server. The panel asks
+        only this server, also when the server is a member of a mail cluster.
+      parameters:
+        - { $ref: '#/components/parameters/MailLogDomain' }
+        - { $ref: '#/components/parameters/MailLogAddress' }
+        - { $ref: '#/components/parameters/MailLogStatus' }
+        - { $ref: '#/components/parameters/LogText' }
+        - { $ref: '#/components/parameters/LogFrom' }
+        - { $ref: '#/components/parameters/LogTo' }
+        - { $ref: '#/components/parameters/LogCursor' }
+        - { $ref: '#/components/parameters/LogLimit' }
+      responses:
+        '200':
+          description: The entries that agree with the search.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailLogSearchResult' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Email is not turned on for this server, or its mail server is not ready.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { description: The panel cannot connect to the mail server. }
+
   /v1/servers/{id}/mail/settings:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -6288,6 +6468,122 @@ paths:
                             command: { type: string }
                             install: { type: string }
 
+  /v1/container-images:
+    get:
+      tags: [Images]
+      summary: List the container images of the customers
+      description: >-
+        Needs the websites:read scope. The container images of the customers that you can see
+        (docs/container-images.md). Only the websites of its customer can use an image. The
+        API never gives the password of a registry.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The images, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ContainerImage' } }
+                  canAdd: { type: boolean, description: 'True for an administrator, a reseller, and an owner with a plan that has the switch "container_images".' }
+    post:
+      tags: [Images]
+      summary: Add a container image of a customer
+      description: >-
+        The panel asks the registry for the digest of the tag, and pins the image to that
+        digest. The panel connects only to a public address of the registry. The response is
+        422 when the plan of the customer does not have the switch "container_images" (an
+        administrator can add the image), when the registry has no such tag, and when the
+        registry refuses the sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, reference, tag]
+              properties:
+                customerId: { type: [string, 'null'], description: Default is the customer of the user. }
+                name: { type: string, maxLength: 100 }
+                reference: { type: string, maxLength: 200, description: 'With the host name of the registry and no tag, for example "ghcr.io/acme/shop".' }
+                tag: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' }
+                containerPort: { type: integer, minimum: 1, maximum: 65535, description: The HTTP port of the container. Default 8080. }
+                command: { type: [array, 'null'], items: { type: string }, description: The start command. Empty for the command of the image. }
+                registryUsername: { type: [string, 'null'], maxLength: 255, description: The user name for a private registry. }
+                registryPassword: { type: string, maxLength: 4096, description: The password or the token for a private registry. }
+      responses:
+        '201':
+          description: The image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImage' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/container-images/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Images]
+      summary: Get a container image of a customer
+      responses:
+        '200':
+          description: The image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImage' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Images]
+      summary: Change or update a container image of a customer
+      description: >-
+        A request with the tag (also the same tag) or with a new sign-in gets the digest from
+        the registry again. Then each website of the image that does not run the current
+        version (the digest, the port and the start command) gets it with a SetRuntime job,
+        also a website whose last update failed. When the job of a website fails, the website
+        keeps the version that it had. A request with no password keeps the password. A null
+        user name removes the sign-in. A user who is not an administrator can change only the
+        name when the plan of the customer does not permit own container images.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                tag: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' }
+                containerPort: { type: integer, minimum: 1, maximum: 65535 }
+                command: { type: [array, 'null'], items: { type: string } }
+                registryUsername: { type: [string, 'null'], maxLength: 255 }
+                registryPassword: { type: string, maxLength: 4096 }
+      responses:
+        '200':
+          description: The image. No website needed a change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImageChange' }
+        '202':
+          description: The image, and the jobs that update its websites.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImageChange' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Images]
+      summary: Remove a container image of a customer
+      description: >-
+        The response is 409 when a website uses the image, or when an open job can put the
+        image back on a website. A website that used the image before cannot go back to it.
+      responses:
+        '204': { description: The image is removed. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website uses the image, or an open job can go back to it. }
+
   /v1/images:
     get:
       tags: [Images]
@@ -6518,7 +6814,7 @@ paths:
     patch:
       tags: [Customers]
       summary: Change a customer
-      description: A customer cannot move to a plan that allows fewer websites than the customer has. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds, and cannot lift a suspension that an administrator set.
+      description: A customer cannot move to a plan that allows fewer websites than the customer has. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds, and cannot lift a suspension that an administrator set. Only an administrator or the direct reseller of the customer can change its plan or its suspension.
       requestBody:
         required: true
         content:
@@ -7072,7 +7368,7 @@ paths:
                       name: { type: string }
                       email: { type: string }
                       role: { type: string, enum: [reseller, owner] }
-                      suspended: { type: boolean, description: True also when the reseller of the customer is suspended. }
+                      suspended: { type: boolean, description: True also when a reseller above the customer is suspended. }
                       createdAt: { type: string, format: date-time }
                   provider:
                     type: [object, 'null']
@@ -7086,13 +7382,13 @@ paths:
                     properties:
                       websites: { type: integer }
                       databases: { type: integer }
-                      dnsZones: { type: integer, description: The number of DNS zones. For a reseller, the zones of its customers count too. }
-                      networks: { type: integer, description: The number of named networks. For a reseller, the named networks of its customers count too. }
+                      dnsZones: { type: integer, description: The number of DNS zones. For a reseller, the zones of the customers below it count too. }
+                      networks: { type: integer, description: The number of named networks. For a reseller, the named networks of the customers below it count too. }
                       diskBytes: { type: integer }
                       mailboxes: { type: integer, description: The number of mailboxes of the customer. }
                       mailStorageBytes: { type: integer, description: The total of the sizes of the mailboxes. }
                       bandwidthBytes: { type: integer, description: The traffic of the websites in the current calendar month (UTC). }
-                      customers: { type: [integer, 'null'], description: Only for a reseller. The number of its customers. }
+                      customers: { type: [integer, 'null'], description: Only for a reseller. The number of the customers below it, at all depths. }
                   backups:
                     type: object
                     required: [available]
@@ -8270,6 +8566,27 @@ components:
       in: query
       schema: { type: boolean, default: false }
       description: Also count all the entries that agree with the search, on all pages.
+    MailLogAddress:
+      name: address
+      in: query
+      schema: { type: string, example: info@acme.example.com }
+      description: >-
+        Only the entries with this mail address as the sender, the mailbox that sent the
+        message or a recipient. Use lower-case letters.
+    MailLogStatus:
+      name: status
+      in: query
+      schema: { type: string, example: 'bounced,refused' }
+      description: >-
+        The states of the entries, with commas between them: accepted, delivered, junk,
+        deferred, bounced and refused. The default is all states.
+    MailLogDomain:
+      name: domain
+      in: query
+      schema: { type: string, example: acme.example.com }
+      description: >-
+        Only the entries of this mail domain. A message from a different sender shows only
+        its recipients in this domain. The default is all the entries of the mail server.
 
   responses:
     DatabaseUserJob:
@@ -8771,6 +9088,7 @@ components:
       type: string
       description: A language of the web panel, as a language tag (BCP 47). docs/interface.md lists the languages.
       enum:
+        - de
         - en
     ManagedUser:
       allOf:
@@ -8964,6 +9282,51 @@ components:
       properties:
         value: { type: string }
         count: { type: integer }
+    MailLogSearchResult:
+      type: object
+      required: [entries, next, readBackTo, partial]
+      properties:
+        entries:
+          type: array
+          description: The newest entry first.
+          items: { $ref: '#/components/schemas/MailLogEntry' }
+        next: { type: [string, 'null'], description: 'The cursor of the next page of older entries, or null at the last page.' }
+        readBackTo:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            The search read the journal back to this time. Null when it read the full journal.
+            A page with no entries and a `next` means that no entries since this time agree
+            with the search.
+        partial:
+          type: boolean
+          description: >-
+            True when a member of the mail cluster did not answer. Then the list can be
+            incomplete.
+    MailLogEntry:
+      type: object
+      required: [at, status, event, queueId, sender, recipients, account, remote, code, detail, size]
+      properties:
+        at: { type: string, format: date-time, description: 'The time of the line in the journal, with microseconds.' }
+        status:
+          type: string
+          enum: [accepted, delivered, junk, deferred, bounced, refused]
+          description: >-
+            `accepted`: the mail server took the message from a different mail server or from
+            a mailbox. `delivered`: a mailbox or the mail server of the recipient has it.
+            `junk`: a mailbox has it in its junk folder. `deferred`: the mail server tries
+            again later. `bounced`: the mail server stops and sends a bounce message to the
+            sender. `refused`: the mail server refused the message or a recipient, and the
+            sender gets the error.
+        event: { type: string, example: delivery.delivered, description: The event of the mail server. }
+        queueId: { type: [string, 'null'], description: The ID of the message in the queue of the mail server. }
+        sender: { type: string, description: The address of the sender. Empty for a bounce message. }
+        recipients: { type: array, items: { type: string } }
+        account: { type: [string, 'null'], description: The mailbox that signed in and sent the message. }
+        remote: { type: [string, 'null'], description: 'The IP address of the client, or the host name of the mail server of the recipient.' }
+        code: { type: [integer, 'null'], description: The SMTP reply code. }
+        detail: { type: string, description: 'The reply of the other mail server, or the text of the event.' }
+        size: { type: [integer, 'null'], description: The size of the message in bytes. }
     UsageHistory:
       type: object
       properties:
@@ -9070,7 +9433,9 @@ components:
             imageId: { type: string }
             family: { type: string }
             image: { type: string }
-            digest: { type: [string, 'null'] }
+            digest: { type: [string, 'null'], description: The digest that the website runs. }
+            ownImage: { type: boolean, description: True for a container image of the customer (docs/container-images.md). }
+            behind: { type: boolean, description: True when the website runs an older version of its own image. Its last update failed, or it moved to a different server during the update. }
             signatureVerified: { type: boolean }
             phpVersion: { type: [string, 'null'] }
             version: { type: [string, 'null'], description: 'The version of Node.js or Python, for example "24".' }
@@ -9500,6 +9865,24 @@ components:
               id: { type: integer, example: 942100 }
               message: { type: string }
               data: { type: string, description: The part of the request that the rule found. }
+    WebsiteCache:
+      type: object
+      description: The page cache of a website in the edge proxy.
+      properties:
+        enabled: { type: boolean, description: True when the edge proxy keeps the pages of the website. The plan of the website must permit a page cache. }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 86400, description: The time that the edge proxy keeps a page. }
+        exclude: { type: array, maxItems: 50, items: { type: string }, description: 'The paths that the cache does not keep. A path that ends with `/` is the directory and all paths in it, for example /shop/.' }
+    WebsiteCacheChange:
+      type: object
+      description: The parts of the page cache to change.
+      properties:
+        enabled: { type: boolean }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 86400 }
+        exclude: { type: array, maxItems: 50, items: { type: string, maxLength: 200 }, description: All excluded paths. }
+      example:
+        enabled: true
+        ttlSeconds: 600
+        exclude: [/members/]
     WebsiteMaintenance:
       type: object
       description: The maintenance mode of a website in the edge proxy.
@@ -10392,6 +10775,27 @@ components:
         containerPort: { type: integer }
         command: { type: array, items: { type: string } }
         websites: { type: [integer, 'null'] }
+    ContainerImage:
+      type: object
+      description: A container image of a customer (docs/container-images.md). The API never gives the password of the registry.
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        customerName: { type: [string, 'null'] }
+        name: { type: string }
+        reference: { type: string }
+        tag: { type: string }
+        digest: { type: string, description: The digest that the panel pinned. The agent pulls this digest only. }
+        containerPort: { type: integer }
+        command: { type: array, items: { type: string } }
+        registryUsername: { type: [string, 'null'], description: The user name for a private registry. Null for a public image. }
+        checkedAt: { type: [string, 'null'], format: date-time, description: The time that the panel got the digest. }
+        websites: { type: integer }
+    ContainerImageChange:
+      type: object
+      properties:
+        image: { $ref: '#/components/schemas/ContainerImage' }
+        jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
     Rollout:
       type: object
       properties:

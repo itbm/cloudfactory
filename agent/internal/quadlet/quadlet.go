@@ -774,6 +774,11 @@ const (
 // to it, as to the other ports of ServiceAddress.
 const EdgeLogPort = 19514
 
+// EdgeHookPort is the port on ServiceAddress on which the agent answers the calls of the edge
+// proxy (edgehooks), for example a purge of the page cache from a website. The host firewall
+// lets only root and the edge user connect to it.
+const EdgeHookPort = 19515
+
 // PanelDatabaseContainer is the name of the container with the database of the panel.
 const PanelDatabaseContainer = "cf-panel-db"
 
