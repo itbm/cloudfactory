@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -16,12 +17,14 @@ return new class extends Migration
     {
         Schema::create('server_groups', function (Blueprint $table) {
             $table->ulid('id')->primary();
-            $table->string('name', 100)->unique();
+            $table->string('name', 100);
             $table->string('description', 500)->nullable();
             $table->string('placement', 20)->default('fewest-websites');
             $table->boolean('reserved')->default(false);
             $table->timestamps();
         });
+        // Each group has a different name, also in a different case.
+        DB::statement('CREATE UNIQUE INDEX server_groups_name_lower_unique ON server_groups (lower(name))');
     }
 
     public function down(): void

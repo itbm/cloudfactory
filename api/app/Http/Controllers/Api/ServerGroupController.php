@@ -101,7 +101,14 @@ class ServerGroupController extends Controller
         $required = $group ? 'sometimes' : 'required';
 
         return [
-            'name' => [$required, 'string', 'max:100', Rule::unique('server_groups', 'name')->ignore($group?->id)],
+            // "Europe" and "europe" are the same name: the command line finds a group by its name.
+            'name' => [$required, 'string', 'max:100', function (string $attribute, mixed $value, \Closure $fail) use ($group) {
+                $taken = ServerGroup::when($group, fn ($q) => $q->whereKeyNot($group->id))->pluck('name')
+                    ->contains(fn (string $name) => mb_strtolower($name) === mb_strtolower((string) $value));
+                if ($taken) {
+                    $fail('A server group with this name exists already.');
+                }
+            }],
             'description' => ['sometimes', 'nullable', 'string', 'max:500'],
             'placement' => ['sometimes', Rule::in(Placement::POLICIES)],
             // Only the plans with this group can use the servers of a reserved group.

@@ -31,6 +31,8 @@ class ServerGroupTest extends TestCase
             ->assertJsonPath('plans', 0)
             ->json('id');
         $this->postJson('/api/v1/server-groups', ['name' => 'Europe'])->assertJsonValidationErrors('name');
+        // The command line finds a group by its name, so a name in a different case is the same name.
+        $this->postJson('/api/v1/server-groups', ['name' => 'europe'])->assertJsonValidationErrors(['name' => 'A server group with this name exists already.']);
         $this->postJson('/api/v1/server-groups', ['name' => 'Fast', 'placement' => 'fastest'])->assertJsonValidationErrors('placement');
         $this->postJson('/api/v1/server-groups', ['name' => str_repeat('a', 101)])->assertJsonValidationErrors('name');
 
@@ -43,6 +45,10 @@ class ServerGroupTest extends TestCase
         $this->patchJson("/api/v1/server-groups/{$id}", ['placement' => 'random'])->assertOk()->assertJsonPath('name', 'EU')->assertJsonPath('reserved', true);
         $this->postJson('/api/v1/server-groups', ['name' => 'US']);
         $this->patchJson("/api/v1/server-groups/{$id}", ['name' => 'US'])->assertJsonValidationErrors('name');
+        $this->patchJson("/api/v1/server-groups/{$id}", ['name' => 'us'])->assertJsonValidationErrors('name');
+        // The group keeps its own name in a different case.
+        $this->patchJson("/api/v1/server-groups/{$id}", ['name' => 'Eu'])->assertOk()->assertJsonPath('name', 'Eu');
+        $this->patchJson("/api/v1/server-groups/{$id}", ['name' => 'EU'])->assertOk();
 
         $this->getJson('/api/v1/server-groups')->assertOk()->assertJsonPath('data.0.name', 'EU')->assertJsonPath('data.1.name', 'US');
 
