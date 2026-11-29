@@ -1297,6 +1297,9 @@ a.stat-link .stat-value { margin-bottom: 8px; }
 .scope-list li { display: flex; gap: 10px; align-items: baseline; }
 .scope-list code, .scope-list strong { flex: none; }
 .manifest-input { font-family: var(--font-mono); font-size: 12px; min-height: 160px; }
+/* The files and the commands of an app pack: an address or a command can be long. */
+.app-steps code { white-space: normal; overflow-wrap: anywhere; }
+.app-steps td.nowrap code { white-space: nowrap; overflow-wrap: normal; }
 
 /* Uptime checks (docs/architecture.md#uptime-checks). Each bar has a text summary, so the colours are not the only sign. */
 .alert-success { background: var(--success-soft); border-color: var(--success-border); }

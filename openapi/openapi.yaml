@@ -9148,6 +9148,64 @@ components:
       type: object
       properties:
         developerMode: { type: boolean }
+    PackApp:
+      type: object
+      description: >-
+        The app of an app pack (cf-pack/3, cf-app/1), with the defaults of the contract. The panel
+        installs the app in a new website with a built-in runtime. Refer to docs/packs.md.
+      properties:
+        contract: { type: string, enum: [cf-app/1] }
+        version: { type: string, description: 'The version of the app, for example 6.2.1.' }
+        runtimes:
+          type: array
+          description: The runtimes that the app can use. The first is the default.
+          items:
+            type: object
+            properties:
+              runtime: { type: string, enum: [frankenphp, apache-php-fpm, node, python] }
+              versions: { type: array, items: { type: string }, description: The versions of the runtime that the app can use. }
+        databases:
+          type: array
+          description: >-
+            The database engines that the customer can select. The first is the default. [{engine:
+            none}] when the app has no database.
+          items:
+            type: object
+            properties:
+              engine: { type: string, description: 'mariadb, postgresql, none or the name of a database pack.' }
+              environment: { type: object, additionalProperties: { type: string }, description: The environment variables that the website gets with this engine. }
+        fields: { type: array, items: { type: string, enum: [title, adminUser, adminEmail, locale, timezone] }, description: The values that the panel asks the customer for. }
+        secrets: { type: array, items: { type: string }, description: 'The names of more secrets. Each one gives the placeholder {secret.NAME}.' }
+        minMemory: { type: [string, 'null'], description: The smallest memory limit of the website in MiB. }
+        minDisk: { type: [string, 'null'], description: The smallest disk limit of the website in MiB. }
+        documentRoot: { type: [string, 'null'], description: 'The document root of a PHP app, for example public. Null for Node.js and Python.' }
+        phpExtensions: { type: array, items: { type: string } }
+        archives:
+          type: array
+          items:
+            type: object
+            properties:
+              url: { type: string }
+              sha256: { type: string }
+              path: { type: string, description: 'The directory in /app. "." is /app.' }
+              strip: { type: string, description: The number of directories that the agent removes from the start of each name. }
+        build: { type: array, items: { type: string }, description: The commands that the agent runs in a build container before the start. }
+        start: { type: [string, 'null'], description: The start command of a Node.js or Python website. Null for PHP. }
+        environment: { type: object, additionalProperties: { type: string }, description: 'The environment variables of the website. A value can have placeholders, for example {url}.' }
+        setup: { type: array, items: { type: string }, description: The commands that the agent runs in the container of the website after the start. }
+        cron:
+          type: array
+          items:
+            type: object
+            properties:
+              schedule: { type: string }
+              command: { type: string }
+        backup: { type: array, items: { type: string }, description: The commands that the agent runs in the container of the website before each backup of the files. }
+        restore: { type: array, items: { type: string }, description: The commands that the agent runs in the container of the website after each restore of the files. }
+        adminPath: { type: string }
+        health: { type: string }
+        healthContains: { type: [string, 'null'], description: A text that the answer of the health check must contain. }
+        startTimeout: { type: string, description: 'The longest wait in seconds for the health check after a start: 30 to 900. The default is 300.' }
     PackRef:
       type: object
       description: The pack of an image.
@@ -9185,8 +9243,9 @@ components:
         description: { type: [string, 'null'] }
         signed: { type: boolean }
         signedBy: { oneOf: [{ $ref: '#/components/schemas/PackSigner' }, { type: 'null' }] }
-        kind: { type: string, enum: [runtime, database] }
+        kind: { type: string, enum: [runtime, database, app] }
         runtime: { $ref: '#/components/schemas/PackRuntime' }
+        app: { oneOf: [{ $ref: '#/components/schemas/PackApp' }, { type: 'null' }], description: The app of an app pack. Null for the other kinds. }
         database:
           oneOf:
             - type: 'null'
@@ -9201,7 +9260,7 @@ components:
                 databaseServers: { type: integer, description: The number of database servers of the engine. }
         images:
           type: array
-          description: The images of the pack, the latest version first. For a database pack, the images of the manifest.
+          description: The images of the pack, the latest version first. For a database pack, the images of the manifest. An app pack has no images.
           items:
             type: object
             properties:
@@ -9235,8 +9294,8 @@ components:
           type: object
           description: The manifest, with only the keys of the contract.
           properties:
-            contract: { type: string, enum: [cf-pack/1, cf-pack/2] }
-            kind: { type: string, enum: [runtime, database] }
+            contract: { type: string, enum: [cf-pack/1, cf-pack/2, cf-pack/3] }
+            kind: { type: string, enum: [runtime, database, app] }
             slug: { type: string }
             name: { type: string }
             version: { type: string }
@@ -9250,6 +9309,7 @@ components:
                 contract: { type: string, enum: [cf-database/1] }
                 port: { type: integer }
                 dataDir: { type: string }
+            app: { oneOf: [{ $ref: '#/components/schemas/PackApp' }, { type: 'null' }], description: The app of an app pack. Null for the other kinds. }
             images:
               type: array
               items:
