@@ -23,6 +23,9 @@ const KINDS: { id: WebsiteKind; title: string; text: string }[] = [
 
 const APPLICATIONS = ["WordPress", "WooCommerce", "Laravel", "Symfony", "Custom PHP", "Express", "Next.js", "Node.js app", "Flask", "Django", "FastAPI", "Python app", "Static site"];
 
+/** The plugins that the panel installs with WordPress for each application. */
+const WORDPRESS_PLUGINS: Record<string, string[]> = { WooCommerce: ["woocommerce"] };
+
 /** The usual image family for each application. */
 const FAMILY: Record<string, RuntimeImage["family"]> = {
   "Static site": "edge", "Custom PHP": "apache-php-fpm",
@@ -146,7 +149,7 @@ export function NewWebsitePage() {
     }
     return createWebsite({
       name, application, imageId, planId, serverId, customerId: owner, kind, command: app ? startValue : command, installCommand: app ? installValue : undefined, app,
-      wordpress: canInstall && installWordPress ? wordpress : undefined,
+      wordpress: canInstall && installWordPress ? { ...wordpress, plugins: WORDPRESS_PLUGINS[application] } : undefined,
     });
   });
 
@@ -287,7 +290,7 @@ export function NewWebsitePage() {
                 </label>
                 <p className="hint" style={{ marginBottom: installWordPress ? 14 : 0 }}>
                   {installWordPress
-                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress. Then it updates WordPress with a restore point and a health check.{application === "WooCommerce" ? <> To add the shop, install the WooCommerce plugin in WordPress, or run <code>plugin install woocommerce --activate</code> on the WordPress tab.</> : null}</>
+                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress{application === "WooCommerce" ? " with the WooCommerce plugin" : ""}. Then it updates WordPress with a restore point and a health check.</>
                     : "Upload WordPress with SFTP. Then select Find WordPress on the WordPress tab."}
                 </p>
                 {installWordPress && <WordPressFields value={wordpress} onChange={setWordpress} errors={err} prefix="wordpress." />}

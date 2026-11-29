@@ -336,6 +336,14 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/packs`, `agent/internal/actions/packs.go`, `api/app/Services/Packs`, `api/app/Http/Controllers/Api/PackController.php`, `web/src/pages/PacksPage.tsx`, `cli/cmd/cf/packs.go`, `agent/internal/actions/engine_pack.go`, `api/app/Services/DatabaseEngines.php`, `schema/pack-vectors.json`, `plugins/packs`, [packs.md](packs.md)
 
+- WooCommerce on install: for the application WooCommerce on the **New website** page, the panel installs WordPress and the WooCommerce plugin from WordPress.org. The install request has a list of up to 10 plugins (`wordpress.plugins`). A plugin that does not install does not stop the install: the site is ready and shows the error. Not tested on a real server: the download of a plugin from WordPress.org in a gVisor container
+
+  Where:
+
+  - `api/app/Services/WordPress.php`
+  - `agent/internal/actions/wordpress.go`
+  - `web/src/pages/NewWebsitePage.tsx`
+
 - Certificates of the customers: uploads, and certificates with DNS validation from Let's Encrypt (also wildcard certificates) through the DNS hosting of the panel, with renewals. Each domain uses the best certificate of its customer. Zones at external DNS providers work too, and other DNS services can hold the TXT records through the interface `ChallengeDns`. Refer to [certificates.md](certificates.md)
 
   Where: `api/app/Services/Certificates/`, `agent/internal/caddy/certificates.go`, `web/src/pages/CertificatesPage.tsx`, `cli/cmd/cf/certificates.go`
@@ -407,7 +415,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
 
-- **WordPress**: The panel installs WordPress only, not WooCommerce: install the plugin in WordPress or with WP-CLI. WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
+- **WordPress**: WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
 
 - **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration.
 

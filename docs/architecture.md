@@ -1480,7 +1480,8 @@ to look for it and to run WP-CLI.
 A user installs WordPress in one of two ways:
 
 - On the **New website** page, for a public website with a PHP runtime and the application
-  WordPress or WooCommerce. The panel installs WordPress after the job `CreateWebsite`.
+  WordPress or WooCommerce. The panel installs WordPress after the job `CreateWebsite`. For
+  WooCommerce, the panel also installs the WooCommerce plugin.
 - With **Install WordPress** on the **WordPress** tab of a website that runs.
 
 The panel makes a MariaDB database and a database user with the name `<Unix user>_wp`, in a
@@ -1502,7 +1503,11 @@ The job `InstallWordPress` has these steps:
    updates, not WordPress. For Apache, the agent writes the rewrite rules to `.htaccess`.
    FrankenPHP sends each request with no file to `index.php`. The passwords go to WP-CLI on
    standard input, not in the arguments.
-5. **Check WordPress.** The agent reads the versions and the updates.
+5. **Install plugins.** `wp plugin install --activate` for each plugin of the install request
+   (`wordpress.plugins` in the API, up to 10 slugs from WordPress.org). A plugin that does not
+   install does not stop the job: WordPress works without it. The result of the job gives the
+   error of each such plugin, and the WordPress tab shows them.
+6. **Check WordPress.** The agent reads the versions and the updates.
 
 The site address is `https://<website name>`. A domain that is not verified is not in the
 records of the agent (CF-03), so the panel gives the address in the job.

@@ -687,6 +687,10 @@
       "doc": "The largest number of sign-in paths of a website.",
       "value": 20
     },
+    "wordpressPlugins": {
+      "doc": "The largest number of plugins that the agent installs with a new WordPress site.",
+      "value": 10
+    },
     "wordpressUpdates": {
       "doc": "The largest number of plugins or themes in one update of a WordPress site.",
       "value": 200

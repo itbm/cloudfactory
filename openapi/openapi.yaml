@@ -9036,6 +9036,13 @@ components:
         adminUser: { type: string, minLength: 3, maxLength: 60, description: 'The first administrator. Not "admin" or "administrator".', example: jane }
         adminEmail: { type: string, format: email }
         locale: { type: [string, 'null'], default: en_GB, description: A WordPress locale., example: de_DE }
+        plugins:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          description: The plugins from WordPress.org that the panel installs and activates after WordPress. A plugin that does not install does not stop the install. The site then gives the error.
+          items: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$' }
+          example: [woocommerce]
     WordPressAdmin:
       type: object
       description: The sign-in of the first administrator. The panel shows the password one time and does not keep it.
