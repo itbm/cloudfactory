@@ -649,11 +649,15 @@ func (d *Deps) wpHealthCheck(ctx context.Context, site *Site, hc *agentv1.Health
 	return nil
 }
 
-// wpLoads checks that WordPress loads with its plugins and its theme.
+// wpLoadCode is the PHP code of the check that WordPress loads.
+const wpLoadCode = `echo "cf-wordpress-ok";`
+
+// wpLoads checks that WordPress loads with its plugins and its theme. The error has the message
+// of PHP, for example the fatal error of a plugin, with no command.
 func (d *Deps) wpLoads(ctx context.Context, site *Site) error {
-	out, err := d.wp(ctx, site, "", "eval", `echo "cf-wordpress-ok";`)
+	out, err := d.wp(ctx, site, "", "eval", wpLoadCode)
 	if err != nil {
-		return fmt.Errorf("WordPress does not load: %w", err)
+		return fmt.Errorf("WordPress does not load: %s", strings.TrimPrefix(err.Error(), "wp eval "+wpLoadCode+": "))
 	}
 	if !strings.Contains(out, "cf-wordpress-ok") {
 		return errors.New("WordPress does not load: WP-CLI gave no answer")

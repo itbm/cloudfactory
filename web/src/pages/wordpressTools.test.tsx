@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App";
+import { apiJob, reset, signedIn, website, type PanelApi } from "../test/panelApi";
+
+afterEach(() => {
+  cleanup();
+  reset();
+});
+
+/** Signs in as the owner of Acme and opens the WordPress tab of the website of Acme. */
+async function open(): Promise<{ api: PanelApi; id: string }> {
+  const api = await signedIn("owner");
+  const id = website("acme.example.com").id;
+  render(<MemoryRouter initialEntries={[`/websites/${id}/wordpress`]}><App /></MemoryRouter>);
+  await screen.findByText("WordPress 6.8.3");
+  return { api, id };
+}
+
+const job = (over: Record<string, unknown> = {}) => ({ job: apiJob({ id: "job-wp", action: "ConfigureWordPress", title: "Change WordPress", websiteId: "x", ...over }) });
+
+/** The card with the title. */
+const card = (title: string) => screen.getAllByRole("heading", { name: title }).map((h) => h.closest(".card")).find(Boolean) as HTMLElement;
+
+describe("the WordPress tools", () => {
+  it("installs a plugin from WordPress.org and activates it, or from an address", async () => {
+    const { api, id } = await open();
+    api.on(`POST /websites/${id}/wordpress/plugins`, () => [202, job()]);
+
+    fireEvent.click(within(card("Plugins")).getByRole("button", { name: "Add plugin" }));
+    let dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Plugin"), { target: { value: " classic-editor " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Install plugin" }));
+    await waitFor(() => expect(api.changes.at(-1)).toEqual({ method: "POST", path: `/websites/${id}/wordpress/plugins`, body: { source: "classic-editor", activate: true } }));
+
+    // A plugin from an address installs inactive.
+    fireEvent.click(within(card("Plugins")).getByRole("button", { name: "Add plugin" }));
+    dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Plugin"), { target: { value: "https://downloads.example.com/my-plugin.zip" } });
+    expect((within(dialog).getByRole("checkbox", { name: "Activate after the install" }) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Install plugin" }));
+    await waitFor(() => expect(api.changes.at(-1)?.body).toEqual({ source: "https://downloads.example.com/my-plugin.zip", activate: false }));
+  });
+
+  it("activates, deactivates and deletes plugins and themes", async () => {
+    const { api, id } = await open();
+    api.on(`PATCH /websites/${id}/wordpress/*`, () => [202, job()]);
+    api.on(`DELETE /websites/${id}/wordpress/*`, () => [202, job()]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Deactivate Akismet Anti-spam: Spam Protection" }));
+    await waitFor(() => expect(api.changes.at(-1)).toEqual({ method: "PATCH", path: `/websites/${id}/wordpress/plugins/akismet`, body: { active: false } }));
+    fireEvent.click(screen.getByRole("button", { name: "Activate Astra" }));
+    await waitFor(() => expect(api.changes.at(-1)).toEqual({ method: "PATCH", path: `/websites/${id}/wordpress/themes/astra`, body: { active: true } }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Astra" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/A child theme of this theme stops working/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(api.changes.at(-1)).toEqual({ method: "DELETE", path: `/websites/${id}/wordpress/themes/astra`, body: undefined }));
+    // WordPress always has one active theme.
+    expect(screen.queryByRole("button", { name: "Delete Twenty Twenty-Five" })).toBeNull();
+  });
+
+  it("shows a change that failed with its error", async () => {
+    const { api, id } = await open();
+    api.on(`PATCH /websites/${id}/wordpress/plugins/wordfence`, () => [202, job({ state: "failed", step: 0, error: "WordPress does not load: PHP Fatal error: Uncaught Error in wordfence.php; the agent undid the change" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Deactivate Wordfence Security" }));
+    expect(await within(card("Plugins")).findByText(/the agent undid the change/)).toBeTruthy();
+  });
+
+  it("opens wp-admin with a one-time sign-in link", async () => {
+    const { api, id } = await open();
+    const url = "https://acme.example.com/wp-login.php?cloudfactory-sign-in=abc";
+    api.on(`POST /websites/${id}/wordpress/sign-in`, () => [202, { url, expiresAt: "2026-11-29T12:05:00Z", user: { id: 1, login: "acme-admin" }, ...job() }]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open WordPress admin" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(api.changes.at(-1)).toEqual({ method: "POST", path: `/websites/${id}/wordpress/sign-in`, body: {} });
+    const link = await within(dialog).findByRole("link", { name: /Open WordPress admin/ });
+    expect(link.getAttribute("href")).toBe(url);
+    expect(within(dialog).getByText(/It works one time/)).toBeTruthy();
+  });
+
+  it("lists the users and gives a new password one time", async () => {
+    const { api, id } = await open();
+    api.on(`POST /websites/${id}/wordpress/users/2/password`, () => [202, { password: "N3wPasswordFromThePanel1", ...job() }]);
+    api.on(`POST /websites/${id}/wordpress/sign-in`, () => [202, { url: "https://acme.example.com/wp-login.php?cloudfactory-sign-in=x", expiresAt: "2026-11-29T12:05:00Z", user: { id: 3, login: "tom" }, ...job() }]);
+
+    const users = await within(card("Users")).findByText("Maria Lopez");
+    expect(users.closest("tr")?.textContent).toContain("Editor");
+    fireEvent.click(screen.getByRole("button", { name: "New password for maria" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Set new password" }));
+    const dialog = await screen.findByRole("dialog", { name: "New password" });
+    expect(within(dialog).getByLabelText("New password of maria").textContent).toBe("N3wPasswordFromThePanel1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+    fireEvent.click(within(screen.getByText("Tom Becker").closest("tr")!).getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(api.changes.at(-1)?.body).toEqual({ userId: 3 }));
+  });
+
+  it("turns on the debug mode", async () => {
+    const { api, id } = await open();
+    api.on(`PATCH /websites/${id}/wordpress`, () => [202, { wordpress: {}, ...job() }]);
+    fireEvent.click(within(card("Debug mode")).getByRole("switch", { name: "Debug mode of WordPress" }));
+    await waitFor(() => expect(api.changes.at(-1)).toEqual({ method: "PATCH", path: `/websites/${id}/wordpress`, body: { debug: true } }));
+  });
+
+  it("limits wp-admin to some IP addresses", async () => {
+    const { api, id } = await open();
+    const security = (allow: string[]) => ({ security: { firewall: { mode: "off", excludedRules: [], skippedPaths: [] }, ipRules: { allow: [], block: [] }, protectedPaths: [], signInLimit: { requestsPerMinute: 0, paths: [] }, wordpressAdmin: { allow } }, ...job({ action: "SetWebsiteSecurity" }) });
+    api.on(`PATCH /websites/${id}/security`, (body) => [202, security((body as { wordpressAdmin: { allow: string[] } }).wordpressAdmin.allow)]);
+
+    const access = await waitFor(() => {
+      const c = card("WordPress admin access");
+      expect(within(c).getByText("2 addresses")).toBeTruthy();
+      return c;
+    });
+    const field = within(access).getByLabelText("Allowed addresses") as HTMLTextAreaElement;
+    expect(field.value).toBe("192.0.2.10\n198.51.100.0/24");
+    fireEvent.change(field, { target: { value: "192.0.2.10, 203.0.113.0/24" } });
+    fireEvent.click(within(access).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.changes.at(-1)).toEqual({ method: "PATCH", path: `/websites/${id}/security`, body: { wordpressAdmin: { allow: ["192.0.2.10", "203.0.113.0/24"] } } }));
+
+    fireEvent.click(within(card("WordPress admin access")).getByRole("button", { name: "Allow all addresses" }));
+    await waitFor(() => expect(api.changes.at(-1)?.body).toEqual({ wordpressAdmin: { allow: [] } }));
+  });
+});

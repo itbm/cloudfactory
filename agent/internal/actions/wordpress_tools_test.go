@@ -170,7 +170,7 @@ func TestConfigureWordPressUndoesAChangeWhenWordPressDoesNotLoad(t *testing.T) {
 	req.CheckLoads = true
 	req.Undo = []*agentv1.WpCliStep{wpStep("plugin", "deactivate", "broken", "--skip-plugins", "--skip-themes")}
 	err := run(t)(d.ConfigureWordPress(req))
-	if err == nil || !strings.HasPrefix(err.Error(), "WordPress does not load: wp eval") || !strings.Contains(err.Error(), "PHP Fatal error") || !strings.HasSuffix(err.Error(), "; the agent undid the change") {
+	if err == nil || !strings.HasPrefix(err.Error(), "WordPress does not load: PHP Fatal error") || !strings.HasSuffix(err.Error(), "; the agent undid the change") {
 		t.Fatalf("err = %v", err)
 	}
 	activate := callIndex(f.Calls, wpCmd+"plugin activate broken")

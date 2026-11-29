@@ -1542,6 +1542,8 @@ export interface WebsiteSecurity {
   ipRules: { allow: string[]; block: string[] };
   protectedPaths: { path: string; users: { name: string }[] }[];
   signInLimit: { requestsPerMinute: number; paths: string[] };
+  /** With addresses, only these addresses open /wp-admin and /wp-login.php. */
+  wordpressAdmin: { allow: string[] };
 }
 
 /** A change of the protection. Each part replaces the part that the website has. */
@@ -1551,6 +1553,7 @@ export interface WebsiteSecurityChange {
   /** A user with no password keeps the password that the same user of the same path has. */
   protectedPaths?: { path: string; users: { name: string; password?: string | null }[] }[];
   signInLimit?: { requestsPerMinute: number; paths?: string[] };
+  wordpressAdmin?: { allow: string[] };
 }
 
 /** A request that the firewall blocked or detected. */
@@ -1655,6 +1658,8 @@ export interface WordPressSite {
   databaseId: string | null;
   plugins: WordPressItem[];
   themes: WordPressItem[];
+  /** WP_DEBUG in wp-config.php at the last check, or null when the panel does not know it. */
+  debug: boolean | null;
   checkedAt: string | null;
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;

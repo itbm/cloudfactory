@@ -1,4 +1,3 @@
-import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import {
@@ -12,12 +11,13 @@ import {
   type WordPressInstall,
   type WordPressUpdateInput,
 } from "../../api/store";
-import type { WordPressAdmin, WordPressCorePolicy, WordPressItem, WordPressSite, WpCliCommand, Website } from "../../api/types";
-import { Card, ConfirmButton, Empty, Field, FormError, Live, Modal, Status, TableWrap, Toggle } from "../../components/ui";
+import type { Job, WordPressAdmin, WordPressCorePolicy, WordPressItem, WordPressSite, WpCliCommand, Website } from "../../api/types";
+import { Card, ConfirmButton, Empty, Field, FormError, JobRow, Live, Modal, Status, TableWrap, Toggle } from "../../components/ui";
 import { longDate, relativeTime } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
 import { CopyField } from "./AccessTab";
 import { MaintenanceCard } from "./MaintenanceCard";
+import { AddItemButton, AdminAccessCard, DebugCard, ItemActions, SignInButton, UsersCard } from "./WordPressTools";
 
 /** The languages of a new WordPress site. WordPress has more: the API takes each WordPress locale. */
 export const LOCALES: [string, string][] = [
@@ -184,6 +184,9 @@ function InstallCard({ website, site, disabled, onInstalled, onChecked }: {
 
 const updatesOf = (items: WordPressItem[]) => items.filter((i) => i.update);
 
+/** The names of the other statuses of a plugin or a theme. */
+const STATUS: Record<string, string> = { inactive: "Inactive", parent: "Parent theme", dropin: "Drop-in", "active-network": "Network active" };
+
 function ReadySite({ website, site, disabled, reload }: { website: Website; site: WordPressSite; disabled: boolean; reload: () => void }) {
   const [plugins, setPlugins] = useState<string[]>([]);
   const [themes, setThemes] = useState<string[]>([]);
@@ -201,7 +204,7 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
     <>
       <Card
         title="WordPress"
-        actions={site.adminUrl && <a href={site.adminUrl} target="_blank" rel="noreferrer">Open WordPress admin <ArrowUpRight size={14} aria-hidden="true" /><span className="visually-hidden">(opens in a new tab)</span></a>}
+        actions={<SignInButton website={website} disabled={disabled} />}
       >
         <div className="card-body">
           <table className="kv">
@@ -215,6 +218,7 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
               </tr>
               {site.siteUrl && <tr><th scope="row">Site address</th><td><a href={site.siteUrl} target="_blank" rel="noreferrer">{site.siteUrl}</a></td></tr>}
               {site.adminUser && <tr><th scope="row">Administrator</th><td><code>{site.adminUser}</code></td></tr>}
+              {site.adminUrl && <tr><th scope="row">WordPress admin</th><td><a href={site.adminUrl} target="_blank" rel="noreferrer">{site.adminUrl}<span className="visually-hidden"> (opens in a new tab)</span></a></td></tr>}
               <tr><th scope="row">Last check</th><td>{site.checkedAt ? relativeTime(site.checkedAt) : "Not checked yet"}</td></tr>
             </tbody>
           </table>
@@ -257,8 +261,8 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
         </Card>
       )}
 
-      <ItemsCard title="Plugins" kind="plugin" items={site.plugins} selected={plugins} setSelected={setPlugins} />
-      <ItemsCard title="Themes" kind="theme" items={site.themes} selected={themes} setSelected={setThemes} />
+      <ItemsCard website={website} title="Plugins" kind="plugin" items={site.plugins} selected={plugins} setSelected={setPlugins} disabled={disabled} />
+      <ItemsCard website={website} title="Themes" kind="theme" items={site.themes} selected={themes} setSelected={setThemes} disabled={disabled} />
       {(plugins.length > 0 || themes.length > 0) && (
         <div className="alert alert-info" role="status">
           <span>{plugins.length + themes.length} selected: {[...plugins, ...themes].join(", ")}</span>
@@ -298,6 +302,11 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
         </Card>
         <AutoUpdatesCard website={website} site={site} reload={reload} />
       </div>
+      <UsersCard website={website} site={site} disabled={disabled} />
+      <div className="grid-2">
+        <DebugCard website={website} site={site} disabled={disabled} />
+        <AdminAccessCard website={website} />
+      </div>
     </>
   );
 }
@@ -320,16 +329,21 @@ function LastUpdate({ update }: { update: NonNullable<WordPressSite["lastUpdate"
   );
 }
 
-function ItemsCard({ title, kind, items, selected, setSelected }: {
+function ItemsCard({ website, title, kind, items, selected, setSelected, disabled }: {
+  website: Website;
   title: string;
   kind: "plugin" | "theme";
   items: WordPressItem[];
   selected: string[];
   setSelected: (v: string[]) => void;
+  disabled: boolean;
 }) {
   const toggle = (name: string, on: boolean) => setSelected(on ? [...selected, name] : selected.filter((n) => n !== name));
+  // The last change that failed, with its error.
+  const [failed, setFailed] = useState<Job | null>(null);
   return (
-    <Card title={title}>
+    <Card title={title} actions={<AddItemButton website={website} kind={kind} disabled={disabled} onFailed={setFailed} />}>
+      {failed && <div className="card-body"><ul className="job-list"><JobRow job={failed} /></ul></div>}
       <TableWrap>
         <table>
           <thead>
@@ -339,6 +353,7 @@ function ItemsCard({ title, kind, items, selected, setSelected }: {
               <th scope="col">Status</th>
               <th scope="col">Version</th>
               <th scope="col">Update</th>
+              <th scope="col"><span className="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -346,12 +361,13 @@ function ItemsCard({ title, kind, items, selected, setSelected }: {
               <tr key={i.name}>
                 <td>{i.update && <input type="checkbox" style={{ width: 18, height: 18, accentColor: "var(--primary)" }} checked={selected.includes(i.name)} onChange={(e) => toggle(i.name, e.target.checked)} aria-label={`Select the update of ${i.title}`} />}</td>
                 <td><strong style={{ fontWeight: 500 }}>{i.title}</strong><span className="cell-sub"><code>{i.name}</code></span></td>
-                <td>{i.status === "active" || i.status === "must-use" ? <Status tone="success">{i.status === "must-use" ? "Must use" : "Active"}</Status> : <span className="muted">{i.status === "inactive" ? "Inactive" : i.status}</span>}</td>
+                <td>{i.status === "active" || i.status === "must-use" ? <Status tone="success">{i.status === "must-use" ? "Must use" : "Active"}</Status> : <span className="muted">{STATUS[i.status] ?? i.status}</span>}</td>
                 <td>{i.version}</td>
                 <td>{i.update ? <span className="badge badge-warning">{i.update}</span> : <span className="muted">None</span>}</td>
+                <td className="cell-actions"><ItemActions website={website} kind={kind} item={i} disabled={disabled} onFailed={setFailed} /></td>
               </tr>
             ))}
-            {items.length === 0 && <tr><td colSpan={5} className="muted">No {kind}s.</td></tr>}
+            {items.length === 0 && <tr><td colSpan={6} className="muted">No {kind}s.</td></tr>}
           </tbody>
         </table>
       </TableWrap>
