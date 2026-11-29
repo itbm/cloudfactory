@@ -226,6 +226,7 @@ interface ApiWebsite {
   id: string; name: string; application: string; customerId: string; serverId: string; movingToServerId?: string | null; planId: string; unixUser: string; networkHost?: string | null; networkPort?: number | null; kind?: Website["kind"]; command?: string | null; installCommand?: string | null; environment?: string[]; status: Website["status"];
   runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; previousImageId: string | null; documentRoot?: string; digest?: string | null; signatureVerified?: boolean };
   sftp?: { enabled: boolean; host: string | null; port: number; username: string; authorizedKeys: string[] };
+  maintenance?: boolean;
   limits: Limits; diskLimitApplied?: boolean | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number;
   domains?: { name: string; kind: Website["domains"][number]["kind"]; dnsPointsHere: boolean; certificate: { state: Website["domains"][number]["certificate"]["state"]; expiresAt: string | null; source?: CertificateSource; certificateId?: string | null }; verified?: boolean; verification?: DomainVerification | null }[];
   stagingOf: string | null; previewOf?: Website["previewOf"] | null; managedByTerraform: boolean; createdAt: string; updatedAt: string;
@@ -345,6 +346,7 @@ export function toWebsite(w: ApiWebsite): Website {
     },
     use: { cpuPercent: 0, memoryBytes: 0, diskBytes: 0, processes: 0, diskIoBytesPerSecond: 0, ...(w.usage ?? {}) },
     bandwidthBytes: w.bandwidthBytes ?? 0,
+    maintenance: w.maintenance ?? false,
     domains: (w.domains ?? []).map((d) => ({
       name: d.name, kind: d.kind, dnsPointsHere: d.dnsPointsHere,
       certificate: { state: d.certificate.state, expiresAt: d.certificate.expiresAt ?? undefined, source: d.certificate.source ?? "automatic", certificateId: d.certificate.certificateId ?? undefined },

@@ -42,6 +42,8 @@ class AgentClient
             ->post('/'.self::SERVICE.'/'.$job->action->value, [
                 'jobId' => $job->id,
                 ...self::withWebsiteValues($job, $payload),
+                // The pages of the brand and the maintenance mode, with their current values.
+                ...WebsiteEdge::forJob($job),
                 // The secrets of a mail cluster are not in the job.
                 ...MailClusters::secretsFor($job),
                 ...Mail::keyFileFor($job),
@@ -100,6 +102,9 @@ class AgentClient
         $security = $website ? WebsiteSecurity::forAgent($website) : null;
         if ($security !== null) {
             $payload['website']['security'] = $security;
+        }
+        if ($website) {
+            $payload['website']['edge'] = WebsiteEdge::forAgent($website);
         }
 
         return $payload;

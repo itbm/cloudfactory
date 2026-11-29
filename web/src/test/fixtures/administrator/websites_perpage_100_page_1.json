@@ -19,6 +19,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000001",
                     "family": "frankenphp",
@@ -135,6 +136,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000002",
                     "family": "frankenphp",
@@ -232,6 +234,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000003",
                     "family": "apache-php-fpm",
@@ -335,6 +338,7 @@
                     "SESSION_SECRET"
                 ],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000006",
                     "family": "node",
@@ -411,6 +415,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "failed",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000002",
                     "family": "frankenphp",
@@ -495,6 +500,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000001",
                     "family": "frankenphp",
@@ -579,6 +585,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "stopped",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000004",
                     "family": "apache-php-fpm",
@@ -663,6 +670,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000002",
                     "family": "frankenphp",
@@ -747,6 +755,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "stopped",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000003",
                     "family": "apache-php-fpm",
@@ -831,6 +840,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000002",
                     "family": "frankenphp",
@@ -901,6 +911,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000002",
                     "family": "frankenphp",
@@ -991,6 +1002,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000002",
                     "family": "frankenphp",
@@ -1064,6 +1076,7 @@
                     "DJANGO_SETTINGS_MODULE"
                 ],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000009",
                     "family": "python",
@@ -1140,6 +1153,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": false,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka0000000001",
                     "family": "frankenphp",
@@ -1224,6 +1238,7 @@
                 "installCommand": null,
                 "environment": [],
                 "status": "running",
+                "maintenance": true,
                 "runtime": {
                     "imageId": "01m7cqzs80g1zfka000000000a",
                     "family": "custom",

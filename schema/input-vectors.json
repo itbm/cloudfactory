@@ -607,6 +607,14 @@
         }
       ]
     },
+    "edgePageMessage": {
+      "valid": ["We are making changes.", "Line one\nLine two\r\n\nCafé ünïcode <b>not HTML</b>", {"repeat": [["a", 1000]]}],
+      "invalid": ["", "Tab\tnot permitted", "Escape\u001b[31m", "Null\u0000", "Delete\u007f", {"repeat": [["a", 1001]]}, {"repeat": [["é", 501]]}]
+    },
+    "edgePageTitle": {
+      "valid": ["Back soon", "Wartungsarbeiten – zurück um 14:00", "<script> stays text", {"repeat": [["a", 120]]}],
+      "invalid": ["", "Two\nlines", "Tab\tin title", "Null\u0000", {"repeat": [["a", 121]]}]
+    },
     "envName": {
       "valid": [
         "DATABASE_URL",

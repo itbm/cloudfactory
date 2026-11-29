@@ -234,6 +234,8 @@ export interface Website {
   use: ResourceUse;
   /** The traffic of the website in the current calendar month (UTC), in and out. */
   bandwidthBytes: number;
+  /** True when the edge proxy gives the maintenance page to the visitors (docs/edge.md). */
+  maintenance: boolean;
   domains: Domain[];
   /** The SFTP access from the panel API. */
   sftp?: SftpAccess;

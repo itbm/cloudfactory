@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'command',
     'customer_id',
     'document_root',
+    'edge',
     'environment',
     'extensions',
     'image_id',
@@ -114,6 +115,7 @@ class Website extends Model
         return [
             'status' => WebsiteStatus::class,
             'worker_mode' => 'boolean',
+            'edge' => 'array',
             'extensions' => 'array',
             'php_ini' => 'array',
             'limits' => 'array',

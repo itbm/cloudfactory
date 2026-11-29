@@ -152,6 +152,13 @@ Usage:
                                                        is 1 when the scan finds malware.
   cf security scans WEBSITE                            The malware scan schedule and the last scans.
   cf security scan-schedule WEBSITE weekly|off
+  cf maintenance show WEBSITE                          The maintenance mode of the website in the edge proxy.
+  cf maintenance on WEBSITE [--allow RANGE]... [--allow-me] [--message TEXT]
+                                                       The visitors get the maintenance page with the status 503. The
+                                                       allowed addresses see the website. The website does not restart.
+  cf maintenance off WEBSITE
+  cf maintenance allow WEBSITE [--add RANGE]... [--remove RANGE]... [--me] [--none]
+  cf maintenance message WEBSITE TEXT | --brand        The message on the page. --brand: the message of the brand.
   cf previews list WEBSITE                             The settings and the preview websites of the pull requests.
   cf previews set WEBSITE [--on | --off] [--domain DOMAIN] [--limit N] [--copy-environment | --no-copy-environment]
                                                        Each preview is a website pr-NUMBER.DOMAIN. Use a sub-domain of a
@@ -680,6 +687,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.deploys(ctx, sub, rest)
 	case "security":
 		return a.security(ctx, sub, rest)
+	case "maintenance":
+		return a.maintenance(ctx, sub, rest)
 	case "previews", "preview":
 		return a.previews(ctx, sub, rest)
 	case "plugins", "plugin":
