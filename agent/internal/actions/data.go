@@ -1187,7 +1187,9 @@ func parseResticSummary(out string) (id string, size float64) {
 	return "", 0
 }
 
-// Restore puts back a full website, one database or one file from a snapshot (FR-903).
+// Restore puts back a full website, one database or one file from a snapshot (FR-903). A
+// full website can also have its databases: the agent then restores the files and the
+// databases of the snapshot.
 //
 // CF-05: restic restores as root into a new, empty directory that only root can read. Then the
 // website user copies the files into place, so that a link in the website cannot make root
@@ -1212,12 +1214,20 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 		return jobs.Job{}, err
 	}
 	app := d.Host.AppDir(unixUser)
-	// include is the absolute path in the snapshot. rel is the path in the app directory.
-	var include, rel string
-	var dbEngine, dbName string
+	// includes are the absolute paths in the snapshot. rel is the path in the app directory,
+	// or "" when the restore has no files.
+	var includes []string
+	var rel string
+	var dbs []restoreDB
 	switch req.GetScope() {
 	case "website":
-		include, rel = app, "."
+		includes, rel = []string{app}, "."
+		for _, db := range req.GetDatabases() {
+			dbs = append(dbs, restoreDB{engine: db.GetEngine(), name: db.GetName(), sum: db.GetDumpSha256(), server: db.GetDatabaseServer()})
+		}
+		if len(dbs) > 0 {
+			includes = append(includes, d.dumpDir(unixUser))
+		}
 	case "file":
 		if err := validate.RestorePath(req.GetItem()); err != nil {
 			return jobs.Job{}, err
@@ -1228,23 +1238,32 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 		// restic reads the value of --include as a pattern. With no escape, the file
 		// "a[1].txt" was not restored, and "/*" was all the website (adversarial review,
 		// findings A4-12, G4-08 and X2-04).
-		include, rel = app+resticLiteral.Replace(req.GetItem()), strings.TrimPrefix(req.GetItem(), "/")
+		includes, rel = []string{app + resticLiteral.Replace(req.GetItem())}, strings.TrimPrefix(req.GetItem(), "/")
 	case "database":
 		engine, name, ok := strings.Cut(req.GetItem(), ":")
 		if !ok {
 			return jobs.Job{}, errors.New(`the database must be "engine:name"`)
 		}
-		if err := d.backupEngine(engine); err != nil {
-			return jobs.Job{}, err
-		}
-		_, serverErr := serverKey(req.GetDatabaseServer())
-		if err := errors.Join(validate.TenantDatabaseName(unixUser, name), validate.SHA256(req.GetDumpSha256()), serverErr); err != nil {
-			return jobs.Job{}, err
-		}
-		dbEngine, dbName = engine, name
-		include = filepath.Join(d.dumpDir(unixUser), dumpFile(engine, name))
+		dbs = []restoreDB{{engine: engine, name: name, sum: req.GetDumpSha256(), server: req.GetDatabaseServer()}}
+		includes = []string{filepath.Join(d.dumpDir(unixUser), dumpFile(engine, name))}
 	default:
 		return jobs.Job{}, fmt.Errorf("the restore scope %q is not valid", req.GetScope())
+	}
+	if len(req.GetDatabases()) > 0 && req.GetScope() != "website" {
+		return jobs.Job{}, errors.New("only the restore of a full website can have a list of databases")
+	}
+	if len(dbs) > maxRestoreDatabases {
+		return jobs.Job{}, fmt.Errorf("a restore can have up to %d databases", maxRestoreDatabases)
+	}
+	seen := map[string]bool{}
+	for _, db := range dbs {
+		if err := d.checkRestoreDB(unixUser, db); err != nil {
+			return jobs.Job{}, err
+		}
+		if seen[db.engine+":"+db.name] {
+			return jobs.Job{}, fmt.Errorf("the database %s is in the restore twice", db.name)
+		}
+		seen[db.engine+":"+db.name] = true
 	}
 	if req.GetDeleteExtra() && req.GetScope() != "website" {
 		return jobs.Job{}, errors.New("only the restore of a full website can remove the other files")
@@ -1283,40 +1302,47 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 			if err := d.makeStage(ctx, req.GetJobId()); err != nil {
 				return err
 			}
-			if _, err := d.restic(ctx, r, "restore", req.GetSnapshotId(), "--target", staging, "--include", include); err != nil {
+			args := []string{"restore", req.GetSnapshotId(), "--target", staging}
+			for _, include := range includes {
+				args = append(args, "--include", include)
+			}
+			if _, err := d.restic(ctx, r, args...); err != nil {
 				return err
 			}
-			if dbName == "" {
+			// Each dump and each database server is correct before the website changes.
+			servers := make([]dbServer, len(dbs))
+			for i, db := range dbs {
+				sum, err := d.stagedDumpHash(ctx, req.GetJobId(), unixUser, db.engine, db.name)
+				if err != nil {
+					return fmt.Errorf("the snapshot does not have the dump of the database %s: %w", db.name, err)
+				}
+				if sum != db.sum {
+					return fmt.Errorf("the dump of the database %s does not agree with the hash from the backup", db.name)
+				}
+				if servers[i], err = d.serverFor(req.GetWebsiteId(), req.GetCustomer(), db.server, db.engine); err != nil {
+					return err
+				}
+			}
+			if rel != "" {
 				if req.GetDeleteExtra() {
 					// The snapshot is on this server now, so the old files can go.
 					if err := d.emptyAsUser(ctx, unixUser, app); err != nil {
 						return err
 					}
 				}
-				return d.copyStaged(ctx, req.GetJobId(), unixUser, rel)
+				if err := d.copyStaged(ctx, req.GetJobId(), unixUser, rel); err != nil {
+					return err
+				}
 			}
-			sum, err := d.stagedDumpHash(ctx, req.GetJobId(), unixUser, dbEngine, dbName)
-			if err != nil {
-				return err
+			for i, db := range dbs {
+				if err := d.restoreStagedDB(ctx, req.GetJobId(), unixUser, servers[i], db); err != nil {
+					if req.GetScope() == "website" {
+						return fmt.Errorf("the files are restored, but the database %s is not: %w", db.name, err)
+					}
+					return err
+				}
 			}
-			if sum != req.GetDumpSha256() {
-				return errors.New("the dump does not agree with the hash from the backup")
-			}
-			srv, err := d.serverFor(req.GetWebsiteId(), req.GetCustomer(), req.GetDatabaseServer(), dbEngine)
-			if err != nil {
-				return err
-			}
-			if isNumbered(dbEngine) {
-				return d.valkeyRestoreStaged(ctx, req.GetJobId(), unixUser, srv, dbName)
-			}
-			if isManaged(dbEngine) {
-				return d.restorePack(ctx, srv, func(ctx context.Context, client []string) error {
-					return d.loadStagedDump(ctx, req.GetJobId(), unixUser, dbEngine, dbName, client)
-				})
-			}
-			return d.restoreDump(ctx, srv, dbName, func(ctx context.Context, client []string) error {
-				return d.loadStagedDump(ctx, req.GetJobId(), unixUser, dbEngine, dbName, client)
-			})
+			return nil
 		}},
 		{Name: "Health check", Do: func(ctx context.Context) error {
 			site, err := d.State.Get(req.GetWebsiteId())
@@ -1338,6 +1364,37 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 			return d.waitSite(ctx, site.Website, site.Port, site.Suffix)
 		}},
 	}, OnFailure: cleanup}, nil
+}
+
+// maxRestoreDatabases is the largest number of databases in one restore.
+const maxRestoreDatabases = 50
+
+// restoreDB is a database of a restore: its dump in the snapshot and its database server.
+type restoreDB struct {
+	engine, name, sum, server string
+}
+
+// checkRestoreDB checks a database of a restore before the job starts.
+func (d *Deps) checkRestoreDB(unixUser string, db restoreDB) error {
+	if err := d.backupEngine(db.engine); err != nil {
+		return err
+	}
+	_, serverErr := serverKey(db.server)
+	return errors.Join(validate.TenantDatabaseName(unixUser, db.name), validate.SHA256(db.sum), serverErr)
+}
+
+// restoreStagedDB loads the restored dump of a database into its database server.
+func (d *Deps) restoreStagedDB(ctx context.Context, jobID, unixUser string, srv dbServer, db restoreDB) error {
+	load := func(ctx context.Context, client []string) error {
+		return d.loadStagedDump(ctx, jobID, unixUser, db.engine, db.name, client)
+	}
+	if isNumbered(db.engine) {
+		return d.valkeyRestoreStaged(ctx, jobID, unixUser, srv, db.name)
+	}
+	if isManaged(db.engine) {
+		return d.restorePack(ctx, srv, load)
+	}
+	return d.restoreDump(ctx, srv, db.name, load)
 }
 
 // resticLiteral makes a path a pattern of restic that agrees only with that path.

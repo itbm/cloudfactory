@@ -18,13 +18,18 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `web/src/api/live.ts`
 
-- Theme and language of each user: each user chooses a theme (system, light or dark) and a language. The default brand and the brand of each reseller give the defaults. The sign-in page gets the defaults of the brand of its domain. The web panel does not show these choices yet
+- Theme and language of each user: each user chooses a theme (system, light or dark) and a language. The default brand and the brand of each reseller give the defaults. The sign-in page gets the defaults of the brand of its domain. The web panel has a dark theme, with the colours of the brand made easy to see on it. The user menu selects the theme. The web panel does not use the language yet
 
   Where:
 
   - `api/app/Http/Controllers/Api/InterfacePreferenceController.php`
   - `api/app/Services/InterfacePreferences.php`
   - `docs/interface.md`
+  - `web/public/theme.js`
+  - `web/src/api/interface.ts`
+  - `web/src/components/UserMenu.tsx`
+  - `web/src/lib/theme.ts`
+  - `web/src/styles/app.css`
 
 - One console for each role: an administrator console, a reseller console and an owner console, each with its own menu and first page
 
@@ -202,6 +207,15 @@ one feature. In the list **Where**, put one path on each line.
   - `images/mail`
   - `web/src/pages/MailSettings.tsx`
 
+- Delivery log: the agent reads the log of the mail server from the journal of the host and gives one entry for each step of a message: accepted, delivered, junk, deferred, bounced or refused. The owner of a mail domain searches the entries of the domain by address, status, words and time on the Email page (tab **Delivery log**) or with `cf mail logs`. An administrator searches the full mail server of a server. In a mail cluster, the panel merges the journals of the members
+
+  Where:
+
+  - `agent/internal/maillogs`
+  - `api/app/Services/MailLogs.php`
+  - `web/src/pages/MailLogs.tsx`
+  - `cli/cmd/cf/maillogs.go`
+
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
   Where: `api/app/Services/Uptime`, `api/app/Http/Controllers/Api/UptimeController.php`, `web/src/pages/website/UptimeTab.tsx`, `web/src/pages/UptimePage.tsx`, `cli/cmd/cf/uptime.go`
@@ -249,6 +263,14 @@ one feature. In the list **Where**, put one path on each line.
 - Protection of each website in the edge proxy: a firewall (Coraza with the OWASP Core Rule Set) in the mode off, detect or block, with rules that are off and paths with no firewall, the last firewall events, IP address allow and block lists, password-protected paths and a sign-in limit for each IP address. The **Security** tab of a website, `cf security` and `/v1/websites/{id}/security`. The change applies with no restart of the website. Not tested on a real server: the edge image with the two new Caddy modules in gVisor
 
   Where: `agent/internal/caddy/security.go`, `agent/internal/actions/security.go`, `api/app/Services/WebsiteSecurity.php`, `api/app/Http/Controllers/Api/SecurityController.php`, `web/src/pages/website/SecurityTab.tsx`, `cli/cmd/cf/security.go`, `images/edge/Containerfile`
+
+- Maintenance mode of each website in the edge proxy, with allowed IP addresses and an own message, and branded pages for maintenance, a suspended website, a stopped website and a new PHP website. The pages have the name, the colour, the panel link and the support email of the brand. The administrator and each reseller change the texts of the pages (**Website pages** on the brand page, `/v1/edge-pages`), and the panel sends the new pages to the websites that show one. The **Settings** and **WordPress** tabs of a website, `cf maintenance` and `/v1/websites/{id}/maintenance`. The change applies with no restart of the website. Not tested on a real server: the maintenance route and the pages in the edge container
+
+  Where: `agent/internal/caddy/pages.go`, `agent/internal/actions/edge.go`, `api/app/Services/EdgePages.php`, `api/app/Services/WebsiteEdge.php`, `api/app/Http/Controllers/Api/MaintenanceController.php`, `api/app/Http/Controllers/Api/EdgePageController.php`, `web/src/pages/website/MaintenanceCard.tsx`, `web/src/features/EdgePages.tsx`, `cli/cmd/cf/maintenance.go`
+
+- Page cache of each website in the edge proxy (Souin with the Otter memory store), after the protection of the website. It keeps the pages for the visitors who did not sign in, and skips the requests with the sign-in, cart and comment cookies of WordPress and WooCommerce, the administration, cart and checkout paths, files, answers with a cookie and the excluded paths. The time is 60 seconds to 24 hours. The panel purges the cache after each deploy, restore, import, WordPress update and WP-CLI command, and a must-use plugin of WordPress purges it when the content changes, through the purge path of the edge route and the agent. The memory of the cache is one sixteenth of the memory of the server, from 64 MB to 2 GB. The plan switch `page_cache`. The **Cache** tab of a website, `cf cache` and `/v1/websites/{id}/cache`. The change applies with no restart of the website. Not tested on a real server: the cache module in the edge container in gVisor, and the purge from a WordPress site through pasta
+
+  Where: `agent/internal/caddy/cache.go`, `agent/internal/actions/cache.go`, `agent/internal/edgehooks/`, `api/app/Services/WebsiteCache.php`, `api/app/Http/Controllers/Api/CacheController.php`, `web/src/pages/website/CacheTab.tsx`, `cli/cmd/cf/cache.go`, `docs/edge.md#page-cache`
 
 - Malware scan of each website with ClamAV: a scan now and a weekly schedule, the infected files of the last scan with a delete action, the last 20 scans, and the email `malware.found`. The scan runs as the website user in a gVisor container with no network, with the website and the signatures read-only. The **Security** tab of a website, `cf security scan` and `/v1/websites/{id}/malware-scans`. The image workflow checks the scan image with a test signature. Not tested on a real server: freshclam as `cf-scan` and the scan container with `systemd-run --user` in gVisor
 
@@ -373,6 +395,14 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/Backups/SftpCredentials.php`
   - `web/src/pages/BackupsPage.tsx`
 
+- A restore of a full website also restores its databases. The agent checks the dump of each database before it changes the website, then restores the files, and then the databases. The administrator or the owner can restore the files only
+
+  Where:
+
+  - `agent/internal/actions/data.go` (`Restore`)
+  - `api/app/Http/Controllers/Api/BackupController.php` (`fullRestoreDatabases`)
+  - `web/src/features/BackupsPanel.tsx`
+
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
   Where: `agent/internal/migrate`, `agent/internal/actions/imports.go`, `api/app/Services/Imports`, `api/app/Http/Controllers/Api/ImportController.php`, `web/src/pages/ImportsPage.tsx`, `cli/cmd/cf/imports.go`, [imports.md](imports.md)
@@ -392,6 +422,10 @@ one feature. In the list **Where**, put one path on each line.
 - Shared read-only runtime images: one copy of each image on a server for all websites, so a new website starts with no pull
 
   Where: `agent/internal/images`
+
+- Container images of the customers: a customer adds an image from a public or private registry, the panel pins the digest of its tag, and the websites of the customer run it in gVisor. The agent pulls the digest as the website user with a policy that accepts an image with no signature, and removes the sign-in file after the pull. A plan switch permits it. Not tested on a real server: the pull with that policy and the pull from a private registry
+
+  Where: `agent/internal/actions/containerimages.go`, `api/app/Services/ContainerImages.php`, `api/app/Services/Registry/ContainerRegistry.php`, `api/app/Http/Controllers/Api/ContainerImageController.php`, `web/src/pages/ContainerImagesPage.tsx`, `cli/cmd/cf/containerimages.go`, [container-images.md](container-images.md)
 
 - Node.js (22, 24 and 26) and Python (3.13 and 3.14) websites: a start command, an install command that runs in a build container, a change of version with no stop, Git deploys, private websites and workers. Environment variables for each website, encrypted in the panel and written to a file that only the website user can read
 
@@ -419,7 +453,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration.
 
-- **Restore of a full website**: A restore of the full website restores the files only. Restore each database separately.
+- **Restore of a full website**: A restore of the full website restores only the databases in the database servers on the server of the website. Restore a database on a different server from the backup of that server. A database that the website does not have now is not in the restore: make the database first, then restore it.
 
 - **Email from the panel**: A new user gets a temporary password from the person who makes the user, not an email with a link. A user who lost the authenticator app cannot reset TOTP by email: an administrator or the reseller resets it.
 
@@ -434,6 +468,8 @@ one feature. In the list **Where**, put one path on each line.
 - **Passkeys**: The `cf` CLI cannot add or use a passkey: it signs in with a password and TOTP. Passkeys do not work on a panel that has no domain, for example on an IP address. Nobody has tested the passkeys of Windows Hello and of Android on a real panel yet.
 
 - **Email on a real server**: The tests of the mail server use a Stalwart container with Docker, not the unit of the agent with Podman and gVisor. Nobody has turned on email on a real server yet. Test these items there: the first start in the recovery mode, the nftables redirect of the mail ports, the rules for the user `cf-mail`, the copy of the certificate from the edge proxy, and delivery to and from other mail servers. Also test the spam filter with real mail, and delivery through an outbound relay. A mail cluster has the default spam settings and no relay.
+
+- **Delivery log on a real server**: The tests use the lines of a real Stalwart 1.1.1 and a journal file. Nobody has read the journal of a real mail container with Podman and gVisor yet. Test that the journal has the lines of `cf-mail.service` with the user `cf-mail`. The spam filter, the milters and the hooks write some refusals with no sender and no recipients: the agent takes them from the earlier lines of the same SMTP connection, so a refusal can show no recipient when those lines are more than 500 lines before it. Entries of a mail server with much traffic can need several pages ("Load older entries"). The owner of a forwarder sees the delivery to a destination only when the destination is in a domain of the owner, and the owner of a mailbox does not see the replies of its autoresponder.
 
 - **Autoresponder**: A test with a Stalwart container showed that the mail server answers a message. Nobody has received an answer on a real server yet. When the autoresponder is on, the filter rules of the mailbox stop, and they do not start again when it is off (refer to [the autoresponder](architecture.md#autoresponder)).
 

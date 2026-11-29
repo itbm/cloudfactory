@@ -301,7 +301,7 @@ check_arguments() {
 	# The same check as validate.SftpPort in the agent.
 	case "$SFTP_PORT" in
 	*[!0-9]* | 0*) problem "--sftp-port $SFTP_PORT is not a port number." ;;
-	22 | 80 | 443 | 3306 | 5432 | 6379 | 7443 | 8080 | 8443 | 19080 | 19081 | 19432 | 19443 | 19514) problem "--sftp-port $SFTP_PORT is in use by a different Cloudfactory service." ;;
+	22 | 80 | 443 | 3306 | 5432 | 6379 | 7443 | 8080 | 8443 | 19080 | 19081 | 19432 | 19443 | 19514 | 19515) problem "--sftp-port $SFTP_PORT is in use by a different Cloudfactory service." ;;
 	*)
 		if [ "$SFTP_PORT" -gt 65535 ]; then
 			problem "--sftp-port $SFTP_PORT is not a port number."
@@ -1064,6 +1064,17 @@ cat >/etc/containers/policy.json <<POLICY
       "$REGISTRY": [{ "type": "sigstoreSigned", "keyPath": "$CF_ETC/cosign.pub", "signedIdentity": { "type": "matchRepository" } }]
     },
     "containers-storage": { "": [{ "type": "insecureAcceptAnything" }] }
+  }
+}
+POLICY
+# The container images of the customers (docs/container-images.md) have no signature of the
+# release key. The agent pulls each one by its digest, as the Unix user of its website, with
+# this policy. Root owns the file, so a website user cannot change it.
+cat >"$CF_ETC/container-images-policy.json" <<'POLICY'
+{
+  "default": [{ "type": "reject" }],
+  "transports": {
+    "docker": { "": [{ "type": "insecureAcceptAnything" }] }
   }
 }
 POLICY

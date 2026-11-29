@@ -49,6 +49,15 @@ type fakeEdge struct {
 	brands []string
 	// certs are the certificates from the panel that SetCertificates got last.
 	certs []caddy.Certificate
+	// purges are the hosts of each purge of the page cache.
+	purges [][]string
+}
+
+func (f *fakeEdge) Purge(_ context.Context, hosts []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.purges = append(f.purges, hosts)
+	return nil
 }
 
 func (f *fakeEdge) SetCertificates(_ context.Context, certs []caddy.Certificate) error {
@@ -329,10 +338,10 @@ func TestNoDefaultPageForACustomImage(t *testing.T) {
 	d, f, _ := deps(t)
 	custom := website("ghcr.io/acme/app:1")
 	custom.Runtime, custom.Extensions, custom.PhpIni = "custom", nil, nil
-	d.writeDefaultPage(context.Background(), custom)
+	d.writeDefaultPage(context.Background(), custom, "")
 	other := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")
 	other.DocumentRoot = "web"
-	d.writeDefaultPage(context.Background(), other)
+	d.writeDefaultPage(context.Background(), other, "")
 	if f.Called("runuser -u acme_x7k2 -- sh -c") {
 		t.Errorf("calls = %v", f.Calls)
 	}

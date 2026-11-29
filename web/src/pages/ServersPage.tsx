@@ -8,6 +8,7 @@ import type { HostUpdatePolicy, Server, ServerRole } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { CopyField } from "./website/AccessTab";
 import { MailClustersCard } from "./MailClusters";
+import { ServerMailLog } from "./MailLogs";
 import { MailSettingsPanel } from "./MailSettings";
 import { Card, ConfirmButton, Empty, Field, FormError, JobRow, Meter, Modal, PageHeader, Status, TableWrap } from "../components/ui";
 import { relativeTime } from "../lib/format";
@@ -501,6 +502,7 @@ function ServerDetail({ id }: { id: string }) {
           <UsagePanel key={server.id} subject="server" id={server.id} />
         </div>
         <ServerAccessLog key={`log-${server.id}`} server={server} />
+        {server.mail && <ServerMailLog key={`mail-log-${server.id}`} server={server} />}
       </main>
     </>
   );

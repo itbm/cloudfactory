@@ -136,6 +136,8 @@ class JobOutcome
             }
             // FR-206: the WordPress sites, and the install that waits for a new website.
             WordPress::jobFinished($job, $state === JobState::Succeeded, $result);
+            // A change of the files or the database of a website empties its page cache.
+            WebsiteCache::jobFinished($job, $state === JobState::Succeeded);
             // A part of an account export is complete, or the export failed.
             if ($job->action === AgentAction::ExportWebsite) {
                 AccountExports::jobFinished($job, $state === JobState::Succeeded, $error, $result);
@@ -385,7 +387,7 @@ class JobOutcome
             // Batch 1, finding 3: a change of the PHP settings has the old settings in "revert".
             // An install with a change of the runtime version goes back in the same way.
             AgentAction::InstallDependencies => isset($p['revert']) ? $website?->update($p['revert']) : null,
-            AgentAction::SetRuntime => $website?->update(isset($p['revert']) ? $p['revert'] : [
+            AgentAction::SetRuntime => ContainerImages::changedSince($job, $website) ? null : $website?->update(isset($p['revert']) ? $p['revert'] : [
                 'image_id' => $p['previousImageId'] ?? $website->image_id,
                 'image_tag' => $p['previousTag'] ?? $website->image_tag,
             ]),

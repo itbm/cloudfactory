@@ -10,6 +10,7 @@ import { Card, Field, FormError, PageHeader } from "../components/ui";
 import { bytes } from "../lib/format";
 import { AdminCredentials, emptyInstall, WordPressFields } from "./website/WordPressTab";
 import { PHP_FAMILIES } from "../lib/labels";
+import { OwnImageChoices } from "./OwnImageChoices";
 
 /** The value of the customer field for a customer that does not exist yet. */
 const NEW_CUSTOMER = "new";
@@ -107,6 +108,8 @@ export function NewWebsitePage() {
   const choosePlan = platform || state.session.user.role === "administrator";
   const [imageId, setImageId] = useState(() => defaultImage(runtimes, "frankenphp"));
   const image = runtimes.find((i) => i.id === imageId);
+  // The selected image is an own image of the customer when it is not in the runtimes. This is also true when the runtimes do not load.
+  const own = imageId !== "" && !image;
   const groups = runtimeGroups(runtimes);
   const group = groups.find((g) => g.images.some((i) => i.id === imageId));
   const app = isAppImage(image);
@@ -223,6 +226,8 @@ export function NewWebsitePage() {
                       setCustomerId(e.target.value);
                       const plan = state.customers.find((c) => c.id === e.target.value)?.planId;
                       if (plan) setPlanId(plan);
+                      // An own image belongs to one customer. The next customer gets the usual image of the application.
+                      if (!image) setImageId(defaultImage(runtimes, FAMILY[application] ?? "frankenphp"));
                     }}>
                       {customers.map((c) => <option key={c.id} value={c.id}>{c.id === state.session.contextId && !platform ? `${c.name} (this account)` : c.name}</option>)}
                       {platform && <option value={NEW_CUSTOMER}>New customer…</option>}
@@ -266,6 +271,7 @@ export function NewWebsitePage() {
                   </fieldset>
                 )}
               </div>
+              <OwnImageChoices customerId={customerId} imageId={imageId} onSelect={setImageId} />
               {image?.supportEndsAt && <p className="hint" style={{ marginTop: 10 }}>Security support for {image.name} ends in {new Date(image.supportEndsAt).toLocaleDateString("en-GB", { month: "long", year: "numeric" })}.</p>}
               {image?.pack && PHP_FAMILIES.includes(image.family) && <p className="hint">This version of PHP comes from the pack {image.pack.name}. Use it to move a website that needs it, then change to a newer version.</p>}
               {app && (
@@ -278,7 +284,7 @@ export function NewWebsitePage() {
                   </Field>
                 </div>
               )}
-              <p className="hint" style={{ marginTop: 10 }}>Each image is signed and scanned. The container runs in gVisor.</p>
+              <p className="hint" style={{ marginTop: 10 }}>{own ? "The panel does not check the signature of an own image, and does not scan it." : "Each image is signed and scanned."} The container runs in gVisor.</p>
             </div>
           </Card>
           {canInstall && (
