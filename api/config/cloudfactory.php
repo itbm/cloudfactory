@@ -131,6 +131,8 @@ return [
     'scopes' => [
         'websites:read', 'websites:write',
         'databases:read', 'databases:write',
+        // The storage instances of the customers, and later their buckets and keys.
+        'storage:read', 'storage:write',
         'backups:read', 'backups:write',
         'mail:read', 'mail:write',
         'dns:read', 'dns:write',

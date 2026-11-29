@@ -13,6 +13,9 @@ package cloudfactory.agent.v1;
 
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
 
+// The messages of an area are in a file of the area.
+import "cloudfactory/agent/v1/storage.proto";
+
 service AgentService {
   // The methods that make a job, in alphabetical order. Keep the order: then two pull requests
   // that add methods do not conflict (docs/development.md#parallel-pull-requests).
@@ -36,6 +39,7 @@ service AgentService {
   rpc DeleteMailAlias(MailAddressRequest) returns (JobAccepted);
   rpc DeleteMailDomain(MailDomainRequest) returns (JobAccepted);
   rpc DeleteMailbox(MailAddressRequest) returns (JobAccepted);
+  rpc DeleteStorageInstance(DeleteStorageInstanceRequest) returns (JobAccepted);
   rpc DeleteWebsite(DeleteWebsiteRequest) returns (JobAccepted);
   rpc Deploy(DeployRequest) returns (JobAccepted);
   // Account export (docs/account-export.md): the agent sends the files and the database dumps
@@ -121,6 +125,9 @@ service AgentService {
   rpc SetPanelCertificate(SetPanelCertificateRequest) returns (JobAccepted);
   rpc SetRuntime(WebsiteRequest) returns (JobAccepted);
   rpc SetSftp(SetSftpRequest) returns (JobAccepted);
+  // Storage servers (storage.proto).
+  rpc SetStorageInstance(SetStorageInstanceRequest) returns (JobAccepted);
+  rpc SetStorageServer(SetStorageServerRequest) returns (JobAccepted);
   rpc SetWebsitePower(SetWebsitePowerRequest) returns (JobAccepted);
   // Sets the protection of a website in the edge proxy: the firewall, the IP address rules,
   // the password-protected paths and the sign-in limit (WebsiteSecurity). The agent keeps the

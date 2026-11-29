@@ -20,6 +20,7 @@ use App\Services\JobDispatcher;
 use App\Services\MailSettings;
 use App\Services\Mesh;
 use App\Services\PanelCertificate;
+use App\Services\Storage\StorageServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -63,6 +64,7 @@ class ServerController extends Controller
         if (isset($data['roles']) && ! in_array('email', $data['roles'], true) && $server->mailDomains()->exists()) {
             throw ValidationException::withMessages(['roles' => 'This server has mail domains. Remove the mail domains before you remove the email role.']);
         }
+        StorageServers::refuseRoleRemoval($server, $data['roles'] ?? null);
         if (($data['gvisorPlatform'] ?? null) === 'kvm' && ! $server->bare_metal) {
             throw ValidationException::withMessages(['gvisorPlatform' => 'The KVM platform needs a bare-metal server.']);
         }
@@ -316,6 +318,7 @@ class ServerController extends Controller
         if ($server->mail_cluster_id !== null) {
             throw ValidationException::withMessages(['server' => 'This server is a member of a mail cluster. The panel cannot remove a member of a cluster.']);
         }
+        StorageServers::refuseRemoval($server);
         $answered = Zones::servers()->contains('id', $server->id);
         // The tunnels of the server go with it. The other servers then close their side.
         $peers = Mesh::peersOf($server);
@@ -411,6 +414,8 @@ class ServerController extends Controller
                 'clusterId' => $s->mail_cluster_id,
                 'settings' => MailSettings::present($s),
             ],
+            // Storage (docs/storage.md): null until an administrator sets it up.
+            'storage' => StorageServers::present($s),
             'websites' => $s->websites_count ?? null,
             'lastSeenAt' => $s->last_seen_at?->toIso8601String(),
         ];

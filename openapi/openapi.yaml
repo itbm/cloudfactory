@@ -42,6 +42,8 @@ tags:
   - name: Previews
     description: The preview websites of the pull requests of a website that deploys from Git.
   - name: Databases
+  - name: Storage
+    description: S3-compatible storage for websites, with SeaweedFS. Refer to docs/storage.md. These routes need the storage scope.
   - name: DNS
     description: DNS hosting. The zones of the customers and their records.
   - name: Certificates
@@ -3435,6 +3437,137 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/storage-instances:
+    get:
+      tags: [Storage]
+      summary: List storage instances
+      description: >-
+        The storage instances of the customers that you can see. A storage instance is one
+        SeaweedFS process of one customer on one storage server, in its own gVisor sandbox, with
+        its own Unix user and its own limits. A customer has one storage instance on each storage
+        server that it uses.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+        - { name: serverId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The storage instances.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/StorageInstance' } }
+    post:
+      tags: [Storage]
+      summary: Create a storage instance
+      description: >-
+        Only an administrator. With no `serverId`, the panel selects the ready storage server with
+        the least disk space that its storage instances have. With no `limits`, the storage
+        instance gets 1 vCPU, 512 MB of memory and 10 GB of disk space. The response is 422 when
+        the customer has a storage instance on the server, and when storage on the server is not
+        ready. Not tested on a real server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerId]
+              properties:
+                customerId: { type: string }
+                serverId: { type: [string, 'null'], description: A server with the storage role and storage that is ready. }
+                limits: { $ref: '#/components/schemas/StorageLimits' }
+      responses:
+        '202':
+          description: The job makes the storage instance.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-instances/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Storage]
+      summary: Get a storage instance
+      responses:
+        '200':
+          description: The storage instance.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StorageInstance' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Storage]
+      summary: Change the limits of a storage instance
+      description: >-
+        Only an administrator. New limits restart the SeaweedFS process. To make the disk smaller,
+        the agent stops the process. When the data does not fit on the smaller disk, the job
+        fails, and the storage instance keeps its limits.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [limits]
+              properties:
+                limits: { $ref: '#/components/schemas/StorageLimits' }
+      responses:
+        '200':
+          description: Changed. `job` is null when the limits did not change.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Storage]
+      summary: Remove a storage instance
+      description: >-
+        Only an administrator. The agent stops the SeaweedFS process and removes its data. The
+        storage instance has the status `removing` until the job is complete.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-instances/{id}/retry:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Storage]
+      summary: Make a failed storage instance again
+      description: Only an administrator. For a storage instance with the status `failed`. The response is 422 for each other status.
+      responses:
+        '202':
+          description: The job makes the storage instance.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/networks:
     get:
       tags: [Networks]
@@ -5768,6 +5901,43 @@ paths:
                   server: { $ref: '#/components/schemas/Server' }
                   job: { $ref: '#/components/schemas/Job' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/servers/{id}/storage:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Servers]
+      summary: Set up storage on a server
+      description: >-
+        For a server with the role `storage`. The agent checks the signature of the SeaweedFS
+        image, gives the host name to the edge proxy, and gets a TLS certificate for the name.
+        The host name must point to the server in the DNS. Not tested on a real server.
+
+
+        The same request sets up storage again when its job failed. The response is 422 when the
+        server does not have the role, when the name is in use, when a change is in progress,
+        and when the host name changes while the server has storage instances.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hostname]
+              properties:
+                hostname: { type: string, example: s3.example.net }
+      responses:
+        '202':
+          description: The job sets up storage.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server: { $ref: '#/components/schemas/Server' }
+                  job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
@@ -9444,7 +9614,7 @@ components:
         createdAt: { type: string, format: date-time }
     ServerRole:
       type: string
-      enum: [web, database, email, dns, backup]
+      enum: [web, database, email, dns, backup, storage]
     MailSettings:
       type: object
       description: The spam filter and the outbound relay of a mail server. A new mail server has the default values.
@@ -9514,6 +9684,13 @@ components:
             domains: { type: integer, description: The number of mail domains on the server. A server with mail domains cannot be removed. }
             clusterId: { type: [string, 'null'], description: Not null when the server is a member of this mail cluster. }
             settings: { $ref: '#/components/schemas/MailSettings' }
+        storage:
+          type: [object, 'null']
+          description: The storage of the server. Null until an administrator sets up storage.
+          properties:
+            hostname: { type: string, description: The host name that the S3 clients of the websites connect to. }
+            status: { type: string, enum: [starting, running, failed] }
+            instances: { type: integer, description: The number of storage instances on the server. A server with storage instances cannot be removed. }
         os: { type: [string, 'null'] }
         kernel: { type: [string, 'null'] }
         arch: { type: [string, 'null'] }
@@ -9692,6 +9869,39 @@ components:
         vcpus: { type: number, exclusiveMinimum: 0 }
         memoryBytes: { type: integer, minimum: 536870912, description: 512 MB or more. }
         diskBytes: { type: integer, minimum: 1073741824, description: 1 GB or more. }
+    StorageLimits:
+      type: object
+      description: The limits of a storage instance. The disk limit is the user quota of its Unix user, or a disk image of this size.
+      required: [vcpus, memoryBytes, diskBytes]
+      properties:
+        vcpus: { type: number, exclusiveMinimum: 0 }
+        memoryBytes: { type: integer, minimum: 268435456, description: 256 MB or more. }
+        diskBytes: { type: integer, minimum: 1073741824, description: 1 GB or more. }
+    StorageInstance:
+      type: object
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        serverId: { type: string, description: The storage server that has the SeaweedFS process. }
+        serverName: { type: [string, 'null'] }
+        endpoint: { type: [string, 'null'], description: 'The S3 endpoint, for example `https://s3.example.net`. The S3 clients use path-style addresses.' }
+        port: { type: integer, description: The port of the S3 API on the private service address of the server. Only root and the edge proxy connect to it. }
+        status:
+          type: string
+          enum: [starting, running, stopped, failed, removing]
+          description: >-
+            "starting": the agent makes the storage instance. "stopped": the agent reports that the
+            process does not operate. "failed": the agent could not make the storage instance.
+            "removing": the agent removes the storage instance and its data.
+        limits: { $ref: '#/components/schemas/StorageLimits' }
+        usage:
+          type: [object, 'null']
+          description: The last report of the agent.
+          properties:
+            memoryBytes: { type: integer }
+            diskBytes: { type: integer }
+            diskSizeBytes: { type: integer }
+        createdAt: { type: string, format: date-time }
     MailCluster:
       type: object
       properties:
