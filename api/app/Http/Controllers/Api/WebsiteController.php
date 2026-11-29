@@ -342,7 +342,8 @@ class WebsiteController extends Controller
             // does not keep.
             throw ValidationException::withMessages(['website' => 'The panel could not make this staging copy. Delete it, and make the staging copy again.']);
         }
-        $website->update(['status' => WebsiteStatus::Starting]);
+        // The website gets the current version of its own container image (docs/container-images.md).
+        $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
 
         return $jobs->dispatch($website->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($website->fresh(['image', 'domains'])), "Create website {$website->name}", $website);
     }

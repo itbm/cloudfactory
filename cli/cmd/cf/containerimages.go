@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/itbm/cloudfactory/cli/internal/client"
 )
@@ -46,6 +48,20 @@ func shortDigest(digest string) string {
 	return d[:min(12, len(d))]
 }
 
+// commandLine writes the arguments of a start command as one line. An argument that is empty,
+// or has a space, a quote or a character that the terminal cannot show, gets double quotes and
+// the escapes of Go. Then each argument has one meaning.
+func commandLine(args []string) string {
+	out := make([]string, len(args))
+	for n, arg := range args {
+		out[n] = arg
+		if arg == "" || strings.IndexFunc(arg, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\'' || !strconv.IsPrint(r) }) >= 0 {
+			out[n] = strconv.Quote(arg)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
 // printContainerImage shows an image. The API never gives the password.
 func (a *app) printContainerImage(i map[string]any) error {
 	if a.json {
@@ -57,7 +73,7 @@ func (a *app) printContainerImage(i map[string]any) error {
 	}
 	command := "the command of the image"
 	if args := ids(i["command"]); len(args) > 0 {
-		command = strings.Join(args, " ")
+		command = commandLine(args)
 	}
 	fmt.Fprintf(a.out, "Name:          %s\nID:            %s\nCustomer:      %s\nImage:         %s:%s\nDigest:        %s\nPort:          %s\nCommand:       %s\nSign-in:       %s\nWebsites:      %s\n",
 		cell(i["name"]), cell(i["id"]), cell(i["customerName"]), cell(i["reference"]), cell(i["tag"]), cell(i["digest"]), cell(i["containerPort"]), command, signIn, cell(i["websites"]))
@@ -212,13 +228,24 @@ func (a *app) containerImages(ctx context.Context, sub string, args []string) er
 	if err := a.api.Do(ctx, http.MethodPatch, path, nil, body, &out); err != nil {
 		return err
 	}
-	if !a.json {
-		switch {
-		case sub == "update" && out.Image["digest"] == image["digest"]:
-			fmt.Fprintf(a.out, "The tag %s has no new digest.\n", cell(out.Image["tag"]))
-		case len(out.Jobs) > 0:
-			fmt.Fprintf(a.out, "%d websites get the change now. See cf jobs list.\n", len(out.Jobs))
+	// The answer of the API has the jobs that take the change to the websites.
+	if a.json {
+		return a.printJSON(out)
+	}
+	switch {
+	case sub == "update" && out.Image["digest"] == image["digest"]:
+		fmt.Fprintf(a.out, "The tag %s has no new digest.\n", cell(out.Image["tag"]))
+		// Websites that run an older version of the image get the current version again.
+		switch n := len(out.Jobs); {
+		case n == 1:
+			fmt.Fprintln(a.out, "1 website that runs an older version gets the current version now. See cf jobs list.")
+		case n > 1:
+			fmt.Fprintf(a.out, "%d websites that run an older version get the current version now. See cf jobs list.\n", n)
 		}
+	case len(out.Jobs) == 1:
+		fmt.Fprintln(a.out, "1 website gets the change now. See cf jobs list.")
+	case len(out.Jobs) > 1:
+		fmt.Fprintf(a.out, "%d websites get the change now. See cf jobs list.\n", len(out.Jobs))
 	}
 	return a.printContainerImage(out.Image)
 }

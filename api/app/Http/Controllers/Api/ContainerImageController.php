@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\JobState;
 use App\Enums\Role;
 use App\Enums\UpdatePolicy;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
+use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\Image;
 use App\Models\User;
@@ -110,12 +112,16 @@ class ContainerImageController extends Controller
 
     /**
      * Changes an image. A request with the tag (also the same tag) or a new sign-in gets the
-     * digest from the registry again. A new digest, port or start command goes to each website
-     * of the image (ContainerImages::roll).
+     * digest from the registry again. Then each website that does not run the current version
+     * of the image gets it (ContainerImages::roll): a new digest, port or start command, and a
+     * website whose last update failed.
+     *
+     * A user who is not an administrator can change only the name when the plan of the
+     * customer does not permit the images of the customers.
      */
     public function update(Request $request, string $id): JsonResponse
     {
-        $image = $this->visible($request)->with('customer')->findOrFail($id);
+        $image = $this->visible($request)->with('customer.plan')->findOrFail($id);
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:100'],
             'tag' => ['sometimes', 'string', Input::rule('imageTag')],
@@ -123,12 +129,16 @@ class ContainerImageController extends Controller
             ...self::loginRules(),
         ]);
         self::refuseSuspended($image->customer);
+        $newLogin = array_key_exists('registryUsername', $data) || isset($data['registryPassword']);
+        $resolve = isset($data['tag']) || $newLogin;
+        if (! $request->user()->isAdministrator() && ($resolve || isset($data['containerPort']) || array_key_exists('command', $data))) {
+            PlanFeatures::require($image->customer?->plan, ContainerImages::FEATURE, 'The plan of the customer does not include own container images.');
+        }
         $changes = [];
         if (isset($data['name'])) {
             $changes['name'] = $data['name'];
         }
-        $newLogin = array_key_exists('registryUsername', $data) || isset($data['registryPassword']);
-        if (isset($data['tag']) || $newLogin) {
+        if ($resolve) {
             $login = self::login($data, $image);
             $changes += [
                 'tag' => $data['tag'] ?? $image->tag,
@@ -144,10 +154,9 @@ class ContainerImageController extends Controller
         if (array_key_exists('command', $data)) {
             $changes['command'] = ($data['command'] ?? []) ?: null;
         }
-        $old = ['digest' => $image->digest, 'port' => $image->container_port, 'command' => $image->command ?? []];
+        $old = ContainerImages::version($image);
         $image->update($changes);
-        $rolled = $image->digest !== $old['digest'] || $image->container_port !== $old['port'] || ($image->command ?? []) !== $old['command'];
-        $jobs = $rolled ? ContainerImages::roll($image, $old['digest'], $this->jobs) : [];
+        $jobs = $resolve || ! ContainerImages::sameVersion(ContainerImages::version($image), $old) ? ContainerImages::roll($image, $old, $this->jobs) : [];
         Audit::record($request, 'Changed container image', $image->name.($image->digest !== $old['digest'] ? ": {$image->tag}" : ''), $image->customer_id);
 
         return response()->json([
@@ -160,12 +169,27 @@ class ContainerImageController extends Controller
     {
         $image = $this->visible($request)->findOrFail($id);
         abort_if(Website::where('image_id', $image->id)->exists(), 409, 'A website uses this image. Change the runtime of the website first.');
+        // A failed job puts back the image of before the job. Thus the image stays while such a job is open.
+        abort_if(self::openJobCanGoBackTo($image), 409, 'A change of the runtime of a website can still go back to this image. Wait until the job is complete.');
         // A website that used the image before cannot go back to it.
         Website::where('previous_image_id', $image->id)->update(['previous_image_id' => null, 'previous_image_tag' => null]);
         $image->delete();
         Audit::record($request, 'Removed container image', $image->name, $image->customer_id);
 
         return response()->noContent();
+    }
+
+    /** True when an open job of a website of the customer goes back to the image when it fails. */
+    private static function openJobCanGoBackTo(Image $image): bool
+    {
+        return AgentJob::whereIn('state', [JobState::Queued, JobState::Running])
+            ->whereIn('website_id', Website::where('customer_id', $image->customer_id)->select('id'))
+            ->get(['id', 'payload'])
+            ->contains(fn (AgentJob $job) => in_array($image->id, [
+                $job->payload['revert']['image_id'] ?? null,
+                $job->payload['revert']['previous_image_id'] ?? null,
+                $job->payload['previousImageId'] ?? null,
+            ], true));
     }
 
     /** True when the user can add an image: an administrator, a reseller, or a plan with the switch. */

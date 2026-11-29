@@ -1490,6 +1490,16 @@ export function splitCommand(text: string): string[] {
   return out;
 }
 
+/**
+ * Writes the arguments of a start command as one line that splitCommand reads back to the same
+ * arguments. An argument that is empty, has a space or starts with a quote gets double quotes,
+ * or single quotes when it has a double quote. splitCommand has no escape character, so an
+ * argument of that type with the two types of quote has no exact line.
+ */
+export function joinCommand(args: string[]): string {
+  return args.map((a) => (a && !/\s|^["']/.test(a) ? a : a.includes('"') && !a.includes("'") ? `'${a}'` : `"${a}"`)).join(" ");
+}
+
 /** FR-1110: checks the registry for a new signed version of the image now. */
 export function checkImage(imageId: string) {
   return call(() => live.request("POST", `/images/${imageId}/check`)).then(() => refresh());

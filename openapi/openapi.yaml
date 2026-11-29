@@ -6014,10 +6014,12 @@ paths:
       summary: Change or update a container image of a customer
       description: >-
         A request with the tag (also the same tag) or with a new sign-in gets the digest from
-        the registry again. A new digest, a new port or a new start command goes to each
-        website of the image with a SetRuntime job. When the job of a website fails, the
-        website keeps its old digest. A request with no password keeps the password. A null
-        user name removes the sign-in.
+        the registry again. Then each website of the image that does not run the current
+        version (the digest, the port and the start command) gets it with a SetRuntime job,
+        also a website whose last update failed. When the job of a website fails, the website
+        keeps the version that it had. A request with no password keeps the password. A null
+        user name removes the sign-in. A user who is not an administrator can change only the
+        name when the plan of the customer does not permit own container images.
       requestBody:
         required: true
         content:
@@ -6049,12 +6051,12 @@ paths:
       tags: [Images]
       summary: Remove a container image of a customer
       description: >-
-        The response is 409 when a website uses the image. A website that used the image
-        before cannot go back to it.
+        The response is 409 when a website uses the image, or when an open job can put the
+        image back on a website. A website that used the image before cannot go back to it.
       responses:
         '204': { description: The image is removed. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A website uses the image. }
+        '409': { description: A website uses the image, or an open job can go back to it. }
 
   /v1/images:
     get:
@@ -8466,6 +8468,7 @@ components:
             image: { type: string }
             digest: { type: [string, 'null'], description: The digest that the website runs. }
             ownImage: { type: boolean, description: True for a container image of the customer (docs/container-images.md). }
+            behind: { type: boolean, description: True when the website runs an older version of its own image. Its last update failed, or it moved to a different server during the update. }
             signatureVerified: { type: boolean }
             phpVersion: { type: [string, 'null'] }
             version: { type: [string, 'null'], description: 'The version of Node.js or Python, for example "24".' }

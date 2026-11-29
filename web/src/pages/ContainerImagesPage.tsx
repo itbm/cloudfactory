@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { addContainerImage, changeContainerImage, listContainerImages, removeContainerImage, shortDigest, type ContainerImage } from "../api/containerImages";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { contextCustomers, inContext } from "../api/selectors";
-import { splitCommand } from "../api/store";
+import { joinCommand, splitCommand } from "../api/store";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
 import { relativeTime } from "../lib/format";
@@ -26,15 +26,25 @@ export function ContainerImagesPage() {
   const pull = useAction(changeContainerImage);
   const remove = useAction(removeContainerImage);
   const canAdd = list.data?.canAdd ?? false;
+  // The card shows one error. An old error of a different action does not hide a new one.
+  const clearErrors = () => {
+    pull.clear();
+    remove.clear();
+  };
 
   const update = async (i: ContainerImage) => {
     setNotice("");
+    remove.clear();
     const r = await pull.run(i.id, { tag: i.tag });
     if (!r.ok) return;
     list.reload();
-    setNotice(r.value.image.digest === i.digest
-      ? `${i.name}: the tag ${i.tag} has no new digest.`
-      : `${i.name}: the panel pinned the new digest ${shortDigest(r.value.image.digest)}. ${r.value.jobs === 1 ? "1 website gets it now." : `${r.value.jobs} websites get it now.`}`);
+    const { image, jobs } = r.value;
+    // With no new digest, the websites that run an older version of the image get the current version again.
+    setNotice(image.digest !== i.digest
+      ? `${i.name}: the panel pinned the new digest ${shortDigest(image.digest)}. ${jobs === 1 ? "1 website gets it now." : `${jobs} websites get it now.`}`
+      : jobs === 0
+        ? `${i.name}: the tag ${i.tag} has no new digest.`
+        : `${i.name}: the tag ${i.tag} has no new digest. ${jobs === 1 ? "1 website that runs an older version gets" : `${jobs} websites that run an older version get`} the current version now.`);
   };
 
   return (
@@ -83,12 +93,13 @@ export function ContainerImagesPage() {
                         <code title={i.digest}>{shortDigest(i.digest)}</code>
                         {i.checkedAt && <span className="cell-sub">Checked {relativeTime(i.checkedAt)}</span>}
                       </td>
-                      <td><code>{i.containerPort}</code><span className="cell-sub">{i.command.length ? <code>{i.command.join(" ")}</code> : "Command of the image"}</span></td>
+                      <td><code>{i.containerPort}</code><span className="cell-sub">{i.command.length ? <code>{joinCommand(i.command)}</code> : "Command of the image"}</span></td>
                       <td>{i.registryUsername ? <><Status tone="neutral">Private</Status><span className="cell-sub">User {i.registryUsername}</span></> : <Status tone="neutral">Public</Status>}</td>
                       <td>{i.websites}</td>
                       <td className="cell-actions">
+                        {/* Without the plan switch, the user can change only the name of an image, or remove it. The API refuses the other changes. */}
                         <RowMenu label={`Actions for the image ${i.name}`} actions={[
-                          { label: "Get the latest digest", disabled: pull.busy, onSelect: () => void update(i) },
+                          ...(canAdd ? [{ label: "Get the latest digest", disabled: pull.busy, onSelect: () => void update(i) }] : []),
                           { label: "Change", onSelect: () => setEditing(i) },
                           { label: "Remove", danger: true, onSelect: () => setRemoving(i) },
                         ]} />
@@ -103,13 +114,13 @@ export function ContainerImagesPage() {
           </Card>
         </div>
       </main>
-      {adding && <ImageDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); list.reload(); }} />}
-      {editing && <ImageDialog image={editing} onClose={() => setEditing(null)} onSaved={(jobs) => { setEditing(null); list.reload(); setNotice(jobs ? `The change goes to ${jobs === 1 ? "1 website" : `${jobs} websites`} now.` : ""); }} />}
+      {adding && <ImageDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); clearErrors(); list.reload(); }} />}
+      {editing && <ImageDialog image={editing} nameOnly={!canAdd} onClose={() => setEditing(null)} onSaved={(jobs) => { setEditing(null); clearErrors(); list.reload(); setNotice(jobs ? `The change goes to ${jobs === 1 ? "1 website" : `${jobs} websites`} now.` : ""); }} />}
       {removing && (
         <Modal
           title={`Remove ${removing.name}?`}
           onClose={() => setRemoving(null)}
-          footer={<><button type="button" className="btn" onClick={() => setRemoving(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={removing.websites > 0} onClick={async () => { const id = removing.id; setRemoving(null); if ((await remove.run(id)).ok) list.reload(); }}>Remove image</button></>}
+          footer={<><button type="button" className="btn" onClick={() => setRemoving(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={removing.websites > 0} onClick={async () => { const id = removing.id; setRemoving(null); pull.clear(); if ((await remove.run(id)).ok) list.reload(); }}>Remove image</button></>}
         >
           {removing.websites > 0
             ? <p>{removing.websites === 1 ? "1 website uses" : `${removing.websites} websites use`} this image. Change the runtime of each website first.</p>
@@ -120,17 +131,28 @@ export function ContainerImagesPage() {
   );
 }
 
-/** Adds an image, or changes the name, the tag, the port, the start command and the sign-in of an image. */
-function ImageDialog({ image, onClose, onSaved }: { image?: ContainerImage; onClose: () => void; onSaved: (jobs: number) => void }) {
+/**
+ * Adds an image, or changes the name, the tag, the port, the start command and the sign-in of an
+ * image. With nameOnly (a plan without own container images), it changes only the name.
+ */
+function ImageDialog({ image, nameOnly = false, onClose, onSaved }: { image?: ContainerImage; nameOnly?: boolean; onClose: () => void; onSaved: (jobs: number) => void }) {
   const state = useStore();
   const customers = contextCustomers(state);
   const [customerId, setCustomerId] = useState(() => customers.find((c) => c.id === state.session.contextId)?.id ?? customers[0]?.id ?? "");
+  const chooseCustomer = !image && customers.length > 1;
+  // The start command as text. A change sends the command only when the text changes, because
+  // some commands have no exact text (see joinCommand). The field cannot change a command that
+  // has no exact text.
+  const args = image?.command ?? [];
+  const startCommand = joinCommand(args);
+  const back = splitCommand(startCommand);
+  const exact = back.length === args.length && back.every((a, n) => a === args[n]);
   const [form, setForm] = useState({
     name: image?.name ?? "",
     reference: image?.reference ?? "",
     tag: image?.tag ?? "latest",
     containerPort: String(image?.containerPort ?? 8080),
-    command: image?.command.join(" ") ?? "",
+    command: startCommand,
     private: !!image?.registryUsername,
     username: image?.registryUsername ?? "",
     password: "",
@@ -138,20 +160,26 @@ function ImageDialog({ image, onClose, onSaved }: { image?: ContainerImage; onCl
   const add = useAction(addContainerImage);
   const change = useAction(changeContainerImage);
   const error = add.error ?? change.error;
+  // The API gives the error of one argument of the start command as "command.N".
+  const commandKeys = Object.keys(error?.fields ?? {}).filter((k) => k.startsWith("command."));
+  const commandError = error?.fields.command ?? (commandKeys[0] ? error?.fields[commandKeys[0]] : undefined);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
 
   const submit = async () => {
-    const run = { containerPort: Number(form.containerPort) || 8080, command: form.command.trim() ? splitCommand(form.command) : [] };
+    const containerPort = Number(form.containerPort) || 8080;
+    const command = form.command.trim() ? splitCommand(form.command) : [];
     const login = form.private ? { registryUsername: form.username.trim(), ...(form.password ? { registryPassword: form.password } : {}) } : { registryUsername: null };
     if (!image) {
-      const r = await add.run({ customerId: customerId || undefined, name: form.name.trim(), reference: form.reference.trim(), tag: form.tag.trim(), ...run, ...login });
+      const r = await add.run({ customerId: customerId || undefined, name: form.name.trim(), reference: form.reference.trim(), tag: form.tag.trim(), containerPort, command, ...login });
       if (r.ok) onSaved(0);
       return;
     }
     const loginChanged = form.private !== !!image.registryUsername || form.username.trim() !== (image.registryUsername ?? "") || form.password !== "";
-    const r = await change.run(image.id, {
-      name: form.name.trim(), ...run,
+    const r = await change.run(image.id, nameOnly ? { name: form.name.trim() } : {
+      name: form.name.trim(),
       ...(form.tag.trim() !== image.tag ? { tag: form.tag.trim() } : {}),
+      ...(containerPort !== image.containerPort ? { containerPort } : {}),
+      ...(exact && form.command !== startCommand ? { command } : {}),
       ...(loginChanged ? login : {}),
     });
     if (r.ok) onSaved(r.value.jobs);
@@ -165,9 +193,11 @@ function ImageDialog({ image, onClose, onSaved }: { image?: ContainerImage; onCl
       footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="container-image" className="btn btn-primary" disabled={add.busy || change.busy}>{add.busy || change.busy ? "Checking the registry…" : image ? "Save image" : "Add image"}</button></>}
     >
       <form id="container-image" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <FormError error={error} shown={["customerId", "name", "reference", "tag", "containerPort", "command", "registryUsername", "registryPassword", "plan"]} />
+        {/* The alert shows the error of a field that the form does not show, for example the sign-in error of the registry when the form has no sign-in fields. */}
+        <FormError error={error} shown={nameOnly ? ["name", "plan"] : ["name", "reference", "tag", "containerPort", "command", ...commandKeys, "plan", ...(chooseCustomer ? ["customerId"] : []), ...(form.private ? ["registryUsername", "registryPassword"] : [])]} />
         {error?.fields.plan && <div className="alert alert-warning"><p>{error.fields.plan}</p></div>}
-        {!image && customers.length > 1 && (
+        {nameOnly && <div className="alert alert-info"><p>Your plan does not include own container images. You can change only the name.</p></div>}
+        {chooseCustomer && (
           <Field label="Customer" error={error?.fields.customerId}>
             {(p) => (
               <select {...p} className="select" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
@@ -179,40 +209,44 @@ function ImageDialog({ image, onClose, onSaved }: { image?: ContainerImage; onCl
         <Field label="Name" hint="A name for people, for example Shop API." error={error?.fields.name}>
           {(p) => <input {...p} className="input" value={form.name} onChange={set("name")} maxLength={100} />}
         </Field>
-        <div className="form-row">
-          <Field label="Image" hint={image ? "To use a different image, add it as a new image." : <>With the registry and no tag, for example <code>ghcr.io/acme/shop</code>.</>} error={error?.fields.reference}>
-            {(p) => <input {...p} className="input mono" value={form.reference} onChange={set("reference")} disabled={!!image} placeholder="ghcr.io/acme/shop" spellCheck={false} autoCapitalize="none" />}
-          </Field>
-          <Field label="Tag" hint="The panel pins the digest of this tag." error={error?.fields.tag}>
-            {(p) => <input {...p} className="input mono" value={form.tag} onChange={set("tag")} spellCheck={false} autoCapitalize="none" />}
-          </Field>
-        </div>
-        <div className="form-row">
-          <Field label="HTTP port" hint="The port in the container. The default is 8080." error={error?.fields.containerPort}>
-            {(p) => <input {...p} className="input mono" inputMode="numeric" value={form.containerPort} onChange={set("containerPort")} />}
-          </Field>
-          <Field label="Start command (optional)" hint="Leave empty to use the command of the image. Quotes keep spaces." error={error?.fields.command}>
-            {(p) => <input {...p} className="input mono" value={form.command} onChange={set("command")} placeholder="node server.js" spellCheck={false} autoCapitalize="none" />}
-          </Field>
-        </div>
-        <label className="check" style={{ margin: "6px 0 10px" }}>
-          <input type="checkbox" checked={form.private} onChange={set("private")} />
-          <span>The registry needs a sign-in</span>
-        </label>
-        {form.private && (
-          <div className="form-row">
-            <Field label="User name" error={error?.fields.registryUsername}>
-              {(p) => <input {...p} className="input mono" value={form.username} onChange={set("username")} autoComplete="off" spellCheck={false} autoCapitalize="none" />}
-            </Field>
-            <Field label="Password or token" hint={image?.registryUsername ? "Leave empty to keep the password." : "Use a token that can only read packages."} error={error?.fields.registryPassword}>
-              {(p) => <input {...p} className="input mono" type="password" value={form.password} onChange={set("password")} autoComplete="new-password" />}
-            </Field>
-          </div>
+        {!nameOnly && (
+          <>
+            <div className="form-row">
+              <Field label="Image" hint={image ? "To use a different image, add it as a new image." : <>With the registry and no tag, for example <code>ghcr.io/acme/shop</code>.</>} error={error?.fields.reference}>
+                {(p) => <input {...p} className="input mono" value={form.reference} onChange={set("reference")} disabled={!!image} placeholder="ghcr.io/acme/shop" spellCheck={false} autoCapitalize="none" />}
+              </Field>
+              <Field label="Tag" hint="The panel pins the digest of this tag." error={error?.fields.tag}>
+                {(p) => <input {...p} className="input mono" value={form.tag} onChange={set("tag")} spellCheck={false} autoCapitalize="none" />}
+              </Field>
+            </div>
+            <div className="form-row">
+              <Field label="HTTP port" hint="The port in the container. The default is 8080." error={error?.fields.containerPort}>
+                {(p) => <input {...p} className="input mono" inputMode="numeric" value={form.containerPort} onChange={set("containerPort")} />}
+              </Field>
+              <Field label="Start command (optional)" hint={exact ? "Leave empty to use the command of the image. Quotes keep spaces." : <>The panel cannot show this start command as one line. Use <code>cf container-images set</code> with <code>--arg</code> to change it.</>} error={commandError}>
+                {(p) => <input {...p} className="input mono" value={form.command} onChange={set("command")} readOnly={!exact} placeholder="node server.js" spellCheck={false} autoCapitalize="none" />}
+              </Field>
+            </div>
+            <label className="check" style={{ margin: "6px 0 10px" }}>
+              <input type="checkbox" checked={form.private} onChange={set("private")} />
+              <span>The registry needs a sign-in</span>
+            </label>
+            {form.private && (
+              <div className="form-row">
+                <Field label="User name" error={error?.fields.registryUsername}>
+                  {(p) => <input {...p} className="input mono" value={form.username} onChange={set("username")} autoComplete="off" spellCheck={false} autoCapitalize="none" />}
+                </Field>
+                <Field label="Password or token" hint={image?.registryUsername ? "Leave empty to keep the password." : "Use a token that can only read packages."} error={error?.fields.registryPassword}>
+                  {(p) => <input {...p} className="input mono" type="password" value={form.password} onChange={set("password")} autoComplete="new-password" />}
+                </Field>
+              </div>
+            )}
+            <p className="muted small" style={{ marginTop: 10 }}>
+              The panel keeps the password encrypted and does not show it again. The server gets the password only for the pull, and removes it after the pull.
+              {image && image.websites > 0 && " A new digest, port or start command goes to each website of the image. If a website fails its health check, it keeps the old version."}
+            </p>
+          </>
         )}
-        <p className="muted small" style={{ marginTop: 10 }}>
-          The panel keeps the password encrypted and does not show it again. The server gets the password only for the pull, and removes it after the pull.
-          {image && image.websites > 0 && " A new digest, port or start command goes to each website of the image. If a website fails its health check, it keeps the old version."}
-        </p>
       </form>
     </Modal>
   );

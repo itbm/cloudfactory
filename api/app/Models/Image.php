@@ -15,11 +15,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'name', 'family', 'reference', 'tag', 'digest', 'available_tag', 'available_digest', 'php_version',
-    'support_ends_at', 'policy', 'custom', 'signature_verified', 'checked_at', 'check_error', 'container_port', 'command', 'runtime_version',
-    'pack_id', 'default_command', 'default_install',
-    'customer_id',
     'registry_password',
     'registry_username',
+    'support_ends_at', 'policy', 'custom', 'signature_verified', 'checked_at', 'check_error', 'container_port', 'command', 'runtime_version',
+    'customer_id',
+    'pack_id', 'default_command', 'default_install',
 ])]
 #[Hidden(['registry_password'])]
 class Image extends Model
@@ -33,10 +33,10 @@ class Image extends Model
             'support_ends_at' => 'date',
             'custom' => 'boolean',
             'signature_verified' => 'boolean',
+            'registry_password' => 'encrypted',
             'checked_at' => 'datetime',
             'container_port' => 'integer',
             'command' => 'array',
-            'registry_password' => 'encrypted',
         ];
     }
 

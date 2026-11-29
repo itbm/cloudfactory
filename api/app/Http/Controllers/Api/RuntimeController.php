@@ -65,7 +65,6 @@ class RuntimeController extends Controller
             'previous_image_tag' => $website->previous_image_tag, 'worker_mode' => $website->worker_mode, 'extensions' => $website->extensions,
             'php_ini' => $website->php_ini, 'document_root' => $website->document_root, 'command' => $website->command,
             'install_command' => $website->install_command,
-            'image_digest' => $website->image_digest,
         ];
         // Batch 3, finding 6: worker mode is checked against the image after the change.
         $newImage = $website->image;
@@ -84,8 +83,11 @@ class RuntimeController extends Controller
             WebsiteController::refuseImageOnServer($image, $website->server, 'imageId');
             // FR-303: keep the previous image, so that the owner can go back in one action.
             $changes += ['previous_image_id' => $website->image_id, 'previous_image_tag' => $website->currentTag(), 'image_id' => $image->id, 'image_tag' => null];
-            // The website runs the digest of the new image (docs/container-images.md).
-            $changes['image_digest'] = null;
+            // The website runs the current version of the new image (docs/container-images.md).
+            // Only a change of the image puts back the version: an update of the image can come
+            // after a different change.
+            $changes['image_pin'] = null;
+            $revert['image_pin'] = $website->image_pin;
             $newImage = $image;
         }
         if (isset($data['command']) && $data['command'] !== $website->command) {

@@ -10,13 +10,15 @@ import { jobActive } from "../../lib/labels";
 /**
  * The image of a website that runs a container image of its customer (docs/container-images.md),
  * or a custom image that the panel does not list for the user. The owner can change to a
- * different image of the customer.
+ * different image of the customer. Without the plan switch, the API refuses that change and the
+ * update of the image, so the card does not offer them.
  */
 export function OwnImageCard({ website }: { website: Website }) {
   const state = useStore();
   const list = useLoad(listContainerImages, []);
   const own = (list.data?.images ?? []).filter((i) => i.customerId === website.customerId);
   const current = own.find((i) => i.id === website.runtime.imageId);
+  const canChange = list.data?.canAdd ?? false;
   // The previous image: an image of the customer, or an image that the panel lists for the user.
   const previous = website.runtime.previous && (own.find((i) => i.id === website.runtime.previous!.imageId) ?? state.images.find((i) => i.id === website.runtime.previous!.imageId));
   const [imageId, setImageId] = useState(website.runtime.imageId);
@@ -49,14 +51,19 @@ export function OwnImageCard({ website }: { website: Website }) {
         <FormError error={change.error ?? revert.error} />
         <p><strong>{current.name}</strong> · <code>{current.reference}:{current.tag}</code></p>
         <p className="muted small" style={{ marginTop: 6 }}>
-          The website runs the digest <code title={digest ?? current.digest}>{shortDigest(digest ?? current.digest)}</code> on port <code>{current.containerPort}</code>.
+          The website runs the digest <code title={digest ?? current.digest}>{shortDigest(digest ?? current.digest)}</code>{website.runtime.behind ? "" : <> on port <code>{current.containerPort}</code></>}.
         </p>
-        {digest && digest !== current.digest && (
+        {website.runtime.behind && (
           <div className="alert alert-warning" style={{ marginTop: 10 }}>
-            <p>The image has a newer digest, <code>{shortDigest(current.digest)}</code>, but the last update of this website failed. Look at the job, then select <strong>Get the latest digest</strong> on the <Link to="/container-images">Container images</Link> page again.</p>
+            <p>
+              The website runs an older version of the image. The last update of the website failed, or the website moved to a different server during the update.
+              {" "}{canChange
+                ? <>Look at the jobs of the website, then select <strong>Get the latest digest</strong> on the <Link to="/container-images">Container images</Link> page again. The website then gets the current version.</>
+                : "Your plan does not include own container images, so the panel cannot update the image."}
+            </p>
           </div>
         )}
-        {own.length > 1 && (
+        {canChange && own.length > 1 && (
           <fieldset className="radio-cards" style={{ marginTop: 12 }}>
             <legend>Images of the customer</legend>
             {own.map((i) => (
@@ -70,9 +77,9 @@ export function OwnImageCard({ website }: { website: Website }) {
             ))}
           </fieldset>
         )}
-        <p className="hint" style={{ marginTop: 10 }}>To get a new version of the image, select <strong>Get the latest digest</strong> on the <Link to="/container-images">Container images</Link> page. The panel starts the new version on a copy, does a health check, and then switches.</p>
+        {canChange && <p className="hint" style={{ marginTop: 10 }}>To get a new version of the image, select <strong>Get the latest digest</strong> on the <Link to="/container-images">Container images</Link> page. The panel starts the new version on a copy, does a health check, and then switches.</p>}
         <div className="btn-group" style={{ marginTop: 14 }}>
-          {own.length > 1 && <button type="submit" className="btn btn-primary" disabled={imageId === website.runtime.imageId || busy}>{busy ? "Changing…" : "Change image"}</button>}
+          {canChange && own.length > 1 && <button type="submit" className="btn btn-primary" disabled={imageId === website.runtime.imageId || busy}>{busy ? "Changing…" : "Change image"}</button>}
           {previous && <button type="button" className="btn" disabled={busy} onClick={() => void revert.run(website.id)}>Go back to {previous.name}</button>}
         </div>
       </form>
