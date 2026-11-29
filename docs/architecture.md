@@ -2654,6 +2654,9 @@ default brand, so a customer of a reseller does not see the name of the hosting 
   panel until the reseller gives a new list.
 - **Mail host.** A reseller can set a mail host name. The email hosting shows it to the customers
   of the reseller.
+- **Theme and language.** A brand gives the default theme and the default language of the web
+  panel. Each user can choose a different theme and language. Refer to
+  [interface.md](interface.md).
 
 Refer to the [screenshots](screenshots/white-label).
 

@@ -54,6 +54,8 @@
             "colour": "#1d5fd6",
             "logo": null,
             "supportEmail": null,
+            "theme": "system",
+            "locale": null,
             "source": "panel",
             "builtIn": true,
             "panelDomain": "panel.cloudfactory.io",
@@ -62,6 +64,10 @@
                 "ns2.panel.example"
             ],
             "mailHost": null
+        },
+        "interface": {
+            "theme": null,
+            "locale": null
         }
     }
 }

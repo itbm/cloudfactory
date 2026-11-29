@@ -89,6 +89,7 @@ the script before you run it.
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Theme and language of the web panel](docs/interface.md)
 - [Security model](docs/security.md)
 - [Packs: runtimes from publishers](docs/packs.md)
 - [Installation](docs/installation.md)

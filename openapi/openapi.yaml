@@ -445,6 +445,28 @@ paths:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
+  /v1/me/interface:
+    patch:
+      tags: [Auth]
+      summary: Change your theme or your language
+      description: >-
+        Needs a sign-in session token. An API token cannot change these settings of the web
+        panel. A field that the request does not have stays the same. A null value removes the
+        choice: the web panel then uses the default of the brand of the user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InterfacePreferences' }
+      responses:
+        '200':
+          description: The choices of the user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterfacePreferences' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/me/password:
     put:
       tags: [Auth]
@@ -6294,7 +6316,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/BrandInput' }
-        '422': { $ref: '#/components/responses/ValidationError' }
+        '422': { $ref: '#/components/responses/Invalid' }
   /v1/plan-features:
     get:
       tags: [Customers]
@@ -8400,6 +8422,18 @@ components:
                   actor: { type: string }
                   at: { type: string, format: date-time }
             brand: { $ref: '#/components/schemas/Brand', description: 'White label: the brand that the user sees. A customer of a reseller sees only the brand of the reseller.' }
+            interface: { $ref: '#/components/schemas/InterfacePreferences' }
+    InterfacePreferences:
+      type: object
+      description: The theme and the language of the web panel that the user chose. A null value means the default of the brand (Brand.theme and Brand.locale).
+      properties:
+        theme: { type: [string, 'null'], enum: [system, light, dark, null], description: '"system" uses the setting of the device.' }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }] }
+    Locale:
+      type: string
+      description: A language of the web panel, as a language tag (BCP 47). docs/interface.md lists the languages.
+      enum:
+        - en
     ManagedUser:
       allOf:
         - { $ref: '#/components/schemas/User' }
@@ -9966,6 +10000,8 @@ components:
         logo: { type: [string, 'null'], description: 'A data URL of a PNG, JPEG or WebP image: 256 KB or less, 2048 by 2048 pixels or less.' }
         panelDomain: { type: [string, 'null'], description: The panel domain of the reseller. The edge proxy of the panel server gets a TLS certificate for it. }
         supportEmail: { type: [string, 'null'], format: email }
+        theme: { type: [string, 'null'], enum: [system, light, dark, null], description: The default theme of the reseller and its customers. Null gives system. }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: The default language of the reseller and its customers. Null gives the language of the browser. }
         nameServers: { type: [array, 'null'], items: { type: string }, description: One host name for each name server of the panel, in the order of brandStatus.panelNameServers. The zones of the reseller and of its customers get these names. }
         mailHost: { type: [string, 'null'], description: The mail host name that the customers of the reseller see. }
     BrandInput:
@@ -9975,6 +10011,8 @@ components:
         colour: { type: [string, 'null'], pattern: '^#[0-9a-fA-F]{6}$' }
         logo: { type: [string, 'null'] }
         supportEmail: { type: [string, 'null'], format: email }
+        theme: { type: [string, 'null'], enum: [system, light, dark, null], description: 'The default theme. In a change, null gives system.' }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: The default language. Null gives the language of the browser. }
     PublicBrand:
       type: object
       properties:
@@ -9982,6 +10020,8 @@ components:
         colour: { type: string }
         logo: { type: [string, 'null'] }
         supportEmail: { type: [string, 'null'] }
+        theme: { type: string, enum: [system, light, dark], description: The default theme of the brand. A user can choose a different theme (InterfacePreferences). }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: 'The default language of the brand. Null means the language of the browser, when the web panel has it, else English.' }
         builtIn: { type: boolean, description: True when the panel has the built-in brand. The web panel then shows the built-in logo. }
     Brand:
       allOf:
