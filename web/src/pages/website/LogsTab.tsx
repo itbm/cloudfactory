@@ -1,5 +1,6 @@
 import type { Website } from "../../api/types";
 import { Card } from "../../components/ui";
+import { LogForwarders } from "../../features/LogForwarders";
 import { LogSearch } from "../../features/LogSearch";
 
 /**
@@ -8,6 +9,7 @@ import { LogSearch } from "../../features/LogSearch";
  */
 export function LogsTab({ website }: { website: Website }) {
   return (
+    <>
     <Card title="Logs">
       <div className="card-body">
         <LogSearch target={{ websiteId: website.id }} name={website.name} />
@@ -16,5 +18,7 @@ export function LogsTab({ website }: { website: Website }) {
         </p>
       </div>
     </Card>
+    <LogForwarders website={website} />
+    </>
   );
 }
