@@ -5019,14 +5019,14 @@ paths:
       - { name: serverId, in: path, required: true, schema: { type: string }, description: The ID of a server with the role "web". }
     put:
       tags: [Backups]
-      summary: Set the object storage key of one server
+      summary: Set the backup storage key of one server
       description: >-
         Administrators only. Make a key at the storage provider that has access to the
         repository of this server only (the field "repository" of the server in the backup
         policy). The panel keeps the key encrypted, never shows it, and sends it to this
         server only. A server with no key of its own gets the shared credentials of the
-        backup policy. A restore from the repository that all servers used in an earlier
-        version always uses the shared credentials.
+        backup policy. With an SFTP target, the key must have SFTP_PRIVATE_KEY and
+        SFTP_KNOWN_HOSTS.
       requestBody:
         required: true
         content:
@@ -5039,7 +5039,7 @@ paths:
                   type: object
                   writeOnly: true
                   minProperties: 1
-                  description: The restic environment variables of the key, for example AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. They replace the key that the server has.
+                  description: The credentials of the key, for example AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or SFTP_PRIVATE_KEY and SFTP_KNOWN_HOSTS. They replace the key that the server has. The names are the same as in the credentials of the backup policy.
                   additionalProperties: { type: string }
       responses:
         '200':
@@ -5052,7 +5052,7 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Backups]
-      summary: Remove the object storage key of one server
+      summary: Remove the backup storage key of one server
       description: Administrators only. The server then gets the shared credentials of the backup policy.
       responses:
         '200':
@@ -5081,7 +5081,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [repositories, shared]
+                required: [repositories]
                 properties:
                   repositories:
                     type: array
@@ -5093,14 +5093,6 @@ paths:
                         server: { type: string, description: The name of the server. }
                         repository: { type: string, nullable: true, description: 'The restic repository of the server, for example s3:s3.amazonaws.com/bucket/servers/SERVER_ID. Null when no backup target is set.' }
                         password: { type: string }
-                  shared:
-                    type: object
-                    nullable: true
-                    description: The repository that all servers used in an earlier version of the panel. The panel uses it only to restore the snapshots from that time. Null when the panel never used it.
-                    required: [repository, password]
-                    properties:
-                      repository: { type: string, nullable: true }
-                      password: { type: string }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /v1/imports:
@@ -9369,22 +9361,39 @@ components:
         monthly: { type: integer, minimum: 0, maximum: 240 }
         time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. }
         manual: { type: integer, readOnly: true, description: The number of manual backups that the panel keeps for each website and each mailbox. The operator sets it with CF_MANUAL_BACKUPS. }
-        target: { type: string, description: 'A restic repository in object storage, for example "s3:s3.amazonaws.com/bucket/path" or "b2:bucket:path".' }
+        target:
+          type: string
+          maxLength: 1000
+          description: >-
+            A restic repository: S3 or compatible storage ("s3:s3.amazonaws.com/bucket/path"),
+            Backblaze B2 ("b2:bucket:path"), Azure ("azure:container:/path"), Google Cloud
+            Storage ("gs:bucket:/path"), an SFTP server ("sftp:user@host:/path" or
+            "sftp://user@host:port//path") or a restic REST server
+            ("rest:https://host:8000/path"). The address has no password and no user of a REST
+            server: they are credentials. The input rule "backupTarget" of
+            schema/input-rules.json has the full form.
         credentials:
           type: [object, 'null']
           writeOnly: true
           description: >-
-            The restic environment variables of the object storage, for example AWS_ACCESS_KEY_ID
-            and AWS_SECRET_ACCESS_KEY. The panel keeps them encrypted and never shows them. Leave
-            out to keep them. An empty object removes them.
-          additionalProperties: { type: string }
+            The credentials of the backup target. The panel keeps them encrypted and never shows
+            them. Leave out to keep them. An empty object removes them. The names are
+            AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION, B2_ACCOUNT_ID,
+            B2_ACCOUNT_KEY, AZURE_ACCOUNT_NAME, AZURE_ACCOUNT_KEY, AZURE_ACCOUNT_SAS,
+            GOOGLE_PROJECT_ID, GOOGLE_ACCESS_TOKEN, RESTIC_REST_USERNAME, RESTIC_REST_PASSWORD,
+            SFTP_PRIVATE_KEY and SFTP_KNOWN_HOSTS. An SFTP target needs SFTP_PRIVATE_KEY (a
+            private SSH key with no passphrase) and SFTP_KNOWN_HOSTS (the host keys of the
+            server in the format of known_hosts, for example the output of ssh-keyscan). These
+            two can have more than one line. Each other value is on one line and has up to 4096
+            characters.
+          additionalProperties: { type: string, maxLength: 8192 }
         credentialNames: { type: array, readOnly: true, items: { type: string }, description: The names of the shared credentials that are set. Each server with no key of its own gets these credentials. }
         servers:
           type: array
           readOnly: true
           description: >-
             Administrators only. Each server that has a backup repository, with the names of
-            the credentials of its own object storage key. A server with no names uses the
+            the credentials of its own backup storage key. A server with no names uses the
             shared credentials.
           items:
             type: object

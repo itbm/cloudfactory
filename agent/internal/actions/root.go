@@ -704,6 +704,10 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			}
 			return d.removeStage(ctx, in.Job)
 		}),
+		// The SSH files of one restic command on an SFTP target (backup_targets.go). The helper
+		// checks the ID, the key and the known hosts, and makes each path itself.
+		opResticSSHOpen:  none(func(ctx context.Context, in resticSSHIn) error { return d.writeSSHFiles(ctx, in) }),
+		opResticSSHClose: none(func(ctx context.Context, in resticSSHIn) error { return d.removeSSHFiles(ctx, in.ID) }),
 		opRestoreCopy: none(func(ctx context.Context, in copyIn) error {
 			if err := errors.Join(validate.ID(in.Job), d.existingWebsiteUser(in.User)); err != nil {
 				return err

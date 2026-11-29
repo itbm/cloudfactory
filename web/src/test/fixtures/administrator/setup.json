@@ -7,12 +7,12 @@
         "items": [
             {
                 "id": "backups",
-                "title": "Set the object storage for backups",
+                "title": "Set the backup storage",
                 "state": "done",
-                "effect": "Without object storage, the panel makes no backups. A scheduled backup and a manual backup fail, and you cannot restore a website.",
+                "effect": "Without backup storage, the panel makes no backups. A scheduled backup and a manual backup fail, and you cannot restore a website.",
                 "detail": "Backups go to s3:s3.eu-central.example/cloudfactory-backups.",
                 "action": {
-                    "label": "Set the object storage",
+                    "label": "Set the backup storage",
                     "target": "/backups"
                 }
             },
