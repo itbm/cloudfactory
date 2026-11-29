@@ -1,24 +1,480 @@
 {
   "comment": "Examples for each rule of schema/input-rules.json. The tests of the agent (agent/internal/validate) and of the panel API (api/tests/Unit/InputRulesTest.php) run all of them, so that the two always agree. An example is a string, or {\"repeat\": [...]}: a list of strings and of [string, number] pairs. A pair repeats its string that number of times.",
   "rules": {
-    "unixUser": {
+    "autoresponderSubject": {
+      "valid": ["", "Out of office", "Abwesenheit: zurück am 3. Dezember", "\"Away\" \\ back soon", {"repeat": [["a", 200]]}],
+      "invalid": ["Out of office\n", "Away\r\nBcc: someone@example.com", "Away\tnow", "Away\u0000", {"repeat": [["a", 201]]}]
+    },
+    "autoresponderText": {
+      "valid": ["", "I am away until Monday.", "Hello,\n\nI am away.\r\n\tAnn\n", "Café ünïcode \"; discard; \"", {"repeat": [["a", 2000]]}],
+      "invalid": ["Away\u0000", "Away\u001b[31m", "Away\u007f", "Away\u000c", {"repeat": [["a", 2001]]}, {"repeat": [["é", 1001]]}]
+    },
+    "commandArgument": {
       "valid": [
-        "acme_x7k2",
-        "a_0000",
-        "abcdefghijklmnop_abcd",
-        "shop1_ab12"
+        "node",
+        "--port=8080",
+        "a b",
+        "caf\u00e9",
+        {
+          "repeat": [
+            [
+              "a",
+              1024
+            ]
+          ]
+        }
       ],
       "invalid": [
         "",
-        "root",
-        "../etc_abcd",
-        "Acme_x7k2",
-        "acme_x7k",
-        "acme_x7k2a",
-        "1acme_x7k2",
-        "abcdefghijklmnopq_abcd",
-        "acme-x7k2",
-        "acme_x7k2\n"
+        "a\nb",
+        "a\tb",
+        "a\u0000b",
+        "a\u007fb",
+        "a\u001bb",
+        {
+          "repeat": [
+            [
+              "a",
+              1025
+            ]
+          ]
+        },
+        {
+          "repeat": [
+            [
+              "\u00e9",
+              513
+            ]
+          ]
+        }
+      ]
+    },
+    "commandLine": {
+      "valid": [
+        "php artisan schedule:run",
+        "wp cron event run --due-now",
+        "composer install --no-dev && npm ci",
+        "a",
+        "caf\u00e9 \"x\" $HOME | tee /tmp/out",
+        {
+          "repeat": [
+            [
+              "a",
+              1000
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "a\nb",
+        "a\rb",
+        "tab\there",
+        "a\u0000b",
+        "a\u007fb",
+        {
+          "repeat": [
+            [
+              "a",
+              1001
+            ]
+          ]
+        }
+      ]
+    },
+    "cronSchedule": {
+      "valid": [
+        "* * * * *",
+        "*/5 * * * *",
+        "0 3 * * 1",
+        "0,30 9-17 * * 1-5",
+        "15 4 1 1 *",
+        "59 23 31 12 7",
+        "0 0 * * 0",
+        "5/10 * * * *",
+        "0 */2 1,15 * *",
+        "00 03 01 01 0"
+      ],
+      "invalid": [
+        "",
+        "* * * *",
+        "* * * * * *",
+        "60 * * * *",
+        "* 24 * * *",
+        "* * 0 * *",
+        "* * 32 * *",
+        "* * * 13 *",
+        "* * * 0 *",
+        "* * * * 8",
+        "*/0 * * * *",
+        "*/100 * * * *",
+        "@daily",
+        "* * * * mon",
+        "*  * * * *",
+        " * * * * *",
+        "* * * * * ",
+        "1- * * * *",
+        "1,,2 * * * *",
+        "* * * * *\n",
+        "-1 * * * *"
+      ]
+    },
+    "databaseClientHost": {
+      "valid": [
+        "169.254.77.1",
+        "169.254.80.0/20",
+        "%",
+        "10.0.5.%",
+        "fd00::1",
+        "web-1.example.com",
+        "localhost",
+        "my_host"
+      ],
+      "invalid": [
+        "",
+        "host name",
+        "host'",
+        "host\"",
+        "host;",
+        "host\n",
+        "host@x",
+        "host`",
+        "host\\",
+        {
+          "repeat": [
+            [
+              "a",
+              256
+            ]
+          ]
+        }
+      ]
+    },
+    "databaseName": {
+      "valid": [
+        "shop_live",
+        "acme_x7k2_shop",
+        "ab",
+        {
+          "repeat": [
+            "a",
+            [
+              "b",
+              62
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "a",
+        "mysql; DROP",
+        "Shop",
+        "1shop",
+        "shop-live",
+        "shop.live",
+        {
+          "repeat": [
+            "a",
+            [
+              "b",
+              63
+            ]
+          ]
+        }
+      ]
+    },
+    "databaseNameSuffix": {
+      "valid": [
+        "shop",
+        "1",
+        "2026_shop",
+        {
+          "repeat": [
+            [
+              "a",
+              32
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "_shop",
+        "Shop",
+        "shop-live",
+        "shop live",
+        {
+          "repeat": [
+            [
+              "a",
+              33
+            ]
+          ]
+        }
+      ]
+    },
+    "databasePassword": {
+      "valid": [
+        "abcdefghijklmnop",
+        "ABCDEFGHIJKLMNOP0123456789",
+        "x7Kq2mPz9Rt4Lw8Nc3Vb6Hy1",
+        {
+          "repeat": [
+            [
+              "a",
+              64
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "abcdefghijklmno",
+        {
+          "repeat": [
+            [
+              "a",
+              65
+            ]
+          ]
+        },
+        "abcdefghijklmnop'",
+        "abcdefghijklmnop\"",
+        "abcdefghijklmnop;",
+        "abcdefghijklmnop ",
+        "abcdefghijklmnop\n",
+        "abcdefghijklmnop$x",
+        "abcdefghijklmn\u00e9p",
+        "abcdefghijklmnop\\"
+      ]
+    },
+    "digest": {
+      "valid": [
+        "",
+        "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+      ],
+      "invalid": [
+        "sha256:xyz",
+        "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab1",
+        "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab120",
+        "sha256:AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12",
+        "sha512:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+      ]
+    },
+    "dnsCaa": {
+      "valid": [
+        "0 issue \"letsencrypt.org\"",
+        "0 issuewild \";\"",
+        "128 iodef \"mailto:security@example.com\"",
+        "0 issue \"\""
+      ],
+      "invalid": [
+        "",
+        "0 issue letsencrypt.org",
+        "1 issue \"a\"",
+        "0 other \"a\"",
+        "0 issue \"a\"b\"",
+        "0 issue \"a\\\"",
+        "0 issue \"a\"\n",
+        "0 issue \"a\nb\"",
+        "0  issue \"a\""
+      ]
+    },
+    "dnsHost": {
+      "valid": [
+        "mail.example.com",
+        "example.com",
+        "sel._domainkey.provider.example",
+        "a.b.c.example",
+        "xn--bcher-kva.example"
+      ],
+      "invalid": [
+        "",
+        "example",
+        "example.com.",
+        "Example.com",
+        "mail.example.123",
+        "-a.example.com",
+        "a..example.com",
+        "a b.example.com",
+        "example.com\n",
+        "*.example.com",
+        "@",
+        "example._com",
+        "1.2.3.4"
+      ]
+    },
+    "dnsRecordName": {
+      "valid": [
+        "@",
+        "*",
+        "www",
+        "mail",
+        "_dmarc",
+        "selector1._domainkey",
+        "*.dev",
+        "a.b.c",
+        "_sip._tcp",
+        "xn--bcher-kva",
+        "1"
+      ],
+      "invalid": [
+        "",
+        "@.www",
+        "www.",
+        "WWW",
+        ".www",
+        "a..b",
+        "*.*",
+        "**",
+        "www.*",
+        "-a",
+        "a-",
+        "a_b",
+        "__a",
+        "$ORIGIN",
+        "a b",
+        "www\n",
+        "@\n",
+        "(",
+        "a;b",
+        {
+          "repeat": [
+            [
+              "a.",
+              100
+            ],
+            "a"
+          ]
+        }
+      ]
+    },
+    "dnsSrv": {
+      "valid": [
+        "5 5060 sip.example.com",
+        "0 0 a.example",
+        "65535 65535 _x.example.com"
+      ],
+      "invalid": [
+        "",
+        "5 5060",
+        "5 5060 sip",
+        "65536 1 sip.example.com",
+        "1 65536 sip.example.com",
+        "05 1 sip.example.com",
+        "5 5060 sip.example.com.",
+        "5  5060 sip.example.com",
+        "5 5060 sip.example.com\n",
+        "-1 1 sip.example.com",
+        "5 5060 sip.example.1"
+      ]
+    },
+    "dnsTxt": {
+      "valid": [
+        "v=spf1 include:_spf.example.com -all",
+        "v=DMARC1; p=none",
+        "a",
+        "say \"hello\" \\ there",
+        "$ORIGIN ( ; )",
+        {
+          "repeat": [
+            [
+              "a",
+              2048
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "a\nb",
+        "a\n",
+        "tab\there",
+        "caf\u00e9",
+        "\u0000",
+        {
+          "repeat": [
+            [
+              "a",
+              2049
+            ]
+          ]
+        }
+      ]
+    },
+    "dnssecKey": {
+      "valid": [
+        "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END PRIVATE KEY-----\n"
+      ],
+      "invalid": [
+        "",
+        "-----BEGIN EC PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END EC PRIVATE KEY-----\n",
+        "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END PRIVATE KEY-----",
+        "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END PRIVATE KEY-----\nx",
+        "-----BEGIN PRIVATE KEY-----\nMI HAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END PRIVATE KEY-----\n",
+        "-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n",
+        "-----BEGIN PRIVATE KEY-----\r\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\r\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\r\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\r\n-----END PRIVATE KEY-----\r\n"
+      ]
+    },
+    "documentRoot": {
+      "valid": [
+        "",
+        ".",
+        "public",
+        "web/htdocs",
+        "a/b/c/d/e/f/g/h",
+        "my-site_1/v1.2",
+        {
+          "repeat": [
+            [
+              "a",
+              100
+            ],
+            "/",
+            [
+              "b",
+              99
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "/",
+        "/public",
+        "public/",
+        "..",
+        "../public",
+        "public/../x",
+        "./public",
+        ".well-known",
+        "web/.git",
+        "a//b",
+        "a b",
+        "a/b/c/d/e/f/g/h/i",
+        "public\n",
+        {
+          "repeat": [
+            [
+              "a",
+              101
+            ]
+          ]
+        },
+        {
+          "repeat": [
+            [
+              "a",
+              100
+            ],
+            "/",
+            [
+              "b",
+              100
+            ]
+          ]
+        }
       ]
     },
     "domain": {
@@ -104,873 +560,6 @@
           ]
         }
       ]
-    },
-    "routePath": {
-      "valid": ["/a/", "/01jbq3z5k8n6t4w2x9y7r5p3m1/", "/0123456789012345678901234567890123456789/"],
-      "invalid": ["", "/", "a/", "/a", "/A/", "/a-b/", "/a/b/", "/../", "/a/\n", "/01234567890123456789012345678901234567890/"]
-    },
-    "id": {
-      "valid": [
-        "01JBQ3Z5K8N6T4W2X9Y7R5P3M1",
-        "01m7cr4cv2hjemvaac9b6672mj"
-      ],
-      "invalid": [
-        "",
-        "../../etc/passwd",
-        "01JBQ3Z5K8N6T4W2X9Y7R5P3M",
-        "01JBQ3Z5K8N6T4W2X9Y7R5P3M12",
-        "01JBQ3Z5K8N6T4W2X9Y7R5P3M-",
-        "01JBQ3Z5K8N6T4W2X9Y7R5P3M1\n"
-      ]
-    },
-    "databaseName": {
-      "valid": [
-        "shop_live",
-        "acme_x7k2_shop",
-        "ab",
-        {
-          "repeat": [
-            "a",
-            [
-              "b",
-              62
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "a",
-        "mysql; DROP",
-        "Shop",
-        "1shop",
-        "shop-live",
-        "shop.live",
-        {
-          "repeat": [
-            "a",
-            [
-              "b",
-              63
-            ]
-          ]
-        }
-      ]
-    },
-    "databaseNameSuffix": {
-      "valid": [
-        "shop",
-        "1",
-        "2026_shop",
-        {
-          "repeat": [
-            [
-              "a",
-              32
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "_shop",
-        "Shop",
-        "shop-live",
-        "shop live",
-        {
-          "repeat": [
-            [
-              "a",
-              33
-            ]
-          ]
-        }
-      ]
-    },
-    "imageReference": {
-      "valid": [
-        "ghcr.io/itbm/frankenphp-php8.4",
-        "registry.example.com/team/app",
-        "registry.example.com:5000/app",
-        "localhost:5000/app",
-        "quay.io/a/b/c_d-e.f"
-      ],
-      "invalid": [
-        "nginx",
-        "library/nginx",
-        "team/app",
-        "ghcr.io",
-        "ghcr.io/",
-        "ghcr.io//app",
-        "GHCR.io/app",
-        "ghcr.io/App",
-        "--privileged",
-        "ghcr.io/app image",
-        "ghcr.io/app:tag",
-        "",
-        "localhost",
-        "ghcr.io/app\n",
-        {
-          "repeat": [
-            "ghcr.io/",
-            [
-              "a",
-              193
-            ]
-          ]
-        }
-      ]
-    },
-    "imageTag": {
-      "valid": [
-        "1.27",
-        "8.4.0-1",
-        "v2",
-        "latest",
-        "_x",
-        {
-          "repeat": [
-            [
-              "a",
-              128
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        ".1",
-        "-1",
-        "1 2",
-        "a:b",
-        "a/b",
-        {
-          "repeat": [
-            [
-              "a",
-              129
-            ]
-          ]
-        }
-      ]
-    },
-    "image": {
-      "valid": [
-        "ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1",
-        "registry.example.com:5000/team/app:v2",
-        "localhost/app:1",
-        "localhost:5000/app:1"
-      ],
-      "invalid": [
-        "",
-        "ghcr.io/cloudfactory/app",
-        "--privileged",
-        "nginx:1.27",
-        "library/nginx:1.27",
-        "ghcr.io/app:",
-        "ghcr.io/app:-1",
-        "ghcr.io/App:1",
-        "ghcr.io/app:1 --privileged",
-        "ghcr.io/app@sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
-      ]
-    },
-    "digest": {
-      "valid": [
-        "",
-        "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
-      ],
-      "invalid": [
-        "sha256:xyz",
-        "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab1",
-        "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab120",
-        "sha256:AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12",
-        "sha512:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
-        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
-      ]
-    },
-    "phpExtension": {
-      "valid": [
-        "gd",
-        "pdo_mysql",
-        "imagick",
-        "a",
-        {
-          "repeat": [
-            [
-              "x",
-              40
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "GD",
-        "pdo-mysql",
-        "evil.so",
-        "a b",
-        "../x",
-        {
-          "repeat": [
-            [
-              "x",
-              41
-            ]
-          ]
-        }
-      ]
-    },
-    "iniKey": {
-      "valid": [
-        "memory_limit",
-        "opcache.memory_consumption",
-        "date.timezone",
-        "upload_max_filesize",
-        "post_max_size",
-        "max_execution_time",
-        "max_input_vars",
-        "display_errors"
-      ],
-      "invalid": [
-        "",
-        "disable functions",
-        "Memory_limit",
-        "a=b",
-        "opcache.jit2",
-        {
-          "repeat": [
-            [
-              "a",
-              65
-            ]
-          ]
-        }
-      ]
-    },
-    "iniValue": {
-      "valid": [
-        "",
-        "256M",
-        "Europe/London",
-        "On",
-        "E_ALL & ~E_NOTICE",
-        {
-          "repeat": [
-            [
-              "a",
-              200
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "1\nextension=evil.so",
-        "a\rb",
-        "a\"b",
-        "a\u0000b",
-        {
-          "repeat": [
-            [
-              "a",
-              201
-            ]
-          ]
-        }
-      ]
-    },
-    "sha256": {
-      "valid": [
-        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
-        "0000000000000000000000000000000000000000000000000000000000000000"
-      ],
-      "invalid": [
-        "",
-        "AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12",
-        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab1",
-        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab120",
-        "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
-        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12\n"
-      ]
-    },
-    "version": {
-      "valid": [
-        "0.1.0",
-        "v0.1.9",
-        "1.2.3-rc.1",
-        "10.20.30"
-      ],
-      "invalid": [
-        "",
-        "latest",
-        "1.2",
-        "1.2.3.4",
-        "1.2.3-",
-        "1.2.3+build",
-        "v1.2.3 ",
-        {
-          "repeat": [
-            "1.2.3-",
-            [
-              "a",
-              27
-            ]
-          ]
-        }
-      ]
-    },
-    "restorePath": {
-      "valid": [
-        "/",
-        "/public/index.php",
-        "/public",
-        "/.htaccess",
-        "/a/..b",
-        "/a/b...",
-        "/my files/caf\u00e9.txt",
-        {
-          "repeat": [
-            [
-              "/abcdefg",
-              512
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "public/index.php",
-        "/../etc/passwd",
-        "/a/..",
-        "/a/../b",
-        "/a/./b",
-        "/a/.",
-        "/.",
-        "/..",
-        "//",
-        "/a//b",
-        "/public/",
-        "/a\u0000b",
-        {
-          "repeat": [
-            [
-              "/abcdefg",
-              512
-            ],
-            "x"
-          ]
-        }
-      ]
-    },
-    "documentRoot": {
-      "valid": [
-        "",
-        ".",
-        "public",
-        "web/htdocs",
-        "a/b/c/d/e/f/g/h",
-        "my-site_1/v1.2",
-        {
-          "repeat": [
-            [
-              "a",
-              100
-            ],
-            "/",
-            [
-              "b",
-              99
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "/",
-        "/public",
-        "public/",
-        "..",
-        "../public",
-        "public/../x",
-        "./public",
-        ".well-known",
-        "web/.git",
-        "a//b",
-        "a b",
-        "a/b/c/d/e/f/g/h/i",
-        "public\n",
-        {
-          "repeat": [
-            [
-              "a",
-              101
-            ]
-          ]
-        },
-        {
-          "repeat": [
-            [
-              "a",
-              100
-            ],
-            "/",
-            [
-              "b",
-              100
-            ]
-          ]
-        }
-      ]
-    },
-    "commandArgument": {
-      "valid": [
-        "node",
-        "--port=8080",
-        "a b",
-        "caf\u00e9",
-        {
-          "repeat": [
-            [
-              "a",
-              1024
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "a\nb",
-        "a\tb",
-        "a\u0000b",
-        "a\u007fb",
-        "a\u001bb",
-        {
-          "repeat": [
-            [
-              "a",
-              1025
-            ]
-          ]
-        },
-        {
-          "repeat": [
-            [
-              "\u00e9",
-              513
-            ]
-          ]
-        }
-      ]
-    },
-    "sshKey": {
-      "valid": [
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ user@laptop",
-        "ssh-rsa AAAAB3NzaC1yc2E=",
-        "ecdsa-sha2-nistp256 AAAA",
-        "sk-ssh-ed25519@openssh.com AAAA key",
-        {
-          "repeat": [
-            "ssh-rsa ",
-            [
-              "A",
-              8184
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "ssh-dss AAAA",
-        "ssh-ed25519",
-        "ssh-ed25519 ",
-        "command=\"id\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ\n",
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
-        "ssh-ed25519 AAAA caf\u00e9",
-        {
-          "repeat": [
-            "ssh-rsa ",
-            [
-              "A",
-              8185
-            ]
-          ]
-        },
-        {
-          "repeat": [
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
-            " ",
-            [
-              "a",
-              201
-            ]
-          ]
-        }
-      ]
-    },
-    "databasePassword": {
-      "valid": [
-        "abcdefghijklmnop",
-        "ABCDEFGHIJKLMNOP0123456789",
-        "x7Kq2mPz9Rt4Lw8Nc3Vb6Hy1",
-        {
-          "repeat": [
-            [
-              "a",
-              64
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "abcdefghijklmno",
-        {
-          "repeat": [
-            [
-              "a",
-              65
-            ]
-          ]
-        },
-        "abcdefghijklmnop'",
-        "abcdefghijklmnop\"",
-        "abcdefghijklmnop;",
-        "abcdefghijklmnop ",
-        "abcdefghijklmnop\n",
-        "abcdefghijklmnop$x",
-        "abcdefghijklmn\u00e9p",
-        "abcdefghijklmnop\\"
-      ]
-    },
-    "databaseClientHost": {
-      "valid": [
-        "169.254.77.1",
-        "169.254.80.0/20",
-        "%",
-        "10.0.5.%",
-        "fd00::1",
-        "web-1.example.com",
-        "localhost",
-        "my_host"
-      ],
-      "invalid": [
-        "",
-        "host name",
-        "host'",
-        "host\"",
-        "host;",
-        "host\n",
-        "host@x",
-        "host`",
-        "host\\",
-        {
-          "repeat": [
-            [
-              "a",
-              256
-            ]
-          ]
-        }
-      ]
-    },
-    "filePath": {
-      "valid": [
-        "/",
-        "/public/index.php",
-        "/public",
-        "/.htaccess",
-        "/a/..b",
-        "/my files/caf\u00e9.txt",
-        {
-          "repeat": [
-            [
-              "/abcdefg",
-              128
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "public",
-        "/public/",
-        "//",
-        "/a//b",
-        "/..",
-        "/a/../b",
-        "/a/.",
-        "/./a",
-        "/a\nb",
-        "/a\u0000b",
-        "/tab\there",
-        {
-          "repeat": [
-            [
-              "/abcdefg",
-              128
-            ],
-            "/"
-          ]
-        },
-        {
-          "repeat": [
-            [
-              "/abcdefg",
-              128
-            ],
-            "/x"
-          ]
-        }
-      ]
-    },
-    "fileMode": {
-      "valid": [
-        "644",
-        "0644",
-        "755",
-        "0755",
-        "000",
-        "0777",
-        "600"
-      ],
-      "invalid": [
-        "",
-        "64",
-        "6444",
-        "00644",
-        "0800",
-        "1755",
-        "4755",
-        "rwxr-xr-x",
-        "0x1ff",
-        " 644",
-        "644\n",
-        "-644"
-      ]
-    },
-    "cronSchedule": {
-      "valid": [
-        "* * * * *",
-        "*/5 * * * *",
-        "0 3 * * 1",
-        "0,30 9-17 * * 1-5",
-        "15 4 1 1 *",
-        "59 23 31 12 7",
-        "0 0 * * 0",
-        "5/10 * * * *",
-        "0 */2 1,15 * *",
-        "00 03 01 01 0"
-      ],
-      "invalid": [
-        "",
-        "* * * *",
-        "* * * * * *",
-        "60 * * * *",
-        "* 24 * * *",
-        "* * 0 * *",
-        "* * 32 * *",
-        "* * * 13 *",
-        "* * * 0 *",
-        "* * * * 8",
-        "*/0 * * * *",
-        "*/100 * * * *",
-        "@daily",
-        "* * * * mon",
-        "*  * * * *",
-        " * * * * *",
-        "* * * * * ",
-        "1- * * * *",
-        "1,,2 * * * *",
-        "* * * * *\n",
-        "-1 * * * *"
-      ]
-    },
-    "commandLine": {
-      "valid": [
-        "php artisan schedule:run",
-        "wp cron event run --due-now",
-        "composer install --no-dev && npm ci",
-        "a",
-        "caf\u00e9 \"x\" $HOME | tee /tmp/out",
-        {
-          "repeat": [
-            [
-              "a",
-              1000
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "a\nb",
-        "a\rb",
-        "tab\there",
-        "a\u0000b",
-        "a\u007fb",
-        {
-          "repeat": [
-            [
-              "a",
-              1001
-            ]
-          ]
-        }
-      ]
-    },
-    "gitRepository": {
-      "valid": [
-        "https://github.com/acme/shop.git",
-        "https://gitlab.example.com:8443/group/sub/shop",
-        "git@github.com:acme/shop.git",
-        "ssh://git@git.example.com/acme/shop.git",
-        "ssh://git@git.example.com:2222/acme/shop.git",
-        "gitea@code.example.org:team/app"
-      ],
-      "invalid": [
-        "",
-        "shop",
-        "http://github.com/acme/shop.git",
-        "https://user:pass@github.com/acme/shop.git",
-        "https://github.com",
-        "https://github.com/",
-        "file:///etc/passwd",
-        "/srv/repo.git",
-        "ext::sh -c id",
-        "-oProxyCommand=id",
-        "--upload-pack=id",
-        "git@github.com:-oProxyCommand=x",
-        "git@-host:acme/shop",
-        "https://github.com/acme/../shop",
-        "https://github.com/acme/shop.git?x=1",
-        "https://github.com/acme/shop git",
-        "git@github.com:acme/shop.git\n",
-        "ssh://git@host//acme//x",
-        "GIT@github.com:acme/shop.git",
-        {
-          "repeat": [
-            "https://github.com/a",
-            [
-              "b",
-              300
-            ]
-          ]
-        }
-      ]
-    },
-    "gitBranch": {
-      "valid": [
-        "main",
-        "master",
-        "release/1.2",
-        "feature/shop-42",
-        "v2",
-        "a",
-        {
-          "repeat": [
-            [
-              "a",
-              100
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "-main",
-        "--upload-pack=x",
-        "/main",
-        "main/",
-        "a..b",
-        "a//b",
-        "main.lock",
-        "main.",
-        "a b",
-        "caf\u00e9",
-        "main\n",
-        "a~1",
-        "a^",
-        "a:b",
-        {
-          "repeat": [
-            [
-              "a",
-              101
-            ]
-          ]
-        }
-      ]
-    },
-    "secretName": {
-      "valid": [
-        "STRIPE_SECRET_KEY",
-        "A",
-        "_PRIVATE",
-        "NPM_TOKEN_2",
-        {
-          "repeat": [
-            [
-              "A",
-              64
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "stripe",
-        "2FA",
-        "A-B",
-        "A B",
-        "A=B",
-        "A\n",
-        {
-          "repeat": [
-            [
-              "A",
-              65
-            ]
-          ]
-        }
-      ]
-    },
-    "secretValue": {
-      "valid": [
-        "sk_live_123",
-        "a b c",
-        "\"quoted\" $x \\ #",
-        "caf\u00e9",
-        {
-          "repeat": [
-            [
-              "a",
-              4096
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "a\nb",
-        "a\rb",
-        "a\u0000b",
-        {
-          "repeat": [
-            [
-              "a",
-              4097
-            ]
-          ]
-        }
-      ]
-    },
-    "tsigName": {
-      "valid": ["cf-transfer.example.net", "transfer.example.com", "key1", "a-b.c-d", {"repeat": [["a", 63]]}],
-      "invalid": ["", "Key", "key.", ".key", "-key", "a..b", "key name", "key\nx", "key_1", "transfer.example.com.\nacl:", {"repeat": [["a", 64]]}]
-    },
-    "tsigSecret": {
-      "valid": ["c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI=", "MDEyMzQ1Njc4OWFiY2RlZg==", "AAAAAAAAAAAAAAAAAAAAAAAA", {"repeat": [["A", 86], ["=", 2]]}],
-      "invalid": ["", "c2hvcnQ=", "not base64!", "c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI", "c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI=\n", "c2VjcmV0 c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI=", {"repeat": [["A", 88]]}]
     },
     "envName": {
       "valid": [
@@ -1075,73 +664,329 @@
         }
       ]
     },
-    "dnsRecordName": {
+    "fileMode": {
       "valid": [
-        "@",
-        "*",
-        "www",
-        "mail",
-        "_dmarc",
-        "selector1._domainkey",
-        "*.dev",
-        "a.b.c",
-        "_sip._tcp",
-        "xn--bcher-kva",
-        "1"
+        "644",
+        "0644",
+        "755",
+        "0755",
+        "000",
+        "0777",
+        "600"
       ],
       "invalid": [
         "",
-        "@.www",
-        "www.",
-        "WWW",
-        ".www",
-        "a..b",
-        "*.*",
-        "**",
-        "www.*",
-        "-a",
-        "a-",
-        "a_b",
-        "__a",
-        "$ORIGIN",
-        "a b",
-        "www\n",
-        "@\n",
-        "(",
-        "a;b",
+        "64",
+        "6444",
+        "00644",
+        "0800",
+        "1755",
+        "4755",
+        "rwxr-xr-x",
+        "0x1ff",
+        " 644",
+        "644\n",
+        "-644"
+      ]
+    },
+    "filePath": {
+      "valid": [
+        "/",
+        "/public/index.php",
+        "/public",
+        "/.htaccess",
+        "/a/..b",
+        "/my files/caf\u00e9.txt",
         {
           "repeat": [
             [
-              "a.",
-              100
+              "/abcdefg",
+              128
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "public",
+        "/public/",
+        "//",
+        "/a//b",
+        "/..",
+        "/a/../b",
+        "/a/.",
+        "/./a",
+        "/a\nb",
+        "/a\u0000b",
+        "/tab\there",
+        {
+          "repeat": [
+            [
+              "/abcdefg",
+              128
             ],
-            "a"
+            "/"
+          ]
+        },
+        {
+          "repeat": [
+            [
+              "/abcdefg",
+              128
+            ],
+            "/x"
           ]
         }
       ]
     },
-    "dnsHost": {
+    "gitBranch": {
       "valid": [
-        "mail.example.com",
-        "example.com",
-        "sel._domainkey.provider.example",
-        "a.b.c.example",
-        "xn--bcher-kva.example"
+        "main",
+        "master",
+        "release/1.2",
+        "feature/shop-42",
+        "v2",
+        "a",
+        {
+          "repeat": [
+            [
+              "a",
+              100
+            ]
+          ]
+        }
       ],
       "invalid": [
         "",
-        "example",
-        "example.com.",
-        "Example.com",
-        "mail.example.123",
-        "-a.example.com",
-        "a..example.com",
-        "a b.example.com",
-        "example.com\n",
-        "*.example.com",
-        "@",
-        "example._com",
-        "1.2.3.4"
+        "-main",
+        "--upload-pack=x",
+        "/main",
+        "main/",
+        "a..b",
+        "a//b",
+        "main.lock",
+        "main.",
+        "a b",
+        "caf\u00e9",
+        "main\n",
+        "a~1",
+        "a^",
+        "a:b",
+        {
+          "repeat": [
+            [
+              "a",
+              101
+            ]
+          ]
+        }
+      ]
+    },
+    "gitRepository": {
+      "valid": [
+        "https://github.com/acme/shop.git",
+        "https://gitlab.example.com:8443/group/sub/shop",
+        "git@github.com:acme/shop.git",
+        "ssh://git@git.example.com/acme/shop.git",
+        "ssh://git@git.example.com:2222/acme/shop.git",
+        "gitea@code.example.org:team/app"
+      ],
+      "invalid": [
+        "",
+        "shop",
+        "http://github.com/acme/shop.git",
+        "https://user:pass@github.com/acme/shop.git",
+        "https://github.com",
+        "https://github.com/",
+        "file:///etc/passwd",
+        "/srv/repo.git",
+        "ext::sh -c id",
+        "-oProxyCommand=id",
+        "--upload-pack=id",
+        "git@github.com:-oProxyCommand=x",
+        "git@-host:acme/shop",
+        "https://github.com/acme/../shop",
+        "https://github.com/acme/shop.git?x=1",
+        "https://github.com/acme/shop git",
+        "git@github.com:acme/shop.git\n",
+        "ssh://git@host//acme//x",
+        "GIT@github.com:acme/shop.git",
+        {
+          "repeat": [
+            "https://github.com/a",
+            [
+              "b",
+              300
+            ]
+          ]
+        }
+      ]
+    },
+    "httpMethod": {
+      "valid": ["GET", "POST", "PROPFIND", { "repeat": [["A", 16]] }],
+      "invalid": ["", "get", "GE T", "G1", { "repeat": [["A", 17]] }]
+    },
+    "httpStatus": {
+      "valid": ["100", "200", "404", "599", "5xx", "1xx"],
+      "invalid": ["", "099", "600", "4x", "4XX", "x04", "2000", "20"]
+    },
+    "id": {
+      "valid": [
+        "01JBQ3Z5K8N6T4W2X9Y7R5P3M1",
+        "01m7cr4cv2hjemvaac9b6672mj"
+      ],
+      "invalid": [
+        "",
+        "../../etc/passwd",
+        "01JBQ3Z5K8N6T4W2X9Y7R5P3M",
+        "01JBQ3Z5K8N6T4W2X9Y7R5P3M12",
+        "01JBQ3Z5K8N6T4W2X9Y7R5P3M-",
+        "01JBQ3Z5K8N6T4W2X9Y7R5P3M1\n"
+      ]
+    },
+    "image": {
+      "valid": [
+        "ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1",
+        "registry.example.com:5000/team/app:v2",
+        "localhost/app:1",
+        "localhost:5000/app:1"
+      ],
+      "invalid": [
+        "",
+        "ghcr.io/cloudfactory/app",
+        "--privileged",
+        "nginx:1.27",
+        "library/nginx:1.27",
+        "ghcr.io/app:",
+        "ghcr.io/app:-1",
+        "ghcr.io/App:1",
+        "ghcr.io/app:1 --privileged",
+        "ghcr.io/app@sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+      ]
+    },
+    "imageReference": {
+      "valid": [
+        "ghcr.io/itbm/frankenphp-php8.4",
+        "registry.example.com/team/app",
+        "registry.example.com:5000/app",
+        "localhost:5000/app",
+        "quay.io/a/b/c_d-e.f"
+      ],
+      "invalid": [
+        "nginx",
+        "library/nginx",
+        "team/app",
+        "ghcr.io",
+        "ghcr.io/",
+        "ghcr.io//app",
+        "GHCR.io/app",
+        "ghcr.io/App",
+        "--privileged",
+        "ghcr.io/app image",
+        "ghcr.io/app:tag",
+        "",
+        "localhost",
+        "ghcr.io/app\n",
+        {
+          "repeat": [
+            "ghcr.io/",
+            [
+              "a",
+              193
+            ]
+          ]
+        }
+      ]
+    },
+    "imageTag": {
+      "valid": [
+        "1.27",
+        "8.4.0-1",
+        "v2",
+        "latest",
+        "_x",
+        {
+          "repeat": [
+            [
+              "a",
+              128
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        ".1",
+        "-1",
+        "1 2",
+        "a:b",
+        "a/b",
+        {
+          "repeat": [
+            [
+              "a",
+              129
+            ]
+          ]
+        }
+      ]
+    },
+    "iniKey": {
+      "valid": [
+        "memory_limit",
+        "opcache.memory_consumption",
+        "date.timezone",
+        "upload_max_filesize",
+        "post_max_size",
+        "max_execution_time",
+        "max_input_vars",
+        "display_errors"
+      ],
+      "invalid": [
+        "",
+        "disable functions",
+        "Memory_limit",
+        "a=b",
+        "opcache.jit2",
+        {
+          "repeat": [
+            [
+              "a",
+              65
+            ]
+          ]
+        }
+      ]
+    },
+    "iniValue": {
+      "valid": [
+        "",
+        "256M",
+        "Europe/London",
+        "On",
+        "E_ALL & ~E_NOTICE",
+        {
+          "repeat": [
+            [
+              "a",
+              200
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "1\nextension=evil.so",
+        "a\rb",
+        "a\"b",
+        "a\u0000b",
+        {
+          "repeat": [
+            [
+              "a",
+              201
+            ]
+          ]
+        }
       ]
     },
     "ipv4": {
@@ -1190,90 +1035,31 @@
         "::1 "
       ]
     },
-    "dnsTxt": {
-      "valid": [
-        "v=spf1 include:_spf.example.com -all",
-        "v=DMARC1; p=none",
-        "a",
-        "say \"hello\" \\ there",
-        "$ORIGIN ( ; )",
-        {
-          "repeat": [
-            [
-              "a",
-              2048
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "",
-        "a\nb",
-        "a\n",
-        "tab\there",
-        "caf\u00e9",
-        "\u0000",
-        {
-          "repeat": [
-            [
-              "a",
-              2049
-            ]
-          ]
-        }
-      ]
+    "logCursor": {
+      "valid": ["eyJhIjp7ImYiOiIyMDI2In19", "a-b_C9", { "repeat": [["a", 512]] }],
+      "invalid": ["", "a b", "a+b", "a/b", "a=", { "repeat": [["a", 513]] }]
     },
-    "dnsSrv": {
-      "valid": [
-        "5 5060 sip.example.com",
-        "0 0 a.example",
-        "65535 65535 _x.example.com"
-      ],
-      "invalid": [
-        "",
-        "5 5060",
-        "5 5060 sip",
-        "65536 1 sip.example.com",
-        "1 65536 sip.example.com",
-        "05 1 sip.example.com",
-        "5 5060 sip.example.com.",
-        "5  5060 sip.example.com",
-        "5 5060 sip.example.com\n",
-        "-1 1 sip.example.com",
-        "5 5060 sip.example.1"
-      ]
+    "logSearch": {
+      "valid": ["/checkout", "500 -bot", "\"PHP Fatal error\" stock", "café", { "repeat": [["a", 200]] }],
+      "invalid": ["", "a\nb", "a\tb", "a\u0000b", "a\u007fb", { "repeat": [["a", 201]] }]
     },
-    "dnsCaa": {
+    "mailAddress": {
       "valid": [
-        "0 issue \"letsencrypt.org\"",
-        "0 issuewild \";\"",
-        "128 iodef \"mailto:security@example.com\"",
-        "0 issue \"\""
+        "info@example.com",
+        "first.last+tag@mail.example.co.uk",
+        "a@b.example"
       ],
       "invalid": [
         "",
-        "0 issue letsencrypt.org",
-        "1 issue \"a\"",
-        "0 other \"a\"",
-        "0 issue \"a\"b\"",
-        "0 issue \"a\\\"",
-        "0 issue \"a\"\n",
-        "0 issue \"a\nb\"",
-        "0  issue \"a\""
-      ]
-    },
-    "dnssecKey": {
-      "valid": [
-        "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END PRIVATE KEY-----\n"
-      ],
-      "invalid": [
-        "",
-        "-----BEGIN EC PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END EC PRIVATE KEY-----\n",
-        "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END PRIVATE KEY-----",
-        "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END PRIVATE KEY-----\nx",
-        "-----BEGIN PRIVATE KEY-----\nMI HAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\n-----END PRIVATE KEY-----\n",
-        "-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n",
-        "-----BEGIN PRIVATE KEY-----\r\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\r\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\r\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\r\n-----END PRIVATE KEY-----\r\n"
+        "info",
+        "@example.com",
+        "info@example",
+        "Info@example.com",
+        "a..b@example.com",
+        "info@example.com\n",
+        "info@127.0.0.1",
+        "a b@example.com",
+        "info@@example.com"
       ]
     },
     "mailLocalPart": {
@@ -1313,25 +1099,6 @@
         }
       ]
     },
-    "mailAddress": {
-      "valid": [
-        "info@example.com",
-        "first.last+tag@mail.example.co.uk",
-        "a@b.example"
-      ],
-      "invalid": [
-        "",
-        "info",
-        "@example.com",
-        "info@example",
-        "Info@example.com",
-        "a..b@example.com",
-        "info@example.com\n",
-        "info@127.0.0.1",
-        "a b@example.com",
-        "info@@example.com"
-      ]
-    },
     "mailPasswordHash": {
       "valid": [
         "$2y$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234",
@@ -1353,25 +1120,17 @@
         "$2y$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234\n"
       ]
     },
-    "autoresponderSubject": {
-      "valid": ["", "Out of office", "Abwesenheit: zurück am 3. Dezember", "\"Away\" \\ back soon", {"repeat": [["a", 200]]}],
-      "invalid": ["Out of office\n", "Away\r\nBcc: someone@example.com", "Away\tnow", "Away\u0000", {"repeat": [["a", 201]]}]
+    "packDataDir": {
+      "valid": ["/var/lib/mysql", "/data", "/var/lib/postgresql/data", "/srv/db-1", "/opt/engine_2.0/data"],
+      "invalid": ["", "/", "var/lib/mysql", "/var/lib/mysql/", "/var/../etc", "/var/./lib", "/var//lib", "/Var/lib", "/var/lib mysql", "/var/lib:z", "/data\n", "/.hidden"]
     },
-    "autoresponderText": {
-      "valid": ["", "I am away until Monday.", "Hello,\n\nI am away.\r\n\tAnn\n", "Café ünïcode \"; discard; \"", {"repeat": [["a", 2000]]}],
-      "invalid": ["Away\u0000", "Away\u001b[31m", "Away\u007f", "Away\u000c", {"repeat": [["a", 2001]]}, {"repeat": [["é", 1001]]}]
+    "packImageVersion": {
+      "valid": ["1.25", "3.4.1", "1.25-alpine", "2024_1", "1+r2", "abcdefghijklmnop"],
+      "invalid": ["", "-1.25", ".1", "1 25", "1/25", "1.25\n", "abcdefghijklmnopq"]
     },
-    "securityPath": {
-      "valid": ["/", "/wp-login.php", "/admin/", "/admin", "/user/login", "/a/b/c.php", "/.well-known/x", "/~me/", "/a@b:c+d,e=f-g_h"],
-      "invalid": ["", "admin", "//", "/admin//", "/./x", "/x/..", "/x/../y", "/x/./", "/a b", "/a%2e", "/a*", "/a?b", "/a#b", "/a\\b", "/a\n", {"repeat": ["/", ["a", 200]]}]
-    },
-    "pathUser": {
-      "valid": ["a", "client", "Dev.Team_1-x", {"repeat": [["a", 32]]}],
-      "invalid": ["", ".client", "-a", "a b", "a:b", "ä", {"repeat": [["a", 33]]}, "client\n"]
-    },
-    "pathPasswordHash": {
-      "valid": ["$2y$10$rwv0zN7amtbNiLIYD4lBl.AIDGf.p4y0hHxXqLDrkhORIHaBKMPuS", "$2a$14$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234"],
-      "invalid": ["", "secret", "$2y$09$rwv0zN7amtbNiLIYD4lBl.AIDGf.p4y0hHxXqLDrkhORIHaBKMPuS", "$2y$15$rwv0zN7amtbNiLIYD4lBl.AIDGf.p4y0hHxXqLDrkhORIHaBKMPuS", "$2y$10$short", "$2y$10$rwv0zN7amtbNiLIYD4lBl.AIDGf.p4y0hHxXqLDrkhORIHaBKMPuS\n"]
+    "packPort": {
+      "valid": ["1024", "3306", "27017", "65535"],
+      "invalid": ["", "0", "80", "0333", "123456", "3306\n", "33 06", "-3306"]
     },
     "packSlug": {
       "valid": ["golang", "go", "ruby-3", "bun"],
@@ -1381,17 +1140,278 @@
       "valid": ["1.0.0", "0.1.0", "12.3.45-beta.1", "1.2.3+build.7"],
       "invalid": ["", "1.0", "v1.0.0", "1.0.0-", "1.0.0 ", "1.0.0\n", "1234567.0.0"]
     },
-    "packImageVersion": {
-      "valid": ["1.25", "3.4.1", "1.25-alpine", "2024_1", "1+r2", "abcdefghijklmnop"],
-      "invalid": ["", "-1.25", ".1", "1 25", "1/25", "1.25\n", "abcdefghijklmnopq"]
+    "pathPasswordHash": {
+      "valid": ["$2y$10$rwv0zN7amtbNiLIYD4lBl.AIDGf.p4y0hHxXqLDrkhORIHaBKMPuS", "$2a$14$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234"],
+      "invalid": ["", "secret", "$2y$09$rwv0zN7amtbNiLIYD4lBl.AIDGf.p4y0hHxXqLDrkhORIHaBKMPuS", "$2y$15$rwv0zN7amtbNiLIYD4lBl.AIDGf.p4y0hHxXqLDrkhORIHaBKMPuS", "$2y$10$short", "$2y$10$rwv0zN7amtbNiLIYD4lBl.AIDGf.p4y0hHxXqLDrkhORIHaBKMPuS\n"]
     },
-    "wordpressUser": {
-      "valid": ["editor", "site_owner", "jane.doe@example.com", "Admin2", "a-b", {"repeat": [["a", 60]]}],
-      "invalid": ["", "ab", "admin", "Admin", "ADMINISTRATOR", "-admin", ".abc", "jane doe", "user\n", {"repeat": [["a", 61]]}]
+    "pathUser": {
+      "valid": ["a", "client", "Dev.Team_1-x", {"repeat": [["a", 32]]}],
+      "invalid": ["", ".client", "-a", "a b", "a:b", "ä", {"repeat": [["a", 33]]}, "client\n"]
     },
-    "wordpressTitle": {
-      "valid": ["My shop", "Caf\u00e9 & Co \u2014 B\u00fccher", "A", {"repeat": [["a", 100]]}],
-      "invalid": ["", "line\nbreak", "tab\there", "\u007f", {"repeat": [["a", 101]]}]
+    "phpExtension": {
+      "valid": [
+        "gd",
+        "pdo_mysql",
+        "imagick",
+        "a",
+        {
+          "repeat": [
+            [
+              "x",
+              40
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "GD",
+        "pdo-mysql",
+        "evil.so",
+        "a b",
+        "../x",
+        {
+          "repeat": [
+            [
+              "x",
+              41
+            ]
+          ]
+        }
+      ]
+    },
+    "phpVersion": {
+      "valid": ["8.2", "8.3", "7.4", "10.0", "8.10"],
+      "invalid": ["", "8", "8.2.1", "8.x", ".2", "8.", "8.2-fpm", "123.1", "8.2\n"]
+    },
+    "restorePath": {
+      "valid": [
+        "/",
+        "/public/index.php",
+        "/public",
+        "/.htaccess",
+        "/a/..b",
+        "/a/b...",
+        "/my files/caf\u00e9.txt",
+        {
+          "repeat": [
+            [
+              "/abcdefg",
+              512
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "public/index.php",
+        "/../etc/passwd",
+        "/a/..",
+        "/a/../b",
+        "/a/./b",
+        "/a/.",
+        "/.",
+        "/..",
+        "//",
+        "/a//b",
+        "/public/",
+        "/a\u0000b",
+        {
+          "repeat": [
+            [
+              "/abcdefg",
+              512
+            ],
+            "x"
+          ]
+        }
+      ]
+    },
+    "routePath": {
+      "valid": ["/a/", "/01jbq3z5k8n6t4w2x9y7r5p3m1/", "/0123456789012345678901234567890123456789/"],
+      "invalid": ["", "/", "a/", "/a", "/A/", "/a-b/", "/a/b/", "/../", "/a/\n", "/01234567890123456789012345678901234567890/"]
+    },
+    "secretName": {
+      "valid": [
+        "STRIPE_SECRET_KEY",
+        "A",
+        "_PRIVATE",
+        "NPM_TOKEN_2",
+        {
+          "repeat": [
+            [
+              "A",
+              64
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "stripe",
+        "2FA",
+        "A-B",
+        "A B",
+        "A=B",
+        "A\n",
+        {
+          "repeat": [
+            [
+              "A",
+              65
+            ]
+          ]
+        }
+      ]
+    },
+    "secretValue": {
+      "valid": [
+        "sk_live_123",
+        "a b c",
+        "\"quoted\" $x \\ #",
+        "caf\u00e9",
+        {
+          "repeat": [
+            [
+              "a",
+              4096
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "a\nb",
+        "a\rb",
+        "a\u0000b",
+        {
+          "repeat": [
+            [
+              "a",
+              4097
+            ]
+          ]
+        }
+      ]
+    },
+    "securityPath": {
+      "valid": ["/", "/wp-login.php", "/admin/", "/admin", "/user/login", "/a/b/c.php", "/.well-known/x", "/~me/", "/a@b:c+d,e=f-g_h"],
+      "invalid": ["", "admin", "//", "/admin//", "/./x", "/x/..", "/x/../y", "/x/./", "/a b", "/a%2e", "/a*", "/a?b", "/a#b", "/a\\b", "/a\n", {"repeat": ["/", ["a", 200]]}]
+    },
+    "sha256": {
+      "valid": [
+        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "invalid": [
+        "",
+        "AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12",
+        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab1",
+        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab120",
+        "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+        "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12\n"
+      ]
+    },
+    "sshKey": {
+      "valid": [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ user@laptop",
+        "ssh-rsa AAAAB3NzaC1yc2E=",
+        "ecdsa-sha2-nistp256 AAAA",
+        "sk-ssh-ed25519@openssh.com AAAA key",
+        {
+          "repeat": [
+            "ssh-rsa ",
+            [
+              "A",
+              8184
+            ]
+          ]
+        }
+      ],
+      "invalid": [
+        "",
+        "ssh-dss AAAA",
+        "ssh-ed25519",
+        "ssh-ed25519 ",
+        "command=\"id\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ\n",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
+        "ssh-ed25519 AAAA caf\u00e9",
+        {
+          "repeat": [
+            "ssh-rsa ",
+            [
+              "A",
+              8185
+            ]
+          ]
+        },
+        {
+          "repeat": [
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
+            " ",
+            [
+              "a",
+              201
+            ]
+          ]
+        }
+      ]
+    },
+    "tsigName": {
+      "valid": ["cf-transfer.example.net", "transfer.example.com", "key1", "a-b.c-d", {"repeat": [["a", 63]]}],
+      "invalid": ["", "Key", "key.", ".key", "-key", "a..b", "key name", "key\nx", "key_1", "transfer.example.com.\nacl:", {"repeat": [["a", 64]]}]
+    },
+    "tsigSecret": {
+      "valid": ["c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI=", "MDEyMzQ1Njc4OWFiY2RlZg==", "AAAAAAAAAAAAAAAAAAAAAAAA", {"repeat": [["A", 86], ["=", 2]]}],
+      "invalid": ["", "c2hvcnQ=", "not base64!", "c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI", "c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI=\n", "c2VjcmV0 c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI=", {"repeat": [["A", 88]]}]
+    },
+    "unixUser": {
+      "valid": [
+        "acme_x7k2",
+        "a_0000",
+        "abcdefghijklmnop_abcd",
+        "shop1_ab12"
+      ],
+      "invalid": [
+        "",
+        "root",
+        "../etc_abcd",
+        "Acme_x7k2",
+        "acme_x7k",
+        "acme_x7k2a",
+        "1acme_x7k2",
+        "abcdefghijklmnopq_abcd",
+        "acme-x7k2",
+        "acme_x7k2\n"
+      ]
+    },
+    "version": {
+      "valid": [
+        "0.1.0",
+        "v0.1.9",
+        "1.2.3-rc.1",
+        "10.20.30"
+      ],
+      "invalid": [
+        "",
+        "latest",
+        "1.2",
+        "1.2.3.4",
+        "1.2.3-",
+        "1.2.3+build",
+        "v1.2.3 ",
+        {
+          "repeat": [
+            "1.2.3-",
+            [
+              "a",
+              27
+            ]
+          ]
+        }
+      ]
     },
     "wordpressLocale": {
       "valid": ["en_GB", "de_DE_formal", "fr_FR", "ja", "pt_PT_ao90", "haw_US"],
@@ -1401,37 +1421,17 @@
       "valid": ["akismet", "woocommerce", "twentytwentyfive", "hello", "my_plugin.v2", "Plugin-Name"],
       "invalid": ["", "-x", "--all", ".hidden", "../x", "a..b", "a/b", "a b", {"repeat": [["a", 101]]}]
     },
+    "wordpressTitle": {
+      "valid": ["My shop", "Caf\u00e9 & Co \u2014 B\u00fccher", "A", {"repeat": [["a", 100]]}],
+      "invalid": ["", "line\nbreak", "tab\there", "\u007f", {"repeat": [["a", 101]]}]
+    },
+    "wordpressUser": {
+      "valid": ["editor", "site_owner", "jane.doe@example.com", "Admin2", "a-b", {"repeat": [["a", 60]]}],
+      "invalid": ["", "ab", "admin", "Admin", "ADMINISTRATOR", "-admin", ".abc", "jane doe", "user\n", {"repeat": [["a", 61]]}]
+    },
     "wpCliArgument": {
       "valid": ["", "plugin", "--format=json", "option update blogname 'My shop'", "--user_pass=s3cret"],
       "invalid": ["a\nb", "a\u0000b", "\u001b[31m", {"repeat": [["a", 1001]]}]
-    },
-    "logSearch": {
-      "valid": ["/checkout", "500 -bot", "\"PHP Fatal error\" stock", "café", { "repeat": [["a", 200]] }],
-      "invalid": ["", "a\nb", "a\tb", "a\u0000b", "a\u007fb", { "repeat": [["a", 201]] }]
-    },
-    "logCursor": {
-      "valid": ["eyJhIjp7ImYiOiIyMDI2In19", "a-b_C9", { "repeat": [["a", 512]] }],
-      "invalid": ["", "a b", "a+b", "a/b", "a=", { "repeat": [["a", 513]] }]
-    },
-    "httpStatus": {
-      "valid": ["100", "200", "404", "599", "5xx", "1xx"],
-      "invalid": ["", "099", "600", "4x", "4XX", "x04", "2000", "20"]
-    },
-    "httpMethod": {
-      "valid": ["GET", "POST", "PROPFIND", { "repeat": [["A", 16]] }],
-      "invalid": ["", "get", "GE T", "G1", { "repeat": [["A", 17]] }]
-    },
-    "phpVersion": {
-      "valid": ["8.2", "8.3", "7.4", "10.0", "8.10"],
-      "invalid": ["", "8", "8.2.1", "8.x", ".2", "8.", "8.2-fpm", "123.1", "8.2\n"]
-    },
-    "packPort": {
-      "valid": ["1024", "3306", "27017", "65535"],
-      "invalid": ["", "0", "80", "0333", "123456", "3306\n", "33 06", "-3306"]
-    },
-    "packDataDir": {
-      "valid": ["/var/lib/mysql", "/data", "/var/lib/postgresql/data", "/srv/db-1", "/opt/engine_2.0/data"],
-      "invalid": ["", "/", "var/lib/mysql", "/var/lib/mysql/", "/var/../etc", "/var/./lib", "/var//lib", "/Var/lib", "/var/lib mysql", "/var/lib:z", "/data\n", "/.hidden"]
     }
   }
 }

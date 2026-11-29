@@ -9,14 +9,28 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'email', 'role', 'plan_id', 'reseller_id', 'branding', 'suspended', 'suspended_by', 'plan_ids'])]
+#[Fillable([
+    'branding',
+    'email',
+    'name',
+    'plan_id',
+    'plan_ids',
+    'reseller_id',
+    'role',
+    'suspended',
+    'suspended_by',
+])]
 class Customer extends Model
 {
     use HasFactory, HasUlids;
 
     protected function casts(): array
     {
-        return ['branding' => 'array', 'suspended' => 'boolean', 'plan_ids' => 'array'];
+        return [
+            'branding' => 'array',
+            'suspended' => 'boolean',
+            'plan_ids' => 'array',
+        ];
     }
 
     public function plan(): BelongsTo

@@ -11,6 +11,7 @@ use App\Models\UptimeCheck;
 use App\Models\User;
 use App\Models\Website;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
 /**
@@ -20,8 +21,12 @@ use Illuminate\Http\Request;
  */
 class Fixtures
 {
-    /** One user of each role in the sample data. */
-    public const USERS = ['administrator' => 'admin@example.com', 'reseller' => 'reseller@example.com', 'owner' => 'owner@example.com'];
+    /** One user of each role in the sample data. One role on each line. */
+    public const USERS = [
+        'administrator' => 'admin@example.com',
+        'reseller' => 'reseller@example.com',
+        'owner' => 'owner@example.com',
+    ];
 
     /**
      * The requests that the web panel sends when it loads (web/src/api/live.ts). Keep one path on
@@ -59,6 +64,7 @@ class Fixtures
         '/pack-settings',
         '/packs',
         '/panel-certificate',
+        '/plan-features',
         '/plans',
         '/plugin-actions',
         '/plugin-pages',
@@ -102,6 +108,18 @@ class Fixtures
     ];
 
     /**
+     * The requests for each record that the user can see, with "{id}" for the ID of the record.
+     * The page of a record reads them. The value is the model of the record, which must have the
+     * column "customer_id". One path on each line, in alphabetical order.
+     *
+     * @var array<string, class-string<Model>>
+     */
+    public const RECORD_PATHS = [
+        '/certificates/{id}' => Certificate::class,
+        '/dns-zones/{id}' => DnsZone::class,
+    ];
+
+    /**
      * @return array<string, array{status: int, body: mixed}> "GET /path" => the answer
      */
     public static function capture(string $role): array
@@ -118,14 +136,11 @@ class Fixtures
                 $paths[] = "/websites/{$id}/uptime-checks/{$check}";
             }
         }
-        // The page of a DNS zone reads the zone with its records.
         $visible = $user->visibleCustomerIds();
-        foreach (DnsZone::when($visible !== null, fn ($q) => $q->whereIn('customer_id', $visible))->orderBy('name')->pluck('id') as $id) {
-            $paths[] = "/dns-zones/{$id}";
-        }
-        // The page of a certificate reads the certificate with its chain.
-        foreach (Certificate::when($visible !== null, fn ($q) => $q->whereIn('customer_id', $visible))->orderBy('id')->pluck('id') as $id) {
-            $paths[] = "/certificates/{$id}";
+        foreach (self::RECORD_PATHS as $path => $model) {
+            foreach ($model::query()->when($visible !== null, fn ($q) => $q->whereIn('customer_id', $visible))->orderBy('id')->pluck('id') as $id) {
+                $paths[] = str_replace('{id}', $id, $path);
+            }
         }
         // The page of an import reads the import with its plan or its parts.
         if ($user->isAdministrator()) {

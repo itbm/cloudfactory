@@ -11,6 +11,8 @@ use App\Models\Customer;
 use App\Models\DatabaseServer;
 use App\Models\Plan;
 use App\Models\Website;
+use App\Plans\PlanFeature;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
@@ -50,6 +52,12 @@ class PlanController extends Controller
         return response()->json(['data' => $plans->get()->map(fn (Plan $p) => self::present($p))]);
     }
 
+    /** The switches and limits that a plan can set (app/Plans/Features). */
+    public function features(): JsonResponse
+    {
+        return response()->json(['data' => array_values(array_map(fn (PlanFeature $f) => $f->present(), PlanFeatures::all()))]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $plan = Plan::create(self::validated($request));
@@ -63,7 +71,7 @@ class PlanController extends Controller
         $plan = Plan::findOrFail($id);
         $oldLimits = $plan->limits;
         $oldDatabaseLimits = $plan->database_limits;
-        $new = self::validated($request);
+        $new = self::validated($request, $plan);
         // The database servers that get the new limits: those with the limits of the plan. A
         // database server with limits that an administrator set for it keeps them.
         $databaseServers = isset($new['database_limits']) && $new['database_limits'] != $oldDatabaseLimits
@@ -91,9 +99,10 @@ class PlanController extends Controller
         return response()->json(self::present($plan));
     }
 
-    private static function validated(Request $request): array
+    private static function validated(Request $request, ?Plan $plan = null): array
     {
         $d = $request->validate([
+            ...PlanFeatures::rules(),
             'name' => ['required', 'string', 'max:100'],
             'websites' => ['required', 'integer', 'min:1', 'max:1000000'],
             'mailboxes' => ['required', 'integer', 'min:0', 'max:1000000'],
@@ -141,6 +150,8 @@ class PlanController extends Controller
             ...(isset($d['mailStorageBytes']) ? ['mail_storage_bytes' => $d['mailStorageBytes']] : []),
             ...(isset($d['dnsZones']) ? ['dns_zones' => $d['dnsZones']] : []),
             ...(isset($d['networks']) ? ['networks' => $d['networks']] : []),
+            // The switches and limits: a request can give only some of them.
+            'features' => PlanFeatures::merge($d['features'] ?? [], $plan->features ?? []),
             ...(isset($d['databaseLimits']) ? ['database_limits' => [
                 'vcpus' => (float) $d['databaseLimits']['vcpus'],
                 'memoryBytes' => (int) $d['databaseLimits']['memoryBytes'],
@@ -206,6 +217,8 @@ class PlanController extends Controller
             'dnsZones' => $p->dns_zones,
             // The number of named networks of a customer with the plan, in addition to "default".
             'networks' => $p->networks ?? 0,
+            // The value of each switch and limit (GET /v1/plan-features).
+            'features' => (object) PlanFeatures::values($p->features),
         ];
     }
 }

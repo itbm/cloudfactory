@@ -1,35 +1,4 @@
-import {
-  Activity,
-  Bell,
-  Boxes,
-  ChevronsUpDown,
-  CircleUser,
-  Database,
-  FolderInput,
-  FolderOpen,
-  Gauge,
-  Globe,
-  HeartPulse,
-  History,
-  Layers,
-  ListChecks,
-  Package,
-  Puzzle,
-  LogOut,
-  Mail,
-  Menu,
-  Network,
-  Palette,
-  Search,
-  Server,
-  Settings2,
-  Share2,
-  ShieldCheck,
-  Signpost,
-  Tags,
-  Users,
-  BellRing,
-} from "lucide-react";
+import { Bell, ChevronsUpDown, LogOut, Menu, Search } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useStore } from "../api/hooks";
@@ -37,9 +6,10 @@ import { markNotificationsRead, setContext, signOut } from "../api/store";
 import type { AccountContext, Tone } from "../api/types";
 import { relativeTime } from "../lib/format";
 import { jobActive } from "../lib/labels";
-import { HOME, NAVIGATION, ROLE_LABEL, pluginPagePath, type NavEntry, type NavSection } from "../lib/roles";
+import { HOME, NAVIGATION, ROLE_LABEL, pluginPagePath, type NavSection } from "../lib/roles";
 import { BrandMark, useBrand } from "./Brand";
 import { CommandPalette } from "./CommandPalette";
+import { NAV_ICONS } from "./navIcons";
 import { SecurityNotices } from "./SecurityNotices";
 import { Status } from "./ui";
 
@@ -177,34 +147,6 @@ function Notifications() {
 
 const TONE_LABEL: Record<Tone, string> = { success: "Done", info: "Information", warning: "Warning", danger: "Problem", neutral: "Note" };
 
-const ICONS: Record<NavEntry["icon"], ReactNode> = {
-  overview: <Gauge size={18} />,
-  setup: <ListChecks size={18} />,
-  servers: <Server size={18} />,
-  network: <Network size={18} />,
-  updates: <Layers size={18} />,
-  customers: <Users size={18} />,
-  plans: <Tags size={18} />,
-  websites: <Globe size={18} />,
-  files: <FolderOpen size={18} />,
-  databases: <Database size={18} />,
-  email: <Mail size={18} />,
-  dns: <Signpost size={18} />,
-  certificates: <ShieldCheck size={18} />,
-  networks: <Share2 size={18} />,
-  backups: <History size={18} />,
-  apps: <Boxes size={18} />,
-  jobs: <Activity size={18} />,
-  alerts: <BellRing size={18} />,
-  uptime: <HeartPulse size={18} />,
-  account: <CircleUser size={18} />,
-  brand: <Palette size={18} />,
-  settings: <Settings2 size={18} />,
-  plugins: <Puzzle size={18} />,
-  packs: <Package size={18} />,
-  imports: <FolderInput size={18} />,
-};
-
 /** A count or a mark at the end of a link, for example the number of open setup items. */
 function NavMark({ to }: { to: string }) {
   const state = useStore();
@@ -233,7 +175,7 @@ function NavGroup({ section, index }: { section: NavSection; index: number }) {
         {section.items.map((item) => (
           <li key={item.to}>
             <NavLink to={item.to} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
-              <span aria-hidden="true">{ICONS[item.icon]}</span>
+              <span aria-hidden="true">{NAV_ICONS[item.icon]}</span>
               {item.label}
               <NavMark to={item.to} />
             </NavLink>

@@ -32,6 +32,21 @@ class InputRulesTest extends TestCase
         }
     }
 
+    /** Two pull requests that add rules do not conflict when each rule has its alphabetical place. */
+    public function test_the_rules_and_the_examples_are_in_alphabetical_order(): void
+    {
+        $schema = __DIR__.'/../../../schema';
+        $rules = json_decode((string) file_get_contents("{$schema}/input-rules.json"), true, flags: JSON_THROW_ON_ERROR);
+        $vectors = json_decode((string) file_get_contents("{$schema}/input-vectors.json"), true, flags: JSON_THROW_ON_ERROR);
+        $sections = ['input-rules.json fragments' => $rules['fragments'], 'input-rules.json rules' => $rules['rules'], 'input-rules.json sets' => $rules['sets'], 'input-rules.json limits' => $rules['limits'], 'input-vectors.json rules' => $vectors['rules']];
+        foreach ($sections as $name => $section) {
+            $keys = array_keys($section);
+            $sorted = $keys;
+            sort($sorted, SORT_STRING);
+            $this->assertSame($sorted, $keys, "Put the keys of {$name} in alphabetical order.");
+        }
+    }
+
     public function test_a_database_password_of_the_panel_agrees_with_the_rule_of_the_agent(): void
     {
         for ($i = 0; $i < 200; $i++) {

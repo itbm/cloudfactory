@@ -14,7 +14,14 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password', 'role', 'customer_id', 'plugin_id'])]
+#[Fillable([
+    'customer_id',
+    'email',
+    'name',
+    'password',
+    'plugin_id',
+    'role',
+])]
 #[Hidden(['password', 'remember_token', 'totp_secret', 'totp_last_step'])]
 class User extends Authenticatable
 {

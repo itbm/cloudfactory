@@ -171,6 +171,14 @@ class DemoSeeder extends Seeder
         $this->plugins();
         $this->dnsProviders();
         $this->packs();
+        // The sample data of each new area is in its own seeder (database/seeders/Demo). They
+        // run last, so that a new area does not change the IDs of the data above.
+        foreach (glob(__DIR__.'/Demo/*Seeder.php') ?: [] as $file) {
+            $class = __NAMESPACE__.'\\Demo\\'.basename($file, '.php');
+            if (! (new \ReflectionClass($class))->isAbstract()) {
+                (new $class)->run();
+            }
+        }
     }
 
     /**

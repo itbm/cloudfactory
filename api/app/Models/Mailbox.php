@@ -15,7 +15,18 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * public key of the mailbox ("public_key"). The panel can make the keys: "private_key" then
  * has the private keys, each protected with a password of the mailbox.
  */
-#[Fillable(['customer_id', 'mail_domain_id', 'local_part', 'quota_bytes', 'used_bytes', 'status', 'public_key', 'encryption', 'private_key', 'key_password_current'])]
+#[Fillable([
+    'customer_id',
+    'encryption',
+    'key_password_current',
+    'local_part',
+    'mail_domain_id',
+    'private_key',
+    'public_key',
+    'quota_bytes',
+    'status',
+    'used_bytes',
+])]
 #[Hidden(['private_key'])]
 class Mailbox extends Model
 {
@@ -40,7 +51,13 @@ class Mailbox extends Model
 
     protected function casts(): array
     {
-        return ['quota_bytes' => 'integer', 'used_bytes' => 'integer', 'encryption' => 'array', 'private_key' => 'encrypted', 'key_password_current' => 'boolean'];
+        return [
+            'quota_bytes' => 'integer',
+            'used_bytes' => 'integer',
+            'encryption' => 'array',
+            'private_key' => 'encrypted',
+            'key_password_current' => 'boolean',
+        ];
     }
 
     public function domain(): BelongsTo

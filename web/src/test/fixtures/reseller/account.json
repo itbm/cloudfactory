@@ -47,7 +47,8 @@
                 "diskBytes": 21474836480
             },
             "dnsZones": 50,
-            "networks": 10
+            "networks": 10,
+            "features": []
         },
         "usage": {
             "websites": 2,

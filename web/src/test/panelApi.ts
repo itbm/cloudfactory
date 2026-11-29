@@ -24,7 +24,11 @@ export function fixture<T = unknown>(role: Role, request: string): { status: num
 }
 
 /** The email of the sample user of each role (api/app/Demo/Fixtures.php). */
-export const EMAIL: Record<Role, string> = { administrator: "admin@example.com", reseller: "reseller@example.com", owner: "owner@example.com" };
+export const EMAIL: Record<Role, string> = {
+  administrator: "admin@example.com",
+  reseller: "reseller@example.com",
+  owner: "owner@example.com",
+};
 
 export interface PanelApi {
   /** The requests that changed something, in order: "POST /websites". */

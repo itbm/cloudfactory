@@ -5,7 +5,8 @@ shows what this repository has now.
 
 Each item is one paragraph, with a blank line before it and after it. Thus two pull requests
 that change different items do not conflict. Change the item of your feature. Put a new item
-after the item that is nearest to it in subject, not at the end of the list.
+after the item that is nearest to it in subject, not at the end of the list. Each item has
+one feature. In the list **Where**, put one path on each line.
 
 ## Complete
 
@@ -81,9 +82,52 @@ after the item that is nearest to it in subject, not at the end of the list.
 
   Where: `api/app/Services/DatabaseServers.php`, `api/app/Http/Controllers/Api/DatabaseServerController.php`, `agent/internal/actions/dbserver.go`, `agent/internal/actions/dbdisk.go`, `web/src/features/DatabaseServersPanel.tsx`, `cli/cmd/cf/dbservers.go`
 
-- Email: an administrator turns on a mail server (Stalwart) for a server. A customer adds mail domains with their DNS records, mailboxes with a size limit, aliases and forwarders. The email page shows the mailboxes that are 90% full or more. The plan gives the number and the total size of the mailboxes. Each mail server has a webmail (Bulwark). A mailbox can encrypt its stored mail with OpenPGP keys that the panel makes. A mailbox can have an autoresponder with a first and a last day. The panel makes a backup of each mailbox each night, and the owner restores the messages of a backup. An administrator makes mail clusters of 3 or 5 servers. An administrator sets the spam filter and an outbound relay of each mail server. The image has the rules of the spam filter
+- Email: an administrator turns on a mail server (Stalwart) for a server. A customer adds mail domains with their DNS records, mailboxes with a size limit, aliases and forwarders. The email page shows the mailboxes that are 90% full or more. The plan gives the number and the total size of the mailboxes
 
-  Where: `api/app/Http/Controllers/Api/MailDomainController.php`, `api/app/Http/Controllers/Api/MailAutoresponderController.php`, `api/app/Services/Mail.php`, `api/app/Services/MailSettings.php`, `agent/internal/actions/mail.go`, `agent/internal/actions/autoresponder.go`, `agent/internal/actions/mailbox_backup.go`, `agent/internal/stalwart`, `images/mail`, `web/src/pages/EmailPage.tsx`, `web/src/pages/Autoresponder.tsx`, `web/src/pages/MailboxBackups.tsx`, `web/src/pages/MailSettings.tsx`, `cli/cmd/cf/mail.go`, `cli/cmd/cf/autoresponder.go`, `cli/cmd/cf/mailbackups.go`
+  Where:
+
+  - `api/app/Http/Controllers/Api/MailDomainController.php`
+  - `api/app/Services/Mail.php`
+  - `agent/internal/actions/mail.go`
+  - `agent/internal/stalwart`
+  - `images/mail`
+  - `web/src/pages/EmailPage.tsx`
+  - `cli/cmd/cf/mail.go`
+
+- Webmail: each mail server has a webmail (Bulwark). A mailbox can encrypt its stored mail with OpenPGP keys that the panel makes
+
+  Where:
+
+  - `api/app/Services/Mail.php`
+  - `agent/internal/actions/mail.go`
+  - `images/mail`
+  - `web/src/pages/EmailPage.tsx`
+
+- Autoresponder: a mailbox can have an autoresponder with a first and a last day
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/MailAutoresponderController.php`
+  - `agent/internal/actions/autoresponder.go`
+  - `web/src/pages/Autoresponder.tsx`
+  - `cli/cmd/cf/autoresponder.go`
+
+- Backups of the mailboxes: the panel makes a backup of each mailbox each night, and the owner restores the messages of a backup
+
+  Where:
+
+  - `agent/internal/actions/mailbox_backup.go`
+  - `web/src/pages/MailboxBackups.tsx`
+  - `cli/cmd/cf/mailbackups.go`
+
+- Mail clusters and mail settings: an administrator makes mail clusters of 3 or 5 servers. An administrator sets the spam filter and an outbound relay of each mail server. The image has the rules of the spam filter
+
+  Where:
+
+  - `api/app/Services/MailSettings.php`
+  - `agent/internal/stalwart`
+  - `images/mail`
+  - `web/src/pages/MailSettings.tsx`
 
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
@@ -93,9 +137,41 @@ after the item that is nearest to it in subject, not at the end of the list.
 
   Where: `api/app/Http/Controllers/Api/FileController.php`, `LogController.php`, `CronJobController.php`, `DeployController.php`, `agent/internal/actions/files.go`, `cron.go`, `deploy.go`, `agent/internal/sitefiles`, `web/src/features/FileManager.tsx`, `web/src/pages/website/`, `cli/cmd/cf/sitetools.go`
 
-- WordPress (FR-206): a one-click install on the **New website** page or on the **WordPress** tab, with a MariaDB database and user. Updates of WordPress, plugins and themes with a restore point (the files with no uploads, and the database), a health check and an automatic roll back. Automatic updates in the maintenance window of the server, with settings for each site. **Roll back** of the last update. WP-CLI commands with no shell, with a history and an audit log with no passwords. A staging copy of a WordPress site connects to its database copy, gets the address of the copy and asks search engines not to index it. In the API, the agent, the web panel and the CLI (`cf wordpress`)
+- WordPress (FR-206): a one-click install on the **New website** page or on the **WordPress** tab, with a MariaDB database and user. In the API, the agent, the web panel and the CLI (`cf wordpress`)
 
-  Where: `api/app/Services/WordPress.php`, `api/app/Http/Controllers/Api/WordPressController.php`, `agent/internal/actions/wordpress.go`, `agent/internal/actions/wordpress_staging.go`, `web/src/pages/website/WordPressTab.tsx`, `cli/cmd/cf/wordpress.go`
+  Where:
+
+  - `api/app/Services/WordPress.php`
+  - `api/app/Http/Controllers/Api/WordPressController.php`
+  - `agent/internal/actions/wordpress.go`
+  - `web/src/pages/website/WordPressTab.tsx`
+  - `cli/cmd/cf/wordpress.go`
+
+- WordPress updates: updates of WordPress, plugins and themes with a restore point (the files with no uploads, and the database), a health check and an automatic roll back. Automatic updates in the maintenance window of the server, with settings for each site. **Roll back** of the last update
+
+  Where:
+
+  - `api/app/Services/WordPress.php`
+  - `agent/internal/actions/wordpress.go`
+  - `web/src/pages/website/WordPressTab.tsx`
+  - `cli/cmd/cf/wordpress.go`
+
+- WP-CLI commands with no shell, with a history and an audit log with no passwords
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/WordPressController.php`
+  - `agent/internal/actions/wordpress.go`
+  - `web/src/pages/website/WordPressTab.tsx`
+  - `cli/cmd/cf/wordpress.go`
+
+- WordPress staging: a staging copy of a WordPress site connects to its database copy, gets the address of the copy and asks search engines not to index it
+
+  Where:
+
+  - `api/app/Services/WordPress.php`
+  - `agent/internal/actions/wordpress_staging.go`
+  - `web/src/pages/website/WordPressTab.tsx`
 
 - Protection of each website in the edge proxy: a firewall (Coraza with the OWASP Core Rule Set) in the mode off, detect or block, with rules that are off and paths with no firewall, the last firewall events, IP address allow and block lists, password-protected paths and a sign-in limit for each IP address. The **Security** tab of a website, `cf security` and `/v1/websites/{id}/security`. The change applies with no restart of the website. Not tested on a real server: the edge image with the two new Caddy modules in gVisor
 
@@ -121,9 +197,39 @@ after the item that is nearest to it in subject, not at the end of the list.
 
   Where: `api/app/Services/Previews.php`, `api/app/Services/Deploys/PullRequest.php`, `api/app/Http/Controllers/Api/PreviewController.php`, `web/src/pages/website/PreviewsCard.tsx`, `cli/cmd/cf/previews.go`
 
-- DNS hosting: a customer makes zones and records, and the plan of the customer gives the number of its zones. Each server with the role `dns` has one Knot DNS container in gVisor. The panel sends each change to each DNS server, makes the name server records and the address records of the websites, sends the zones again to a DNS server that does not have them (after it was offline or lost its data), checks the name servers at the registrar, signs a zone with DNSSEC when the user turns it on, changes the DNSSEC key with double signatures when the user asks, and checks the DS records at the registry
+- DNS hosting: a customer makes zones and records, and the plan of the customer gives the number of its zones. Each server with the role `dns` has one Knot DNS container in gVisor
 
-  Where: `api/app/Services/Dns`, `agent/internal/actions/dns.go`, `images/dns`, `web/src/pages/DnsPage.tsx`, `cli/cmd/cf/dns.go`
+  Where:
+
+  - `api/app/Services/Dns`
+  - `agent/internal/actions/dns.go`
+  - `images/dns`
+  - `web/src/pages/DnsPage.tsx`
+  - `cli/cmd/cf/dns.go`
+
+- DNS servers: the panel sends each change to each DNS server, makes the name server records and the address records of the websites, and sends the zones again to a DNS server that does not have them (after it was offline or lost its data)
+
+  Where:
+
+  - `api/app/Services/Dns`
+  - `agent/internal/actions/dns.go`
+  - `images/dns`
+
+- DNS checks: the panel checks the name servers at the registrar
+
+  Where:
+
+  - `api/app/Services/Dns`
+  - `web/src/pages/DnsPage.tsx`
+
+- DNSSEC: the panel signs a zone with DNSSEC when the user turns it on, changes the DNSSEC key with double signatures when the user asks, and checks the DS records at the registry
+
+  Where:
+
+  - `api/app/Services/Dns`
+  - `agent/internal/actions/dns.go`
+  - `web/src/pages/DnsPage.tsx`
+  - `cli/cmd/cf/dns.go`
 
 - Adminer for MariaDB and PostgreSQL databases: **Open in Adminer** in the web panel and `cf databases adminer`. Each customer has one Adminer container in gVisor on the panel server, which connects only to the database servers of the customer. The panel signs the user in with a temporary database user for one database, and removes the user after 60 minutes
 

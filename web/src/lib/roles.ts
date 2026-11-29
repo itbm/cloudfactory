@@ -2,6 +2,7 @@
 // an owner console. Each console has its own menu, its own first page, and only its own pages.
 
 import type { Role } from "../api/types";
+import type { NavIcon } from "../components/navIcons";
 
 /** The first page of each console. */
 export const HOME: Record<Role, string> = {
@@ -19,8 +20,8 @@ export const ROLE_LABEL: Record<Role, string> = {
 export interface NavEntry {
   to: string;
   label: string;
-  /** The name of the icon (components/Layout.tsx). */
-  icon: "overview" | "setup" | "servers" | "network" | "updates" | "customers" | "plans" | "websites" | "files" | "databases" | "email" | "dns" | "certificates" | "networks" | "backups" | "apps" | "jobs" | "alerts" | "uptime" | "account" | "brand" | "settings" | "plugins" | "packs" | "imports";
+  /** The name of the icon (components/navIcons.tsx). */
+  icon: NavIcon;
 }
 
 export interface NavSection {
@@ -52,17 +53,54 @@ const account: NavSection = {
   ],
 };
 
-/** The menu of each console. An owner has no link to a page of an administrator or a reseller. */
+/**
+ * The menu of each console. Put one link on each line. A role can open a page only when the
+ * page is in the menu of that role, or when the menus of all roles have it (canOpen).
+ */
 export const NAVIGATION: Record<Role, NavSection[]> = {
   administrator: [
-    { items: [{ to: "/overview", label: "Overview", icon: "overview" }, { to: "/setup", label: "Finish setup", icon: "setup" }] },
-    { title: "Platform", items: [{ to: "/servers", label: "Servers", icon: "servers" }, { to: "/network", label: "Network", icon: "network" }, { to: "/updates", label: "Images and updates", icon: "updates" }] },
-    { title: "Customers", items: [{ to: "/customers", label: "Customers", icon: "customers" }, { to: "/plans", label: "Plans", icon: "plans" }, { to: "/imports", label: "Imports", icon: "imports" }] },
+    {
+      items: [
+        { to: "/overview", label: "Overview", icon: "overview" },
+        { to: "/setup", label: "Finish setup", icon: "setup" },
+      ],
+    },
+    {
+      title: "Platform",
+      items: [
+        { to: "/servers", label: "Servers", icon: "servers" },
+        { to: "/network", label: "Network", icon: "network" },
+        { to: "/updates", label: "Images and updates", icon: "updates" },
+      ],
+    },
+    {
+      title: "Customers",
+      items: [
+        { to: "/customers", label: "Customers", icon: "customers" },
+        { to: "/plans", label: "Plans", icon: "plans" },
+        { to: "/imports", label: "Imports", icon: "imports" },
+      ],
+    },
     { title: "Hosting", items: hosting("Websites", "Jobs and activity") },
-    { title: "Panel", items: [{ to: "/packs", label: "Packs", icon: "packs" }, { to: "/plugins", label: "Plugins", icon: "plugins" }, { to: "/settings", label: "Settings", icon: "settings" }] },
+    {
+      title: "Panel",
+      items: [
+        { to: "/packs", label: "Packs", icon: "packs" },
+        { to: "/plugins", label: "Plugins", icon: "plugins" },
+        { to: "/settings", label: "Settings", icon: "settings" },
+      ],
+    },
   ],
   reseller: [
-    { title: "Customers", items: [{ to: "/customers", label: "Customers", icon: "customers" }, { to: "/plans", label: "Plans", icon: "plans" }, { to: "/brand", label: "Brand", icon: "brand" }] },
+    {
+      title: "Customers",
+      items: [
+        { to: "/customers", label: "Customers", icon: "customers" },
+        { to: "/plans", label: "Plans", icon: "plans" },
+        // White label: a reseller sets its brand. The administrator sets the default brand in Settings.
+        { to: "/brand", label: "Brand", icon: "brand" },
+      ],
+    },
     { title: "Hosting", items: hosting("Websites", "Jobs and activity") },
     account,
   ],
@@ -72,22 +110,24 @@ export const NAVIGATION: Record<Role, NavSection[]> = {
   ],
 };
 
-/** The pages that only some roles can open. A page that is not in the list is for all roles. */
-const ONLY: [prefix: string, roles: Role[]][] = [
-  ["/overview", ["administrator"]],
-  ["/setup", ["administrator"]],
-  ["/servers", ["administrator"]],
-  ["/network", ["administrator"]],
-  ["/updates", ["administrator"]],
-  ["/customers", ["administrator", "reseller"]],
-  ["/plans", ["administrator", "reseller"]],
-  ["/account", ["reseller", "owner"]],
-  ["/plugins", ["administrator"]],
-  ["/packs", ["administrator"]],
-  ["/imports", ["administrator"]],
-  // White label: a reseller sets its brand. The administrator sets the default brand in Settings.
-  ["/brand", ["reseller"]],
-];
+const ROLES = Object.keys(NAVIGATION) as Role[];
+
+/**
+ * The pages that only some roles can open: each page that is not in the menus of all roles.
+ * A page that is not in the list is for all roles.
+ */
+const ONLY: [prefix: string, roles: Role[]][] = (() => {
+  const roles = new Map<string, Role[]>();
+  for (const role of ROLES) {
+    for (const section of NAVIGATION[role]) {
+      for (const item of section.items) {
+        const list = roles.get(item.to) ?? [];
+        if (!list.includes(role)) roles.set(item.to, [...list, role]);
+      }
+    }
+  }
+  return [...roles].filter(([, list]) => list.length < ROLES.length);
+})();
 
 /** The address of a plugin page in the web panel. Each role can open it, when the plugin gives it the page. */
 export const pluginPagePath = (pluginId: string, pageId: string) => `/plugin/${pluginId}/${pageId}`;

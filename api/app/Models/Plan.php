@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Plans\PlanFeatures;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,8 +20,23 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *   servers and of DNS zones of a customer with the plan.
  * - "networks" is the number of named networks of a customer, in addition to the network
  *   "default". 0 means that the customer has only "default".
+ * - "features" are the switches and the limits of app/Plans/Features that the plan sets. Use
+ *   allows() and limit(): they give the default value of a feature that the plan does not set.
  */
-#[Fillable(['name', 'limits', 'websites', 'mailboxes', 'databases', 'php_extensions', 'database_servers', 'database_limits', 'dns_zones', 'networks', 'mail_storage_bytes'])]
+#[Fillable([
+    'database_limits',
+    'database_servers',
+    'databases',
+    'dns_zones',
+    'features',
+    'limits',
+    'mail_storage_bytes',
+    'mailboxes',
+    'name',
+    'networks',
+    'php_extensions',
+    'websites',
+])]
 class Plan extends Model
 {
     use HasFactory, HasUlids;
@@ -36,7 +52,16 @@ class Plan extends Model
 
     protected function casts(): array
     {
-        return ['limits' => 'array', 'php_extensions' => 'array', 'database_limits' => 'array', 'database_servers' => 'integer', 'dns_zones' => 'integer', 'networks' => 'integer', 'mail_storage_bytes' => 'integer'];
+        return [
+            'database_limits' => 'array',
+            'database_servers' => 'integer',
+            'dns_zones' => 'integer',
+            'features' => 'array',
+            'limits' => 'array',
+            'mail_storage_bytes' => 'integer',
+            'networks' => 'integer',
+            'php_extensions' => 'array',
+        ];
     }
 
     /** Each plan has limits for its database servers, also a plan from a request with none. */
@@ -49,6 +74,26 @@ class Plan extends Model
             $plan->mail_storage_bytes ??= self::DEFAULT_MAIL_STORAGE;
             $plan->database_limits ??= self::defaultDatabaseLimits($plan->limits ?? []);
         });
+    }
+
+    /** True when the switch of the plan is on, for example allows('terminal'). */
+    public function allows(string $key): bool
+    {
+        return (bool) $this->feature($key);
+    }
+
+    /** The value of a limit of the plan, for example limit('storageBuckets'). */
+    public function limit(string $key): int
+    {
+        return (int) $this->feature($key);
+    }
+
+    /** The value of a switch or a limit of the plan, or its default value. */
+    public function feature(string $key): bool|int
+    {
+        PlanFeatures::get($key);
+
+        return PlanFeatures::values($this->features)[$key];
     }
 
     public function websites(): HasMany
