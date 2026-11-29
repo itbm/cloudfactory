@@ -258,6 +258,19 @@ class BandwidthBlockTest extends TestCase
         $this->assertTrue($this->site->fresh()->bandwidth_blocked);
     }
 
+    public function test_a_copy_of_a_blocked_website_is_not_blocked(): void
+    {
+        $this->blocked();
+        $this->site->update(['limits_not_applied' => ['inodes']]);
+        $this->actingWith($this->admin);
+
+        $id = $this->postJson("/api/v1/websites/{$this->site->id}/staging")->assertAccepted()
+            ->assertJsonPath('website.bandwidthBlocked', false)->assertJsonPath('website.limitsNotApplied', null)->json('website.id');
+        $copy = Website::findOrFail($id);
+        $this->assertSame([false, null], [$copy->bandwidth_blocked, $copy->limits_not_applied]);
+        $this->assertTrue($this->site->fresh()->bandwidth_blocked);
+    }
+
     public function test_a_larger_limit_of_the_plan_ends_the_block(): void
     {
         $this->blocked();

@@ -522,9 +522,11 @@ class WebsiteController extends Controller
             // proxy made a route for the live names to the copy, and it refused the certificate
             // rule of a copy with a local name. Thus the copy starts with no relations.
             // Adversarial review, finding A2-11: the copy does not get the counters and the
-            // flags of the source. The member address of the source is unique: the copy gets
-            // its own address when it joins a network.
-            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes',
+            // flags of the source, for example the bandwidth block, and the limits that the
+            // server does not apply to the source: the agent reports the copy. The member
+            // address of the source is unique: the copy gets its own address when it joins a
+            // network.
+            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
                 'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'mesh_address'])->withoutRelations();
             $copy->fill([
                 'name' => $name,
