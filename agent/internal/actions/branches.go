@@ -117,7 +117,12 @@ func (d *Deps) checkBranch(ctx context.Context, c *agentv1.BranchCheck) (string,
 		}
 		options = append(options, ssh...)
 	}
-	out, err := d.buildFor(ctx, branchCheckLimit, w, "/tmp", options, lsRemoteScript, c.GetBranch(), c.GetRepository())
+	// Git runs in the builder image for a website of the runtime "custom" (imagebuilds.go).
+	image, err := d.gitImage(ctx, w)
+	if err != nil {
+		return "", err
+	}
+	out, err := d.buildWith(ctx, branchCheckLimit, image, w, "/tmp", options, lsRemoteScript, c.GetBranch(), c.GetRepository())
 	if err != nil {
 		if keyErr := hostKeyError(err); keyErr != nil {
 			return "", errors.New(strings.Replace(keyErr.Error(), "start the deploy again", "start a deploy", 1))

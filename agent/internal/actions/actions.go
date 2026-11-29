@@ -138,6 +138,9 @@ type Deps struct {
 	// ContainerImagePolicy is the signature policy of the pulls of the images of the customers
 	// (containerimages.go). The default is DefaultContainerImagePolicy. Tests replace it.
 	ContainerImagePolicy string
+	// BuilderImage is the image builder (images/builder) of this agent version: Buildah and
+	// Git (imagebuilds.go). Empty means no image builds.
+	BuilderImage string
 	// ManageTrial lets the agent use the management program /cf/manage of an engine image
 	// (manage.go). It is off by default.
 	ManageTrial bool

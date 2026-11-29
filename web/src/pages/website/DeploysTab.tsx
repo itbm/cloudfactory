@@ -1,15 +1,21 @@
 import { useState } from "react";
+import { shortDigest } from "../../api/containerImages";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import { activateRelease, newWebhook, readDeploy, removeDeploySecret, removeGitSource, setDeploySecret, setGitSource, startDeploy } from "../../api/store";
 import type { GitSourceInput } from "../../api/store";
-import type { DeployTrigger, GitSource, Release, Website } from "../../api/types";
+import type { BuildMode, DeployTrigger, GitSource, Release, Website } from "../../api/types";
 import { Card, ConfirmButton, Field, FormError, JobRow, Status, TableWrap } from "../../components/ui";
 import { relativeTime } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
 import { CopyField } from "./AccessTab";
 import { PreviewOfNotice, PreviewsCard } from "./PreviewsCard";
 
-const EMPTY: GitSourceInput = { repository: "", branch: "main", webDirectory: "public", trigger: "manual", checkMinutes: 5, buildCommands: [], migrationCommand: "" };
+const EMPTY: GitSourceInput = {
+  repository: "", branch: "main", webDirectory: "public", trigger: "manual", checkMinutes: 5, buildCommands: [], migrationCommand: "",
+  buildMode: "commands", dockerfile: "Dockerfile", buildContext: ".", containerPort: "",
+};
+/** A website that runs a container image builds its image from a Dockerfile. The port of its image is the default. */
+const EMPTY_IMAGE: GitSourceInput = { ...EMPTY, webDirectory: ".", buildMode: "dockerfile" };
 const DEPLOY_ACTIONS = ["Deploy", "ActivateRelease"];
 /** The intervals of the branch check that the form offers, in minutes. */
 const INTERVALS = [1, 5, 15, 30, 60];
@@ -24,6 +30,10 @@ const formOf = (s: GitSource): GitSourceInput => ({
   checkMinutes: s.checkMinutes,
   buildCommands: s.buildCommands,
   migrationCommand: s.migrationCommand ?? "",
+  buildMode: s.buildMode ?? "commands",
+  dockerfile: s.dockerfile ?? "Dockerfile",
+  buildContext: s.buildContext ?? ".",
+  containerPort: s.containerPort ? String(s.containerPort) : "",
 });
 
 const minutes = (n: number) => (n === 1 ? "minute" : `${n} minutes`);
@@ -98,11 +108,23 @@ export function DeploysTab({ website }: { website: Website }) {
   if (!deploy.data) {
     return deploy.error ? <FormError error={deploy.error} /> : <p className="muted" role="status">Loading…</p>;
   }
-  if (website.runtime.kind === "oci" && !source) {
-    return <p className="muted">A website with a custom image has its code in the image. To deploy a new version, change the image tag on the Runtime tab.</p>;
+  const canBuild = deploy.data.canBuildImage ?? false;
+  if (website.runtime.kind === "oci" && !source && !canBuild) {
+    return (
+      <p className="muted">
+        A website with a container image has its code in the image. To deploy a new version, change the image on the Runtime tab.
+        With a plan that includes own container images, the website can also build its image from a Dockerfile in a Git repository.
+      </p>
+    );
   }
-  const editing = form ?? (source ? null : EMPTY);
+  const editing = form ?? (source ? null : website.runtime.kind === "oci" ? EMPTY_IMAGE : EMPTY);
   const field = (key: keyof GitSourceInput) => save.error?.fields[key];
+  const build = (value: BuildMode, title: string, text: string) => (
+    <label className="radio-card">
+      <input type="radio" name="build-mode" checked={editing!.buildMode === value} onChange={() => setForm({ ...editing!, buildMode: value })} />
+      <span><strong>{title}</strong><span>{text}</span></span>
+    </label>
+  );
   const trigger = (value: DeployTrigger, title: string, text: string) => (
     <label className="radio-card">
       <input type="radio" name="trigger" checked={editing!.trigger === value} onChange={() => setForm({ ...editing!, trigger: value })} />
@@ -139,10 +161,18 @@ export function DeploysTab({ website }: { website: Website }) {
                     <tr><th scope="row">Start</th><td><TriggerText source={source} /></td></tr>
                     <tr>
                       <th scope="row">Build</th>
-                      <td>
-                        {source.buildCommands.length ? source.buildCommands.map((c, i) => <div key={i}><code>{c}</code></div>) : "No build commands."}
-                        <span className="cell-sub">Runs in a separate build container, not in the live container.</span>
-                      </td>
+                      {source.buildMode === "dockerfile" ? (
+                        <td>
+                          The image from <code>{source.dockerfile}</code>, {source.buildContext === "." ? "with all the files of the repository" : <>with the directory <code>{source.buildContext}</code></>}.
+                          <span className="cell-sub">Each release gets its own image. The website runs the image of its live release, on port <code>{source.containerPort}</code>.</span>
+                          {!canBuild && <span className="cell-sub text-danger">The plan of the website does not include own container images, so a deploy cannot build the image. Select build commands, or ask your provider for a different plan.</span>}
+                        </td>
+                      ) : (
+                        <td>
+                          {source.buildCommands.length ? source.buildCommands.map((c, i) => <div key={i}><code>{c}</code></div>) : "No build commands."}
+                          <span className="cell-sub">Runs in a separate build container, not in the live container.</span>
+                        </td>
+                      )}
                     </tr>
                     <tr>
                       <th scope="row">Migration</th>
@@ -189,11 +219,37 @@ export function DeploysTab({ website }: { website: Website }) {
                       </Field>
                     </div>
                   )}
-                  <div style={{ marginTop: 14 }}>
-                    <Field label="Build commands" hint="One command on each line, for example composer install --no-dev or npm ci. Up to 10 commands." error={save.error ? Object.entries(save.error.fields).find(([k]) => k.startsWith("buildCommands"))?.[1] : undefined}>
-                      {(p) => <textarea {...p} className="textarea mono" rows={3} value={commands} onChange={(e) => setCommands(e.target.value)} spellCheck={false} />}
-                    </Field>
-                  </div>
+                  {(canBuild || editing!.buildMode === "dockerfile") && (
+                    <fieldset className="radio-cards" style={{ marginTop: 14 }}>
+                      <legend>Build</legend>
+                      {build("dockerfile", "Dockerfile", "Build the image of the website from a Dockerfile in the repository. Each release gets its own image.")}
+                      {build("commands", "Build commands", "Run commands in the current image of the website.")}
+                    </fieldset>
+                  )}
+                  {(field("buildMode") ?? save.error?.fields.plan) && <div className="alert alert-danger" role="alert" style={{ marginTop: 10 }}><p>{field("buildMode") ?? save.error?.fields.plan}</p></div>}
+                  {editing!.buildMode === "dockerfile" ? (
+                    <>
+                      <div className="inline-form" style={{ marginTop: 14 }}>
+                        <Field label="Dockerfile" hint={<>The path in the repository, for example <code>Dockerfile</code>.</>} error={field("dockerfile")}>
+                          {(p) => <input {...p} className="input mono" value={editing!.dockerfile} onChange={(e) => setForm({ ...editing!, dockerfile: e.target.value })} spellCheck={false} autoCapitalize="none" />}
+                        </Field>
+                        <Field label="Build directory" hint={<>The files that the build gets. Type <code>.</code> for the top directory.</>} error={field("buildContext")}>
+                          {(p) => <input {...p} className="input mono" value={editing!.buildContext} onChange={(e) => setForm({ ...editing!, buildContext: e.target.value })} spellCheck={false} autoCapitalize="none" />}
+                        </Field>
+                      </div>
+                      <div style={{ marginTop: 14 }}>
+                        <Field label="HTTP port" hint="The port that the web server in the image listens on. Leave it empty for the port of the current image." error={field("containerPort")}>
+                          {(p) => <input {...p} className="input mono" inputMode="numeric" style={{ maxWidth: 140 }} value={editing!.containerPort} onChange={(e) => setForm({ ...editing!, containerPort: e.target.value.replace(/\D/g, "") })} />}
+                        </Field>
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{ marginTop: 14 }}>
+                      <Field label="Build commands" hint="One command on each line, for example composer install --no-dev or npm ci. Up to 10 commands." error={save.error ? Object.entries(save.error.fields).find(([k]) => k.startsWith("buildCommands"))?.[1] : undefined}>
+                        {(p) => <textarea {...p} className="textarea mono" rows={3} value={commands} onChange={(e) => setCommands(e.target.value)} spellCheck={false} />}
+                      </Field>
+                    </div>
+                  )}
                   <div style={{ marginTop: 14 }}>
                     <Field label="Migration command" hint={<>Optional. For example <code>php artisan migrate --force</code>. It runs after the build, before the switch. After a migration, the panel does not go back automatically when the health check fails.</>} error={field("migrationCommand")}>
                       {(p) => <input {...p} className="input mono" value={editing!.migrationCommand} onChange={(e) => setForm({ ...editing!, migrationCommand: e.target.value })} spellCheck={false} autoCapitalize="none" />}
@@ -248,7 +304,11 @@ export function DeploysTab({ website }: { website: Website }) {
           {source && !preview && (
             <Card title="Build secrets">
               <div className="card-body">
-                <p className="muted">The panel keeps each secret encrypted, and gives it to the build commands and the migration command as an environment variable. The panel does not show a value again.</p>
+                <p className="muted">
+                  {source.buildMode === "dockerfile"
+                    ? "The panel keeps each secret encrypted, and gives it to the migration command as an environment variable. The build of the image does not get the secrets. The panel does not show a value again."
+                    : "The panel keeps each secret encrypted, and gives it to the build commands and the migration command as an environment variable. The panel does not show a value again."}
+                </p>
                 <FormError error={dropSecret.error ?? (addSecret.error && !addSecret.error.fields.name && !addSecret.error.fields.value ? addSecret.error : null)} />
                 <ul className="tag-list" style={{ margin: "12px 0" }}>
                   {source.secrets.map((s) => (
@@ -302,6 +362,7 @@ export function DeploysTab({ website }: { website: Website }) {
                         {r.commit ? <code>{r.commit.slice(0, 7)}</code> : <code>{r.branch}</code>} {r.message}
                         <span className="cell-sub">
                           {relativeTime(r.createdAt)}{r.durationSeconds !== null ? ` · ${r.durationSeconds} s` : ""} · {STARTED_BY[r.trigger] ?? STARTED_BY.manual}{r.migration ? " · ran the migration" : ""}
+                          {r.imageId && <> · image <code title={r.imageId}>{shortDigest(r.imageId)}</code></>}
                         </span>
                         {r.state === "failed" && r.error && <span className="cell-sub text-danger">{r.error}</span>}
                         {r.healthError && <span className="cell-sub text-warning">{r.healthError} The website kept this release because of the migration.</span>}

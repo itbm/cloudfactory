@@ -92,7 +92,7 @@ final class ContainerImages
      */
     public static function behind(Website $website): bool
     {
-        return $website->image_pin !== null && $website->image->ofCustomer() && ! self::sameVersion($website->image_pin, self::version($website->image));
+        return $website->image_pin !== null && $website->built_image === null && $website->image->ofCustomer() && ! self::sameVersion($website->image_pin, self::version($website->image));
     }
 
     /**
@@ -159,7 +159,9 @@ final class ContainerImages
 
                 continue;
             }
-            if (self::sameVersion($current, $new)) {
+            // The website runs an image that a deploy built from a Dockerfile (ImageBuilds). It
+            // gets the current version when it runs its own image again.
+            if (self::sameVersion($current, $new) || $website->built_image !== null) {
                 continue;
             }
             if ($website->status === WebsiteStatus::Moving) {

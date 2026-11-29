@@ -141,6 +141,9 @@ func (d *Deps) shared(w *agentv1.Website) bool {
 // image goes in the shared store once for all websites. A new website with an image that the
 // server has already starts with no pull (NFR-03).
 func (d *Deps) pullImage(ctx context.Context, w *agentv1.Website) error {
+	if isBuiltImage(w.GetImage()) {
+		return d.ensureBuiltImage(ctx, w)
+	}
 	if w.GetContainerImage() != nil {
 		return d.pullContainerImage(ctx, w)
 	}
@@ -174,7 +177,8 @@ func userPull(sharedStore bool, ref string) []string {
 // shared store keeps its images, and the user cannot remove them. An error does not stop the
 // job: the old image only uses disk space.
 func (d *Deps) removeOldImage(ctx context.Context, unixUser, oldRef, newRef string) {
-	if oldRef == "" || oldRef == newRef {
+	// The image of a release stays while the release stays (imagebuilds.go).
+	if oldRef == "" || oldRef == newRef || isBuiltImage(oldRef) {
 		return
 	}
 	id, err := d.Host.Podman(ctx, unixUser, "image", "inspect", "--format", "{{.Id}}", oldRef)
@@ -563,10 +567,14 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 			// tenant made.
 			from := d.Host.AppDir(req.GetCopyFromUnixUser())
 			to := d.Host.AppDir(user)
-			return d.Run.Pipe(ctx,
+			if err := d.Run.Pipe(ctx,
 				[]string{"runuser", "-u", req.GetCopyFromUnixUser(), "--", "tar", "--create", "--file=-", "--directory=" + from, "--", "."},
 				[]string{"runuser", "-u", user, "--", "tar", "--extract", "--file=-", "--directory=" + to, "--no-same-owner", "--preserve-permissions"},
-			)
+			); err != nil {
+				return err
+			}
+			// The copy also gets the image that the source built from its Dockerfile.
+			return d.copyBuiltImage(ctx, req.GetCopyFrom(), req.GetCopyFromUnixUser(), w)
 		}},
 		{Name: "Copy databases", Do: func(ctx context.Context) error {
 			if err := d.copyDatabases(ctx, req, valkeyNumbers); err != nil {

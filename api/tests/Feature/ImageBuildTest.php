@@ -1,0 +1,238 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\AgentAction;
+use App\Enums\JobState;
+use App\Enums\Role;
+use App\Http\Controllers\Api\WebsiteController;
+use App\Models\AgentJob;
+use App\Models\Image;
+use App\Models\Release;
+use App\Models\Website;
+use App\Services\ContainerImages;
+use App\Services\Deploys\Deploys;
+use App\Services\JobDispatcher;
+use App\Services\JobOutcome;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/** The builds of an image from a Dockerfile in the Git repository of a website (docs/container-images.md). */
+class ImageBuildTest extends TestCase
+{
+    private const DIGEST = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
+
+    private const BUILT_1 = 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+    private const BUILT_2 = 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['cloudfactory.agent.certificates' => sys_get_temp_dir().'/cloudfactory-test-pki']);
+        Http::fake(['*' => Http::response(['jobId' => 'x'])]);
+    }
+
+    /** A website that runs a container image of its customer. */
+    private function site(bool $allowed = true): Website
+    {
+        $customer = $this->customer($this->plan(['features' => ['container_images' => $allowed]]));
+        $image = $this->image(['name' => 'Shop', 'family' => 'custom', 'php_version' => null, 'reference' => 'ghcr.io/acme/shop', 'tag' => '1.4',
+            'digest' => self::DIGEST, 'container_port' => 3000, 'custom' => true, 'customer_id' => $customer->id]);
+
+        return $this->website($customer, $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]), $image, 'shop.example');
+    }
+
+    /** The deploy settings of the website, with a Dockerfile build. */
+    private function connect(Website $website, array $more = []): array
+    {
+        return $this->putJson("/api/v1/websites/{$website->id}/deploy", $more + ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main', 'buildMode' => 'dockerfile'])->assertOk()->json('source');
+    }
+
+    private function finish(AgentJob $job, JobState $state, array $result = [], ?string $error = null): void
+    {
+        app(JobOutcome::class)->started($job);
+        app(JobOutcome::class)->finish($job, $state, $error, $result);
+    }
+
+    /** Starts a deploy, and the agent completes it with the image ID. */
+    private function deploy(Website $website, ?string $imageId): array
+    {
+        $answer = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json();
+        $job = AgentJob::findOrFail($answer['job']['id']);
+        $this->finish($job, JobState::Succeeded, ['commit' => str_repeat('a', 40), 'imageId' => $imageId ?? '']);
+
+        return [$answer['release']['id'], $job];
+    }
+
+    public function test_the_owner_selects_a_build_from_a_dockerfile(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->getJson("/api/v1/websites/{$website->id}/deploy")->assertOk()->assertJsonPath('canBuildImage', true);
+
+        // The default is the build commands. The port is the port of the image of the website.
+        $source = $this->connect($website, ['buildMode' => 'commands']);
+        $this->assertSame(['commands', 'Dockerfile', '.', 3000], [$source['buildMode'], $source['dockerfile'], $source['buildContext'], $source['containerPort']]);
+
+        $this->putJson("/api/v1/websites/{$website->id}/deploy", ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main',
+            'buildMode' => 'docker', 'dockerfile' => '../Dockerfile', 'buildContext' => '/srv', 'containerPort' => 0])
+            ->assertJsonValidationErrors(['buildMode', 'dockerfile', 'buildContext', 'containerPort']);
+
+        $source = $this->connect($website, ['dockerfile' => 'docker/web.Dockerfile', 'buildContext' => 'web', 'containerPort' => 8000]);
+        $this->assertSame(['dockerfile', 'docker/web.Dockerfile', 'web', 8000], [$source['buildMode'], $source['dockerfile'], $source['buildContext'], $source['containerPort']]);
+    }
+
+    public function test_only_a_website_that_runs_a_container_image_of_an_allowed_plan_builds_its_image(): void
+    {
+        // A website of a runtime of the panel.
+        $customer = $this->customer($this->plan(['features' => ['container_images' => true]]));
+        $php = $this->website($customer, $this->server(), $this->image());
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->getJson("/api/v1/websites/{$php->id}/deploy")->assertJsonPath('canBuildImage', false);
+        $this->putJson("/api/v1/websites/{$php->id}/deploy", ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main', 'buildMode' => 'dockerfile'])
+            ->assertJsonValidationErrors('buildMode');
+
+        // A plan with no own container images.
+        $website = $this->site(allowed: false);
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->getJson("/api/v1/websites/{$website->id}/deploy")->assertJsonPath('canBuildImage', false);
+        $this->putJson("/api/v1/websites/{$website->id}/deploy", ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main', 'buildMode' => 'dockerfile'])
+            ->assertJsonValidationErrors('plan');
+        $this->connect($website, ['buildMode' => 'commands']);
+
+        // The plan stops the switch after the owner selected the build: no deploy starts, also
+        // not from the webhook or the branch check.
+        $website->plan->update(['features' => ['container_images' => true]]);
+        $this->connect($website);
+        $website->plan->update(['features' => ['container_images' => false]]);
+        $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertJsonValidationErrors('plan');
+        $this->assertFalse(Deploys::allowed($website->fresh()));
+        $this->assertSame(0, Release::count());
+        // The owner can go back to the build commands.
+        $this->connect($website, ['buildMode' => 'commands']);
+        $this->assertTrue(Deploys::allowed($website->fresh()));
+    }
+
+    public function test_a_deploy_builds_the_image_of_its_release_and_the_website_runs_it(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->connect($website, ['dockerfile' => 'docker/web.Dockerfile', 'buildContext' => 'web', 'containerPort' => 8000, 'buildCommands' => ['make']]);
+
+        $answer = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json();
+        $id = $answer['release']['id'];
+        $job = AgentJob::findOrFail($answer['job']['id']);
+        $site = $job->payload['website'];
+        // The job has the build and the name of the new image: no digest, no registry and no
+        // build commands.
+        $this->assertSame(['dockerfile' => 'docker/web.Dockerfile', 'context' => 'web'], $job->payload['imageBuild']);
+        $this->assertSame(["localhost/cf-build:{$id}", '', 'custom', 8000, []], [$site['image'], $site['imageDigest'], $site['runtime'], $site['containerPort'], $site['command']]);
+        $this->assertArrayNotHasKey('containerImage', $site);
+        $this->assertSame([], $job->payload['buildCommands']);
+
+        $this->finish($job, JobState::Succeeded, ['commit' => str_repeat('a', 40), 'imageId' => self::BUILT_1]);
+        $this->assertSame(['id' => self::BUILT_1, 'containerPort' => 8000], Release::findOrFail($id)->built_image);
+        $this->assertSame(['release' => $id, 'containerPort' => 8000], $website->fresh()->built_image);
+        $this->assertSame(self::BUILT_1, collect($this->getJson("/api/v1/websites/{$website->id}/deploy")->json('releases'))->firstWhere('id', $id)['imageId']);
+        $this->getJson("/api/v1/websites/{$website->id}")->assertJsonPath('data.runtime.builtRelease', $id)->assertJsonPath('data.runtime.behind', false);
+
+        // The later jobs of the website have the built image.
+        $later = JobDispatcher::websitePayload($website->fresh())['website'];
+        $this->assertSame(["localhost/cf-build:{$id}", '', 8000], [$later['image'], $later['imageDigest'], $later['containerPort']]);
+        $this->assertArrayNotHasKey('containerImage', $later);
+
+        // A deploy with the build commands runs the own image of the website again.
+        $this->connect($website, ['buildMode' => 'commands']);
+        [$own, $job] = $this->deploy($website, null);
+        $site = $job->payload['website'];
+        $this->assertSame(['ghcr.io/acme/shop:1.4', self::DIGEST, 3000], [$site['image'], $site['imageDigest'], $site['containerPort']]);
+        $this->assertArrayHasKey('containerImage', $site);
+        $this->assertArrayNotHasKey('imageBuild', $job->payload);
+        $this->assertSame(['make'], $job->payload['buildCommands']);
+        $this->assertNull(Release::findOrFail($own)->built_image);
+        $this->assertNull($website->fresh()->built_image);
+        $this->getJson("/api/v1/websites/{$website->id}")->assertJsonPath('data.runtime.builtRelease', null);
+    }
+
+    public function test_the_website_goes_back_to_a_release_with_the_image_of_that_release(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->connect($website);
+        [$first] = $this->deploy($website, self::BUILT_1);
+        [$second] = $this->deploy($website, self::BUILT_2);
+        $this->connect($website, ['buildMode' => 'commands']);
+        [$own] = $this->deploy($website, null);
+
+        $job = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases/{$first}/activate")->assertAccepted()->json('job.id');
+        $job = AgentJob::findOrFail($job);
+        $this->assertSame(["localhost/cf-build:{$first}", ''], [$job->payload['website']['image'], $job->payload['website']['imageDigest']]);
+        $this->finish($job, JobState::Succeeded);
+        $this->assertSame(['release' => $first, 'containerPort' => 3000], $website->fresh()->built_image);
+
+        // A release with no built image runs the own image of the website.
+        $job = AgentJob::findOrFail($this->postJson("/api/v1/websites/{$website->id}/deploy/releases/{$own}/activate")->assertAccepted()->json('job.id'));
+        $this->assertSame(['ghcr.io/acme/shop:1.4', self::DIGEST], [$job->payload['website']['image'], $job->payload['website']['imageDigest']]);
+        $this->finish($job, JobState::Succeeded);
+        $this->assertNull($website->fresh()->built_image);
+
+        $job = AgentJob::findOrFail($this->postJson("/api/v1/websites/{$website->id}/deploy/releases/{$second}/activate")->assertAccepted()->json('job.id'));
+        $this->assertSame("localhost/cf-build:{$second}", $job->payload['website']['image']);
+    }
+
+    public function test_a_failed_build_keeps_the_image_that_the_website_runs(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->connect($website);
+        [$first] = $this->deploy($website, self::BUILT_1);
+
+        $answer = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json();
+        $job = AgentJob::findOrFail($answer['job']['id']);
+        $job->update(['step' => 3]);
+        $this->finish($job, JobState::Failed, [], 'the image build failed: exit status 1: COPY failed: no such file');
+        // The owner sees the error of the build.
+        $release = collect($this->getJson("/api/v1/websites/{$website->id}/deploy")->json('releases'))->firstWhere('id', $answer['release']['id']);
+        $this->assertSame(['failed', null, 'the image build failed: exit status 1: COPY failed: no such file'], [$release['state'], $release['imageId'], $release['error']]);
+        $this->assertSame(['release' => $first, 'containerPort' => 3000], $website->fresh()->built_image);
+
+        // A result with no image or a bad ID gives no image.
+        [$bad] = $this->deploy($website, 'sha256:xyz');
+        $this->assertNull(Release::findOrFail($bad)->built_image);
+    }
+
+    public function test_a_new_image_of_the_website_stops_the_built_image(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->connect($website);
+        [$first] = $this->deploy($website, self::BUILT_1);
+
+        // An update of the own image does not go to a website that runs a built image.
+        $image = $website->image;
+        $old = ContainerImages::version($image);
+        $image->update(['digest' => 'sha256:'.str_repeat('2', 64)]);
+        $this->assertSame([], ContainerImages::roll($image->fresh(), $old, app(JobDispatcher::class)));
+
+        // A different image: the website runs that image. A failed job goes back to the built image.
+        $other = Image::create(['name' => 'Shop 2', 'family' => 'custom', 'reference' => 'ghcr.io/acme/shop2', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 3000, 'custom' => true, 'customer_id' => $website->customer_id, 'signature_verified' => false]);
+        $job = $this->putJson("/api/v1/websites/{$website->id}/runtime", ['imageId' => $other->id])->assertAccepted()->json('job.id');
+        $job = AgentJob::findOrFail($job);
+        $this->assertSame('ghcr.io/acme/shop2:1.0', $job->payload['website']['image']);
+        $this->assertNull($website->fresh()->built_image);
+        $this->finish($job, JobState::Failed, [], 'the website did not start');
+        $this->assertSame(['release' => $first, 'containerPort' => 3000], $website->fresh()->built_image);
+    }
+
+    public function test_a_copy_of_the_website_runs_its_own_image_until_a_deploy_builds_one(): void
+    {
+        $website = $this->site();
+        $website->update(['status' => 'failed', 'built_image' => ['release' => '01jbuilt', 'containerPort' => 3000]]);
+        $job = WebsiteController::createAgain(app(JobDispatcher::class), $website->fresh());
+        $this->assertSame(AgentAction::CreateWebsite, $job->action);
+        $this->assertSame('ghcr.io/acme/shop:1.4', $job->payload['website']['image']);
+        $this->assertNull($website->fresh()->built_image);
+    }
+}

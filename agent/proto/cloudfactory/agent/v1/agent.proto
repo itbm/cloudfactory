@@ -19,6 +19,7 @@ option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v
 // order (docs/development.md#agent-protocol).
 import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
+import "cloudfactory/agent/v1/image_builds.proto";
 import "cloudfactory/agent/v1/storage.proto";
 
 service AgentService {
@@ -1319,6 +1320,10 @@ message DeployRequest {
   // operate with the changed database (FR-1009). The result then has the error of the
   // health check in "healthError".
   string migration_command = 12;
+  // The build of the image of the website from a Dockerfile, or no value. With a value, the
+  // website has the image "localhost/cf-build:<release_id>", the step "Build" builds that image,
+  // and the deploy has no build commands. The result then has the ID of the image in "imageId".
+  ImageBuild image_build = 13;
 }
 
 // ActivateRelease starts the website from a release that is on the server.

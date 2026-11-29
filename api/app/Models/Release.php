@@ -10,9 +10,12 @@ use Illuminate\Database\Eloquent\Model;
  * The result of one deploy of a website: the directory "releases/<id>" in the files of the
  * website. The column "ref" has the branch. "migration" is true when the deploy ran the
  * migration command. "health_error" has the error of a failed health check after the switch
- * of such a deploy: the website kept the release (FR-1009).
+ * of such a deploy: the website kept the release (FR-1009). "built_image" has the ID and the
+ * HTTP port of the image that the deploy built from a Dockerfile (ImageBuilds), or null.
  */
-#[Fillable(['website_id', 'ref', 'commit', 'message', 'state', 'live', 'migration', 'duration_seconds', 'document_root', 'trigger', 'agent_job_id', 'error', 'health_error'])]
+#[Fillable(['website_id', 'ref', 'commit', 'message', 'state', 'live', 'migration', 'duration_seconds', 'document_root', 'trigger', 'agent_job_id', 'error', 'health_error',
+    'built_image',
+])]
 class Release extends Model
 {
     use HasUlids;
@@ -33,6 +36,6 @@ class Release extends Model
 
     protected function casts(): array
     {
-        return ['live' => 'boolean', 'migration' => 'boolean'];
+        return ['live' => 'boolean', 'migration' => 'boolean', 'built_image' => 'array'];
     }
 }

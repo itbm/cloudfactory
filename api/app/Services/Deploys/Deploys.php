@@ -26,14 +26,16 @@ final class Deploys
     /**
      * True when the website can deploy now: it operates, it does not move to a different
      * server, its customer is not suspended, and its plan includes Git deploys. A website that
-     * moves deploys when the move is complete.
+     * moves deploys when the move is complete. A website that builds its image from a Dockerfile
+     * must run a container image, and its plan must include own container images (ImageBuilds).
      */
     public static function allowed(?Website $website): bool
     {
         return $website !== null
             && ! in_array($website->status, [WebsiteStatus::Failed, WebsiteStatus::Moving], true)
             && ! ($website->customer?->isSuspended() ?? false)
-            && PlanFeatures::allows($website, 'git_deploys');
+            && PlanFeatures::allows($website, 'git_deploys')
+            && (! $website->gitSource?->buildsImage() || ImageBuilds::allowed($website));
     }
 
     /** The ID of the commit of the last release that has one, or null. */

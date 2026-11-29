@@ -12,6 +12,7 @@ use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\Deploys\Deploys;
+use App\Services\Deploys\ImageBuilds;
 use App\Services\Deploys\PullRequest;
 use App\Services\Deploys\Webhook;
 use App\Services\Deploys\WebhookEvent;
@@ -38,6 +39,10 @@ use Illuminate\Validation\ValidationException;
  *
  * A deploy starts by hand, from a signed webhook of the Git host, or from a check of the
  * branch on a schedule (FR-1004, BranchChecks).
+ *
+ * A website that runs a container image can build its image from a Dockerfile in place of the
+ * build commands (ImageBuilds). Then each release has its own image, and the website runs the
+ * image of its release.
  */
 class DeployController extends Controller
 {
@@ -71,8 +76,18 @@ class DeployController extends Controller
             'buildCommands.*' => ['string', Input::rule('commandLine')],
             // FR-1009: a command that changes the database. Empty removes it.
             'migrationCommand' => ['sometimes', 'nullable', 'string', Input::rule('commandLine')],
+            // "commands", or "dockerfile": a deploy builds the image of the website (ImageBuilds).
+            'buildMode' => ['sometimes', Rule::in(GitSource::BUILD_MODES)],
+            'dockerfile' => ['sometimes', 'string', Input::rule('dockerfilePath')],
+            'buildContext' => ['sometimes', 'string', Input::rule('buildContext')],
+            // The HTTP port of the image that the build makes.
+            'containerPort' => ['sometimes', 'integer', 'min:1', 'max:65535'],
         ]);
         $source = $website->gitSource;
+        $buildMode = $data['buildMode'] ?? $source?->build_mode ?? GitSource::BUILD_COMMANDS;
+        if ($buildMode === GitSource::BUILD_DOCKERFILE && ($source?->build_mode !== $buildMode || $this->changesBuild($data, $source))) {
+            ImageBuilds::refuse($website);
+        }
         // A Node.js or Python application is usually at the top of its repository.
         $webDirectory = $data['webDirectory'] ?? $source?->web_directory ?? ($website->image->isApp() ? '.' : 'public');
         // The document root of a release has the directory of the release before this directory.
@@ -88,6 +103,11 @@ class DeployController extends Controller
             'check_minutes' => (int) ($data['checkMinutes'] ?? $source?->check_minutes ?? GitSource::CHECK_MINUTES),
             'build_commands' => array_values(array_map('trim', $data['buildCommands'] ?? $source?->build_commands ?? [])),
             'migration_command' => $migration === '' ? null : $migration,
+            'build_mode' => $buildMode,
+            'dockerfile' => $data['dockerfile'] ?? $source?->dockerfile ?? 'Dockerfile',
+            'build_context' => $data['buildContext'] ?? $source?->build_context ?? '.',
+            // The port of the own image of the website is a good first value.
+            'container_port' => (int) ($data['containerPort'] ?? $source?->container_port ?? ($website->image->container_port ?: ImageBuilds::DEFAULT_PORT)),
         ];
         // A new branch, repository or trigger gets a new check soon. The result of the last
         // check is not about the new settings.
@@ -177,6 +197,18 @@ class DeployController extends Controller
         return response()->json(self::resource($request, $website->refresh()));
     }
 
+    /**
+     * True when the request changes a setting of the image build.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function changesBuild(array $data, ?GitSource $source): bool
+    {
+        return isset($data['dockerfile']) && $data['dockerfile'] !== $source?->dockerfile
+            || isset($data['buildContext']) && $data['buildContext'] !== $source?->build_context
+            || isset($data['containerPort']) && (int) $data['containerPort'] !== $source?->container_port;
+    }
+
     /** Starts a deploy of the branch. */
     public function start(Request $request, string $websiteId): JsonResponse
     {
@@ -204,8 +236,13 @@ class DeployController extends Controller
             throw ValidationException::withMessages(['release' => $release->live ? 'The website serves this release already.' : 'This release is not on the server.']);
         }
         self::refuseBusy($website);
-        $payload = JobDispatcher::websitePayload($website);
+        // The website runs the image of the release: the image that its deploy built, or the
+        // own image of the website.
+        $payload = JobDispatcher::websitePayload($website, built: false);
         $payload['website']['documentRoot'] = $release->document_root;
+        if ($image = ImageBuilds::ofRelease($release)) {
+            $payload['website'] = ImageBuilds::apply($website, $payload['website'], $release->id, $image['containerPort']);
+        }
         $job = $this->jobs->dispatch($website->server, AgentAction::ActivateRelease, $payload + ['releaseId' => $release->id], 'Go back to release '.self::short($release), $website);
         Audit::record($request, 'Activated release', "{$website->name}: ".self::short($release), $website->customer_id);
 
@@ -290,20 +327,29 @@ class DeployController extends Controller
     public static function deploy(JobDispatcher $jobs, Website $website, GitSource $source, string $trigger, bool $forgetHostKey = false, ?string $commit = null): array
     {
         self::refuseBusy($website);
+        if ($source->buildsImage()) {
+            ImageBuilds::refuse($website);
+        }
+        $commands = $source->buildsImage() ? [] : self::buildCommands($website, $source);
         $release = new Release(['website_id' => $website->id, 'ref' => $source->branch, 'state' => Release::BUILDING, 'trigger' => $trigger,
             'commit' => $commit !== null && preg_match(Webhook::COMMIT, $commit) ? $commit : null]);
         $release->id = $release->newUniqueId();
         $release->document_root = $source->documentRootOf($release->id);
         $release->save();
 
-        $payload = JobDispatcher::websitePayload($website);
+        // The new release has its own image, or the website runs its own image with it.
+        $payload = JobDispatcher::websitePayload($website, built: false);
         $payload['website']['documentRoot'] = $release->document_root;
+        if ($source->buildsImage()) {
+            $payload['website'] = ImageBuilds::apply($website, $payload['website'], $release->id, $source->container_port);
+            $payload['imageBuild'] = ImageBuilds::forDeploy($source);
+        }
         $job = $jobs->dispatch($website->server, AgentAction::Deploy, $payload + [
             'releaseId' => $release->id,
             'repository' => $source->repository,
             'branch' => $source->branch,
             // A Node.js or Python website installs its dependencies in the new release first.
-            'buildCommands' => self::buildCommands($website, $source),
+            'buildCommands' => $commands,
             'migrationCommand' => (string) $source->migration_command,
             // FR-1008: the agent checks the website for 5 minutes after the switch, and goes
             // back to the previous release when the check fails.
@@ -392,6 +438,11 @@ class DeployController extends Controller
                 'checkError' => self::visibleError($request, $source->check_error),
                 'buildCommands' => $source->build_commands ?? [],
                 'migrationCommand' => $source->migration_command,
+                // "commands", or "dockerfile": each deploy builds the image of the website.
+                'buildMode' => $source->build_mode,
+                'dockerfile' => $source->dockerfile,
+                'buildContext' => $source->build_context,
+                'containerPort' => $source->container_port,
                 // The owner adds this key to the repository as a read-only deploy key.
                 'deployKey' => $source->public_key,
                 // Adversarial review, finding A2-05: the address starts a deploy, so only a
@@ -404,6 +455,8 @@ class DeployController extends Controller
                 'secrets' => array_keys($source->secrets ?? []),
             ] : null,
             'releases' => $website->releases()->limit(20)->get()->map(fn (Release $r) => self::release($request, $r))->all(),
+            // True when the website can build its image from a Dockerfile.
+            'canBuildImage' => ImageBuilds::allowed($website),
         ];
     }
 
@@ -424,6 +477,8 @@ class DeployController extends Controller
             // migration. The website kept this release.
             'healthError' => self::visibleError($request, $r->health_error),
             'durationSeconds' => $r->duration_seconds,
+            // The ID of the image that the deploy built from a Dockerfile, or null.
+            'imageId' => $r->built_image['id'] ?? null,
             'error' => self::visibleError($request, $r->error),
             'jobId' => $r->agent_job_id,
             'createdAt' => $r->created_at?->toIso8601String(),
@@ -441,7 +496,7 @@ class DeployController extends Controller
         if ($error === null || $request->user()?->isAdministrator()) {
             return $error;
         }
-        if (preg_match('/^(a build command failed|the migration command failed|the agent cannot get the code|the agent cannot read the branch): /', $error)) {
+        if (preg_match('/^(a build command failed|the image build failed|the migration command failed|the agent cannot get the code|the agent cannot read the branch): /', $error)) {
             return $error;
         }
         if (preg_match('/^(the health check failed after the switch: \d+ of \d+ checks failed)/', $error, $m)) {

@@ -90,6 +90,67 @@ cf container-images update "Shop API"
 2. In **Container image**, select a different image of the customer.
 3. Select **Change image**.
 
+## Builds from a Dockerfile
+
+A website that runs a container image can build its image from a Dockerfile in its Git
+repository. Each deploy builds a new image for its release. The website then runs the image of
+its live release.
+
+The website must run a container image: an image of the customer, or a custom image that an
+administrator selected. The plan must include **Own container images**.
+
+To set up the build:
+
+1. Open the website, then open the **Deploys** tab.
+2. Connect the repository, or select **Change**.
+3. Under **Build**, select **Dockerfile**.
+4. Type the path of the Dockerfile in the repository, for example `Dockerfile`.
+5. Type the build directory. Type `.` for the top directory of the repository.
+6. Type the HTTP port of the image. Leave it empty to use the port of the current image.
+7. Select **Save**.
+8. Select **Deploy now**.
+
+With the CLI:
+
+```sh
+cf deploys connect shop.example.com --build-mode dockerfile \
+  --dockerfile docker/web.Dockerfile --build-context web --container-port 3000
+```
+
+### How a build operates
+
+1. The agent gets the code of the branch into a new release. For a website that runs a
+   container image, Git runs in the builder image (`images/builder`), because the image of the
+   website possibly has no Git.
+2. The agent runs Buildah in the builder image. The build container is in the gVisor sandbox
+   of the website, runs as the Unix user of the website, and has the limits of the website.
+   The release is read-only in the build container.
+3. Buildah writes the image to an OCI archive. The agent loads the archive into the storage of
+   the website user, with the name `localhost/cf-build:<release ID>`.
+4. The agent starts the new image on a copy of the website, does a health check, and then
+   switches, as for each deploy. The migration command runs in the new image, so the image
+   must have a shell for it.
+
+A build that fails stops the deploy. The website continues to run the image that it has. The
+release shows the end of the output of Buildah.
+
+### The images of the releases
+
+- Each release keeps its image while the release stays on the server. The server keeps the
+  live release and the last 4 releases before it.
+- **Go back** to a release runs the image of that release. A release from a deploy with build
+  commands runs the image of the website.
+- A deploy with build commands runs the image of the website again.
+- A new image on the **Runtime** tab stops the built image. The website runs the new image
+  until the next deploy builds its image again.
+- **Get the latest digest** does not change a website that runs a built image. The website
+  gets the current version when it runs the image of the website again.
+- A move to a different server sends the image that the website runs. A staging copy gets a
+  copy of that image. A preview of a pull request runs the image of the website until its
+  first deploy builds its own image.
+- When the plan stops own container images, no deploy builds an image. The website keeps the
+  image that it runs. Select **Build commands** to deploy again.
+
 ## Remove an image
 
 You can remove an image only when no website uses it. Change the runtime of each website
@@ -126,8 +187,14 @@ job fails, the website goes back to that image.
 
 - The agent resolves the name of the registry again when it pulls the image. The pull is by
   digest, so a different address can give only an image with the pinned digest.
-- An image of a customer has no signature check and no vulnerability scan.
+- An image of a customer has no signature check and no vulnerability scan. A built image has
+  no signature and no vulnerability scan too.
 - The panel accepts a tag only. To pin a specific digest, push a tag for it.
+- A build gets no sign-in to a registry. The base images of a Dockerfile must be public.
+- A build gets no build secrets. Do not put a secret in a Dockerfile.
+- A build keeps no cache. Each deploy builds all the steps of the Dockerfile again.
 
 Not tested on a real server: the pull with the policy of the images of the customers, and the
-pull from a private registry.
+pull from a private registry. Also not tested on a real server: a build in gVisor with the
+limits of a website, the network of the build container, the pull of the builder image from
+the shared image store, and the move of a built image.

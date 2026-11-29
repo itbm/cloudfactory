@@ -1457,6 +1457,18 @@ The job `Deploy` has these steps:
   Runtime tab. Change the web directory of the Git source.
 - For a Node.js or Python website, the install command is the first build command. It runs in
   the web directory of the release. The default web directory is `.`.
+- A website that runs a container image can build its image from a Dockerfile in place of the
+  build commands (`App\Services\Deploys\ImageBuilds`, `agent/internal/actions/imagebuilds.go`).
+  The job has `imageBuild` with the Dockerfile and the build directory, and the website part
+  has the image `localhost/cf-build:<release ID>`. In step 1, Git runs in the builder image
+  (`images/builder`). The root helper puts the builder image in the shared image store
+  (`builder.prepare`). In step 2, Buildah builds the image in a build container from the
+  builder image, and the agent loads it into the storage of the website user. The result has
+  `imageId`. The panel keeps the image of each release (`releases.built_image`) and the image
+  that the website runs (`websites.built_image`). `JobDispatcher::websitePayload` gives the
+  built image to each later job of the website. **Go back** gives the image of the release.
+  Step 5 also removes the images of the removed releases. Refer to
+  [container-images.md](container-images.md#builds-from-a-dockerfile).
 
 #### The health check after the switch (FR-1008 and FR-1009)
 
@@ -2415,13 +2427,15 @@ server:
    TCP port 7445, only for the time of the move.
 3. The old server stops the website and turns off its SFTP access. A stopped website has a
    unit with no `[Install]` section, so the website does not start again at a restart of the
-   server. Then the root helper connects from its mesh address, and sends the token and two
-   parts: the files of `/app`, and the known SSH hosts of the deploys. `tar` runs as the
-   website user for each part (CF-05), and each part is in frames. A frame of length 0 ends
-   a part. `tar` writes that frame only after it read all files, so an incomplete stream is
-   never complete for the new server.
+   server. Then the root helper connects from its mesh address, and sends the token and three
+   parts: the files of `/app`, the known SSH hosts of the deploys, and the image that the
+   website built from a Dockerfile. The third part is empty for a website with no built image.
+   `tar` and Podman run as the website user for each part (CF-05), and each part is in frames.
+   A frame of length 0 ends a part. `tar` writes that frame only after it read all files, so
+   an incomplete stream is never complete for the new server.
 4. The root helper of the new server compares the token, and writes the files with `tar` as
-   the website user, with no owner from the stream. It answers `ok`.
+   the website user, with no owner from the stream. It loads the built image into the storage
+   of the website user. It answers `ok`.
 5. The new server pulls and checks the image, starts the website in gVisor, makes the route
    of the edge proxy, sets the SFTP keys and the cron jobs, and gets the TLS certificate.
 6. The panel records the new server. The DNS zones of the panel get the addresses of the new

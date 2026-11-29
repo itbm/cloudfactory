@@ -135,6 +135,14 @@ The product specification, section 6.4, gives the requirements.
   host of the agent runs no Git command. The agent removes the key after the check.
 - The migration command runs in the build container, before the switch, with the build
   secrets. A customer controls this command, as it controls the build commands.
+- A deploy that builds the image of a website from a Dockerfile runs Buildah in the builder
+  image, in the build container of the website: gVisor, the Unix user of the website and the
+  limits of the website. Buildah is root only in the user namespace of the website user. The
+  container has only the capabilities that Buildah needs for the files of the image (`CHOWN`,
+  `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `SETFCAP`, `SETGID`, `SETUID` and `SYS_CHROOT`), cannot
+  get new privileges, and sees the release read-only. The build gets no build secrets and no
+  deploy key. The built image stays in the storage of the website user, as an image of the
+  customer. Refer to [container-images.md](container-images.md#builds-from-a-dockerfile).
 - A preview of a pull request clones the branch from the repository of the Git source, not
   from the fork of the pull request. The panel ignores a pull request from a fork. A pull
   request event needs the same signature as a push. Thus a preview gets only the code of a
@@ -1197,6 +1205,10 @@ session and go back to your own session.
   website user, with the policy `/etc/cloudfactory/container-images-policy.json`, which root
   owns. The image never goes into the shared image store. Refer to
   [container-images.md](container-images.md#security).
+- An image that a deploy builds from a Dockerfile has no signature. The agent loads it from an
+  OCI archive in the home directory of the website user, as the website user, with the same
+  policy. That policy accepts the transport `oci-archive` for this load. The image stays in the
+  storage of the website user.
 - The release pipeline signs the agent binary, the CLI and the installation script. Each
   release has a `.sig` file and a `.sha256` file for each file.
 - The agent and the CLI build with the Go release in the `toolchain` line of `go.mod`. CI runs

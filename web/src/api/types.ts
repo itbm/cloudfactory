@@ -86,6 +86,8 @@ export interface Runtime {
   ownImage?: boolean;
   /** The website runs an older version of its own container image: its last update failed, or it moved during the update. */
   behind?: boolean;
+  /** The release whose image the website runs: a deploy built that image from a Dockerfile. */
+  builtRelease?: string;
   signatureVerified?: boolean;
 }
 
@@ -1764,6 +1766,9 @@ export interface CommandLogPage {
 /** How a deploy starts: by hand, with a signed webhook, or with a check of the branch on a schedule. */
 export type DeployTrigger = "manual" | "webhook" | "schedule";
 
+/** "commands": a deploy runs the build commands. "dockerfile": a deploy builds the image of the website from a Dockerfile. */
+export type BuildMode = "commands" | "dockerfile";
+
 export interface GitSource {
   repository: string;
   branch: string;
@@ -1778,6 +1783,13 @@ export interface GitSource {
   buildCommands: string[];
   /** A command that changes the database. It runs before the switch. */
   migrationCommand: string | null;
+  buildMode: BuildMode;
+  /** The path of the Dockerfile in the repository, for the build mode "dockerfile". */
+  dockerfile: string;
+  /** The directory of the repository that the build gets. "." is the top. */
+  buildContext: string;
+  /** The HTTP port of the image that the build makes. */
+  containerPort: number;
   /** The public key that gives read access to the repository. */
   deployKey: string;
   /** Only a token that can change websites gets the address and the secret. */
@@ -1802,6 +1814,8 @@ export interface Release {
   /** The failed health check after a migration. The website kept this release. */
   healthError: string | null;
   durationSeconds: number | null;
+  /** The ID of the image that the deploy built from a Dockerfile. */
+  imageId?: string | null;
   error: string | null;
   jobId: string | null;
   createdAt: string;
@@ -1810,6 +1824,8 @@ export interface Release {
 export interface Deploy {
   source: GitSource | null;
   releases: Release[];
+  /** True when the website can build its image from a Dockerfile: it runs a container image, and its plan permits it. */
+  canBuildImage?: boolean;
 }
 
 /** The pull request of a preview website. The panel removes the preview when the pull request closes. */

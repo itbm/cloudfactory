@@ -1,0 +1,336 @@
+package actions
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
+	"github.com/itbm/cloudfactory/agent/internal/execx"
+)
+
+// testBuilder is the builder image of the tests. The shared store of the tests has one image
+// (sharedDeps), so the builder is that image.
+const testBuilder = sharedRef
+
+// builtID is the ID that "podman image inspect" gives for a built image in the tests.
+const builtID = "5f2c0b8e9a7d6c4b3a291807f6e5d4c3b2a19087f6e5d4c3b2a19087f6e5d4c3"
+
+// buildDeps gives deps with a shared image store and a builder image, and a website that runs
+// a container image of the customer.
+func buildDeps(t *testing.T) (*Deps, *execx.Fake) {
+	t.Helper()
+	d, f := sharedDeps(t)
+	both(d, func(d *Deps) { d.BuilderImage = testBuilder })
+	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: containerWebsite(&agentv1.ContainerImage{})})); err != nil {
+		t.Fatal(err)
+	}
+	f.Calls, f.Inputs = nil, nil
+	f.Rules = append(f.Rules,
+		execx.Rule{Prefix: buildStart, Output: "cf-commit:4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d feat: a Dockerfile\n"},
+		execx.Rule{Prefix: userPodman + "image inspect --format {{.Id}} " + BuiltImageRepository + ":", Output: builtID + "\n"},
+	)
+	return d, f
+}
+
+// builtWebsite gives the website of a release with a built image.
+func builtWebsite(release string) *agentv1.Website {
+	w := containerWebsite(nil)
+	w.Image, w.ImageDigest = builtImageRef(release), ""
+	w.DocumentRoot = "releases/" + release
+	return w
+}
+
+// buildRequest gives a deploy that builds the Dockerfile of the release.
+func buildRequest() *agentv1.DeployRequest {
+	return &agentv1.DeployRequest{
+		JobId: jobID2, Website: builtWebsite(releaseID), ReleaseId: releaseID, Repository: "git@github.com:acme/shop.git", Branch: "main",
+		DeployKey:  "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n",
+		ImageBuild: &agentv1.ImageBuild{Dockerfile: "docker/web.Dockerfile", Context: "."},
+	}
+}
+
+func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
+	d, f := buildDeps(t)
+	app, home := d.Host.AppDir("acme_x7k2"), d.Host.Home("acme_x7k2")
+	f.Rules = append(f.Rules, execx.Rule{Prefix: asSite + "ls -1 -- " + app + "/releases", Output: releaseID + "\n" + oldID + "\n01JBQ3Z5K8N6T4W2X9Y7R5P3Q9\n"})
+	req := buildRequest()
+	req.KeepReleases = []string{oldID}
+	job, err := d.Deploy(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runSteps(t, job, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The steps of a deploy do not change: the panel counts them.
+	names := []string{}
+	for _, s := range job.Steps {
+		names = append(names, s.Name)
+	}
+	if got := strings.Join(names, "|"); got != "Get the code|Build|Migrate the database|Check image signature|Start new container on a copy|Health check|Switch traffic|Stop old container|Remove old releases" {
+		t.Errorf("steps = %s", got)
+	}
+
+	var fetch, build string
+	for _, c := range f.Calls {
+		if strings.HasPrefix(c, buildStart) {
+			if strings.Contains(c, "git clone") {
+				fetch = c
+			} else {
+				build = c
+			}
+		}
+	}
+	// Git runs in the builder: the image of the release does not exist yet.
+	if !strings.Contains(fetch, "--userns=keep-id --cap-drop=all --security-opt=no-new-privileges --read-only") || !strings.Contains(fetch, " "+testBuilder+" sh -c set -e\ngit clone") {
+		t.Errorf("fetch = %s", fetch)
+	}
+	for _, want := range []string{
+		"-p CPUQuota=100% -p MemoryMax=1073741824 -p MemorySwapMax=0 -p TasksMax=100 -- podman --runtime=/usr/local/bin/runsc",
+		"run --rm --pull=never --network=pasta --image-volume=ignore --cap-drop=all --cap-add=CHOWN,DAC_OVERRIDE,FOWNER,FSETID,SETFCAP,SETGID,SETUID,SYS_CHROOT --security-opt=no-new-privileges --tmpfs=/tmp --env=HOME=/tmp",
+		"--volume=" + app + "/releases/" + releaseID + ":/src:ro,Z --volume=" + home + "/.cf-build:/out:Z --workdir=/src " + testBuilder + " sh -c set -e\nexec 1>&2\nbuildah bud",
+		" sh /src/docker/web.Dockerfile /src localhost/cf-build:" + releaseID,
+	} {
+		if !strings.Contains(build, want) {
+			t.Errorf("the build has no %q:\n%s", want, build)
+		}
+	}
+	// Buildah is root only in the user namespace of the website user, and the release is
+	// read-only.
+	if strings.Contains(build, "--userns") || strings.Contains(build, "--read-only") || strings.Contains(build, "--volume="+app+":") {
+		t.Errorf("build = %s", build)
+	}
+	if !f.Called(userPodman + "load --quiet --signature-policy=" + DefaultContainerImagePolicy + " --input=" + home + "/.cf-build/image.tar") {
+		t.Errorf("no load: %v", f.Calls)
+	}
+	if !f.Called(asSite + "rm -rf -- " + home + "/.cf-build") {
+		t.Error("the agent did not remove the archive of the build")
+	}
+	// The agent checks the built image, and pulls nothing.
+	if !f.Called(userPodman+"image exists localhost/cf-build:"+releaseID) || f.Called(userPodman+"pull") || f.Called(userPodman+"--storage-opt overlay.mount_program=/usr/bin/fuse-overlayfs pull") {
+		t.Errorf("calls = %v", f.Calls)
+	}
+	unit := readFile(t, mustUnitDir(t, d)+"/cf-acme_x7k2-b.container")
+	if !strings.Contains(unit, "Image=localhost/cf-build:"+releaseID+"\n") || !strings.Contains(unit, ":3000\n") {
+		t.Errorf("unit = %s", unit)
+	}
+	// The image of the removed release goes with it. The old image of the website stays in
+	// the storage until the runtime change removes it.
+	if !f.Called(userPodman+"rmi --ignore localhost/cf-build:01JBQ3Z5K8N6T4W2X9Y7R5P3Q9") || f.Called(userPodman+"rmi --ignore localhost/cf-build:"+oldID) {
+		t.Errorf("calls = %v", f.Calls)
+	}
+	if r := job.Result(); r["imageId"] != "sha256:"+builtID || r["commit"] != "4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d" {
+		t.Errorf("result = %v", r)
+	}
+	site, _ := d.State.Get(websiteID)
+	if site.Website.GetImage() != builtImageRef(releaseID) {
+		t.Errorf("site = %+v", site)
+	}
+}
+
+func TestAFailedImageBuildKeepsTheReleaseThatTheWebsiteHas(t *testing.T) {
+	d, f := buildDeps(t)
+	f.Rules = append([]execx.Rule{{Prefix: buildStart, Do: func() error {
+		if strings.Contains(f.Calls[len(f.Calls)-1], "buildah bud") {
+			return errors.New("runuser -u acme_x7k2 -- env …: exit status 1: Error: building at STEP \"RUN make\": the command failed")
+		}
+		return nil
+	}}}, f.Rules...)
+	job, err := d.Deploy(buildRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = runSteps(t, job, nil)
+	if err == nil || err.Error() != `the image build failed: exit status 1: Error: building at STEP "RUN make": the command failed` {
+		t.Fatalf("err = %v", err)
+	}
+	site, _ := d.State.Get(websiteID)
+	if site.Suffix != "" || site.Website.GetImage() != "ghcr.io/acme/shop:1.4" {
+		t.Errorf("the website changed: %+v", site)
+	}
+	if f.Called(userPodman+"load") || !f.Called(userPodman+"rmi --ignore localhost/cf-build:"+releaseID) || !f.Called(asSite+"rm -rf -- "+d.Host.AppDir("acme_x7k2")+"/releases/"+releaseID) {
+		t.Errorf("calls = %v", f.Calls)
+	}
+}
+
+func TestADeployRefusesABadImageBuild(t *testing.T) {
+	d, _ := buildDeps(t)
+	for name, change := range map[string]func(r *agentv1.DeployRequest){
+		"Dockerfile outside the release": func(r *agentv1.DeployRequest) { r.ImageBuild.Dockerfile = "../Dockerfile" },
+		"absolute Dockerfile":            func(r *agentv1.DeployRequest) { r.ImageBuild.Dockerfile = "/etc/passwd" },
+		"no Dockerfile":                  func(r *agentv1.DeployRequest) { r.ImageBuild.Dockerfile = "" },
+		"context outside the release":    func(r *agentv1.DeployRequest) { r.ImageBuild.Context = "../.." },
+		"no context":                     func(r *agentv1.DeployRequest) { r.ImageBuild.Context = "" },
+		"image of a different release":   func(r *agentv1.DeployRequest) { r.Website.Image = builtImageRef(oldID) },
+		"image from a registry":          func(r *agentv1.DeployRequest) { r.Website.Image = "ghcr.io/acme/shop:1.4" },
+		"build commands":                 func(r *agentv1.DeployRequest) { r.BuildCommands = []string{"make"} },
+		"no build with a built image":    func(r *agentv1.DeployRequest) { r.ImageBuild = nil },
+		"a runtime that is not custom":   func(r *agentv1.DeployRequest) { r.Website.Runtime = "frankenphp" },
+	} {
+		req := buildRequest()
+		change(req)
+		if _, err := d.Deploy(req); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	// An agent with no builder image cannot build.
+	both(d, func(d *Deps) { d.BuilderImage = "" })
+	if _, err := d.Deploy(buildRequest()); err == nil || !strings.Contains(err.Error(), "no image builder") {
+		t.Errorf("no builder: %v", err)
+	}
+}
+
+func TestTheAgentChecksABuiltImage(t *testing.T) {
+	if err := CheckWebsite(builtWebsite(releaseID)); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(w *agentv1.Website){
+		"a tag that is not a release": func(w *agentv1.Website) { w.Image = BuiltImageRepository + ":latest" },
+		"a digest":                    func(w *agentv1.Website) { w.ImageDigest = sharedDigest },
+		"a sign-in to a registry":     func(w *agentv1.Website) { w.ContainerImage = &agentv1.ContainerImage{} },
+		"a PHP runtime":               func(w *agentv1.Website) { w.Runtime = "frankenphp" },
+	} {
+		w := builtWebsite(releaseID)
+		change(w)
+		if err := CheckWebsite(w); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if isBuiltImage("localhost/cf-builder:1.0") || builtRelease(builtImageRef("../x")) != "" || builtRelease(builtImageRef(releaseID)) != releaseID {
+		t.Error("the name of a built image")
+	}
+}
+
+func TestGitRunsInTheBuilderForACustomImage(t *testing.T) {
+	d, f := buildDeps(t)
+	req := deployRequest()
+	req.Website = containerWebsite(&agentv1.ContainerImage{})
+	req.Website.DocumentRoot = "releases/" + releaseID + "/public"
+	req.Secrets = nil
+	if err := run(t)(d.Deploy(req)); err != nil {
+		t.Fatal(err)
+	}
+	// Git runs in the builder, and the build commands run in the image of the website, which
+	// the agent pulled first.
+	if fetch, _ := called(f, buildStart); !strings.Contains(fetch, " "+testBuilder+" sh -c set -e\ngit clone") {
+		t.Errorf("fetch = %s", fetch)
+	}
+	builds := buildCalls(f)
+	if len(builds) != 1 || !strings.Contains(builds[0], " ghcr.io/acme/shop:1.4@"+sharedDigest+" sh -c set -e\nexec 1>&2\ncomposer install") {
+		t.Errorf("builds = %v", builds)
+	}
+	if !f.Called(userPodman + "--storage-opt overlay.mount_program=/usr/bin/fuse-overlayfs pull --quiet --signature-policy=" + DefaultContainerImagePolicy + " ghcr.io/acme/shop:1.4@" + sharedDigest) {
+		t.Errorf("no pull of the image of the website: %v", f.Calls)
+	}
+
+	// A PHP website gets the code in its own image, as before.
+	d, f, _ = withSite(t)
+	both(d, func(d *Deps) { d.BuilderImage = testBuilder })
+	if err := run(t)(d.Deploy(deployRequest())); err != nil {
+		t.Fatal(err)
+	}
+	if fetch, _ := called(f, buildStart); !strings.Contains(fetch, " "+siteImage+" sh -c set -e\ngit clone") {
+		t.Errorf("fetch = %s", fetch)
+	}
+}
+
+func TestGoBackToAReleaseWithABuiltImage(t *testing.T) {
+	d, f := buildDeps(t)
+	w := builtWebsite(oldID)
+	if err := run(t)(d.ActivateRelease(&agentv1.ActivateReleaseRequest{JobId: jobID2, Website: w, ReleaseId: oldID})); err != nil {
+		t.Fatal(err)
+	}
+	site, _ := d.State.Get(websiteID)
+	if site.Website.GetImage() != builtImageRef(oldID) || !f.Called(userPodman+"image exists localhost/cf-build:"+oldID) {
+		t.Errorf("site = %+v, calls = %v", site, f.Calls)
+	}
+	// The image of a release is the image of that release only.
+	if _, err := d.ActivateRelease(&agentv1.ActivateReleaseRequest{JobId: jobID2, Website: builtWebsite(releaseID), ReleaseId: oldID}); err == nil {
+		t.Error("the image of a different release: no error")
+	}
+
+	// The image of the release is not on the server.
+	d, f = buildDeps(t)
+	f.Rules = append([]execx.Rule{{Prefix: userPodman + "image exists localhost/cf-build:", Err: errors.New("exit status 1")}}, f.Rules...)
+	err := run(t)(d.ActivateRelease(&agentv1.ActivateReleaseRequest{JobId: jobID2, Website: w, ReleaseId: oldID}))
+	if err == nil || !strings.Contains(err.Error(), "Deploy the website again") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// A runtime change from one built image to a different one keeps the old image: it is the
+// image of a release that stays for "Go back".
+func TestARuntimeChangeKeepsTheImageOfARelease(t *testing.T) {
+	d, f := buildDeps(t)
+	if err := run(t)(d.ActivateRelease(&agentv1.ActivateReleaseRequest{JobId: jobID2, Website: builtWebsite(oldID), ReleaseId: oldID})); err != nil {
+		t.Fatal(err)
+	}
+	f.Calls = nil
+	if err := run(t)(d.ActivateRelease(&agentv1.ActivateReleaseRequest{JobId: jobID2, Website: builtWebsite(releaseID), ReleaseId: releaseID})); err != nil {
+		t.Fatal(err)
+	}
+	if f.Called(userPodman+"image inspect --format {{.Id}} localhost/cf-build:"+oldID) || f.Called(userPodman+"rmi") {
+		t.Errorf("the agent removed the image of a release: %v", f.Calls)
+	}
+}
+
+func TestAStagingCopyGetsTheBuiltImageOfTheSource(t *testing.T) {
+	d, f := buildDeps(t)
+	if err := run(t)(d.ActivateRelease(&agentv1.ActivateReleaseRequest{JobId: jobID2, Website: builtWebsite(oldID), ReleaseId: oldID})); err != nil {
+		t.Fatal(err)
+	}
+	f.Calls = nil
+	copyOf := builtWebsite(oldID)
+	copyOf.Id, copyOf.UnixUser = "01JBQ3Z5K8N6T4W2X9Y7R5P3M9", "bravo_a1b2"
+	copyOf.Domains = []*agentv1.Domain{{Name: "staging.acme.example", Kind: "primary"}}
+	req := &agentv1.WebsiteRequest{JobId: jobID, Website: copyOf, CopyFrom: websiteID, CopyFromUnixUser: "acme_x7k2"}
+	if err := run(t)(d.CreateWebsite(req)); err != nil {
+		t.Fatal(err)
+	}
+	// The source user saves the image, and the user of the copy loads it.
+	want := userPodman + "save --format oci-archive localhost/cf-build:" + oldID + " | runuser -u bravo_a1b2 -- env XDG_RUNTIME_DIR=/run/user/20001 podman load --quiet --signature-policy=" + DefaultContainerImagePolicy
+	if !f.Called(want) || !f.Called("runuser -u bravo_a1b2 -- env XDG_RUNTIME_DIR=/run/user/20001 podman image exists localhost/cf-build:"+oldID) {
+		t.Errorf("calls = %v", f.Calls)
+	}
+
+	// The source must run that image.
+	d, _ = buildDeps(t)
+	err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID2, Website: copyOf, CopyFrom: websiteID, CopyFromUnixUser: "acme_x7k2"}))
+	if err == nil || !strings.Contains(err.Error(), "does not run the image") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAWebsiteMoveCarriesItsBuiltImage(t *testing.T) {
+	from, to, fromRun, toRun := sitePair(t)
+	if _, err := from.State.Reserve(&Site{ID: websiteID, UnixUser: "acme_x7k2", Website: builtWebsite(releaseID)}); err != nil {
+		t.Fatal(err)
+	}
+	image := strings.Repeat("oci archive ", 200_000)
+	fromRun.Rules = append(fromRun.Rules, execx.Rule{Prefix: userPodman + "save --format oci-archive localhost/cf-build:" + releaseID, Output: image})
+	sent, ok, received := transfer(t, from, to)
+	if sent != nil || !ok || received != nil {
+		t.Fatalf("send: %v, receive: %v %v", sent, ok, received)
+	}
+	load := userPodman + "load --quiet --signature-policy=" + DefaultContainerImagePolicy
+	for i, c := range toRun.Calls {
+		if c == load && toRun.Inputs[i] != image {
+			t.Errorf("podman load got %d bytes of the image", len(toRun.Inputs[i]))
+		}
+	}
+	if !toRun.Called(load) {
+		t.Errorf("no load: %q", toRun.Calls)
+	}
+
+	// The image cannot be read: the move fails, and the new server does not accept it.
+	from, to, fromRun, _ = sitePair(t)
+	if _, err := from.State.Reserve(&Site{ID: websiteID, UnixUser: "acme_x7k2", Website: builtWebsite(releaseID)}); err != nil {
+		t.Fatal(err)
+	}
+	fromRun.Rules = append(fromRun.Rules, execx.Rule{Prefix: userPodman + "save", Err: errors.New("exit status 125")})
+	sent, ok, received = transfer(t, from, to)
+	if sent == nil || !ok || received == nil {
+		t.Errorf("send: %v, receive: %v %v", sent, ok, received)
+	}
+}

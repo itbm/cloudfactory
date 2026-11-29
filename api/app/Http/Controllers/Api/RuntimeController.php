@@ -88,6 +88,10 @@ class RuntimeController extends Controller
             // after a different change.
             $changes['image_pin'] = null;
             $revert['image_pin'] = $website->image_pin;
+            // The website runs the new image, not an image that a deploy built (ImageBuilds).
+            // The next deploy of a Dockerfile builds the image again.
+            $changes['built_image'] = null;
+            $revert['built_image'] = $website->built_image;
             $newImage = $image;
         }
         if (isset($data['command']) && $data['command'] !== $website->command) {

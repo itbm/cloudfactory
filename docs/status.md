@@ -429,6 +429,10 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/actions/containerimages.go`, `api/app/Services/ContainerImages.php`, `api/app/Services/Registry/ContainerRegistry.php`, `api/app/Http/Controllers/Api/ContainerImageController.php`, `web/src/pages/ContainerImagesPage.tsx`, `cli/cmd/cf/containerimages.go`, [container-images.md](container-images.md)
 
+- Builds from a Dockerfile: a website that runs a container image builds its image from the Dockerfile of each release with Buildah, in its own gVisor sandbox, as its Unix user and with its limits. Each release keeps its image, so a go back runs the image of that release. A move and a staging copy take the built image with them. Not tested on a real server: a build in gVisor with the limits of a website, the network of the build, the pull of the builder image, and the move of a built image
+
+  Where: `images/builder`, `agent/internal/actions/imagebuilds.go`, `api/app/Services/Deploys/ImageBuilds.php`, `web/src/pages/website/DeploysTab.tsx`, `cli/cmd/cf/sitetools.go`, [container-images.md](container-images.md#builds-from-a-dockerfile)
+
 - Node.js (22, 24 and 26) and Python (3.13 and 3.14) websites: a start command, an install command that runs in a build container, a change of version with no stop, Git deploys, private websites and workers. Environment variables for each website, encrypted in the panel and written to a file that only the website user can read
 
   Where: `images/node`, `images/python`, `agent/internal/actions/deploy.go`, `api/app/Http/Controllers/Api/RuntimeController.php`, `web/src/pages/website/RuntimeTab.tsx`

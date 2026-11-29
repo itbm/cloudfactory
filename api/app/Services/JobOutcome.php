@@ -25,6 +25,7 @@ use App\Models\Website;
 use App\Models\WebsiteCommand;
 use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
+use App\Services\Deploys\ImageBuilds;
 use App\Services\Dns\Zones;
 use App\Services\Exports\AccountExports;
 use App\Services\Imports\Runner;
@@ -733,6 +734,10 @@ class JobOutcome
             'migration' => (bool) ($result['migrated'] ?? false),
             // FR-1009: the health check failed after the migration. The website kept the release.
             'health_error' => $health,
+            // The image that the deploy built from a Dockerfile, and its HTTP port (ImageBuilds).
+            'built_image' => is_string($result['imageId'] ?? null) && preg_match('/^sha256:[0-9a-f]{64}$/', $result['imageId']) && isset($job->payload['imageBuild'])
+                ? ['id' => $result['imageId'], 'containerPort' => (int) ($job->payload['website']['containerPort'] ?? ImageBuilds::DEFAULT_PORT)]
+                : null,
         ]);
         $removed = array_filter((array) ($result['removed'] ?? []), 'is_string');
         if ($removed) {
@@ -742,7 +747,11 @@ class JobOutcome
         return self::releaseLive($website, $id);
     }
 
-    /** Records the release that the website serves, and the document root of that release. */
+    /**
+     * Records the release that the website serves, the document root of that release, and the
+     * image that the website runs with it: the built image of the release, or the own image of
+     * the website (ImageBuilds).
+     */
     private static function releaseLive(Website $website, string $releaseId): bool
     {
         $release = $website->releases()->whereKey($releaseId)->first();
@@ -751,7 +760,7 @@ class JobOutcome
         }
         $website->releases()->where('live', true)->update(['live' => false]);
         $release->update(['live' => true]);
-        $website->update(['document_root' => $release->document_root]);
+        $website->update(['document_root' => $release->document_root, 'built_image' => ImageBuilds::ofRelease($release)]);
 
         return true;
     }
