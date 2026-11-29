@@ -137,7 +137,7 @@
             {
                 "event": "usage.alert",
                 "label": "Usage alerts",
-                "description": "A website, a database server or a mailbox uses almost all of its limit.",
+                "description": "A website, a database server or a mailbox uses almost all of its limit, or the bandwidth block of a website starts or ends.",
                 "subject": "{{account}} uses {{percent}}% of its {{resource}} limit",
                 "body": "Hello {{name}},\n\n{{account}} uses {{used}} of {{limit}} ({{percent}}%) of its {{resource}} limit.\nFor: {{subject}}\n\nWhen it uses all of the limit, changes can fail. A full mailbox refuses new mail. Remove data that you do not need, or ask for a larger limit:\n{{panelUrl}}/alerts",
                 "changed": false,

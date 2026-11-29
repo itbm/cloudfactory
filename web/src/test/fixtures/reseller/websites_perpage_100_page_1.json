@@ -54,7 +54,7 @@
                     "processes": 100,
                     "bandwidthBytes": 107374182400
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 7,
                     "memoryBytes": 272629760,
@@ -62,6 +62,7 @@
                     "processes": 14
                 },
                 "bandwidthBytes": 14259718159,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "cornerbakery.example.org",
@@ -156,7 +157,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": null,
                 "usage": {
                     "cpuPercent": 0,
                     "memoryBytes": 0,
@@ -164,6 +165,7 @@
                     "processes": 0
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "events.harbourbooks.example.net",
@@ -243,7 +245,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 22,
                     "memoryBytes": 671088640,
@@ -251,6 +253,7 @@
                     "processes": 31
                 },
                 "bandwidthBytes": 516469817344,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "harbourbooks.example.net",
@@ -330,7 +333,7 @@
                     "processes": 400,
                     "bandwidthBytes": 2147483648000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 12,
                     "memoryBytes": 398458880,
@@ -338,6 +341,7 @@
                     "processes": 19
                 },
                 "bandwidthBytes": 18419801769,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "northwind.example.com",
@@ -412,7 +416,10 @@
                     "processes": 400,
                     "bandwidthBytes": 2147483648000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 4,
                     "memoryBytes": 272629760,
@@ -420,6 +427,7 @@
                     "processes": 7
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "reports.northwind.example.com",

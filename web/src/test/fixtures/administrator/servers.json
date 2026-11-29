@@ -164,6 +164,12 @@
                         "state": "stopped",
                         "optional": true,
                         "detail": "User quotas are off on the file system of the websites. Websites with a disk limit and no disk image: 5 of 5. This server does not apply the disk limit of these websites. Only a new website gets a disk image. Refer to \"Disk quotas\" in the installation guide."
+                    },
+                    {
+                        "name": "disk-io-limits",
+                        "state": "running",
+                        "optional": true,
+                        "detail": null
                     }
                 ],
                 "sftpPort": 2222,
@@ -281,6 +287,12 @@
                         "state": "running",
                         "optional": true,
                         "detail": null
+                    },
+                    {
+                        "name": "disk-io-limits",
+                        "state": "stopped",
+                        "optional": true,
+                        "detail": "The file system of the websites is not on a block device, and some websites have no disk image. Websites with a disk speed or disk operations limit that do not get it: 1 of 6. Only a new website gets a disk image."
                     }
                 ],
                 "sftpPort": 2222,

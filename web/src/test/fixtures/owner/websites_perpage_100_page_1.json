@@ -54,7 +54,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 18,
                     "memoryBytes": 432013312,
@@ -62,6 +65,7 @@
                     "processes": 24
                 },
                 "bandwidthBytes": 37094879522,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "acme.example.com",
@@ -173,7 +177,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 9,
                     "memoryBytes": 314572800,
@@ -181,6 +188,7 @@
                     "processes": 12
                 },
                 "bandwidthBytes": 12257847697,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "api.acme.example.com",
@@ -269,14 +277,15 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 6,
                     "memoryBytes": 335544320,
                     "diskBytes": 639631360,
                     "processes": 11
                 },
-                "bandwidthBytes": 0,
+                "bandwidthBytes": 543850233855,
+                "bandwidthBlocked": true,
                 "domains": [
                     {
                         "name": "dashboard.acme.example.com",
@@ -356,7 +365,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 0,
                     "memoryBytes": 0,
@@ -364,6 +376,7 @@
                     "processes": 0
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "old.acme.example.com",
@@ -443,7 +456,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 4,
                     "memoryBytes": 188743680,
@@ -451,6 +464,7 @@
                     "processes": 8
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [],
                 "sftp": {
                     "enabled": false,
@@ -516,7 +530,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": null,
                 "usage": {
                     "cpuPercent": 2,
                     "memoryBytes": 188743680,
@@ -524,6 +538,7 @@
                     "processes": 6
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "pr-42.preview.acme.example.com",
@@ -609,7 +624,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 3,
                     "memoryBytes": 146800640,
@@ -617,6 +635,7 @@
                     "processes": 5
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [],
                 "sftp": {
                     "enabled": false,
@@ -682,7 +701,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 61,
                     "memoryBytes": 1814036480,
@@ -690,6 +712,7 @@
                     "processes": 58
                 },
                 "bandwidthBytes": 85675016265,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "shop.acme.example.com",
@@ -761,7 +784,11 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [
+                    "diskIoBytesPerSecond",
+                    "diskIops",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 5,
                     "memoryBytes": 220200960,
@@ -769,6 +796,7 @@
                     "processes": 9
                 },
                 "bandwidthBytes": 7163714898,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "storefront.acme.example.com",
