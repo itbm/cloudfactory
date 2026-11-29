@@ -51,9 +51,11 @@ Usage:
   cf runtime set WEBSITE [--image ID] [--worker-mode on|off] [--extensions a,b] [--ini key=value]...
                          [--document-root DIR] [--command COMMAND] [--install COMMAND]
                                                        --command: the start command of a worker or of a Node.js or
-                                                       Python website. --install "": no install step.
+                                                       Python website. --install "": no install step. --ini: the
+                                                       values replace all php.ini values, so give each value.
   cf runtime install WEBSITE                           Run the install command, for example npm ci, then start the
                                                        Node.js or Python website again with no stop.
+  cf runtime ini-settings                              The php.ini settings that --ini accepts, with their values.
   cf env list WEBSITE                                  The names of the environment variables. The panel does not show values.
   cf env set WEBSITE NAME                              The value is read from CF_VALUE or stdin. The website starts again with no stop.
   cf env unset WEBSITE NAME...
@@ -1215,6 +1217,9 @@ func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 func (a *app) runtime(ctx context.Context, sub string, args []string) error {
+	if sub == "ini-settings" {
+		return a.phpIniSettings(ctx)
+	}
 	if err := need(args, 1, "a website"); err != nil {
 		return err
 	}

@@ -34,6 +34,7 @@ use App\Services\Packs\Packs;
 use App\Services\Plugins\Events;
 use App\Services\Plugins\Hosting;
 use App\Services\Storage\StorageOutcome;
+use App\Validation\PhpIni;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -610,7 +611,8 @@ class JobOutcome
         if (($sent['limits'] ?? null) != $now['limits']) {
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $now['limits']], 'Apply resource limits', $website);
         }
-        $changed = (array) ($sent['phpIni'] ?? []) != (array) $now['phpIni'];
+        $changed = (array) ($sent['phpIni'] ?? []) != (array) $now['phpIni']
+            || PhpIni::memoryChangesFile((array) $now['phpIni'], (int) ($sent['limits']['memoryBytes'] ?? 0), (int) ($now['limits']['memoryBytes'] ?? 0));
         foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'documentRoot', 'command'] as $field) {
             $changed = $changed || ($sent[$field] ?? null) != $now[$field];
         }

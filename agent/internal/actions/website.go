@@ -39,7 +39,7 @@ func CheckWebsite(w *agentv1.Website) error {
 		errs = append(errs, validate.Extension(e))
 	}
 	for k, v := range w.GetPhpIni() {
-		errs = append(errs, validate.IniKey(k), validate.IniValue(v))
+		errs = append(errs, validate.PHPIni(k, v))
 	}
 	if len(w.GetEnvironment()) > validate.MaxEnvironmentVariables {
 		errs = append(errs, fmt.Errorf("a website can have %d environment variables", validate.MaxEnvironmentVariables))
@@ -317,7 +317,7 @@ func envFile(env map[string]string) string {
 // unit: the php.ini of a PHP runtime and the environment file.
 func (d *Deps) writeSiteFiles(ctx context.Context, w *agentv1.Website, suffix string) error {
 	if isPHP(w) {
-		if err := d.writeIni(ctx, w.GetUnixUser(), suffix, quadlet.PHPIni(w.GetPhpVersion(), w.GetExtensions(), w.GetPhpIni())); err != nil {
+		if err := d.writeIni(ctx, w.GetUnixUser(), suffix, quadlet.PHPIni(w.GetPhpVersion(), w.GetExtensions(), w.GetPhpIni(), w.GetLimits().GetMemoryBytes())); err != nil {
 			return err
 		}
 	}

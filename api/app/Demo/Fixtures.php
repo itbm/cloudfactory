@@ -67,6 +67,7 @@ class Fixtures
         '/packs',
         '/panel-backups',
         '/panel-certificate',
+        '/php-ini-settings',
         '/plan-features',
         '/plans',
         '/plugin-actions',

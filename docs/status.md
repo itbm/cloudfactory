@@ -470,6 +470,17 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `images/`
 
+- php.ini editor: each PHP website can change 20 php.ini settings. The table `phpIni` of the input rules gives the type and the range of each setting, and the panel API and the agent check each value with it. The editor shows the error of each line and lists the settings. When the memory limit of the website is smaller than a value, the agent writes the memory limit in its place. Refer to [php.md](php.md)
+
+  Where:
+
+  - `schema/input-rules.json`
+  - `api/app/Validation/PhpIni.php`
+  - `agent/internal/validate/phpini.go`
+  - `agent/internal/quadlet/phpini.go`
+  - `web/src/pages/website/PhpIniCard.tsx`
+  - `cli/cmd/cf/php.go`
+
 - CI, image scans, signed multi-arch releases with SBOMs, and a daily rebuild (the schedule is off, refer to [releasing.md](releasing.md#daily-image-rebuild))
 
   Where: `.github/workflows/`
