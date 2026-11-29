@@ -204,7 +204,7 @@ var (
 	// serviceUnitRE is the name of a service of a user manager.
 	serviceUnitRE = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9@_.-]{0,200}\.service$`)
 	// limitPropertyRE is one limit of a website (quadlet.LimitProperties).
-	limitPropertyRE = regexp.MustCompile(`^(CPUQuota=[0-9]{1,9}%|(MemoryMax|MemorySwapMax|TasksMax)=[0-9]{1,19}|IO(Read|Write)BandwidthMax=/dev/[A-Za-z0-9/_.-]{1,100} [0-9]{1,19})$`)
+	limitPropertyRE = regexp.MustCompile(`^(CPUQuota=[0-9]{1,9}%|(MemoryMax|MemorySwapMax|TasksMax)=[0-9]{1,19}|IO(Read|Write)(Bandwidth|IOPS)Max=/dev/[A-Za-z0-9/_.-]{1,100} [0-9]{1,19})$`)
 )
 
 // allowUserSystemctl checks a systemctl command for the user manager of a website user, of

@@ -530,6 +530,29 @@ func TestSetDatabaseQuota(t *testing.T) {
 	}
 }
 
+// A website user can have its own inode limit. 0 is the limit from the disk limit.
+func TestSetDiskQuotaWithAnInodeLimit(t *testing.T) {
+	h, f := fakeHost(t, true)
+	if err := h.SetDiskQuota(context.Background(), "acme_x7k2", "/srv", 10<<30, 100000); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SetDiskQuota(context.Background(), "acme_x7k2", "/srv", 10<<30, 0); err != nil {
+		t.Fatal(err)
+	}
+	// An inode limit with no disk limit.
+	if err := h.SetDiskQuota(context.Background(), "acme_x7k2", "/srv", 0, 50000); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"setquota --user acme_x7k2 9961472 10485760 95000 100000 /srv",
+		"setquota --user acme_x7k2 9961472 10485760 2490368 2621440 /srv",
+		"setquota --user acme_x7k2 0 0 47500 50000 /srv",
+	}
+	if !slices.Equal(f.Calls, want) {
+		t.Errorf("calls = %q, want %q", f.Calls, want)
+	}
+}
+
 func TestQuotaUse(t *testing.T) {
 	h, f := fakeHost(t, true)
 	// A test has no file system with user quotas, so the function of the kernel is a fake.

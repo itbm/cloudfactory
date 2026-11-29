@@ -61,6 +61,10 @@ func LimitProperties(l Limits) []string {
 		v := l.BlockDevice + " " + strconv.FormatInt(l.DiskIOBytesPerSecond, 10)
 		props = append(props, "IOReadBandwidthMax="+v, "IOWriteBandwidthMax="+v)
 	}
+	if l.DiskIOPS > 0 && l.BlockDevice != "" {
+		v := l.BlockDevice + " " + strconv.FormatInt(l.DiskIOPS, 10)
+		props = append(props, "IOReadIOPSMax="+v, "IOWriteIOPSMax="+v)
+	}
 	return props
 }
 
@@ -70,7 +74,9 @@ type Limits struct {
 	MemoryBytes          int64
 	Processes            int64
 	DiskIOBytesPerSecond int64
-	// BlockDevice is the disk for the I/O limit, for example "/dev/vda". Empty means no I/O limit.
+	// DiskIOPS is the limit of the read and of the write operations of each second. 0 means no limit.
+	DiskIOPS int64
+	// BlockDevice is the disk for the I/O limits, for example "/dev/vda". Empty means no I/O limits.
 	BlockDevice string
 }
 

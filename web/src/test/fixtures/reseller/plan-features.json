@@ -2,6 +2,56 @@
     "request": "GET /plan-features",
     "status": 200,
     "body": {
-        "data": []
+        "data": [
+            {
+                "key": "dns",
+                "kind": "switch",
+                "label": "DNS hosting",
+                "description": "The customer can make DNS zones and change their records.",
+                "default": true
+            },
+            {
+                "key": "email",
+                "kind": "switch",
+                "label": "Email",
+                "description": "The customer can make mail domains, mailboxes and aliases.",
+                "default": true
+            },
+            {
+                "key": "git_deploys",
+                "kind": "switch",
+                "label": "Git deploys",
+                "description": "A website can deploy from a Git repository, with a preview website for each pull request.",
+                "default": true
+            },
+            {
+                "key": "self_restore",
+                "kind": "switch",
+                "label": "Restore by owners",
+                "description": "The owners can restore their websites and mailboxes from the backups. Administrators and resellers can always restore.",
+                "default": true
+            },
+            {
+                "key": "staging",
+                "kind": "switch",
+                "label": "Staging copies",
+                "description": "The users can make a staging copy of a website.",
+                "default": true
+            },
+            {
+                "key": "terminal",
+                "kind": "switch",
+                "label": "Web terminal and commands",
+                "description": "The users can open a shell and run commands in the container of a website.",
+                "default": true
+            },
+            {
+                "key": "wordpress",
+                "kind": "switch",
+                "label": "WordPress",
+                "description": "The panel can install WordPress on a website, and gives the WordPress tools.",
+                "default": true
+            }
+        ]
     }
 }

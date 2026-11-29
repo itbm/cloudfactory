@@ -231,9 +231,11 @@ The container unit of a website sets these limits:
 
 - `NoNewPrivileges=true` and `DropCapability=all`.
 - A read-only root file system. Only the website directory and `/tmp` are writable.
-- Memory, CPU, process and disk I/O limits from the plan of the website. These limits are
-  systemd properties of the service (`MemoryMax`, `CPUQuota`, `TasksMax`,
-  `IOReadBandwidthMax` and `IOWriteBandwidthMax`), not Podman options. Each gVisor container
+- Memory, CPU, process, disk I/O and disk operation (IOPS) limits from the plan of the
+  website. These limits are systemd properties of the service (`MemoryMax`, `CPUQuota`,
+  `TasksMax`, `IOReadBandwidthMax`, `IOWriteBandwidthMax`, `IOReadIOPSMax` and
+  `IOWriteIOPSMax`), not Podman options. The I/O and IOPS limits need the disk of the
+  websites: on a server where the agent does not find that disk, they do not apply. Each gVisor container
   starts with `--runtime-flag=ignore-cgroups`, so the sandbox stays in the cgroup of its
   service. Without this flag, runsc makes its own cgroup and must write
   `/sys/fs/cgroup/cgroup.subtree_control`, which a rootless user cannot do. A change of the
@@ -330,7 +332,9 @@ The installer turns on the user quotas of an ext4 or XFS file system. Refer to
 
 **User quota.** The hard limit of the quota is the disk limit, and the soft limit is 95% of
 it. The quota counts all files of the user on the file system: the files of the website, and
-the files in the home directory of the user. A website that is at its limit gets the error
+the files in the home directory of the user. The quota also limits the number of files and
+directories (inodes). The plan can set this limit. When the plan does not set it, the limit is
+one file for each 4 KiB of the disk limit, and not less than 65,536 files. A website that is at its limit gets the error
 "disk quota exceeded" when it writes. A change of the limit applies immediately, and the
 website does not stop.
 

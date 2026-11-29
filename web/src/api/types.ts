@@ -168,6 +168,10 @@ export interface Limits {
   memoryBytes: number;
   diskBytes: number;
   diskIoBytesPerSecond: number;
+  /** The read and the write operations of each second on the disk (IOPS). 0 or none: no limit. */
+  diskIops?: number;
+  /** The files and directories of the website. 0 or none: 1 for each 4 KiB of the disk limit. */
+  inodes?: number;
   processes: number;
   /** The traffic of a website in a calendar month. 0 or none: no limit. */
   bandwidthBytes?: number;

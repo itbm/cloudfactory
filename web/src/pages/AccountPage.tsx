@@ -3,6 +3,7 @@ import { useStore } from "../api/hooks";
 import { Topbar } from "../components/Layout";
 import { Card, Empty, Meter, PageHeader, Status, TableWrap } from "../components/ui";
 import { AccountExportsPanel } from "../features/AccountExports";
+import { PlanFeatureList } from "../features/PlanFeatureFields";
 import { bytes, longDate, ratio } from "../lib/format";
 
 /**
@@ -76,6 +77,8 @@ export function AccountPage() {
                       <tr><th scope="row">Memory</th><td>{bytes(plan.limits.memoryBytes)}</td></tr>
                       <tr><th scope="row">Disk</th><td>{bytes(plan.limits.diskBytes)}</td></tr>
                       <tr><th scope="row">Disk speed</th><td>{bytes(plan.limits.diskIoBytesPerSecond)} each second</td></tr>
+                      <tr><th scope="row">Disk operations</th><td>{plan.limits.diskIops ? `${plan.limits.diskIops} each second` : "No limit"}</td></tr>
+                      <tr><th scope="row">Files</th><td>{plan.limits.inodes ? plan.limits.inodes.toLocaleString("en-GB") : "1 for each 4 KB of disk space"}</td></tr>
                       <tr><th scope="row">Bandwidth</th><td>{plan.limits.bandwidthBytes ? `${bytes(plan.limits.bandwidthBytes)} each month` : "No limit"}</td></tr>
                       <tr><th scope="row">Processes</th><td>{plan.limits.processes}</td></tr>
                       <tr><th scope="row">PHP extensions</th><td><ul className="tag-list">{plan.phpExtensions.map((e) => <li key={e}><span className="tag">{e}</span></li>)}</ul></td></tr>
@@ -84,6 +87,7 @@ export function AccountPage() {
                 </div>
               </Card>
             )}
+            {plan && <PlanFeatureList values={plan.features} />}
             <Card title="Service and contact">
               <div className="card-body">
                 <table className="kv">

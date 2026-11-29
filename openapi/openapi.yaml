@@ -6316,7 +6316,8 @@ paths:
       description: >-
         The switches and limits that a plan can set, in the order of their keys. A plan gives
         the value of each one in "features". A plan that does not set a feature has its default
-        value.
+        value. When a switch is off, a request that uses the feature gets the status 422 with an
+        error on "plan". The plan of the reseller of the customer must also allow the switch.
       responses:
         '200':
           description: The switches and limits.
@@ -8536,6 +8537,19 @@ components:
         memoryBytes: { type: integer }
         diskBytes: { type: integer }
         diskIoBytesPerSecond: { type: integer }
+        diskIops:
+          type: integer
+          minimum: 0
+          description: >-
+            The read and write operations of a website in each second. 0 or none means no
+            limit.
+        inodes:
+          type: integer
+          minimum: 0
+          description: >-
+            The largest number of files of a website. 0 or none gives the limit from the disk
+            space: one file for each 4 KiB, and not less than 65,536. A value that is not 0
+            must be 10,000 or more.
         processes: { type: integer }
         bandwidthBytes:
           type: integer
