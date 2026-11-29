@@ -1,7 +1,8 @@
 import { type ReactNode, useState } from "react";
 import { useAction, useStore } from "../../api/hooks";
+import { limitNotApplied } from "../../api/selectors";
 import { setLimits, setWebsitePlan } from "../../api/store";
-import type { Limits, Website } from "../../api/types";
+import type { Limits, UnappliedLimit, Website } from "../../api/types";
 import { Card, Field, FormError } from "../../components/ui";
 import { GB, MB } from "../../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../../lib/labels";
@@ -35,14 +36,14 @@ export function SettingsTab({ website }: { website: Website }) {
     return setLimits(website.id, limits);
   });
   // Audit item U4: the field of a limit that the server does not apply says so.
-  const diskHint = website.diskLimitApplied === false ? <span className="note-warning">{DISK_LIMIT_NOT_APPLIED}</span> : undefined;
+  const hint = (limit: UnappliedLimit) => (limitNotApplied(website, limit) ? <span className="note-warning">{DISK_LIMIT_NOT_APPLIED}</span> : undefined);
   const fields: [keyof typeof form, string, ReactNode?][] = [
     ["vcpus", "CPU (vCPU)"],
     ["memory", "Memory (MB)"],
-    ["disk", "Disk (GB)", diskHint],
-    ["io", "Disk I/O (MB/s)"],
-    ["iops", "Disk operations (IOPS, 0 is no limit)"],
-    ["inodes", "Files (0 is from the disk limit)", diskHint],
+    ["disk", "Disk (GB)", hint("diskBytes")],
+    ["io", "Disk I/O (MB/s)", hint("diskIoBytesPerSecond")],
+    ["iops", "Disk operations (IOPS, 0 is no limit)", hint("diskIops")],
+    ["inodes", "Files (0 is from the disk limit)", hint("inodes")],
     ["processes", "Processes"],
   ];
   return (

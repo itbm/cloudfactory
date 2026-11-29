@@ -219,9 +219,9 @@ export function ttlText(seconds: number): string {
 }
 
 /**
- * The text next to a disk limit that the server of the website does not apply (audit item U4).
- * A server applies the limit with a user quota of its file system, or with a disk image for
- * each website.
+ * The text next to a limit that the server of the website does not apply now (audit item U4):
+ * the disk, the disk speed, the disk operations or the files. The agent reports these limits
+ * for each website (Website.limitsNotApplied, docs/plans.md).
  */
 export const DISK_LIMIT_NOT_APPLIED = "Not applied on this server";
 

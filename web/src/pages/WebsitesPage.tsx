@@ -50,6 +50,15 @@ function UsageCards() {
   );
 }
 
+/** The edge proxy blocks the visitors of the website: it used its bandwidth for this month. */
+function BandwidthBlockBadge() {
+  return (
+    <span style={{ display: "block", marginTop: 6 }}>
+      <span className="badge badge-warning">Traffic blocked<span className="visually-hidden">: the website used its bandwidth for this month</span></span>
+    </span>
+  );
+}
+
 function WebsitesTable({ sites }: { sites: Website[] }) {
   const state = useStore();
   return (
@@ -89,6 +98,7 @@ function WebsitesTable({ sites }: { sites: Website[] }) {
                 <td>
                   <Status tone={status.tone}>{status.label}</Status>
                   {w.status === "moving" && <span className="cell-sub">To {state.servers.find((s) => s.id === w.movingToServerId)?.name ?? "a different server"}</span>}
+                  {w.bandwidthBlocked && <BandwidthBlockBadge />}
                 </td>
                 <td className="muted" style={{ minWidth: 150, maxWidth: 170 }}>{w.status === "failed" || w.domains.length === 0 ? "–" : certificateText(w.domains.find((d) => d.kind === "primary") ?? w.domains[0])}</td>
                 {/* One column for the two values: with a column for each, the table was wider than the page. */}
@@ -134,6 +144,7 @@ function WebsiteCards({ sites }: { sites: Website[] }) {
               </span>
               <span style={{ textAlign: "right" }}>
                 <Status tone={status.tone}>{status.label}</Status>
+                {w.bandwidthBlocked && <BandwidthBlockBadge />}
                 {updateReady(state, w) && <span style={{ display: "block", marginTop: 6 }}><span className="badge badge-warning">Update ready</span></span>}
               </span>
             </Link>
