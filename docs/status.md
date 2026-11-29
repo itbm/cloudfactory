@@ -30,6 +30,23 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Http/Controllers/Api/AccountController.php`, `web/src/pages/AccountPage.tsx`
 
+- Plan switches for DNS hosting, email, Git deploys, restore by owners, staging copies, the web terminal and commands, and WordPress. The plan of the reseller of a customer must also allow each switch. The account page shows the features of the plan. Refer to [plans.md](plans.md#features)
+
+  Where:
+
+  - `api/app/Plans/Features`
+  - `api/app/Plans/PlanFeatures.php`
+  - `web/src/features/PlanFeatureFields.tsx`
+  - `docs/plans.md`
+
+- Limits of the disk operations (IOPS) and of the files (inodes) of each website, in the plan and for one website. Not tested on a real server: the cgroup IOPS limit and the inode limit of the user quota
+
+  Where:
+
+  - `api/app/Plans/WebsiteLimits.php`
+  - `agent/internal/quadlet/quadlet.go`
+  - `agent/internal/host/quota.go`
+
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
   Where: `api/app/Http/Controllers/Api/PasswordResetController.php`, `web/src/pages/PasswordResetPages.tsx`

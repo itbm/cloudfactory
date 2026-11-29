@@ -667,11 +667,16 @@ func (a *app) userRef(ctx context.Context, ref string) (id string, administrator
 }
 
 func (a *app) plans(ctx context.Context, sub string) error {
-	if sub != "list" && sub != "ls" {
-		return fmt.Errorf("unknown command plans %s", sub)
+	switch sub {
+	case "features":
+		// The switches and the limits that a plan can set. "cf plans list --json" gives the
+		// value of each feature of each plan.
+		return a.list(ctx, "/plan-features", nil, []string{"key", "kind", "label", "default"})
+	case "list", "ls":
+		// "databases" is the number of databases of each database server with the plan.
+		return a.list(ctx, "/plans", nil, []string{"name", "websites", "mailboxes", "databaseServers", "databases", "dnsZones", "networks", "id"})
 	}
-	// "databases" is the number of databases of each database server with the plan.
-	return a.list(ctx, "/plans", nil, []string{"name", "websites", "mailboxes", "databaseServers", "databases", "dnsZones", "networks", "id"})
+	return fmt.Errorf("unknown command plans %s", sub)
 }
 
 func (a *app) audit(ctx context.Context, sub string, args []string) error {

@@ -9,6 +9,7 @@ use App\Models\AgentJob;
 use App\Models\GitSource;
 use App\Models\Release;
 use App\Models\Website;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 
@@ -24,14 +25,15 @@ final class Deploys
 
     /**
      * True when the website can deploy now: it operates, it does not move to a different
-     * server, and its customer is not suspended. A website that moves deploys when the move is
-     * complete.
+     * server, its customer is not suspended, and its plan includes Git deploys. A website that
+     * moves deploys when the move is complete.
      */
     public static function allowed(?Website $website): bool
     {
         return $website !== null
             && ! in_array($website->status, [WebsiteStatus::Failed, WebsiteStatus::Moving], true)
-            && ! ($website->customer?->isSuspended() ?? false);
+            && ! ($website->customer?->isSuspended() ?? false)
+            && PlanFeatures::allows($website, 'git_deploys');
     }
 
     /** The ID of the commit of the last release that has one, or null. */

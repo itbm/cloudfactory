@@ -23,6 +23,8 @@ use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\PlanFeatures;
+use App\Plans\WebsiteLimits;
 use App\Services\Audit;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseNames;
@@ -157,6 +159,7 @@ class WebsiteController extends Controller
         $wordpress = $data['wordpress'] ?? null;
         if ($wordpress !== null) {
             WordPressController::requireDatabaseScope($request);
+            PlanFeatures::requireFor($customer, 'wordpress', $plan);
             if ($kind !== Website::PUBLIC || ! $image->isPhp()) {
                 throw ValidationException::withMessages(['wordpress' => 'WordPress needs a public website with a PHP runtime.']);
             }
@@ -252,6 +255,7 @@ class WebsiteController extends Controller
             'limits.memoryBytes' => ['required_with:limits', 'integer', 'gt:0'],
             'limits.diskBytes' => ['required_with:limits', 'integer', 'gt:0'],
             'limits.diskIoBytesPerSecond' => ['required_with:limits', 'integer', 'gt:0'],
+            ...WebsiteLimits::rules(),
             'limits.processes' => ['required_with:limits', 'integer', 'gt:0'],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
             // shows the traffic and alerts near the limit. It does not stop the website.
@@ -474,6 +478,7 @@ class WebsiteController extends Controller
     {
         $source = $this->findWebsite($request, $id);
         $this->refuseSuspended($source->customer);
+        PlanFeatures::requireFor($source, 'staging');
         if (! $source->isPublic()) {
             throw ValidationException::withMessages(['website' => 'The panel makes a staging copy only of a website with a domain.']);
         }

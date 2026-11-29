@@ -179,6 +179,11 @@ message Limits {
   int64 disk_bytes = 3;
   int64 disk_io_bytes_per_second = 4;
   int64 processes = 5;
+  // The read and the write operations of each second on the disk. 0 is no limit.
+  int64 disk_iops = 6;
+  // The files and directories of the user quota. 0 is 1 for each 4 KiB of disk_bytes
+  // (host.InodeLimit).
+  int64 inodes = 7;
 }
 
 message Domain {

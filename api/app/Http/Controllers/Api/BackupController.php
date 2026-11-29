@@ -13,6 +13,7 @@ use App\Models\Server;
 use App\Models\Setting;
 use App\Models\Snapshot;
 use App\Models\Website;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\DatabaseServers;
 use App\Services\JobDispatcher;
@@ -202,6 +203,7 @@ class BackupController extends Controller
     public function restore(Request $request, string $websiteId, string $snapshotId): JsonResponse
     {
         $website = $this->findWebsite($request, $websiteId);
+        PlanFeatures::requireForOwner($request->user(), $website, 'self_restore');
         $snapshot = $website->snapshots()->findOrFail($snapshotId);
         $data = $request->validate([
             'scope' => ['required', Rule::in(['website', 'database', 'file'])],

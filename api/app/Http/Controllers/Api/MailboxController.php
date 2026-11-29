@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\MailAlias;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\Mail;
@@ -69,6 +70,7 @@ class MailboxController extends Controller
         $domain = $this->domain($request, $data['domainId']);
         $customer = $domain->customer;
         abort_if($customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a mailbox.');
+        PlanFeatures::requireFor($customer, 'email');
         if (! Mail::addressFree($domain, $data['localPart'])) {
             throw ValidationException::withMessages(['localPart' => 'This address is in use.']);
         }

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
 use App\Models\Website;
 use App\Models\WebsiteCommand;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
@@ -81,6 +82,7 @@ class WebsiteCommandController extends Controller
             'timeoutSeconds' => ['sometimes', 'integer', 'between:1,'.self::TIMEOUT_MAX],
         ]);
         WebsiteController::refuseFailed($website);
+        PlanFeatures::requireFor($website, 'terminal');
         abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension before you run a command.');
         abort_if($website->status !== WebsiteStatus::Running, 409, 'The website does not run. Start it before you run a command.');
         $text = trim($data['command']);

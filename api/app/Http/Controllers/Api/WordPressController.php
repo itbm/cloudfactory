@@ -11,6 +11,7 @@ use App\Models\AgentJob;
 use App\Models\Website;
 use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
+use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\WordPress;
 use App\Validation\Input;
@@ -205,6 +206,7 @@ class WordPressController extends Controller
     {
         $website = $this->findWebsite($request, $websiteId);
         WebsiteController::refuseFailed($website);
+        PlanFeatures::requireFor($website, 'wordpress');
         abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension before you change WordPress.');
 
         return $website;

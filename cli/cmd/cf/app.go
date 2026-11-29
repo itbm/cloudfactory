@@ -381,6 +381,7 @@ Usage:
                        A change to an administrator needs a sign-in (cf login), your password from
                        CF_PASSWORD or stdin, and --totp when your TOTP is on.
   cf plans list
+  cf plans features                        The switches and the limits that a plan can set.
   cf audit list [--limit N | --all]
   cf account password [--totp CODE]   The passwords come from CF_PASSWORD and CF_NEW_PASSWORD, or stdin.
   cf account totp setup
