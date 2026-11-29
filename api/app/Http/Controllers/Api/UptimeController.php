@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\Domain;
 use App\Models\UptimeCheck;
 use App\Models\UptimeIncident;
@@ -31,7 +32,7 @@ class UptimeController extends Controller
     public const PATH = '#^/[A-Za-z0-9\-._~!$&\'()*+,;=:@%/?]*$#';
 
     /** The relations that the answer of a check needs. */
-    private const WITH = ['domain', 'website.customer.reseller', 'openIncident'];
+    private const WITH = ['domain', 'website', 'openIncident'];
 
     public function __construct(private Monitor $monitor) {}
 
@@ -57,9 +58,10 @@ class UptimeController extends Controller
             ->paginate(self::perPage($request, 50));
         $checks = new EloquentCollection($page->items());
         $uptime = Monitor::uptime($checks);
+        $suspended = Customer::suspendedTreeIds();
 
         return response()->json([
-            'data' => $checks->map(fn (UptimeCheck $c) => self::present($c, $uptime[$c->id]))->all(),
+            'data' => $checks->map(fn (UptimeCheck $c) => self::present($c, $uptime[$c->id], $suspended))->all(),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
             'summary' => $this->summary($request),
         ]);
@@ -107,8 +109,9 @@ class UptimeController extends Controller
         $website = $this->findWebsite($request, $websiteId);
         $checks = $website->uptimeChecks()->with(self::WITH)->get();
         $uptime = Monitor::uptime($checks);
+        $suspended = Customer::suspendedTreeIds();
 
-        return response()->json(['data' => $checks->map(fn (UptimeCheck $c) => self::present($c, $uptime[$c->id]))->all()]);
+        return response()->json(['data' => $checks->map(fn (UptimeCheck $c) => self::present($c, $uptime[$c->id], $suspended))->all()]);
     }
 
     /** One check with its results of the last 24 hours, its last 30 days and its last incidents. */
@@ -287,11 +290,12 @@ class UptimeController extends Controller
 
     /**
      * @param  array{day: ?float, week: ?float, month: ?float}  $uptime
+     * @param  list<string>|null  $suspendedIds  Customer::suspendedTreeIds(), for a list of checks
      * @return array<string, mixed>
      */
-    public static function present(UptimeCheck $c, array $uptime): array
+    public static function present(UptimeCheck $c, array $uptime, ?array $suspendedIds = null): array
     {
-        $paused = $c->pausedReason();
+        $paused = $c->pausedReason($suspendedIds);
         $incident = $paused === null ? $c->openIncident : null;
 
         return [
@@ -310,7 +314,7 @@ class UptimeController extends Controller
             'failuresBeforeAlert' => $c->failures_before_alert,
             'enabled' => $c->enabled,
             // "pending" (no result yet), "up", "down" or "paused".
-            'state' => $c->shownState(),
+            'state' => $paused === null ? $c->state : UptimeCheck::PAUSED,
             'pausedReason' => $paused,
             'since' => $paused === null ? $c->state_changed_at?->toIso8601String() : null,
             // The failed requests in a row.

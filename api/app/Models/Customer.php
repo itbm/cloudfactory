@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 #[Fillable([
     'branding',
@@ -101,10 +102,10 @@ class Customer extends Model
         return array_values(array_unique([...$this->allowedPlanIds(), ...Plan::where('reseller_id', $this->id)->orderBy('id')->pluck('id')->all()]));
     }
 
-    /** CF-08: suspended by itself, or through its reseller. */
+    /** CF-08: suspended by itself, or through a reseller above it at any depth. */
     public function isSuspended(): bool
     {
-        return $this->suspended || ($this->reseller_id !== null && ($this->reseller?->suspended ?? false));
+        return $this->suspended || ($this->reseller_id !== null && $this->ancestors()->contains('suspended', true));
     }
 
     /**
@@ -166,11 +167,47 @@ class Customer extends Model
     }
 
     /**
+     * The IDs of the customers that are suspended, by themselves or through a reseller above
+     * them at any depth: each suspended customer and all the customers below it. One recursive
+     * query, as a subquery for whereIn() and whereNotIn(), so that no list of IDs goes into the
+     * query. UNION keeps each customer one time, so a loop of resellers in bad data cannot make
+     * the query go on forever.
+     */
+    public static function suspendedTree(): QueryBuilder
+    {
+        return (new static)->getConnection()->query()->select('id')->fromRaw(
+            '(WITH RECURSIVE suspended_ids(id) AS ('
+            .' SELECT id FROM customers WHERE suspended = ?'
+            .' UNION'
+            .' SELECT customers.id FROM customers JOIN suspended_ids ON customers.reseller_id = suspended_ids.id'
+            .') SELECT id FROM suspended_ids) AS suspended_tree',
+            [true],
+        );
+    }
+
+    /**
+     * The IDs of suspendedTree(). A list of many customers uses them in place of isSuspended(),
+     * with one query for all the customers.
+     *
+     * @return list<string>
+     */
+    public static function suspendedTreeIds(): array
+    {
+        return static::suspendedTree()->pluck('id')->map(fn ($id) => (string) $id)->all();
+    }
+
+    /**
      * Locks the rows of the resellers above a customer, and then the row of the customer, for
      * a check of the plan limits. The caller runs it in a transaction. Each request locks from
      * the top of the tree down. Thus all requests lock the rows of a tree in the same order, and
      * two requests cannot wait for each other at the same time (a deadlock). Gives the customer
      * with its plan.
+     *
+     * The first reads have no lock. This needs the isolation level READ COMMITTED, the default
+     * of PostgreSQL: then the counts after the locks see the rows that the previous holder of
+     * the locks wrote. SQLite locks the whole database for a write. The panel uses only these
+     * two engines. With REPEATABLE READ (the default of MySQL and MariaDB), the first read
+     * fixes the snapshot of the transaction, and two requests can pass a limit at the same time.
      */
     public static function lockForLimits(string $id): self
     {

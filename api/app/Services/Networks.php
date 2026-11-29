@@ -92,10 +92,14 @@ class Networks
         if ($customer->role === 'reseller' && self::countFor($customer) >= $allowed) {
             throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).' in total, for you and your customers.']);
         }
+        // Only the direct reseller is the provider of the customer. The message does not show the
+        // plan of a reseller above it.
         foreach ($customer->ancestors()->load('plan') as $reseller) {
             $total = (int) $reseller->plan->networks;
             if (Network::whereIn('customer_id', $reseller->treeIds())->where('is_default', false)->count() >= $total) {
-                throw ValidationException::withMessages(['name' => "The {$reseller->plan->name} plan of your provider allows {$total} named ".self::plural($total).' in total.']);
+                throw ValidationException::withMessages(['name' => $reseller->id === $customer->reseller_id
+                    ? "The {$reseller->plan->name} plan of your provider allows {$total} named ".self::plural($total).' in total.'
+                    : 'Your provider has no space for more named networks.']);
             }
         }
     }

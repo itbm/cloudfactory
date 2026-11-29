@@ -4,6 +4,7 @@ namespace App\Services\Uptime;
 
 use App\Enums\WebsiteStatus;
 use App\Jobs\RunUptimeChecks;
+use App\Models\Customer;
 use App\Models\UptimeCheck;
 use App\Models\UptimeIncident;
 use App\Models\UptimeResult;
@@ -25,8 +26,9 @@ use Illuminate\Support\Facades\Log;
  * - The incident starts at the first failed request, and ends at the first request that
  *   succeeds again. The users get an email (uptime.down and uptime.up) and the plugins get a
  *   webhook.
- * - The panel runs a check only while its website runs, and while its customer is not
- *   suspended. When a check stops while it is down, its incident ends with no email.
+ * - The panel runs a check only while its website runs, and while its customer and the
+ *   resellers above it are not suspended. When a check stops while it is down, its incident
+ *   ends with no email.
  * - When all requests of a batch get no answer, and the batch has the websites of 3 or more
  *   servers, the cause is almost certainly the network of the panel. The panel then records
  *   nothing and tries again after 1 minute.
@@ -102,26 +104,31 @@ class Monitor
         return $ids->count();
     }
 
-    /** The checks that the panel runs: on, of a website that runs, of a customer that is not suspended. */
+    /**
+     * The checks that the panel runs: on, of a website that runs, of a customer that is not
+     * suspended, by itself or through a reseller above it at any depth.
+     */
     public static function active(Builder $query): Builder
     {
         return $query->where('enabled', true)->whereHas('website', fn (Builder $q) => $q
             ->where('status', WebsiteStatus::Running->value)
-            ->whereHas('customer', fn (Builder $q) => $q->where('suspended', false)
-                ->where(fn (Builder $q) => $q->whereNull('reseller_id')->orWhereHas('reseller', fn (Builder $q) => $q->where('suspended', false)))));
+            ->whereNotIn('customer_id', Customer::suspendedTree()));
     }
 
     /** Resets each check that has a state but does not run now. */
     private function pauseStopped(): void
     {
-        UptimeCheck::where('state', '!=', UptimeCheck::PENDING)
+        $checks = UptimeCheck::where('state', '!=', UptimeCheck::PENDING)
             ->where(fn (Builder $q) => $q->where('enabled', false)
                 ->orWhereDoesntHave('website', fn (Builder $q) => $q->where('status', WebsiteStatus::Running->value))
-                ->orWhereHas('website.customer', fn (Builder $q) => $q->where('suspended', true))
-                ->orWhereHas('website.customer.reseller', fn (Builder $q) => $q->where('suspended', true)))
-            ->with('website.customer.reseller')
-            ->get()
-            ->each(fn (UptimeCheck $check) => $check->pausedReason() !== null && $this->pause($check));
+                ->orWhereHas('website', fn (Builder $q) => $q->whereIn('customer_id', Customer::suspendedTree())))
+            ->with('website')
+            ->get();
+        if ($checks->isEmpty()) {
+            return;
+        }
+        $suspended = Customer::suspendedTreeIds();
+        $checks->each(fn (UptimeCheck $check) => $check->pausedReason($suspended) !== null && $this->pause($check));
     }
 
     /**
@@ -147,8 +154,9 @@ class Monitor
      */
     public function run(EloquentCollection $checks, bool $guard = true): array
     {
-        $checks = $checks->load(['domain', 'website.customer.reseller'])
-            ->filter(fn (UptimeCheck $c) => $c->domain !== null && $c->pausedReason() === null)->values();
+        $suspended = Customer::suspendedTreeIds();
+        $checks = $checks->load(['domain', 'website'])
+            ->filter(fn (UptimeCheck $c) => $c->domain !== null && $c->pausedReason($suspended) === null)->values();
         if ($checks->isEmpty()) {
             return [];
         }
