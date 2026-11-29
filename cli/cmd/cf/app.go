@@ -346,6 +346,7 @@ Usage:
   cf backups restore WEBSITE SNAPSHOT [--scope website|database|file] [--item ITEM] [--remove-new-files] [--no-databases]
                        A full website includes its databases. --no-databases restores the files only.
                        --remove-new-files is for a full website. It deletes the files that are not in the backup.
+  cf backups panel [list|create]   The encrypted backups of the panel. "sudo cf-agent panel restore" restores one.
   cf backups policy
   cf backups policy password   Show the restic repository and its password for each server. Keep a copy in a safe place.
   cf backups policy set [--daily N] [--weekly N] [--monthly N] [--time HH:MM] [--target REPOSITORY]
@@ -1675,6 +1676,9 @@ func (a *app) databaseUsers(ctx context.Context, sub string, args []string) erro
 func (a *app) backups(ctx context.Context, sub string, args []string) error {
 	if sub == "policy" {
 		return a.backupPolicy(ctx, args)
+	}
+	if sub == "panel" {
+		return a.panelBackups(ctx, args)
 	}
 	if err := need(args, 1, "a website"); err != nil {
 		return err

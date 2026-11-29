@@ -2836,6 +2836,33 @@ five Quadlet units for the user `cf-panel`. Each unit is a container in gVisor.
 The edge proxy sends the panel domain to the ports 19080 and 19081. It ends the TLS connection
 of the browser with the certificate of the panel domain.
 
+### Backups of the panel
+
+Each night, after the backups of the websites, the panel starts a backup of the panel
+(`BackupPanel`) on the panel server. The installer makes one before an update
+(`cf-agent panel backup --kind update`), and an administrator can make one at any time.
+
+```text
+ root helper ──► pg_dump in cf-panel-db ──► /var/lib/cloudfactory/panel-backup/panel.dump
+ worker ──► root helper ──► restic backup in a jail ──► <target>/panel
+```
+
+- The snapshot has the dump of the panel database, `panel.env`, the certificates of the panel
+  (`panel/pki`), the CA of the panel in the edge proxy, and the settings and the certificate
+  of the agent of the panel server. The paths are fixed: the worker gives no path.
+- The password of the repository is the recovery key in `/etc/cloudfactory/panel-recovery.key`.
+  Only root can read it, and the jail shows it to restic. The worker and the panel do not have
+  it. With this key, the policy of the root helper permits only a backup of the panel paths,
+  the list of the panel snapshots and the retention (`agent/internal/actions/panelbackup.go`).
+- The panel sends the shared key of the backup storage with the job, and no password.
+- Each snapshot has the tags `panel` and `kind=scheduled`, `kind=manual` or `kind=update`. The
+  retention applies to the snapshots of one kind.
+- `cf-agent panel restore` runs as root, with no panel. It restores a snapshot into a
+  directory that only root can read, stops the panel, puts back the files with the owners of
+  this server, loads the dump with `pg_restore --single-transaction`, and starts the panel
+  (`agent/internal/actions/panelrestore.go`). The API applies the migrations of a later
+  release when it starts.
+
 ### The panel certificate
 
 The edge proxy gets the certificate of the panel domain with one of two methods. A TLS
