@@ -14,6 +14,8 @@ import (
 type operation struct {
 	// lines are the lines of the path parameters and of the method.
 	lines []string
+	// body are the lines of the request body of the method.
+	body []string
 }
 
 // document is the part of openapi/openapi.yaml that the tests read, from a simple line scan.
@@ -27,6 +29,7 @@ type document struct {
 var (
 	pathLine      = regexp.MustCompile(`^  (/\S+):\s*$`)
 	methodLine    = regexp.MustCompile(`^    (get|post|put|patch|delete):`)
+	operationKey  = regexp.MustCompile(`^      ([A-Za-z]+):`)
 	pathParams    = regexp.MustCompile(`^    parameters:`)
 	entryLine     = regexp.MustCompile(`^    ([A-Za-z0-9]+):\s*$`)
 	sharedName    = regexp.MustCompile(`^      name: (\S+)`)
@@ -47,6 +50,7 @@ func readDocument(t *testing.T) document {
 	section := ""
 	path, key := "", ""
 	var shared []string
+	inBody := false
 	for _, line := range strings.Split(string(data), "\n") {
 		switch {
 		case !strings.HasPrefix(line, " ") && strings.HasSuffix(line, ":"):
@@ -59,7 +63,7 @@ func readDocument(t *testing.T) document {
 		switch section {
 		case "paths":
 			if m := pathLine.FindStringSubmatch(line); m != nil {
-				path, key, shared = m[1], "", nil
+				path, key, shared, inBody = m[1], "", nil, false
 				continue
 			}
 			if pathParams.MatchString(line) {
@@ -69,12 +73,19 @@ func readDocument(t *testing.T) document {
 			if m := methodLine.FindStringSubmatch(line); m != nil {
 				key = strings.ToUpper(m[1]) + " " + path
 				doc.operations[key] = operation{lines: slices.Clone(shared)}
+				inBody = false
 				continue
+			}
+			if m := operationKey.FindStringSubmatch(line); m != nil {
+				inBody = m[1] == "requestBody"
 			}
 			if key == "parameters" {
 				shared = append(shared, line)
 			} else if op, ok := doc.operations[key]; ok {
 				op.lines = append(op.lines, line)
+				if inBody {
+					op.body = append(op.body, line)
+				}
 				doc.operations[key] = op
 			}
 		case "components/parameters":
@@ -122,7 +133,7 @@ func (d document) params(op operation, in string) []string {
 	return names
 }
 
-// hasProperty is true when the operation, or a schema that it uses, has a property with the
+// hasProperty is true when the lines, or a schema that they use, have a property with the
 // name.
 func (d document) hasProperty(lines []string, name string, seen map[string]bool) bool {
 	property := regexp.MustCompile(`^\s+` + regexp.QuoteMeta(name) + `:`)
@@ -163,7 +174,7 @@ func TestEachToolIsAnOperationOfTheAPI(t *testing.T) {
 					t.Errorf("%s: the query parameter %s is not in the operation", tool.Name, p.apiName())
 				}
 			case "body":
-				if tool.Method == http.MethodGet || !doc.hasProperty(op.lines, p.apiName(), map[string]bool{}) {
+				if tool.Method == http.MethodGet || !doc.hasProperty(op.body, p.apiName(), map[string]bool{}) {
 					t.Errorf("%s: the body has no property %s", tool.Name, p.apiName())
 				}
 			default:
@@ -301,7 +312,8 @@ func TestBuildChecksTheArguments(t *testing.T) {
 		`{"websiteId":"W1","colour":"red"}`:  `no argument "colour"`,
 		`{"websiteId":"W1","limit":"50"}`:    "limit must be an integer",
 		`{"websiteId":"W1","limit":2.5}`:     "limit must be an integer",
-		`{"websiteId":"W1","limit":0}`:       "limit must be from 1 to 1000",
+		`{"websiteId":"W1","limit":0}`:       "limit must be from 1 to 200",
+		`{"websiteId":"W1","limit":201}`:     "limit must be from 1 to 200",
 		`{"websiteId":"W1","summary":"yes"}`: "summary must be true or false",
 		`{"websiteId":"../servers"}`:         "websiteId must be an ID",
 		`{"websiteId":"W1/power"}`:           "websiteId must be an ID",

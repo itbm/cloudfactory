@@ -157,8 +157,12 @@ Give the AI tool these values for a server with the transport `stdio`:
   model can do then.
 - The answers go to the provider of the AI model. Do not give the AI tool access to data that
   must not go to that provider.
-- An answer of more than 100,000 bytes is cut. Use the filters and the page arguments of the
-  tool to get a smaller answer.
+- `cf mcp` removes the webhook address and the webhook secret of the deploys from the answer
+  of `list_deploys`. The API gives them to a token with `websites:write`. With these two
+  values, a person can start a deploy without a token.
+- The text of an answer has at most 100,000 bytes. For a larger answer, `cf mcp` keeps only
+  the first items of the largest list, and a note gives the number of items. An answer with no
+  list is cut. Use the filters and the page arguments of the tool to get a smaller answer.
 
 ## The protocol
 

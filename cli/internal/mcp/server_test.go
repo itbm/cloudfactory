@@ -62,6 +62,18 @@ func newPanel(t *testing.T, role string, scopes ...string) (*panel, *client.Clie
 				rows = append(rows, fmt.Sprintf(`{"id":"snap-%04d","kind":"scheduled","sizeBytes":%d,"note":"é"}`, i, i*1000))
 			}
 			w.Write([]byte(`{"data":[` + strings.Join(rows, ",") + `]}`))
+		case "GET /websites/01m7cqzs80jjfnwd0000000001/logs":
+			// A large answer with spaces between the tokens, and the cursor after the entries.
+			var rows []string
+			for i := range 1000 {
+				rows = append(rows, fmt.Sprintf(`{"at": "2026-11-01T10:00:%02dZ", "source": "access", "message": "GET /page-%04d %s"}`, i%60, i, strings.Repeat("x", 100)))
+			}
+			w.Write([]byte(`{"entries": [ ` + strings.Join(rows, ", ") + ` ], "next": "cursor-of-entry-1000", "summary": {"total": 4321}}`))
+		case "GET /websites/01m7cqzs80jjfnwd0000000002":
+			// A large answer with no list.
+			w.Write([]byte(`{"data":{"id":"01m7cqzs80jjfnwd0000000002","note":"` + strings.Repeat("é", MaxText) + `"}}`))
+		case "GET /websites/01m7cqzs80jjfnwd0000000001/deploy":
+			w.Write([]byte(`{"source":{"repository":"git@example.com:acme/site.git","branch":"main","deployKey":"ssh-ed25519 AAAAkey","webhookUrl":"https:\/\/panel.example\/api\/v1\/hooks\/deploy\/HOOKTOKEN","webhookSecret":"HOOKSECRET","deployQueued":false},"releases":[{"id":"01relrelrelrelrelrelrel001","state":"ready"}]}`))
 		case "POST /websites/01m7cqzs80jjfnwd0000000001/power":
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"job":{"id":"01jobjobjobjobjobjobjob001","title":"Restart acme.example","state":"queued","steps":["Restart"],"step":0}}`))
@@ -318,6 +330,7 @@ func TestToolsCallSendsTheRequestOfTheTool(t *testing.T) {
 		callTool(4, "create_dns_record", map[string]any{"zoneId": "01zonezonezonezonezone0001", "type": "A", "name": "www", "value": "203.0.113.10", "ttl": 300}),
 		callTool(5, "delete_dns_record", map[string]any{"zoneId": "01zonezonezonezonezone0001", "recordId": "01recrecrecrecrecrecrec001"}),
 		callTool(6, "start_wordpress_updates", map[string]any{"websiteId": "01m7cqzs80jjfnwd0000000001", "all": true}),
+		callTool(7, "list_jobs", map[string]any{"dnsZoneId": "01zonezonezonezonezone0001", "page": 2}),
 	)
 	want := []apiCall{
 		{Method: "GET", Path: "/websites", Query: "page=2&q=acme&status=running"},
@@ -326,6 +339,7 @@ func TestToolsCallSendsTheRequestOfTheTool(t *testing.T) {
 		{Method: "POST", Path: "/dns-zones/01zonezonezonezonezone0001/records", Body: map[string]any{"type": "A", "name": "www", "value": "203.0.113.10", "ttl": 300.0}},
 		{Method: "DELETE", Path: "/dns-zones/01zonezonezonezonezone0001/records/01recrecrecrecrecrecrec001"},
 		{Method: "POST", Path: "/websites/01m7cqzs80jjfnwd0000000001/wordpress/updates", Body: map[string]any{"all": true}},
+		{Method: "GET", Path: "/jobs", Query: "dnsZoneId=01zonezonezonezonezone0001&page=2"},
 	}
 	got := p.Calls()
 	if len(got) != len(want) {
@@ -447,15 +461,71 @@ func TestInvalidArgumentsAreAToolError(t *testing.T) {
 }
 
 func TestALongAnswerIsCut(t *testing.T) {
-	_, api := newPanel(t, "owner", "backups:read")
-	out := serve(t, newServer(t, api, Options{}), initialize("2025-11-25"), callTool(1, "list_backups", map[string]any{"websiteId": "01m7cqzs80jjfnwd0000000001"}))
-	r := toolResultOf(t, out[1])
-	text := r.Content[0].Text
-	if r.IsError || r.StructuredContent != nil || len(text) > MaxText+200 || !strings.Contains(text, "[The answer is cut at ") || !strings.HasPrefix(text, "{\n  \"data\": [") {
-		t.Errorf("len %d, structured %v, end %q", len(text), r.StructuredContent != nil, text[max(0, len(text)-200):])
+	_, api := newPanel(t, "owner", "backups:read", "websites:read")
+	out := serve(t, newServer(t, api, Options{}), initialize("2025-11-25"),
+		callTool(1, "list_backups", map[string]any{"websiteId": "01m7cqzs80jjfnwd0000000001"}),
+		callTool(2, "search_website_logs", map[string]any{"websiteId": "01m7cqzs80jjfnwd0000000001"}),
+		callTool(3, "get_website", map[string]any{"websiteId": "01m7cqzs80jjfnwd0000000002"}),
+	)
+	// A list answer keeps the first items of the list, and stays JSON.
+	for i, want := range []string{`of the 2000 items of "data"`, `of the 1000 items of "entries"`} {
+		r := toolResultOf(t, out[i+1])
+		text := r.Content[0].Text
+		if r.IsError || r.StructuredContent != nil || len(text) > MaxText || len(text) < MaxText*9/10 || !json.Valid([]byte(text)) || len(r.Content) != 2 || !strings.Contains(r.Content[1].Text, want) {
+			t.Errorf("call %d: len %d, structured %v, content %d, end %q", i+1, len(text), r.StructuredContent != nil, len(r.Content), text[max(0, len(text)-200):])
+		}
 	}
-	if !json.Valid([]byte(out[1])) || strings.ContainsRune(text, '�') {
+	// The fields after the list are in the text.
+	logs := toolResultOf(t, out[2]).Content[0].Text
+	if !strings.Contains(logs, `"next": "cursor-of-entry-1000"`) || !strings.Contains(logs, `"total": 4321`) || !strings.HasPrefix(logs, "{\n  \"entries\": [\n    {\n      \"at\"") {
+		t.Errorf("logs = %q ... %q", logs[:100], logs[len(logs)-200:])
+	}
+	// An answer with no list is cut at a character.
+	r := toolResultOf(t, out[3])
+	text := r.Content[0].Text
+	if r.IsError || r.StructuredContent != nil || len(text) > MaxText || len(r.Content) != 2 || !strings.HasPrefix(r.Content[1].Text, "The answer is cut at ") || !strings.HasPrefix(text, "{\n  \"data\": {") {
+		t.Errorf("len %d, structured %v, content %+v", len(text), r.StructuredContent != nil, r.Content[1:])
+	}
+	if !json.Valid([]byte(out[3])) || strings.ContainsRune(text, '�') {
 		t.Error("the cut text is not valid UTF-8")
+	}
+}
+
+// The webhook address and its secret start a deploy with no token, so the model never gets
+// them, also with a write token and in each protocol version.
+func TestListDeploysHasNoWebhookSecret(t *testing.T) {
+	_, api := newPanel(t, "owner", "websites:read", "websites:write")
+	for _, version := range []string{"2025-11-25", "2025-03-26"} {
+		out := serve(t, newServer(t, api, Options{}), initialize(version), callTool(1, "list_deploys", map[string]any{"websiteId": "01m7cqzs80jjfnwd0000000001"}))
+		for _, secret := range []string{"HOOKTOKEN", "HOOKSECRET", "webhook"} {
+			if strings.Contains(out[1], secret) {
+				t.Errorf("%s: the answer has %s: %s", version, secret, out[1])
+			}
+		}
+		r := toolResultOf(t, out[1])
+		text := r.Content[0].Text
+		if r.IsError || !strings.Contains(text, `"deployKey": "ssh-ed25519 AAAAkey",`+"\n"+`    "deployQueued": false`) || strings.Index(text, "repository") > strings.Index(text, "releases") {
+			t.Errorf("%s: %s", version, text)
+		}
+		if version == "2025-11-25" && r.StructuredContent["source"].(map[string]any)["branch"] != "main" {
+			t.Errorf("structuredContent = %v", r.StructuredContent)
+		}
+	}
+}
+
+func TestRedactRemovesOnlyThePath(t *testing.T) {
+	path := []string{"source", "webhookSecret"}
+	for in, want := range map[string]string{
+		`{"source":{"a":1,"webhookSecret":"s","b":[2]},"c":"d"}`:    `{"source":{"a":1,"b":[2]},"c":"d"}`,
+		`{"source":{"webhook\u0053ecret":"s","webhookSecret":"t"}}`: `{"source":{}}`,
+		`{"source": null, "webhookSecret": "top"}`:                  `{"source":null,"webhookSecret":"top"}`,
+		`{"source":["webhookSecret"]}`:                              `{"source":["webhookSecret"]}`,
+		`[{"source":{"webhookSecret":"s"}}]`:                        `[{"source":{"webhookSecret":"s"}}]`,
+		``:                                                          ``,
+	} {
+		if got := string(redact(json.RawMessage(in), path)); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
 	}
 }
 

@@ -580,15 +580,12 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return nil
 	case "login":
 		return a.login(ctx, args[1:])
+	case "mcp":
+		return a.mcpServer(ctx, args[1:])
 	case "use":
 		return a.use(args[1:])
 	case "logout":
 		return a.logout(ctx)
-	}
-	// "cf mcp" has no second word. It signs in after it reads its flags, so that
-	// "cf mcp --help" works with no sign-in.
-	if args[0] == "mcp" {
-		return a.mcpServer(ctx, args[1:])
 	}
 	// "cf NAME" runs "cf-NAME" from the PATH when cf has no command NAME (plugins).
 	if found, err := a.runExternal(ctx, args); found {

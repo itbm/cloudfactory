@@ -30,6 +30,9 @@ type Tool struct {
 	Destructive bool
 	Idempotent  bool
 	Params      []Param
+	// Redact are the fields of the answer that the model must not get, as object keys with a
+	// "." between the keys of each level. The server removes them from the answer.
+	Redact []string
 }
 
 // Param is one argument of a tool.
@@ -85,7 +88,7 @@ var Tools = []Tool{
 			{Name: "name", In: "body", Type: "string", Description: `The name in the zone, for example "www" or "_dmarc". "@" or no value is the zone itself.`},
 			{Name: "value", In: "body", Type: "string", Required: true, Description: `A: an IPv4 address. AAAA: an IPv6 address. CNAME, MX and NS: a host name. TXT: the text with no quotation marks around it. SRV: "weight port target". CAA: "flags tag \"value\"".`},
 			{Name: "ttl", In: "body", Type: "integer", Min: ptr(60), Max: ptr(604800), Description: "The TTL in seconds. The default is 3600."},
-			{Name: "priority", In: "body", Type: "integer", Min: ptr(0), Max: ptr(65535), Description: "For MX and SRV records. The default is 10."},
+			{Name: "priority", In: "body", Type: "integer", Min: ptr(0), Max: ptr(65535), Description: "The priority of an MX or SRV record, from 0 to 65535. An MX or SRV record must have a priority. The other types have no priority."},
 		},
 	},
 	{
@@ -189,11 +192,14 @@ var Tools = []Tool{
 	{
 		Name:        "list_deploys",
 		Title:       "List the deploys of a website",
-		Description: "Gets the Git repository and the deploy settings of a website, and its last 20 releases with their state and commit. The repository is null when the website has none.",
+		Description: "Gets the Git repository and the deploy settings of a website, and its last 20 releases with their state and commit. The repository is null when the website has none. The answer has no webhook address and no webhook secret.",
 		Method:      http.MethodGet,
 		Path:        "/websites/{websiteId}/deploy",
 		Scope:       "websites:read",
 		Params:      []Param{idParam("websiteId", "website")},
+		// The API gives them to a token with websites:write. With them, a signed request to the
+		// webhook starts a deploy with no token (DeployController::hook).
+		Redact: []string{"source.webhookSecret", "source.webhookUrl"},
 	},
 	{
 		Name:        "list_dns_zones",
@@ -216,7 +222,9 @@ var Tools = []Tool{
 			{Name: "websiteId", In: "query", Type: "string", Description: "Only the jobs of this website."},
 			{Name: "serverId", In: "query", Type: "string", Description: "Only the jobs of this server."},
 			{Name: "databaseServerId", In: "query", Type: "string", Description: "Only the jobs of this database server."},
+			{Name: "dnsZoneId", In: "query", Type: "string", Description: "Only the jobs of this DNS zone."},
 			{Name: "state", In: "query", Type: "string", Enum: []string{"queued", "running", "succeeded", "failed"}, Description: "Only the jobs in this state."},
+			page(),
 			perPage(100),
 		},
 	},
@@ -311,7 +319,7 @@ var Tools = []Tool{
 			{Name: "from", In: "query", Type: "string", Description: "Only the entries at this time (RFC 3339) or later."},
 			{Name: "to", In: "query", Type: "string", Description: "Only the entries before this time (RFC 3339)."},
 			{Name: "cursor", In: "query", Type: "string", Description: "The next value of the earlier answer of the same search."},
-			{Name: "limit", In: "query", Type: "integer", Min: ptr(1), Max: ptr(1000), Description: "The largest number of entries. The default is 100."},
+			{Name: "limit", In: "query", Type: "integer", Min: ptr(1), Max: ptr(maxLogEntries), Description: "The largest number of entries. The default is 100."},
 			{Name: "summary", In: "query", Type: "boolean", Description: "Also count all the entries that agree with the search."},
 		},
 	},
@@ -419,6 +427,10 @@ var pathValue = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // maxItems is the largest number of strings in an array argument.
 const maxItems = 200
+
+// maxLogEntries is the largest limit of search_website_logs. The API permits 1000 entries, but
+// the text of a tool result has space for fewer (MaxText).
+const maxLogEntries = 200
 
 // Call is the API request of a tool call.
 type Call struct {

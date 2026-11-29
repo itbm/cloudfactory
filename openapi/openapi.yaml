@@ -5478,8 +5478,10 @@ paths:
       parameters:
         - { name: websiteId, in: query, schema: { type: string } }
         - { name: databaseServerId, in: query, schema: { type: string } }
+        - { name: dnsZoneId, in: query, schema: { type: string } }
         - { name: serverId, in: query, schema: { type: string } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
         - { name: state, in: query, schema: { $ref: '#/components/schemas/JobState' } }
       responses:
         '200':
@@ -5490,6 +5492,8 @@ paths:
                 type: object
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/Job' } }
+                  meta: { type: object }
+                  links: { type: object }
 
   /v1/jobs/{id}:
     parameters:
@@ -9406,7 +9410,7 @@ components:
             SRV: `weight port target`, for example `5 5060 sip.example.com`. CAA: `flags tag
             "value"`, for example `0 issue "letsencrypt.org"`.
         ttl: { type: integer, minimum: 60, maximum: 604800, description: In seconds. The default is 3600. }
-        priority: { type: [integer, 'null'], minimum: 0, maximum: 65535, description: For MX and SRV records. The default is 10. }
+        priority: { type: [integer, 'null'], minimum: 0, maximum: 65535, description: 'A new MX or SRV record must have a priority. A change of a record keeps its priority when you do not give one. The other types have no priority.' }
     DnsRecord:
       type: object
       properties:

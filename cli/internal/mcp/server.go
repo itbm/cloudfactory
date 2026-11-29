@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -491,7 +492,76 @@ func (s *Server) run(ctx context.Context, t Tool, arguments json.RawMessage) too
 		return s.toolError(t, apiError(err))
 	}
 	fmt.Fprintf(s.opts.Log, "cf mcp: %s: %s %s\n", t.Name, req.Method, req.Path)
+	for _, path := range t.Redact {
+		answer = redact(answer, strings.Split(path, "."))
+	}
 	return s.result(answer)
+}
+
+// field is one field of a JSON object.
+type field struct {
+	key   string
+	value json.RawMessage
+}
+
+// fields gives the fields of a JSON object in the order of the text, or false when the text is
+// not an object.
+func fields(raw json.RawMessage) ([]field, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	var list []field
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, _ := tok.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, false
+		}
+		list = append(list, field{key, value})
+	}
+	return list, true
+}
+
+// object gives the JSON text of the fields, in their order.
+func object(list []field) json.RawMessage {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, f := range list {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		key, _ := json.Marshal(f.key)
+		b.Write(key)
+		b.WriteByte(':')
+		b.Write(f.value)
+	}
+	b.WriteByte('}')
+	return b.Bytes()
+}
+
+// redact removes the field at a path of object keys from an answer. The other fields keep
+// their order. An answer with no object at the path does not change.
+func redact(answer json.RawMessage, path []string) json.RawMessage {
+	list, ok := fields(answer)
+	if !ok || len(path) == 0 {
+		return answer
+	}
+	kept := list[:0]
+	for _, f := range list {
+		if f.key == path[0] {
+			if len(path) == 1 {
+				continue
+			}
+			f.value = redact(f.value, path[1:])
+		}
+		kept = append(kept, f)
+	}
+	return object(kept)
 }
 
 // apiError gives the text of an error of the panel, with the field errors.
@@ -518,21 +588,78 @@ func (s *Server) result(answer json.RawMessage) toolResult {
 	if len(answer) == 0 {
 		return toolResult{Content: []content{{"text", "The panel did the request. Its answer has no data."}}}
 	}
-	var pretty bytes.Buffer
-	if json.Indent(&pretty, unescapeSlashes(answer), "", "  ") != nil {
-		pretty.Reset()
-		pretty.Write(answer)
+	text, cut := pretty(answer), ""
+	if len(text) > MaxText {
+		if short, note, ok := shorten(answer); ok {
+			text, cut = short, note
+		} else {
+			text, cut = limit(text, MaxText)
+		}
 	}
-	text, cut := limit(pretty.String(), MaxText)
 	r := toolResult{Content: []content{{"text", text}}}
-	var object map[string]any
-	if !cut && s.since("2025-06-18") && json.Unmarshal(answer, &object) == nil && object != nil {
-		r.StructuredContent = object
+	if cut != "" {
+		r.Content = append(r.Content, content{"text", cut})
+	}
+	var structured map[string]any
+	if cut == "" && s.since("2025-06-18") && json.Unmarshal(answer, &structured) == nil && structured != nil {
+		r.StructuredContent = structured
 	}
 	if note := jobNote(answer); note != "" {
 		r.Content = append(r.Content, content{"text", note})
 	}
 	return r
+}
+
+// pretty gives the JSON text with indents.
+func pretty(answer []byte) string {
+	var b bytes.Buffer
+	if json.Indent(&b, unescapeSlashes(answer), "", "  ") != nil {
+		return string(answer)
+	}
+	return b.String()
+}
+
+// shorten gives the text of an answer that is too large with only the first items of its
+// largest list, and a note. Thus the text stays JSON and keeps the other fields, for example
+// the next cursor and the counts. It gives false when the answer is not an object with a list,
+// or when not even one item fits.
+func shorten(answer json.RawMessage) (string, string, bool) {
+	list, ok := fields(answer)
+	if !ok {
+		return "", "", false
+	}
+	largest := -1
+	var items []json.RawMessage
+	for i, f := range list {
+		var values []json.RawMessage
+		if bytes.HasPrefix(f.value, []byte("[")) && (largest < 0 || len(f.value) > len(list[largest].value)) && json.Unmarshal(f.value, &values) == nil {
+			largest, items = i, values
+		}
+	}
+	if largest < 0 || len(items) < 2 {
+		return "", "", false
+	}
+	text := func(n int) string {
+		var b bytes.Buffer
+		b.WriteByte('[')
+		for i, item := range items[:n] {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.Write(item)
+		}
+		b.WriteByte(']')
+		short := slices.Clone(list)
+		short[largest].value = b.Bytes()
+		return pretty(object(short))
+	}
+	// The smallest number of items that does not fit, so one item less fits.
+	n := sort.Search(len(items), func(n int) bool { return len(text(n)) > MaxText }) - 1
+	if n < 1 {
+		return "", "", false
+	}
+	note := fmt.Sprintf("The answer is too large: the text shows only the first %d of the %d items of %q. A next page or a next cursor of the answer starts after all the %d items. Use the filters, or a smaller limit or page size, to see each item.", n, len(items), list[largest].key, len(items))
+	return text(n), note, true
 }
 
 // unescapeSlashes changes each "\/" in the strings of a JSON text to "/". The panel escapes
@@ -556,16 +683,16 @@ func unescapeSlashes(answer []byte) []byte {
 	return out
 }
 
-// limit cuts a text after at most n bytes, at the start of a character.
-func limit(text string, n int) (string, bool) {
+// limit cuts a text after at most n bytes, at the start of a character, and gives a note.
+func limit(text string, n int) (string, string) {
 	if len(text) <= n {
-		return text, false
+		return text, ""
 	}
 	end := n
 	for end > 0 && !utf8.RuneStart(text[end]) {
 		end--
 	}
-	return text[:end] + fmt.Sprintf("\n[The answer is cut at %d of %d bytes. Use the filters or the page arguments of the tool for a smaller answer.]", end, len(text)), true
+	return text[:end], fmt.Sprintf("The answer is cut at %d of %d bytes, so the text is not complete JSON. Use the filters or the page arguments of the tool for a smaller answer.", end, len(text))
 }
 
 // jobNote tells the model about the jobs of a change: the panel answers before the agent
