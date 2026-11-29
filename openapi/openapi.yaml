@@ -2199,7 +2199,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '200': { description: Nothing changed. `job` is null. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'There is no copy yet, only panel users can open the website, the website has no WordPress site that is ready, the customer is suspended, the panel could not make the website, or the website has no domains.' }
+        '409': { description: 'For serving true, there is no copy yet, only panel users can open the website, or the website has no WordPress site that is ready. For each change, the customer is suspended, the panel could not make the website, or the website has no domains.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/static-copy/publish:

@@ -42,6 +42,7 @@ class StaticCopyController extends Controller
             return response()->json([...self::present($website), 'job' => null]);
         }
         if ($serving) {
+            self::requireWordPress($website);
             abort_if(WebsiteStatic::of($website)['publishedAt'] === null, 409, 'Publish the static copy first.');
             abort_if(WebsiteAccess::of($website)['panelOnly'], 409, 'Only panel users can open this website. Allow all visitors first.');
         }
@@ -64,22 +65,31 @@ class StaticCopyController extends Controller
     public function publish(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->refuseChange($request, $websiteId);
+        self::requireWordPress($website);
         abort_if($website->status !== WebsiteStatus::Running, 409, 'The website does not run. Start it before you publish the static copy.');
         Audit::record($request, 'Published static copy', $website->name, $website->customer_id);
 
         return response()->json(['job' => new JobResource(WebsiteStatic::publish($website, $this->jobs))], 202);
     }
 
-    /** The website of a change, or an error when the website cannot have a static copy. */
+    /**
+     * The website of a change, or an error when the website cannot have a static copy. A website
+     * with no WordPress site can still stop the copy (requireWordPress).
+     */
     private function refuseChange(Request $request, string $websiteId): Website
     {
         $website = $this->findWebsite($request, $websiteId);
         WebsiteController::refuseFailed($website);
         abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension first.');
         abort_unless($website->isPublic(), 409, 'Only a website with domains can have a static copy. A '.Website::KIND_NAMES[$website->kind].' gets no requests from the internet.');
-        abort_unless(WebsiteStatic::hasWordPress($website), 409, 'Only a WordPress site can have a static copy. Install WordPress first.');
 
         return $website;
+    }
+
+    /** A publication and the start of the copy need a WordPress site that is ready. */
+    private static function requireWordPress(Website $website): void
+    {
+        abort_unless(WebsiteStatic::hasWordPress($website), 409, 'Only a WordPress site can have a static copy. Install WordPress first.');
     }
 
     /** @return array{staticCopy: array{serving: bool, publishedAt: ?string, files: ?int, destinationUrl: string}, wordpress: bool, panelOnly: bool} */

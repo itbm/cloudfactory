@@ -296,8 +296,9 @@ Use one of these:
 - `POST /v1/websites/{id}/static-copy/publish` and `PATCH /v1/websites/{id}/static-copy` with
   `{"serving": true}`.
 
-The website must have domains and a WordPress site that is ready. The customer must not be
-suspended. The panel-only mode and the static copy cannot be on at the same time.
+The website must have domains, and the customer must not be suspended. A publication and the
+start of the copy need a WordPress site that is ready. The panel-only mode and the static copy
+cannot be on at the same time.
 
 ### Publish the copy
 

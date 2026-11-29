@@ -98,7 +98,8 @@ class WebsiteStaticTest extends TestCase
         $this->patchJson("/api/v1/websites/{$website->id}/access", ['panelOnly' => true])->assertStatus(409);
         $this->getJson("/api/v1/websites/{$website->id}/access")->assertJsonPath('access.panelOnly', false);
 
-        // The visitors get WordPress again.
+        // The visitors get WordPress again, also when the WordPress site is not ready.
+        $website->wordpress()->update(['status' => WordPressSite::CHECKING]);
         $this->patchJson($url, ['serving' => false])->assertAccepted()->assertJsonPath('job.title', 'Serve WordPress');
         $this->assertArrayNotHasKey('access', $this->send($this->lastJob())['edge']);
         $this->postJson("/api/v1/websites/{$website->id}/access/ticket")->assertStatus(409);
@@ -143,6 +144,7 @@ class WebsiteStaticTest extends TestCase
         $website->wordpress()->update(['status' => WordPressSite::INSTALLING]);
         $this->postJson("{$url}/publish")->assertStatus(409)->assertJsonPath('message', 'Only a WordPress site can have a static copy. Install WordPress first.');
         $this->getJson($url)->assertJsonPath('wordpress', false);
+        $this->patchJson($url, ['serving' => true])->assertStatus(409);
         $website->wordpress()->update(['status' => WordPressSite::READY]);
         $website->update(['kind' => Website::WORKER]);
         $this->postJson("{$url}/publish")->assertStatus(409);
