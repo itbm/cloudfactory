@@ -91,6 +91,7 @@ the script before you run it.
 - [Architecture](docs/architecture.md)
 - [Theme and language of the web panel](docs/interface.md)
 - [Security model](docs/security.md)
+- [AI tools: the MCP server `cf mcp`](docs/mcp.md)
 - [Packs: runtimes from publishers](docs/packs.md)
 - [Installation](docs/installation.md)
 - [Private networks: a guide for customers](docs/private-networks.md)

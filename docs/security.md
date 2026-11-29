@@ -1199,6 +1199,10 @@ session and go back to your own session.
   would go over the network with no encryption. An `http://` address is permitted only for
   the same computer (`localhost` or a loopback address).
 - `cf logout` deletes the session in the panel, then removes the token from the computer.
+- `cf mcp` gives the API to an AI tool. It offers only the tools of the scopes of the token,
+  and only read tools without `--allow-writes`. A path argument must be an ID, so that a model
+  cannot change the route of a request. Content that the model reads can contain prompt
+  injection, so use a token with only read scopes. Refer to [mcp.md](mcp.md#safety).
 - `cf NAME` runs `cf-NAME` from the `PATH` only when `cf` has no command `NAME`, so a plugin
   cannot replace a command of `cf`. The program gets the token of your sign-in.
 
