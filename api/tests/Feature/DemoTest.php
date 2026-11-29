@@ -18,6 +18,7 @@ use App\Providers\DemoServiceProvider;
 use App\Services\AgentClient;
 use App\Services\JobOutcome;
 use Database\Seeders\DemoSeeder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -229,6 +230,41 @@ class DemoTest extends TestCase
             sort($sorted, SORT_STRING);
             $this->assertSame($sorted, $paths, 'Put the paths of Fixtures in alphabetical order.');
         }
+    }
+
+    /** The live view of the web panel asks for the new entries each 3 seconds. */
+    public function test_a_search_for_new_entries_gets_requests_of_the_current_second(): void
+    {
+        $this->seed(DemoSeeder::class);
+        $this->signInAs('owner@example.com');
+        $website = Website::where('name', 'api.acme.example.com')->firstOrFail();
+        $base = "/api/v1/websites/{$website->id}/logs";
+        $from = urlencode('2026-11-14T09:59:30Z');
+        // The entries of a search in the current second, from 10:00:07.000.
+        $now = fn (string $query) => array_values(array_filter(
+            $this->getJson("{$base}?{$query}")->assertOk()->json('entries'),
+            fn (array $e) => $e['at'] >= '2026-11-14T10:00:07.000Z',
+        ));
+
+        Carbon::setTestNow(Carbon::parse('2026-11-14 10:00:07.250', 'UTC'));
+        $new = $now("from={$from}&limit=500");
+        $this->assertContains(count(array_filter($new, fn (array $e) => $e['source'] === 'access')), [1, 2]);
+        foreach ($new as $e) {
+            $this->assertLessThanOrEqual('2026-11-14T10:00:07.250Z', $e['at']);
+        }
+        $this->assertSame($new, $now("from={$from}&limit=500"));
+
+        // The other searches do not get them, and the fixtures do not change.
+        $this->assertSame([], $now('limit=500'));
+        $this->assertSame([], $now('from='.urlencode('2026-11-14T09:00:00Z').'&limit=500'));
+        $this->assertSame([], $now("from={$from}&limit=500&summary=1"));
+
+        // The filters apply to them, and the next second has different requests.
+        $this->assertSame([], $now("from={$from}&limit=500&q=".urlencode('"no such text"')));
+        Carbon::setTestNow(Carbon::parse('2026-11-14 10:00:10.900', 'UTC'));
+        $later = array_filter($now("from={$from}&limit=500"), fn (array $e) => $e['source'] === 'access' && $e['at'] >= '2026-11-14T10:00:10.000Z');
+        $this->assertContains(count($later), [1, 2]);
+        $this->assertNotEquals(array_column($new, 'access'), array_column($later, 'access'));
     }
 
     public function test_the_demo_agent_has_files_logs_cron_jobs_and_deploys(): void
