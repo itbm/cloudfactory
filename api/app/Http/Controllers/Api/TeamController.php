@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\Role;
 use App\Enums\TeamRole;
 use App\Http\Controllers\Controller;
+use App\Models\AccessToken;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Audit;
@@ -108,6 +109,22 @@ class TeamController extends Controller
         }
 
         return response()->json(self::present($member->fresh()));
+    }
+
+    /**
+     * Session controls: signs out all sign-in sessions of a member, for example after the loss
+     * of a laptop. The API tokens of the member stay.
+     */
+    public function signOut(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        $member = $this->find($user, $id);
+        abort_if($member->id === $user->id, 403, 'Sign out your own sessions in the settings.');
+        $this->refuseWider($request, $member->team_role);
+        $count = $member->tokens()->where('kind', AccessToken::SESSION)->delete();
+        Audit::record($request, 'Signed out team member', $member->email, $user->customer_id);
+
+        return response()->json(['signedOut' => $count]);
     }
 
     public function destroy(Request $request, int $id): JsonResponse

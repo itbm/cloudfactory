@@ -15,6 +15,7 @@ use App\Services\Notifications\Devices;
 use App\Services\Notifications\Notifier;
 use App\Services\Notifications\Senders;
 use App\Services\Passkeys;
+use App\Services\SecurityPolicy;
 use App\Services\Sso\SingleSignOn;
 use App\Services\Totp;
 use Illuminate\Http\JsonResponse;
@@ -108,8 +109,14 @@ class AuthController extends Controller
      */
     public static function startSession(Request $request, User $user, string $action): JsonResponse
     {
-        $token = self::sessionToken($user);
         $request->setUserResolver(fn () => $user);
+        // Session controls: an administrator signs in only from the networks of the policy.
+        if (! SecurityPolicy::allowsAddress($user, $request->ip())) {
+            Audit::record($request, 'Refused administrator sign-in from a network that is not allowed', "{$user->email} from {$request->ip()}");
+            abort(403, self::NETWORK_REFUSED);
+        }
+        $token = self::sessionToken($user);
+        $token->accessToken->forceFill(['ip' => $request->ip(), 'device' => mb_substr(Devices::label((string) $request->userAgent()), 0, 100)])->save();
         Audit::record($request, $action, $user->email);
         if (Devices::seen($user, $request)) {
             app(Notifier::class)->newDevice($user, Devices::label((string) $request->userAgent()), (string) $request->ip());
@@ -152,6 +159,9 @@ class AuthController extends Controller
 
     /** The name of the token of a sign-in. */
     public const SESSION = 'Web session';
+
+    /** The answer to an administrator outside the networks of the security policy. */
+    public const NETWORK_REFUSED = 'Administrators cannot use the panel from this network. Use an allowed network, or ask a different administrator to change the administrator networks.';
 
     /** Counts a failed sign-in, and records the lock in the audit log when the attempt starts one. */
     private static function failed(string $email, string $ip): void
@@ -439,7 +449,8 @@ class AuthController extends Controller
 
     public function tokens(Request $request): JsonResponse
     {
-        return response()->json(['data' => $request->user()->tokens()->latest()->get()->map(fn ($t) => [
+        // The sign-in sessions are in GET /v1/me/sessions (SessionController).
+        return response()->json(['data' => $request->user()->tokens()->where('kind', AccessToken::API)->latest()->get()->map(fn ($t) => [
             'id' => $t->id,
             'name' => $t->name,
             'scopes' => $t->abilities,

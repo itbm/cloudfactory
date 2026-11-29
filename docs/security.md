@@ -1037,6 +1037,41 @@ Such a member:
 A change between all websites and a list deletes the sessions and the API tokens of the member,
 because the scopes change. A change of the websites in the list applies at the next request.
 
+### Session controls
+
+Each user sees its sign-in sessions in **Settings > Sessions** (`GET /v1/me/sessions`). Each
+session shows the device and the client address of the sign-in. The user can sign out one
+session, or all sessions except the current session. A manager can sign out all sessions of a
+team member on the **Team** page. The API tokens stay. `GET /v1/tokens` lists only the API
+tokens.
+
+An administrator sets the session controls of the panel in **Settings > Session controls**
+(`/v1/security-policy`, scope `platform`):
+
+- **Administrator networks**: IP addresses and networks in CIDR form. When the list is not
+  empty, an administrator can sign in and use the panel only from these networks. The rule
+  applies to each request, with a session or an API token. It does not apply to the users of
+  plugins, resellers or website owners.
+- **Blocked domain names**: no customer can use these names, or their sub-domains, for a
+  website, a DNS zone or a mail domain (`DomainPolicy::reserved`). The domains that customers
+  have now stay.
+
+Obey these rules:
+
+- The list of networks must contain the address of the request, so that the administrator
+  cannot lock out the panel.
+- A change to the networks needs a sign-in session, the password and, when TOTP is on, a code.
+- When no administrator can sign in, run this command on the panel server as root. It adds the
+  address to the list:
+
+  ```sh
+  cf-agent panel unlock admin@example.com --address 203.0.113.9
+  ```
+
+- The panel records a refused sign-in in the audit log.
+
+The **Team** page and the **Users** tab show which users use TOTP.
+
 ## Signed software
 
 - The release pipeline signs each image with cosign. It also attaches an SBOM and scans each

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Enums\Role;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\PluginController;
+use App\Services\SecurityPolicy;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -31,6 +32,10 @@ class EnsureActive
         // A plugin that is off, or removed, has no access. Its page tokens stop too.
         if (PluginController::refusesToken($request)) {
             return response()->json(['message' => 'This plugin is off. An administrator can turn it on in Plugins.'], 403);
+        }
+        // Session controls: an administrator uses the panel only from the allowed networks.
+        if ($request->user() && ! SecurityPolicy::allowsAddress($request->user(), $request->ip())) {
+            return response()->json(['message' => AuthController::NETWORK_REFUSED], 403);
         }
         if ($request->user()?->isSuspended()) {
             return response()->json(['message' => 'This account is suspended. Contact your provider.'], 403);

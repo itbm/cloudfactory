@@ -12,7 +12,8 @@ use App\Services\Dns\Zones;
 /**
  * CF-03 and CF-20: which domains a customer can use.
  *
- * - Nobody can use the panel domain, the host name of a server, or a sub-domain of one of these.
+ * - Nobody can use the panel domain, the host name of a server, a blocked domain name
+ *   (SecurityPolicy), or a sub-domain of one of these.
  * - Nobody else can use the panel domain of a reseller (R-03: only that exact name, not its zone).
  * - The edge proxy serves a domain only after the customer proves that they control it, with a
  *   DNS TXT record. A domain is verified at once when the user is an administrator, when it
@@ -43,7 +44,8 @@ class DomainPolicy
             $domains[] = $host;
         }
 
-        return self::normalise($domains);
+        // Session controls: the domain names that the administrators block.
+        return self::normalise([...$domains, ...SecurityPolicy::blockedDomains()]);
     }
 
     /**

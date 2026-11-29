@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import type { NewAccess } from "../api/store";
-import { addMember, changeMember, listTeam, removeMember, type TeamMember, type TeamRoleOption } from "../api/team";
+import { addMember, changeMember, listTeam, removeMember, signOutMember, type TeamMember, type TeamRoleOption } from "../api/team";
 import type { TeamRole } from "../api/types";
 import { ConfirmIdentityFields, NO_CONFIRMATION } from "../components/ConfirmIdentity";
 import { Topbar } from "../components/Layout";
@@ -27,6 +27,8 @@ export function TeamPage() {
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<TeamMember | null>(null);
   const [removing, setRemoving] = useState<TeamMember | null>(null);
+  const [signingOut, setSigningOut] = useState<TeamMember | null>(null);
+  const signOut = useAction(signOutMember);
   const [access, setAccess] = useState<NewAccess | null>(null);
   const members = team.data?.members ?? [];
   const roles = team.data?.roles ?? [];
@@ -46,6 +48,13 @@ export function TeamPage() {
         <FormError error={team.error} />
         <div className="stack">
           <Card title="Members">
+            {members.length > 0 && (
+              <div className="card-body" style={{ paddingBottom: 0 }}>
+                {/* Session controls: who uses TOTP. */}
+                <p className="muted">{members.filter((m) => m.totpEnabled).length} of {members.length} members use TOTP. A member without TOTP signs in with a password only.</p>
+                <FormError error={signOut.error} />
+              </div>
+            )}
             <TableWrap>
               <table aria-busy={team.loading}>
                 <thead><tr><th scope="col">Member</th><th scope="col">Team role</th>{owner && <th scope="col">Websites</th>}<th scope="col">Sign-in</th><th scope="col">Since</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
@@ -63,6 +72,7 @@ export function TeamPage() {
                         {m.id === me.id ? <span className="muted small nowrap">You</span> : manager && (
                           <RowMenu label={`Actions for ${m.email}`} actions={[
                             { label: "Change access…", onSelect: () => setChanging(m) },
+                            { label: "Sign out everywhere…", onSelect: () => setSigningOut(m) },
                             { label: "Remove from the team…", onSelect: () => setRemoving(m), danger: true },
                           ]} />
                         )}
@@ -96,6 +106,15 @@ export function TeamPage() {
         {changing && <ChangeDialog member={changing} roles={roles} administrator={administrator} owner={owner} onClose={() => setChanging(null)} onDone={() => { setChanging(null); team.reload(); }} />}
         {removing && <RemoveDialog member={removing} administrator={administrator} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); team.reload(); }} />}
         {access && <AccessDialog access={access} onClose={() => setAccess(null)} />}
+        {signingOut && (
+          <Modal
+            title={`Sign out ${signingOut.name} everywhere?`}
+            onClose={() => setSigningOut(null)}
+            footer={<><button type="button" className="btn" onClick={() => setSigningOut(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={signOut.busy} onClick={async () => { await signOut.run(signingOut.id); setSigningOut(null); }}>Sign out</button></>}
+          >
+            <p>The panel signs out all sessions of {signingOut.name}. The API tokens of the member stay. Use this when a member lost a device. To stop all access, remove the member.</p>
+          </Modal>
+        )}
       </main>
     </>
   );

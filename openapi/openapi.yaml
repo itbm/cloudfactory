@@ -796,11 +796,61 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/me/sessions:
+    get:
+      tags: [Auth]
+      summary: List your sign-in sessions
+      description: The sessions that did not expire, with the device and the client address of the sign-in. Needs the tokens:read scope.
+      responses:
+        '200':
+          description: The sessions. The session of the request has current true.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        device: { type: string, description: For example "Firefox on Linux". }
+                        ip: { type: [string, 'null'] }
+                        createdAt: { type: string, format: date-time }
+                        lastUsedAt: { type: [string, 'null'], format: date-time }
+                        expiresAt: { type: [string, 'null'], format: date-time }
+                        current: { type: boolean }
+    delete:
+      tags: [Auth]
+      summary: Sign out all your other sessions
+      description: Signs out all your sign-in sessions except the session of the request. Your API tokens stay. Needs the tokens:write scope.
+      responses:
+        '200':
+          description: Signed out.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  signedOut: { type: integer, description: The number of sessions. }
+
+  /v1/me/sessions/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    delete:
+      tags: [Auth]
+      summary: Sign out one session
+      description: Needs the tokens:write scope.
+      responses:
+        '204': { description: Signed out. }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /v1/tokens:
     get:
       tags: [Auth]
       summary: List your API tokens
-      description: Needs a session token or the tokens:read scope.
+      description: Needs a session token or the tokens:read scope. The list has no sign-in sessions. Refer to /v1/me/sessions.
       responses:
         '200':
           description: The tokens. The secret part is not shown again.
@@ -6492,6 +6542,66 @@ paths:
         '409': { description: The member is the last manager of the account. }
         '429': { description: Too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
 
+  /v1/team/{id}/sign-out:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [Users]
+      summary: Sign out a team member
+      description: Signs out all sign-in sessions of the member, for example after the loss of a laptop. The API tokens of the member stay. Needs the scope team:write.
+      responses:
+        '200':
+          description: Signed out.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  signedOut: { type: integer, description: The number of sessions. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/security-policy:
+    get:
+      tags: [Users]
+      summary: Get the session controls of the panel
+      description: The networks that administrators use the panel from, and the domain names that no customer can use. Only an administrator with the platform scope.
+      responses:
+        '200':
+          description: The policy.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecurityPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Users]
+      summary: Change the session controls of the panel
+      description: >-
+        A field that the request does not give stays. The list of networks must allow your own
+        address. A change to the networks needs a sign-in session, your password and, when TOTP
+        is on, a code. Run "cf-agent panel unlock EMAIL --address IP" on the panel server to add
+        an address when no administrator can sign in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                administratorNetworks: { type: array, maxItems: 100, items: { type: string }, description: IP addresses and networks in CIDR form. An empty list allows all networks. }
+                blockedDomains: { type: array, maxItems: 1000, items: { type: string }, description: Domain names. A name also blocks all of its sub-domains. }
+                password: { type: string, description: Your password. Necessary for a change to the networks. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for a change to the networks when your TOTP is on. }
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecurityPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+
   /v1/setup:
     get:
       tags: [Servers]
@@ -8198,6 +8308,12 @@ components:
         customerId: { type: [string, 'null'] }
         totpEnabled: { type: boolean }
         mustChangePassword: { type: boolean, description: The user has a temporary password and must set a new one. }
+    SecurityPolicy:
+      type: object
+      properties:
+        administratorNetworks: { type: array, items: { type: string }, description: 'IP addresses and networks in CIDR form, for example 203.0.113.0/24. An administrator uses the panel only from these networks, with a session or an API token. An empty list allows all networks. The users of plugins are not in the rule.' }
+        blockedDomains: { type: array, items: { type: string }, description: 'Domain names that no customer can use for a website, a DNS zone or a mail domain. A name also blocks all of its sub-domains.' }
+        yourAddress: { type: string, description: The address of the request, as the panel sees it. }
     TeamRole:
       type: string
       description: The role of the user in the team of its account. The role gives the scopes of a sign-in session (docs/security.md#team-roles).

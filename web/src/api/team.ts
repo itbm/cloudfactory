@@ -90,6 +90,11 @@ export function changeMember(id: string, change: { teamRole: TeamRole; websiteId
   return call(async () => toMember(await live.request<ApiMember>("PATCH", `/team/${id}`, { ...change, ...confirmation(confirm) })));
 }
 
+/** Session controls: signs out all sessions of the member. The API tokens of the member stay. */
+export function signOutMember(id: string): Promise<number> {
+  return call(async () => (await live.request<{ signedOut: number }>("POST", `/team/${id}/sign-out`)).signedOut);
+}
+
 export function removeMember(id: string, confirm?: Confirmation): Promise<void> {
   return call(async () => {
     await live.request("DELETE", `/team/${id}`, confirm ? confirmation(confirm) : undefined);

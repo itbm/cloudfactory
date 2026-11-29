@@ -80,6 +80,16 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/lib/roles.ts`
   - `web/src/pages/TeamPage.tsx`
 
+- Session controls: each user sees its sign-in sessions, with the device and the address, and signs out one session or all other sessions. A manager signs out all sessions of a team member. An administrator sets the networks that administrators use the panel from, and the domain names that no customer can use
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/SecurityPolicyController.php`
+  - `api/app/Http/Controllers/Api/SessionController.php`
+  - `api/app/Services/SecurityPolicy.php`
+  - `web/src/features/SecurityPolicy.tsx`
+  - `web/src/features/Sessions.tsx`
+
 - A PostgreSQL database for the panel, and HTTPS with a pinned certificate between the panel and the agent on the panel server
 
   Where: `agent/internal/quadlet`, `install/install.sh`
