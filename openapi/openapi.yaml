@@ -8567,7 +8567,7 @@ components:
         - { $ref: '#/components/schemas/User' }
         - type: object
           properties:
-            scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: The scopes of the token of the request. }
+            scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: 'The scopes that the API enforces for the token of the request, in the order of the configuration. For an API token, the scopes of the token with the read scope of each write scope, and all scopes for a token with "*". For a sign-in session, the scopes of the team role. cf mcp offers only the tools of these scopes.' }
             limitedWebsites: { type: boolean, description: The user sees only the websites of its list. Refer to WebsiteList. }
             supportSession:
               type: [object, 'null']

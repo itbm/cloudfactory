@@ -371,6 +371,9 @@ Usage:
   cf tokens create --name NAME --scope SCOPE[,SCOPE] --days DAYS [--totp CODE]
                        The password is read from CF_PASSWORD or stdin.
   cf tokens revoke ID
+  cf mcp [--allow-writes] [--tools NAME,NAME]
+                       Serve the panel API to an AI tool (Model Context Protocol) on stdin and stdout.
+                       It is read-only without --allow-writes. cf mcp --help shows the setup.
   cf customers list
   cf customers create --name NAME --email EMAIL --plan ID [--role owner|reseller] [--with-user]
                        --with-user also makes a user with the email of the customer, and shows a temporary password.
@@ -581,6 +584,11 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.use(args[1:])
 	case "logout":
 		return a.logout(ctx)
+	}
+	// "cf mcp" has no second word. It signs in after it reads its flags, so that
+	// "cf mcp --help" works with no sign-in.
+	if args[0] == "mcp" {
+		return a.mcpServer(ctx, args[1:])
 	}
 	// "cf NAME" runs "cf-NAME" from the PATH when cf has no command NAME (plugins).
 	if found, err := a.runExternal(ctx, args); found {
