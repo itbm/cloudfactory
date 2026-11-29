@@ -78,6 +78,7 @@ enum AgentAction: string
     case SetSftp = 'SetSftp';
     case SetStorageInstance = 'SetStorageInstance';
     case SetStorageServer = 'SetStorageServer';
+    case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
     case StageWordPress = 'StageWordPress';
@@ -161,6 +162,7 @@ enum AgentAction: string
             self::SetSftp => ['Set SFTP access'],
             self::SetStorageInstance => ['Start SeaweedFS'],
             self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
+            self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],
             // FR-205: the WordPress site of a new staging copy gets the address of the copy.

@@ -8,6 +8,7 @@ use App\Models\Website;
 use App\Services\Certificates\Certificates;
 use App\Services\ContainerImages;
 use App\Services\Networks;
+use App\Services\WebsiteEdge;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -41,6 +42,8 @@ class WebsiteResource extends JsonResource
             // The names of the environment variables. The API never gives the values.
             'environment' => array_keys($this->variables()),
             'status' => $this->status->value,
+            // True when the edge proxy gives the maintenance page to the visitors (App\Services\WebsiteEdge).
+            'maintenance' => WebsiteEdge::maintenanceOn($this->resource),
             'runtime' => [
                 'imageId' => $this->image_id,
                 'family' => $image->family,

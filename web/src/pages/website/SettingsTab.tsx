@@ -5,6 +5,7 @@ import type { Limits, Website } from "../../api/types";
 import { Card, Field, FormError } from "../../components/ui";
 import { GB, MB } from "../../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../../lib/labels";
+import { MaintenanceCard } from "./MaintenanceCard";
 
 /** Resource limits of the website (FR-202). Only administrators can change them. */
 export function SettingsTab({ website }: { website: Website }) {
@@ -81,6 +82,7 @@ export function SettingsTab({ website }: { website: Website }) {
           )}
         </div>
       </Card>
+      <MaintenanceCard website={website} />
       <Card title="Isolation">
         <div className="card-body">
           <table className="kv">

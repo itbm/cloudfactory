@@ -227,6 +227,28 @@ var ruleDomain = rule{
 // A domain name in lower case. Each label has 1 to 63 characters. The last label is not a number, so that the name is not an IP address (audit finding R5).
 func Domain(s string) error { return ruleDomain.check(s) }
 
+var ruleEdgePageMessage = rule{
+	what:      "text of the page",
+	pattern:   regexp.MustCompile(`^[^\x00-\x09\x0b\x0c\x0e-\x1f\x7f]+$`),
+	maxLength: 1000,
+}
+
+// EdgePageMessage checks a value with the rule "edgePageMessage" of schema/input-rules.json.
+//
+// The message of a page that the edge proxy gives for a website: the maintenance page, the page of a suspended or a stopped website, or the first page of a new website. It can have line breaks, but no other control characters. The panel puts the text in the page as plain text, never as HTML.
+func EdgePageMessage(s string) error { return ruleEdgePageMessage.check(s) }
+
+var ruleEdgePageTitle = rule{
+	what:      "title of the page",
+	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
+	maxLength: 120,
+}
+
+// EdgePageTitle checks a value with the rule "edgePageTitle" of schema/input-rules.json.
+//
+// The title of a page that the edge proxy gives for a website (edgePageMessage). It is on one line and has no control characters. The panel puts the text in the page as plain text, never as HTML.
+func EdgePageTitle(s string) error { return ruleEdgePageTitle.check(s) }
+
 var ruleEnvName = rule{
 	what:    "name of an environment variable",
 	pattern: regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`),
@@ -838,6 +860,8 @@ func init() {
 	rules["dnssecKey"] = &ruleDNSSECKey
 	rules["documentRoot"] = &ruleDocumentRoot
 	rules["domain"] = &ruleDomain
+	rules["edgePageMessage"] = &ruleEdgePageMessage
+	rules["edgePageTitle"] = &ruleEdgePageTitle
 	rules["envName"] = &ruleEnvName
 	rules["envValue"] = &ruleEnvValue
 	rules["environmentValue"] = &ruleEnvironmentValue
@@ -959,6 +983,9 @@ const MaxDnsTtl = 604800
 
 // MaxDnsZonesPerJob: The largest number of DNS zones in one job of the agent.
 const MaxDnsZonesPerJob = 100
+
+// MaxEdgePageBytes: The largest size of a page that the edge proxy gives for a website, in bytes: the maintenance page, the page of a stopped website and the first page of a new website. The panel makes the pages.
+const MaxEdgePageBytes = 32768
 
 // MaxEnvironmentVariables: The largest number of environment variables of a website.
 const MaxEnvironmentVariables = 50

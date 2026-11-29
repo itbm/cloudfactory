@@ -1,0 +1,20 @@
+<?php
+
+use App\Http\Controllers\Api\EdgePageController;
+use App\Http\Controllers\Api\MaintenanceController;
+use Illuminate\Support\Facades\Route;
+
+// The settings of each website in the edge proxy that are not its protection, and the pages
+// that the visitors see in place of a website (docs/edge.md).
+Route::middleware(['signed-in', 'scope:websites'])->group(function () {
+    Route::get('websites/{websiteId}/maintenance', [MaintenanceController::class, 'show']);
+    Route::patch('websites/{websiteId}/maintenance', [MaintenanceController::class, 'update']);
+    Route::get('websites/{websiteId}/maintenance/page', [MaintenanceController::class, 'page']);
+});
+
+// An administrator changes the pages of the default brand. A reseller changes the pages of its brand.
+Route::middleware(['signed-in', 'scope:customers'])->group(function () {
+    Route::get('edge-pages', [EdgePageController::class, 'show']);
+    Route::put('edge-pages', [EdgePageController::class, 'update'])->middleware('throttle:10,1,put-edge-pages');
+    Route::post('edge-pages/preview', [EdgePageController::class, 'preview'])->middleware('throttle:120,1,post-edge-pages-preview');
+});
