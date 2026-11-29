@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   Signpost,
   Tags,
+  UserCog,
   Users,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -53,6 +54,7 @@ export const NAV_ICONS = {
   servers: <Server size={18} />,
   settings: <Settings2 size={18} />,
   setup: <ListChecks size={18} />,
+  team: <UserCog size={18} />,
   updates: <Layers size={18} />,
   uptime: <HeartPulse size={18} />,
   websites: <Globe size={18} />,
