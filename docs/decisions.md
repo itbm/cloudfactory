@@ -58,9 +58,7 @@ runuser -u cf-panel -- env XDG_RUNTIME_DIR=/run/user/$(id -u cf-panel) \
 ## One backup repository for each server
 
 Each server with the role `web` or `email` has its own restic repository and its own repository
-password.
-An earlier version used one repository and one password for all servers. The reasons for the
-change:
+password. The reasons:
 
 - The agent needs the repository password to make a backup. With one password for all
   servers, a person who has root access to one server can read the backups of all servers.

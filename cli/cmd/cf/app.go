@@ -308,8 +308,9 @@ Usage:
   cf backups policy
   cf backups policy password   Show the restic repository and its password for each server. Keep a copy in a safe place.
   cf backups policy set [--daily N] [--weekly N] [--monthly N] [--time HH:MM] [--target REPOSITORY]
-                        [--credentials-from-env | --remove-credentials]
+                        [--credentials-from-env] [--ssh-key FILE --known-hosts FILE] [--remove-credentials]
                        The credentials come from AWS_ACCESS_KEY_ID, B2_ACCOUNT_ID and the other restic variables.
+                       An SFTP server needs --ssh-key and --known-hosts (the output of ssh-keyscan).
   cf exports list [--customer ID]
   cf exports create [--customer ID] [--no-files] [--no-databases]   Export an account: settings, files, databases and DNS zones.
   cf exports get|delete EXPORT

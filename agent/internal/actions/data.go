@@ -612,10 +612,8 @@ func (d *Deps) dropDatabase(ctx context.Context, s dbServer, name string) error 
 	return drv.dropDatabase(ctx, d, s, name)
 }
 
-var targetRE = regexp.MustCompile(`^(s3|b2|azure|gs):\S+$`)
-
-// resticEnv are the environment variables of restic that the panel can set for the object
-// storage. The agent refuses all other names, so that the panel cannot change how restic runs.
+// resticEnv are the environment variables of restic that the panel can set for the backup
+// target. The agent refuses all other names, so that the panel cannot change how restic runs.
 var resticEnv = map[string]bool{
 	// The password of the repository. The panel keeps it, so that all servers use the same
 	// repository with the same password.
@@ -624,9 +622,11 @@ var resticEnv = map[string]bool{
 	"B2_ACCOUNT_ID": true, "B2_ACCOUNT_KEY": true,
 	"AZURE_ACCOUNT_NAME": true, "AZURE_ACCOUNT_KEY": true, "AZURE_ACCOUNT_SAS": true,
 	"GOOGLE_PROJECT_ID": true, "GOOGLE_ACCESS_TOKEN": true,
+	// The user and the password of a restic REST server (restic 0.17 or later).
+	"RESTIC_REST_USERNAME": true, "RESTIC_REST_PASSWORD": true,
 }
 
-// checkCredentials checks the names and the values of the object storage credentials.
+// checkCredentials checks the names and the values of the environment variables of restic.
 func checkCredentials(creds map[string]string) error {
 	for k, v := range creds {
 		if !resticEnv[k] {
@@ -639,37 +639,61 @@ func checkCredentials(creds map[string]string) error {
 	return nil
 }
 
-// repo is a restic repository and the credentials of its object storage.
+// repo is a restic repository and the credentials of its backup target.
 type repo struct {
 	target string
-	creds  map[string]string
+	// creds are the environment variables of restic.
+	creds map[string]string
+	// ssh is the SSH key of an SFTP target (backup_targets.go), or nil.
+	ssh *sftpKey
+	// sshDir is the directory of the SSH files of one restic command, or "".
+	sshDir string
 }
 
 func newRepo(target string, creds map[string]string) (repo, error) {
 	// "s3://bucket" is a common mistake for "s3:bucket". Change only the "://" after the type,
-	// not the one in "s3:https://host/bucket".
-	if kind, rest, ok := strings.Cut(target, "://"); ok && !strings.Contains(kind, ":") {
+	// not the one in "s3:https://host/bucket". An SFTP target has a URL form of its own.
+	kind, rest, isURL := strings.Cut(target, "://")
+	if isURL && slices.Contains([]string{"s3", "b2", "azure", "gs"}, kind) {
 		target = kind + ":" + rest
 	}
-	if !targetRE.MatchString(target) {
+	if target == "" || validate.BackupTarget(target) != nil {
 		return repo{}, errors.New("no valid backup target is set; an administrator sets it in Backups")
 	}
 	// The target is in the errors of restic and in the log. A name and a password are not
 	// part of it: the credentials have their own fields (adversarial review, finding G4-13).
-	if strings.Contains(target, "@") && strings.Contains(target, "://") {
-		if u, err := url.Parse(target[strings.Index(target, ":")+1:]); err == nil && u.User != nil {
-			return repo{}, errors.New("the backup target must not have a user name or a password in its address; set the access key in Backups")
-		}
+	// The rule of the target refuses them for an SFTP server and a REST server.
+	if hasUserInfo(target) {
+		return repo{}, errors.New("the backup target must not have a user name or a password in its address; set the access key in Backups")
 	}
-	if err := checkCredentials(creds); err != nil {
+	env, ssh, err := splitCredentials(target, creds)
+	if err != nil {
 		return repo{}, err
 	}
-	return repo{target: target, creds: creds}, nil
+	if err := checkCredentials(env); err != nil {
+		return repo{}, err
+	}
+	return repo{target: target, creds: env, ssh: ssh}, nil
+}
+
+// hasUserInfo is true when the URL of an object storage target has a user name or a password,
+// for example "s3:https://key:secret@host/bucket".
+func hasUserInfo(target string) bool {
+	if !strings.Contains(target, "@") || !strings.Contains(target, "://") || strings.HasPrefix(target, "sftp:") {
+		return false
+	}
+	u, err := url.Parse(target[strings.Index(target, ":")+1:])
+	return err == nil && u.User != nil
 }
 
 // restic runs restic on the repository. The credentials go in the environment, not in the
 // arguments. restic waits for a lock of a different job, for example a prune.
 func (d *Deps) restic(ctx context.Context, r repo, args ...string) (string, error) {
+	r, done, err := d.openSSH(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	argv, env := d.resticCommand(r, args)
 	if len(args) > 0 && args[0] == "backup" {
 		// A backup reads the files of a website, which the website can change at any time.
@@ -685,6 +709,10 @@ func (d *Deps) restic(ctx context.Context, r repo, args ...string) (string, erro
 		if r.creds["RESTIC_PASSWORD"] == "" && d.ResticPasswordFile != "" {
 			j.ReadOnly = append(j.ReadOnly, d.ResticPasswordFile)
 		}
+		// ssh reads the key and the known hosts of an SFTP target in the jail.
+		if r.sshDir != "" {
+			j.ReadOnly = append(j.ReadOnly, r.sshDir)
+		}
 		return d.Run.RunEnv(ctx, env, "", d.agentBinary(), j.Args()...)
 	}
 	return d.Run.RunEnv(ctx, env, "", argv[0], argv[1:]...)
@@ -698,6 +726,9 @@ func (d *Deps) resticCommand(r repo, args []string) (argv, env []string) {
 		// A local key file is only for a manual set-up.
 		argv = append(argv, "--password-file", d.ResticPasswordFile)
 	}
+	if r.sshDir != "" {
+		argv = append(argv, "-o", "sftp.args="+sftpArgs(r.sshDir))
+	}
 	argv = append(argv, "--json", "--retry-lock", "30m")
 	env = make([]string, 0, len(r.creds))
 	for _, k := range slices.Sorted(maps.Keys(r.creds)) {
@@ -710,6 +741,11 @@ func (d *Deps) resticCommand(r repo, args []string) (argv, env []string) {
 // for the commands that read no path and write no path: the backup of a mailbox from stdin,
 // and its restore to stdout. Thus they need no jail.
 func (d *Deps) resticStream(ctx context.Context, r repo, stdin io.Reader, stdout io.Writer, args ...string) error {
+	r, done, err := d.openSSH(ctx, r)
+	if err != nil {
+		return err
+	}
+	defer done()
 	argv, env := d.resticCommand(r, args)
 	return d.Run.StreamEnv(ctx, env, stdin, stdout, argv[0], argv[1:]...)
 }

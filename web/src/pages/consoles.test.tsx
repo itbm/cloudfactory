@@ -176,7 +176,7 @@ describe("the setup checklist", () => {
       "Turn on two-step sign-in for each administrator Open",
       "Turn on disk limits on each server Open",
       "Use a certificate that browsers trust for the panel Open",
-      "Set the object storage for backups Done",
+      "Set the backup storage Done",
       "Set up the SMTP server for email notifications Done",
     ]);
     expect(items[1].textContent).toContain("While this is open: A server applies the disk limit of a plan with a user quota, or with a disk image for each new website.");

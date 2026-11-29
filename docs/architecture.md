@@ -2501,16 +2501,30 @@ updated websites back to the old tag.
 ## Backups
 
 The agent makes the backups with restic. The panel sends the address of the repository, the
-credentials of the object storage and the repository password with each job. The agent does
+credentials of the backup storage and the repository password with each job. The agent does
 not keep them.
+
+- The backup storage is S3 or compatible storage, Backblaze B2, Azure Blob Storage, Google
+  Cloud Storage, an SFTP server or a restic REST server. The input rule `backupTarget` in
+  `schema/input-rules.json` has the forms of the address. The panel and the agent use the same
+  rule.
+- restic opens an SFTP server with ssh. The panel sends the private SSH key and the host keys
+  of the SFTP server with the credentials. For each restic command, the root helper writes
+  them to a new directory that only root can read (`restic-ssh/<ID>` in the data directory),
+  and removes the directory after the command. ssh gets one fixed set of options: the key,
+  the host keys, no configuration file, strict host key checking and no questions
+  (`agent/internal/actions/backup_targets.go`). The policy of the root helper accepts only
+  this set. ssh does not use the keys or the configuration of root.
+- A REST server gets its user and its password in the environment of restic
+  (`RESTIC_REST_USERNAME` and `RESTIC_REST_PASSWORD`, restic 0.17 or later). The address has
+  no password, so that the password is not in the errors and in the process list.
 
 - Each server with the role `web` or `email` has its own repository,
   `<target>/servers/<server ID>`, and its own password. The panel makes the password at the first use and keeps it encrypted.
 - Each of these servers can have its own key for the object storage, which an administrator
   sets (`PUT /v1/backup-policy/servers/{serverId}/credentials`). The panel sends that key
   with the jobs of that server only (`BackupController::credentialsFor`). A server with no
-  key of its own gets the shared key of the backup policy. A restore from the repository
-  that all servers used in an earlier version always gets the shared key.
+  key of its own gets the shared key of the backup policy.
 - A backup has the files of the website and a dump of each MariaDB and PostgreSQL database.
   The panel keeps the SHA-256 sum of each dump, and the agent compares the dump with this sum
   before a restore. A backup has no Valkey data.
@@ -2529,8 +2543,6 @@ not keep them.
   date after which its backups can go (30 days by default).
 - On Sunday, each healthy server removes the backups of those websites from its repository,
   and then the data that no snapshot uses.
-- A snapshot from the time when all servers used one repository has a mark. The panel
-  restores it from the old repository with the old password.
 
 ## Account exports
 

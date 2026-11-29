@@ -1600,8 +1600,9 @@ These items stay open in release 0.1:
   and it does not examine their permissions. An administrator makes each key at the storage
   provider and sets it on the **Backups** page. Until each server has its own key, a person
   who has root access to a server with the shared key can delete the backup data of all
-  servers, but cannot read it. A restore from the repository of an earlier version sends
-  the shared key to the server of the website. Do these steps at the storage provider:
+  servers, but cannot read it. An SFTP server and a restic REST server cannot limit a key to
+  the path of one server, so each key of such a target has access to the backups of all
+  servers. Do these steps at the storage provider:
   - Use a bucket that has only the Cloudfactory backups.
   - Give each server its own key, with access to its own path only.
   - Turn on versioning or an object lock for the bucket, with a retention time that is longer

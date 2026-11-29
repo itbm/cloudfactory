@@ -264,22 +264,81 @@ that you run it.
 
 ### Backups
 
-The panel does not make backups until you set the object storage.
+The panel does not make backups until you set the backup storage.
 
 1. Sign in as an administrator and open **Backups**.
-2. In **Object storage**, select the storage type: S3 or compatible, Backblaze B2, Azure Blob
-   Storage or Google Cloud Storage.
+2. In **Backup storage**, select the storage type: S3 or compatible, Backblaze B2, Azure Blob
+   Storage, Google Cloud Storage, an SFTP server or a restic REST server.
 3. Type the location on a different server from the websites, for example
    `s3.eu-west-2.amazonaws.com/my-bucket/cloudfactory` for S3 or `my-bucket:cloudfactory` for
    B2. The page shows the restic repository that it makes from the type and the location, for
    example `s3:s3.eu-west-2.amazonaws.com/my-bucket/cloudfactory`. You can also paste a full
    restic repository.
-4. Type the credentials of the object storage in **Credentials**, for example the access key
+4. Type the credentials of the backup storage in **Credentials**, for example the access key
    ID and the secret access key. The panel keeps them encrypted and does not show them again.
 5. Select **Save policy**.
 
 The time of the nightly backups is in UTC. With the CLI, put the credentials in the
 environment, then run `cf backups policy set --target REPOSITORY --credentials-from-env`.
+
+#### An SFTP server
+
+An SFTP server can be a storage box of a hosting provider or a server of your own. restic
+connects with SSH. The panel needs a private SSH key with no passphrase and the host keys of
+the SFTP server.
+
+1. On a computer, make a key for the backups:
+
+   ```sh
+   ssh-keygen -t ed25519 -N "" -C cloudfactory-backups -f cloudfactory-backups
+   ```
+
+2. Add the public key `cloudfactory-backups.pub` to the SFTP server. For a storage box, use
+   the procedure of the provider. For a server of your own, add the key to
+   `~/.ssh/authorized_keys` of the backup user.
+3. Get the host keys of the SFTP server. Replace `23` with the SSH port of the server:
+
+   ```sh
+   ssh-keyscan -p 23 u123456.your-storagebox.de
+   ```
+
+4. Compare the keys with the host keys that the provider shows. Do not continue if they do
+   not agree.
+5. In **Backups**, select **SFTP server, for example a storage box**.
+6. Type the user, the host and the path, for example
+   `u123456@u123456.your-storagebox.de:/home/cloudfactory`. For a port that is not 22, use
+   the URL form: `//u123456@u123456.your-storagebox.de:23//home/cloudfactory`. Two slashes
+   before the path make it an absolute path.
+7. Paste the private key in **Private SSH key**, and the output of `ssh-keyscan` in **Host
+   keys of the SFTP server**.
+8. Select **Save policy**.
+
+With the CLI, give the two files:
+
+```sh
+cf backups policy set --target sftp://u123456@u123456.your-storagebox.de:23//home/cloudfactory \
+  --ssh-key cloudfactory-backups --known-hosts known_hosts
+```
+
+The servers connect only to an SFTP server with a host key that you gave. ssh on a server does
+not use the SSH keys or the SSH configuration of root. Delete the private key from your
+computer after you save the policy, or keep it in a safe place.
+
+#### A restic REST server
+
+The [REST server](https://github.com/restic/rest-server) of restic keeps the backups on a
+server of your own. The servers need restic 0.17 or later, which Debian 13 and Ubuntu 26.04
+have.
+
+1. Start the REST server with HTTPS and a user for the panel, for example with
+   `--tls --htpasswd-file`.
+2. In **Backups**, select **restic REST server**.
+3. Type the address and an optional path, for example
+   `https://backup.example.com:8000/cloudfactory`.
+4. Type the user and the password in **Credentials**. Do not put them in the address.
+5. Select **Save policy**.
+
+Use HTTPS: the REST server gets the password with each request.
 
 #### One repository for each server
 
@@ -315,10 +374,7 @@ To prevent this, give each server with the role `web` or `email` its own key:
 4. Do steps 2 and 3 again for each server. Do them also after you add a server.
 5. When each server has its own key, you can remove the shared key: select
    **Remove credentials** in the backup policy, and delete the key at the storage provider.
-   Do this only if you have no backups from an earlier version (refer to
-   [Backups from an earlier version](#backups-from-an-earlier-version)): the panel restores
-   those backups with the shared key. With no shared key, a new server makes no backups
-   until you set its key.
+   With no shared key, a new server makes no backups until you set its key.
 
 With the API, send `PUT /api/v1/backup-policy/servers/SERVER-ID/credentials` with the
 credentials. `DELETE` on the same address removes the key, and the server uses the shared key
@@ -370,6 +426,12 @@ only, set **File name prefix** to the path of the server, and select **Read and 
 **Azure Blob Storage and Google Cloud Storage.** Refer to the documentation of the provider
 for a key that has access to one path only. If the provider cannot limit a key to a path, the
 servers must use the shared key. Then versioning or an object lock is the only protection.
+
+**SFTP servers and REST servers.** An SFTP server and a restic REST server cannot limit a key
+to the path of one server. You can give each server its own SSH key or its own user, so that
+you can remove the access of one server. But each key has access to the backups of all
+servers. To protect the backups from a person with root access to a server, keep a copy that
+the servers cannot change, for example the snapshots of a storage box.
 
 After you set a key, start a manual backup of one website on that server. If the backup
 fails with an "access denied" error, compare the path in the policy of the key with the path
@@ -434,14 +496,6 @@ The restore adds each message of the backup that the mailbox does not have, in i
 does not change or remove a message of the mailbox, so you can restore the same backup again.
 A message that is larger than the mail server accepts stays in the backup. The list of backups
 shows the result of the last restore of each backup.
-
-#### Backups from an earlier version
-
-An earlier version of release 0.1 used one repository and one password for all servers. The
-panel can restore the snapshots from that time: it uses the old repository and the old
-password for them. `cf backups policy password` shows that repository in the row
-"(all servers, earlier version)". The panel does not remove data from the old repository.
-Delete the old repository in the object storage when you do not need its snapshots.
 
 ### Users
 
