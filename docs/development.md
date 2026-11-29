@@ -115,7 +115,10 @@ In the demonstration mode, the file manager shows a small set of sample files fo
 website, and keeps your changes in the cache. The sample files include the archive
 `/site-2026-10.zip`, which you can extract. An archive that you make has the selected files.
 The logs are sample entries for the last two days. The search and its filters work on these
-entries. **Run a command** gives a sample output for some usual commands, for example `php -v`,
+entries. The live view of the logs asks for new entries every 3 seconds. Each of these
+requests gets one or two new sample requests with the current time. A search with a summary,
+a cursor or a start time before the last 30 minutes does not get them, so the fixtures do not
+change. **Run a command** gives a sample output for some usual commands, for example `php -v`,
 `php artisan migrate` and `composer install`.
 
 The demo mode does not ask the public DNS. For a DNS zone with a name that starts with
