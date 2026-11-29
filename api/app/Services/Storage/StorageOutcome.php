@@ -4,6 +4,7 @@ namespace App\Services\Storage;
 
 use App\Enums\AgentAction;
 use App\Models\AgentJob;
+use App\Models\StorageBucket;
 use App\Models\StorageInstance;
 
 /**
@@ -19,9 +20,12 @@ class StorageOutcome
     {
         $p = $job->payload ?? [];
         match ($job->action) {
-            AgentAction::SetStorageServer => self::serverFinished($job, $succeeded),
-            AgentAction::SetStorageInstance => self::instanceSet($job, $succeeded, $p),
+            AgentAction::DeleteStorageBucket => self::bucketRemoved($job, $succeeded, $p),
             AgentAction::DeleteStorageInstance => self::instanceRemoved($job, $succeeded, $p),
+            AgentAction::SetStorageBucket => self::bucketSet($job, $succeeded, $p),
+            AgentAction::SetStorageInstance => self::instanceSet($job, $succeeded, $p),
+            AgentAction::SetStorageKeys => self::keysSet($job, $succeeded, $p),
+            AgentAction::SetStorageServer => self::serverFinished($job, $succeeded),
             default => null,
         };
     }
@@ -69,6 +73,53 @@ class StorageOutcome
         $succeeded
             ? $instance->delete()
             : $instance->update(['status' => is_string($p['previousStatus'] ?? null) ? $p['previousStatus'] : StorageInstance::FAILED]);
+    }
+
+    /** @param  array<string, mixed>  $p */
+    private static function bucketSet(AgentJob $job, bool $succeeded, array $p): void
+    {
+        $bucket = self::bucketOf($job, $p);
+        if (! $bucket || $bucket->status === StorageBucket::REMOVING) {
+            return;
+        }
+        $bucket->update(['status' => $succeeded ? StorageBucket::READY : StorageBucket::FAILED]);
+    }
+
+    /**
+     * A bucket that the agent removed: the panel removes the record and the grants of the keys
+     * for it. The job also wrote the keys with no grants for the bucket.
+     *
+     * @param  array<string, mixed>  $p
+     */
+    private static function bucketRemoved(AgentJob $job, bool $succeeded, array $p): void
+    {
+        $bucket = self::bucketOf($job, $p);
+        if ($succeeded && is_int($p['keysVersion'] ?? null) && $instance = self::instanceOf($job)) {
+            StorageKeys::written($instance, $p['keysVersion'], true);
+        }
+        if (! $bucket || $bucket->status !== StorageBucket::REMOVING) {
+            return;
+        }
+        $succeeded
+            ? $bucket->delete()
+            : $bucket->update(['status' => is_string($p['previousStatus'] ?? null) ? $p['previousStatus'] : StorageBucket::FAILED]);
+    }
+
+    /** @param  array<string, mixed>  $p */
+    private static function keysSet(AgentJob $job, bool $succeeded, array $p): void
+    {
+        $instance = self::instanceOf($job);
+        if ($instance && is_int($p['keysVersion'] ?? null)) {
+            StorageKeys::written($instance, $p['keysVersion'], $succeeded);
+        }
+    }
+
+    /** @param  array<string, mixed>  $p */
+    private static function bucketOf(AgentJob $job, array $p): ?StorageBucket
+    {
+        $instance = self::instanceOf($job);
+
+        return $instance && is_string($p['storageBucket'] ?? null) ? $instance->buckets()->find($p['storageBucket']) : null;
     }
 
     private static function instanceOf(AgentJob $job): ?StorageInstance

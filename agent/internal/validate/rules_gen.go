@@ -731,6 +731,39 @@ var ruleSSHPrivateKey = rule{
 // A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree.
 func SSHPrivateKey(s string) error { return ruleSSHPrivateKey.check(s) }
 
+var ruleStorageAccessKey = rule{
+	what:    "access key ID of a storage key",
+	pattern: regexp.MustCompile(`^[A-Z0-9]{20}$`),
+	echo:    true,
+}
+
+// StorageAccessKey checks a value with the rule "storageAccessKey" of schema/input-rules.json.
+//
+// The access key ID of an S3 key of a storage instance. The panel makes it: 20 capital letters and digits.
+func StorageAccessKey(s string) error { return ruleStorageAccessKey.check(s) }
+
+var ruleStorageBucket = rule{
+	what:    "bucket name",
+	pattern: regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`),
+	not:     []*regexp.Regexp{regexp.MustCompile(`^xn--`), regexp.MustCompile(`^sthree-`), regexp.MustCompile(`-s3alias$`), regexp.MustCompile(`--ol-s3$`), regexp.MustCompile(`--x-s3$`), regexp.MustCompile(`--table-s3$`)},
+	echo:    true,
+}
+
+// StorageBucket checks a value with the rule "storageBucket" of schema/input-rules.json.
+//
+// The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate.
+func StorageBucket(s string) error { return ruleStorageBucket.check(s) }
+
+var ruleStorageSecretKey = rule{
+	what:    "secret key of a storage key",
+	pattern: regexp.MustCompile(`^[A-Za-z0-9]{40}$`),
+}
+
+// StorageSecretKey checks a value with the rule "storageSecretKey" of schema/input-rules.json.
+//
+// The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits.
+func StorageSecretKey(s string) error { return ruleStorageSecretKey.check(s) }
+
 var ruleTSIGName = rule{
 	what:      "TSIG key name",
 	pattern:   regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`),
@@ -904,6 +937,9 @@ func init() {
 	rules["sshKey"] = &ruleSSHKey
 	rules["sshKnownHosts"] = &ruleSSHKnownHosts
 	rules["sshPrivateKey"] = &ruleSSHPrivateKey
+	rules["storageAccessKey"] = &ruleStorageAccessKey
+	rules["storageBucket"] = &ruleStorageBucket
+	rules["storageSecretKey"] = &ruleStorageSecretKey
 	rules["tsigName"] = &ruleTSIGName
 	rules["tsigSecret"] = &ruleTSIGSecret
 	rules["unixUser"] = &ruleUnixUser

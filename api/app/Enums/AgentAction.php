@@ -26,6 +26,7 @@ enum AgentAction: string
     case DeleteMailAlias = 'DeleteMailAlias';
     case DeleteMailDomain = 'DeleteMailDomain';
     case DeleteMailbox = 'DeleteMailbox';
+    case DeleteStorageBucket = 'DeleteStorageBucket';
     case DeleteStorageInstance = 'DeleteStorageInstance';
     case DeleteWebsite = 'DeleteWebsite';
     case Deploy = 'Deploy';
@@ -77,7 +78,9 @@ enum AgentAction: string
     case SetPanelCertificate = 'SetPanelCertificate';
     case SetRuntime = 'SetRuntime';
     case SetSftp = 'SetSftp';
+    case SetStorageBucket = 'SetStorageBucket';
     case SetStorageInstance = 'SetStorageInstance';
+    case SetStorageKeys = 'SetStorageKeys';
     case SetStorageServer = 'SetStorageServer';
     case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
@@ -106,7 +109,8 @@ enum AgentAction: string
             self::DeleteMailAlias => ['Remove address'],
             self::DeleteMailDomain => ['Remove domain'],
             self::DeleteMailbox => ['Remove mailbox and its messages'],
-            self::DeleteStorageInstance => ['Stop SeaweedFS', 'Remove data'],
+            self::DeleteStorageBucket => ['Write keys', 'Remove bucket', 'Configure edge proxy'],
+            self::DeleteStorageInstance => ['Configure edge proxy', 'Stop SeaweedFS', 'Remove data'],
             self::DeleteWebsite => ['Stop container', 'Remove edge proxy route', 'Remove Unix user'],
             // The steps after "Build" are the steps of SetRuntime: the agent starts the website
             // from the new release with no stop.
@@ -162,7 +166,9 @@ enum AgentAction: string
             self::SetPanelCertificate => ['Change certificate method', 'Get TLS certificate'],
             self::SetRuntime => ['Check image signature', 'Start new container on a copy', 'Health check', 'Switch traffic', 'Stop old container'],
             self::SetSftp => ['Set SFTP access'],
+            self::SetStorageBucket => ['Start SeaweedFS', 'Create bucket', 'Configure edge proxy'],
             self::SetStorageInstance => ['Start SeaweedFS'],
+            self::SetStorageKeys => ['Start SeaweedFS', 'Write keys'],
             self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
             self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],

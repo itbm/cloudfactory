@@ -198,6 +198,15 @@ final class InputRules
     /** A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree. */
     public const SSH_PRIVATE_KEY = '/^(?=[\\s\\S]{0,8192}\\z)(?:^-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n([A-Za-z0-9+\\/=]{1,76}\\n)+-----END (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n?$)/D';
 
+    /** The access key ID of an S3 key of a storage instance. The panel makes it: 20 capital letters and digits. */
+    public const STORAGE_ACCESS_KEY = '/^(?:^[A-Z0-9]{20}$)/D';
+
+    /** The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. */
+    public const STORAGE_BUCKET = '/^(?![\\s\\S]*?(?:^xn--))(?![\\s\\S]*?(?:^sthree-))(?![\\s\\S]*?(?:-s3alias$))(?![\\s\\S]*?(?:--ol-s3$))(?![\\s\\S]*?(?:--x-s3$))(?![\\s\\S]*?(?:--table-s3$))(?:^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$)/D';
+
+    /** The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits. */
+    public const STORAGE_SECRET_KEY = '/^(?:^[A-Za-z0-9]{40}$)/D';
+
     /** The name of a TSIG key (RFC 8945) for zone transfers: a DNS name in lower case, with no dot at the end. Both servers of a transfer use the same name. */
     public const TSIG_NAME = '/^(?=[\\s\\S]{0,253}\\z)(?:^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$)/D';
 
@@ -290,6 +299,9 @@ final class InputRules
         'sshKey' => self::SSH_KEY,
         'sshKnownHosts' => self::SSH_KNOWN_HOSTS,
         'sshPrivateKey' => self::SSH_PRIVATE_KEY,
+        'storageAccessKey' => self::STORAGE_ACCESS_KEY,
+        'storageBucket' => self::STORAGE_BUCKET,
+        'storageSecretKey' => self::STORAGE_SECRET_KEY,
         'tsigName' => self::TSIG_NAME,
         'tsigSecret' => self::TSIG_SECRET,
         'unixUser' => self::UNIX_USER,
@@ -366,6 +378,9 @@ final class InputRules
         'sshKey' => 'Enter one public SSH key on one line, for example: ssh-ed25519 AAAA... name. Do not put options before the key.',
         'sshKnownHosts' => 'Paste the public host keys of the SFTP server, one key on each line, for example the output of ssh-keyscan -p PORT HOST.',
         'sshPrivateKey' => 'Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----.',
+        'storageAccessKey' => 'Use 20 capital letters and digits.',
+        'storageBucket' => 'Use 3 to 63 lower-case letters, digits and "-". Start and end with a letter or a digit.',
+        'storageSecretKey' => 'Use 40 letters and digits.',
         'tsigName' => 'Enter a key name in lower-case letters, digits, "-" and ".", for example cf-transfer.example.net.',
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',
         'unixUser' => 'Use a name such as acme_x7k2: a letter, at most 15 letters or digits, an underscore, and 4 letters or digits.',

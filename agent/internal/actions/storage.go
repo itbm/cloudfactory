@@ -11,7 +11,6 @@ import (
 	"time"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
-	"github.com/itbm/cloudfactory/agent/internal/caddy"
 	"github.com/itbm/cloudfactory/agent/internal/jobs"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
 	"github.com/itbm/cloudfactory/agent/internal/validate"
@@ -38,8 +37,8 @@ const (
 	storageKey = "storage"
 	// storageRoute is the ID of the route of the storage host name in the edge proxy.
 	storageRoute = "storage"
-	// storagePage is the answer of the edge proxy on the storage host name while the storage
-	// server has no bucket.
+	// storagePage is the answer of the edge proxy for the path "/" of the storage host name,
+	// for example in a browser.
 	storagePage = "This is an S3-compatible storage server. Use an S3 client with a key from your hosting panel.\n"
 	// storageFeature is the optional feature of the status report: the agent can operate
 	// storage instances.
@@ -65,6 +64,12 @@ type StorageState struct {
 	// Instances are the storage instances. The key is the ID of the storage instance in lower
 	// case.
 	Instances map[string]*StorageRecord `json:"instances,omitempty"`
+	// Buckets gives the key of the storage instance of each bucket. The edge proxy sends the
+	// requests for a bucket to its storage instance.
+	Buckets map[string]string `json:"buckets,omitempty"`
+	// KeysVersions gives the version of the keys of each storage instance on the server
+	// (writeStorageKeys).
+	KeysVersions map[string]int64 `json:"keysVersions,omitempty"`
 }
 
 // StorageRecord is what the agent knows about one storage instance.
@@ -124,12 +129,6 @@ func storageRecordOf(s *agentv1.StorageInstance) (string, StorageRecord, error) 
 	return key, r, checkStorageRecord(r)
 }
 
-// storageSite gives the route of the storage host name in the edge proxy. The edge proxy gets
-// the TLS certificate of the name.
-func storageSite(hostname string) caddy.Site {
-	return caddy.Site{WebsiteID: storageRoute, Hosts: []string{hostname}, Primary: hostname, Page: storagePage}
-}
-
 // SetStorageServer sets up storage on this server, or gives it a new host name.
 func (d *Deps) SetStorageServer(req *agentv1.SetStorageServerRequest) (jobs.Job, error) {
 	hostname := req.GetHostname()
@@ -139,10 +138,11 @@ func (d *Deps) SetStorageServer(req *agentv1.SetStorageServerRequest) (jobs.Job,
 	return jobs.Job{ID: req.GetJobId(), Key: storageKey, Steps: []jobs.Step{
 		{Name: "Check SeaweedFS image", Do: d.ensureStorageImage},
 		{Name: "Configure edge proxy", Do: func(ctx context.Context) error {
+			// The edge proxy gets the TLS certificate of the name.
 			if err := d.State.SetStorageHostname(hostname); err != nil {
 				return err
 			}
-			return d.Edge.Apply(ctx, storageSite(hostname))
+			return d.applyStorageEdge(ctx)
 		}},
 		{Name: "Get TLS certificate", Do: func(ctx context.Context) error {
 			deadline := time.Now().Add(storageCertificateWait)
@@ -184,14 +184,21 @@ func (d *Deps) SetStorageInstance(req *agentv1.SetStorageInstanceRequest) (jobs.
 	}}, nil
 }
 
-// DeleteStorageInstance stops a storage instance and removes its Unix user and its data. A
-// job that runs again finds nothing to remove, and succeeds.
+// DeleteStorageInstance removes the routes of the buckets of a storage instance, stops it and
+// removes its Unix user and its data. A job that runs again finds nothing to remove, and
+// succeeds.
 func (d *Deps) DeleteStorageInstance(req *agentv1.DeleteStorageInstanceRequest) (jobs.Job, error) {
 	key, err := storageInstanceKey(req.GetStorageInstance())
 	if err != nil {
 		return jobs.Job{}, err
 	}
 	return jobs.Job{ID: req.GetJobId(), Key: storageKey + "-" + key, Steps: []jobs.Step{
+		{Name: "Configure edge proxy", Do: func(ctx context.Context) error {
+			if err := d.State.DeleteStorageBuckets(key); err != nil {
+				return err
+			}
+			return d.applyStorageEdge(ctx)
+		}},
 		{Name: "Stop SeaweedFS", Do: func(ctx context.Context) error {
 			lock := d.storageLock(key)
 			lock.Lock()
@@ -272,9 +279,9 @@ func (d *Deps) waitStorage(ctx context.Context, key string, port int) error {
 	}
 }
 
-// RefreshStorage gives the storage host name to the edge proxy again, and starts each storage
-// instance with the image and the unit of this agent version. The agent calls it when it
-// starts, while jobs can already run. On a server with no storage, it does nothing.
+// RefreshStorage gives the route of the S3 endpoint to the edge proxy again, and starts each
+// storage instance with the image and the unit of this agent version. The agent calls it when
+// it starts, while jobs can already run. On a server with no storage, it does nothing.
 func (d *Deps) RefreshStorage(ctx context.Context) error {
 	st, err := d.State.Storage()
 	if err != nil {
@@ -282,7 +289,7 @@ func (d *Deps) RefreshStorage(ctx context.Context) error {
 	}
 	var errs []error
 	if st.Hostname != "" {
-		errs = append(errs, d.Edge.Apply(ctx, storageSite(st.Hostname)))
+		errs = append(errs, d.applyStorageEdge(ctx))
 	}
 	for _, key := range slices.Sorted(maps.Keys(st.Instances)) {
 		if err := d.refreshStorageInstance(ctx, key); err != nil {
@@ -394,5 +401,7 @@ func (s *State) DeleteStorageInstance(key string) error {
 		return nil
 	}
 	delete(f.Storage.Instances, key)
+	delete(f.Storage.KeysVersions, key)
+	maps.DeleteFunc(f.Storage.Buckets, func(_, owner string) bool { return owner == key })
 	return s.write(f)
 }

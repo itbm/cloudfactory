@@ -33,6 +33,9 @@ import (
 type Edge interface {
 	EnsureBase(ctx context.Context) error
 	Apply(ctx context.Context, s caddy.Site) error
+	// ApplyStorage sets the route of the S3 endpoint of the storage server, with the route of
+	// each bucket to its storage instance.
+	ApplyStorage(ctx context.Context, id, hostname, page string, buckets []caddy.StorageBucket) error
 	Remove(ctx context.Context, websiteID string) error
 	// Purge removes the pages of some hosts from the page cache.
 	Purge(ctx context.Context, hosts []string) error

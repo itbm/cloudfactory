@@ -1461,6 +1461,18 @@
         {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\n", ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", 115], "-----END OPENSSH PRIVATE ", "KEY-----\n"]}
       ]
     },
+    "storageAccessKey": {
+      "valid": ["CF0123456789ABCDEFGH", "AKIAIOSFODNN7EXAMPLE"],
+      "invalid": ["", "cf0123456789abcdefgh", "CF0123456789ABCDEFG", "CF0123456789ABCDEFGHI", "CF0123456789ABCDEF/H", "CF0123456789ABCDEFGH\n"]
+    },
+    "storageBucket": {
+      "valid": ["acme-photos", "abc", "a1b", "123", "photos-2026", {"repeat": [["a", 63]]}],
+      "invalid": ["", "ab", "Acme", "acme.photos", "acme_photos", "-acme", "acme-", "acme photos", "acme/photos", "acme*", "xn--acme", "sthree-acme", "acme-s3alias", "acme--ol-s3", "acme--x-s3", "acme--table-s3", "acme\n", {"repeat": [["a", 64]]}]
+    },
+    "storageSecretKey": {
+      "valid": ["wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY12", {"repeat": [["A", 40]]}],
+      "invalid": ["", {"repeat": [["A", 39]]}, {"repeat": [["A", 41]]}, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY1\n"]
+    },
     "tsigName": {
       "valid": ["cf-transfer.example.net", "transfer.example.com", "key1", "a-b.c-d", {"repeat": [["a", 63]]}],
       "invalid": ["", "Key", "key.", ".key", "-key", "a..b", "key name", "key\nx", "key_1", "transfer.example.com.\nacl:", {"repeat": [["a", 64]]}]

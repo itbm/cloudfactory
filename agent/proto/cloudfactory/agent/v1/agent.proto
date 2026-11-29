@@ -44,6 +44,7 @@ service AgentService {
   rpc DeleteMailAlias(MailAddressRequest) returns (JobAccepted);
   rpc DeleteMailDomain(MailDomainRequest) returns (JobAccepted);
   rpc DeleteMailbox(MailAddressRequest) returns (JobAccepted);
+  rpc DeleteStorageBucket(DeleteStorageBucketRequest) returns (JobAccepted);
   rpc DeleteStorageInstance(DeleteStorageInstanceRequest) returns (JobAccepted);
   rpc DeleteWebsite(DeleteWebsiteRequest) returns (JobAccepted);
   rpc Deploy(DeployRequest) returns (JobAccepted);
@@ -132,7 +133,9 @@ service AgentService {
   rpc SetRuntime(WebsiteRequest) returns (JobAccepted);
   rpc SetSftp(SetSftpRequest) returns (JobAccepted);
   // Storage servers (storage.proto).
+  rpc SetStorageBucket(SetStorageBucketRequest) returns (JobAccepted);
   rpc SetStorageInstance(SetStorageInstanceRequest) returns (JobAccepted);
+  rpc SetStorageKeys(SetStorageKeysRequest) returns (JobAccepted);
   rpc SetStorageServer(SetStorageServerRequest) returns (JobAccepted);
   // Sets the settings of a website in the edge proxy that are not its protection: the
   // maintenance mode and the page of a stopped website (WebsiteEdge). The agent keeps the value

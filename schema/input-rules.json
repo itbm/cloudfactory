@@ -492,6 +492,26 @@
       "echo": false,
       "message": "Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----."
     },
+    "storageAccessKey": {
+      "what": "access key ID of a storage key",
+      "doc": "The access key ID of an S3 key of a storage instance. The panel makes it: 20 capital letters and digits.",
+      "pattern": "^[A-Z0-9]{20}$",
+      "message": "Use 20 capital letters and digits."
+    },
+    "storageBucket": {
+      "what": "bucket name",
+      "doc": "The name of an S3 bucket of a storage instance, for example \"acme-photos\". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate.",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+      "not": ["^xn--", "^sthree-", "-s3alias$", "--ol-s3$", "--x-s3$", "--table-s3$"],
+      "message": "Use 3 to 63 lower-case letters, digits and \"-\". Start and end with a letter or a digit."
+    },
+    "storageSecretKey": {
+      "what": "secret key of a storage key",
+      "doc": "The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits.",
+      "pattern": "^[A-Za-z0-9]{40}$",
+      "echo": false,
+      "message": "Use 40 letters and digits."
+    },
     "tsigName": {
       "what": "TSIG key name",
       "go": "TSIGName",

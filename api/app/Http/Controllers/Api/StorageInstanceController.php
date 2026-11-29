@@ -13,6 +13,7 @@ use App\Models\StorageInstance;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\Storage\StorageInstances;
+use App\Services\Storage\StorageLimits;
 use App\Services\Storage\StorageOutcome;
 use App\Services\Storage\StorageServers;
 use Illuminate\Database\Eloquent\Builder;
@@ -92,6 +93,7 @@ class StorageInstanceController extends Controller
         $job = null;
         if ($limits != $instance->limits) {
             self::refuseOpenChange($instance);
+            StorageLimits::checkDisk($instance->customer, $limits['diskBytes'], $instance);
             // When the job fails, the panel goes back to the limits of "previous".
             $previous = ['limits' => $instance->limits];
             $instance->update(['limits' => $limits]);

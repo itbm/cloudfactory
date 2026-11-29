@@ -578,6 +578,14 @@ func TestTheRootHelperRefusesValuesOutsideTheLimits(t *testing.T) {
 		"database access to the SSH port":        {opDBAccess, accessIn{Elements: []accessElement{{UID: 20001, Number: 1, Port: 22}}}},
 		"database access outside the network":    {opDBAccess, accessIn{Elements: []accessElement{{UID: 20001, Number: 1 << 20, Port: 3306}}}},
 
+		"a bucket of a storage instance with a path": {opStorageBucket, storageBucketIn{ID: "../..", Bucket: "photos"}},
+		"a bucket name with a second command":        {opStorageBucket, storageBucketIn{ID: storageKey1, Bucket: "photos;s3.bucket.delete"}},
+		"a bucket name in upper case":                {opStorageBucket, storageBucketIn{ID: storageKey1, Bucket: "Photos"}},
+		"the keys of a storage instance with a path": {opStorageKeys, storageKeysIn{ID: "../.."}},
+		"a key with no secret key":                   {opStorageKeys, storageKeysIn{ID: storageKey1, Keys: []s3Key{{ID: storageKey1, AccessKey: storageAccessKey}}}},
+		"a key with the admin action":                {opStorageKeys, storageKeysIn{ID: storageKey1, Keys: []s3Key{storageTestKey(storageGrant{Bucket: "photos", Access: "admin"})}}},
+		"a key for all buckets":                      {opStorageKeys, storageKeysIn{ID: storageKey1, Keys: []s3Key{storageTestKey(storageGrant{Bucket: "*", Access: "read"})}}},
+
 		"a php.ini with a path":              {opSiteIni, iniIn{User: "acme_x7k2", Suffix: "/../../x", Content: "a=b\n"}},
 		"a php.ini of root":                  {opSiteIni, iniIn{User: "root", Content: "a=b\n"}},
 		"variables with a path":              {opSiteEnv, iniIn{User: "acme_x7k2", Suffix: "/../../x", Content: "A=b\n"}},
