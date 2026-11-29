@@ -1,9 +1,9 @@
 package caddy
 
-// The pages that the edge proxy gives in place of a website (docs/edge.md): the page of a
-// stopped website and the page of the maintenance mode. The panel makes the pages with the
-// brand of the customer, and the agent puts them in the route of the website. With no page from
-// the panel, the edge proxy gives a built-in page.
+// The pages that the edge proxy gives in place of a website (docs/edge.md). The panel makes the
+// page of a stopped website and the page of the maintenance mode with the brand of the
+// customer, and the agent puts them in the route of the website. With no page from the panel,
+// the edge proxy gives a built-in page.
 
 // Maintenance is the maintenance mode of a website. The edge proxy gives the maintenance page
 // with the status 503 to each visitor that is not in Allow.
@@ -29,6 +29,21 @@ const MaintenancePage = `<!doctype html>
 <body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem">
 <h1>This website is in maintenance</h1>
 <p>We are making changes to this website. Please come back soon.</p>
+</body>
+</html>
+`
+
+// BandwidthPage is the page of a website that used the bandwidth of its plan in the month
+// (Site.BandwidthBlocked). It has status 503.
+const BandwidthPage = `<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Website not available</title>
+<body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem">
+<h1>This website is not available</h1>
+<p>The website has used the traffic of its hosting plan for this month. If you are the owner of the website, sign in to your hosting panel or contact your hosting provider.</p>
 </body>
 </html>
 `

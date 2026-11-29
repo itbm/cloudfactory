@@ -17,6 +17,7 @@ option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v
 
 // The messages of each area are in a file of the area. One import on each line, in alphabetical
 // order (docs/development.md#agent-protocol).
+import "cloudfactory/agent/v1/bandwidth.proto";
 import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/storage.proto";
@@ -102,6 +103,9 @@ service AgentService {
   rpc ScanWebsite(ScanWebsiteRequest) returns (JobAccepted);
   rpc SendDatabaseServer(SendDatabaseServerRequest) returns (JobAccepted);
   rpc SendWebsite(SendWebsiteRequest) returns (JobAccepted);
+  // Blocks or unblocks the public web traffic of a website that used the bandwidth of its plan
+  // in the month (bandwidth.proto). The container of the website does not restart.
+  rpc SetBandwidthBlock(BandwidthBlockRequest) returns (JobAccepted);
   // Sets the certificates from the panel on the edge proxy of the server: the certificates
   // that a customer uploaded, and the certificates that the panel got from an ACME CA with
   // DNS validation. The list is complete. A certificate that the edge proxy has and that is not

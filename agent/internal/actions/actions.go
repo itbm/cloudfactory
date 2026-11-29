@@ -355,6 +355,10 @@ type Site struct {
 	// Stopped is true when the owner stopped the website. Then a change of the runtime does not
 	// start it.
 	Stopped bool `json:"stopped,omitempty"`
+	// BandwidthBlocked is true while the panel blocks the web traffic of the website, because
+	// the website used the bandwidth of its plan in the month (bandwidth.go). The edge route
+	// then gives a page, and the container continues to operate.
+	BandwidthBlocked bool `json:"bandwidthBlocked,omitempty"`
 	// NextPort is the port of the new container while a change of the runtime is in work, or 0.
 	// The state keeps it, so that no other website gets the same port in that time.
 	NextPort int `json:"nextPort,omitempty"`
