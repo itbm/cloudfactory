@@ -7,10 +7,13 @@ use App\Http\Controllers\Api\AuthController;
 use App\Models\AccessToken;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\Certificates\Certificates;
+use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
 use App\Services\SecurityPolicy;
 use App\Services\Totp;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /** Session controls: the sessions of a user and the security policy of the panel (docs/security.md#session-controls). */
@@ -127,5 +130,42 @@ class SessionControlsTest extends TestCase
         $this->assertTrue($policy->isReserved('bank.example'));
         $this->assertTrue($policy->isReserved('login.bank.example'));
         $this->assertFalse($policy->isReserved('mybank.example'));
+        // The certificates that customers have now stay: the list is not for the certificates.
+        $this->assertNotContains('bank.example', app(Certificates::class)->reserved());
+        // The rule is also for the administrators.
+        $website = $this->website($this->customer(), $this->server(), $this->image());
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/websites/{$website->id}/domains", ['name' => 'login.bank.example', 'kind' => 'alias'])
+            ->assertJsonValidationErrors(['name' => 'This name is blocked. Ask your provider.']);
+    }
+
+    public function test_nobody_makes_a_dns_zone_for_a_blocked_domain_name(): void
+    {
+        Setting::put(SecurityPolicy::BLOCKED_DOMAINS, ['login.bank.example']);
+        $zones = app(Zones::class);
+        $admin = $this->user();
+        $customer = $this->customer();
+
+        foreach (['login.bank.example', 'www.login.bank.example'] as $name) {
+            try {
+                $zones->checkName($name, $customer, $admin);
+                $this->fail("The zone {$name} is not blocked.");
+            } catch (ValidationException $e) {
+                $this->assertSame('This name is blocked. Ask your provider.', $e->errors()['name'][0]);
+            }
+        }
+        // A zone above a blocked name stays possible, as for a website domain.
+        $this->assertNull($zones->checkName('bank.example', $customer, $admin));
+    }
+
+    public function test_an_incorrect_domain_name_saves_no_administrator_network(): void
+    {
+        $admin = $this->user();
+        $secret = $this->totp($admin);
+        $session = AuthController::sessionToken($admin)->plainTextToken;
+
+        $this->withToken($session)->putJson('/api/v1/security-policy', ['administratorNetworks' => ['127.0.0.1'], 'blockedDomains' => ['not a domain'], 'password' => 'password', 'totp' => Totp::code($secret)])
+            ->assertJsonValidationErrors('blockedDomains.0');
+        $this->assertSame([], SecurityPolicy::networks());
     }
 }

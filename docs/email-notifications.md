@@ -130,7 +130,11 @@ address becomes a link.
 ## Select the emails that you get (all users)
 
 Go to **Settings**, then **Notifications**. Turn each event on or off. You cannot turn off the
-security emails: account suspended, sign-in from a new device, and password reset.
+security emails: account suspended, sign-in from a new device, password reset, and support
+session.
+
+Each team role can choose its own emails. The API needs the scope `notifications` or the scope
+`tokens` of the own account for `/v1/me/notification-preferences`.
 
 With the command line tool:
 

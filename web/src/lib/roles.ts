@@ -62,7 +62,7 @@ const hosting = (websites: string, jobs: string): NavEntry[] => [
 const account: NavSection = {
   title: "Account",
   items: [
-    { to: "/account", label: "My account", icon: "account" },
+    { to: "/account", label: "My account", icon: "account", scope: "customers" },
     { to: "/team", label: "Team", icon: "team", scope: "team" },
     { to: "/settings", label: "Settings", icon: "settings" },
   ],

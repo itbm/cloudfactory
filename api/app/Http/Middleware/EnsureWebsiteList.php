@@ -15,13 +15,21 @@ use Illuminate\Http\Request;
  * - The routes of a website in the list: "websites/{id}/...".
  * - The lists that the controllers limit to the websites in the list: the websites, the jobs,
  *   the uptime checks, the uptime incidents and the usage alerts.
- * - The lists that show no data of a customer: the plans, the runtime images and the database
- *   engines. The list of the database servers, so that the member can add a database.
+ * - The lists that show no data of a customer: the runtime images and the database engines.
+ *   The list of the database servers, so that the member can add a database.
+ *
+ * The member cannot add websites, also not a staging copy or a preview of a website in the list.
  */
 class EnsureWebsiteList
 {
     /** The routes for each user, by the first part of the path. */
     private const OWN = ['auth', 'me', 'tokens'];
+
+    /** The routes of a website in the list that make a new website. */
+    private const NEW_WEBSITES = [
+        'websites/{id}/staging',
+        'websites/{websiteId}/previews',
+    ];
 
     /** The lists that a member with a list of websites can read (GET only). */
     private const LISTS = [
@@ -30,8 +38,6 @@ class EnsureWebsiteList
         'database-servers',
         'jobs',
         'jobs/{id}',
-        'plan-features',
-        'plans',
         'runtime-images',
         'uptime-checks',
         'uptime-incidents',
@@ -52,6 +58,9 @@ class EnsureWebsiteList
         }
         if ($request->isMethodSafe() && in_array($uri, self::LISTS, true)) {
             return null;
+        }
+        if (! $request->isMethodSafe() && in_array($uri, self::NEW_WEBSITES, true)) {
+            return response()->json(['message' => 'Your access is limited to some websites of the account, so you cannot add websites. Ask a manager of the account.'], 403);
         }
         if ($parts[0] === 'websites' && isset($parts[1]) && preg_match('/^\{(\w+)\}$/', $parts[1], $name)) {
             $id = strtolower((string) $request->route($name[1]));

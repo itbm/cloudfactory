@@ -208,13 +208,14 @@ class Notifier
 
     /**
      * A usage alert (the "usage and alerts" feature makes the alert). The users of the customer
-     * and of its reseller get the email. The key stops a second email for the same alert.
+     * and of its reseller get the email. The key stops a second email for the same alert. A
+     * member with a list of websites gets the alert of a website in its list.
      *
      * @param  array<string, scalar|null>  $values  resource, website, used, limit, percent, level
      */
-    public function usageAlert(Customer $customer, array $values, string $key): int
+    public function usageAlert(Customer $customer, array $values, string $key, ?Website $website = null): int
     {
-        return $this->send(NotificationEvent::UsageAlert, self::usersOf($customer), ['account' => $customer->name] + $values, $key);
+        return $this->send(NotificationEvent::UsageAlert, self::usersOf($customer, website: $website), ['account' => $customer->name] + $values, $key);
     }
 
     /**

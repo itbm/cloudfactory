@@ -98,9 +98,11 @@ class TeamController extends Controller
         DB::transaction(function () use ($member, $role, $websites, $limited, $scopesChange) {
             $member->forceFill(['team_role' => $role, 'limited_websites' => $limited])->save();
             $member->websites()->sync($websites ?? []);
-            // The sessions and the tokens of the member have the scopes of the old role.
+            // The sessions and the tokens of the member have the scopes of the old role, and so
+            // have the support sessions that the member started.
             if ($scopesChange) {
                 $member->tokens()->delete();
+                SupportSession::endStartedBy($member);
             }
         });
         if ($scopesChange) {
@@ -122,7 +124,7 @@ class TeamController extends Controller
         $member = $this->find($user, $id);
         abort_if($member->id === $user->id, 403, 'Sign out your own sessions in the settings.');
         $this->refuseWider($request, $member->team_role);
-        $count = $member->tokens()->where('kind', AccessToken::SESSION)->delete() + SupportSession::endStartedBy($member);
+        $count = $member->tokens()->whereIn('kind', [AccessToken::SESSION, AccessToken::SUPPORT])->delete() + SupportSession::endStartedBy($member);
         Audit::record($request, 'Signed out team member', $member->email, $user->customer_id);
 
         return response()->json(['signedOut' => $count]);

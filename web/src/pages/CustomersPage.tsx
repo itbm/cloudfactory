@@ -217,7 +217,9 @@ function Users() {
   const closeAdd = () => { setOpen(false); setConfirm(NO_CONFIRMATION); add.clear(); };
   const customer = (id?: string) => state.customers.find((c) => c.id === id);
   const self = (u: ManagedUser) => u.id === state.session.user.id;
-  const canChange = (u: ManagedUser) => !self(u) && (admin || (role === "reseller" && customer(u.customerId)?.resellerId === state.session.contextId));
+  // Only a manager (the scope team:write) changes administrators (UserController::refuse).
+  const manager = state.session.user.scopes.includes("team:write");
+  const canChange = (u: ManagedUser) => !self(u) && (admin ? (!!u.customerId || manager) : role === "reseller" && customer(u.customerId)?.resellerId === state.session.contextId);
   const canAdd = admin || (role === "reseller" && customers.length > 0);
   return (
     <Card title="Users" actions={canAdd && <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>Add user</button>}>
@@ -271,7 +273,7 @@ function Users() {
               {(p) => (
                 <select {...p} className="select" value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })}>
                   {customers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.role === "reseller" ? "reseller" : "website owner"})</option>)}
-                  {admin && <option value="">No customer: administrator</option>}
+                  {admin && manager && <option value="">No customer: administrator</option>}
                 </select>
               )}
             </Field>

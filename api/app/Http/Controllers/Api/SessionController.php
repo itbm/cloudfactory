@@ -44,13 +44,16 @@ class SessionController extends Controller
         return response()->json(null, 204);
     }
 
-    /** Signs out all sessions of the user, except the session of the request. */
+    /**
+     * Signs out all sessions of the user, except the session of the request. It also ends the
+     * support sessions that the user started (SupportSession).
+     */
     public function destroyOthers(Request $request): JsonResponse
     {
         $current = $request->user()->currentAccessToken();
         $count = $this->sessions($request)
             ->when($current instanceof AccessToken, fn ($q) => $q->where('id', '!=', $current->id))
-            ->delete();
+            ->delete() + SupportSession::endStartedBy($request->user());
         Audit::record($request, 'Signed out other sessions', (string) $count);
 
         return response()->json(['signedOut' => $count]);

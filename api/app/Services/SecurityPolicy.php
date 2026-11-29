@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\Role;
+use App\Models\AccessToken;
 use App\Models\Setting;
 use App\Models\User;
 use Symfony\Component\HttpFoundation\IpUtils;
@@ -13,7 +14,7 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * - The networks that administrators sign in from. An empty list allows all networks. The rule
  *   applies to each request of an administrator, with a session or an API token. It does not
  *   apply to the users of plugins.
- * - The domain names that no customer can use (DomainPolicy::reserved).
+ * - The domain names that no customer can use (DomainPolicy::isBlocked).
  */
 class SecurityPolicy
 {
@@ -33,10 +34,16 @@ class SecurityPolicy
         return array_values((array) Setting::get(self::BLOCKED_DOMAINS, []));
     }
 
-    /** True when the user can use the panel from this address. */
+    /**
+     * True when the user can use the panel from this address. The rule is not for the users of
+     * plugins, and not for the tokens of plugin pages and actions: the administrator made them
+     * in a sign-in session from an allowed network, and the plugin server uses them from its
+     * own address for 15 minutes.
+     */
     public static function allowsAddress(User $user, ?string $ip): bool
     {
-        if ($user->role !== Role::Administrator || $user->plugin_id !== null) {
+        $token = $user->currentAccessToken();
+        if ($user->role !== Role::Administrator || $user->plugin_id !== null || ($token instanceof AccessToken && $token->getAttribute('kind') === AccessToken::PLUGIN)) {
             return true;
         }
         $networks = self::networks();

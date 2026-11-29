@@ -1,0 +1,48 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App";
+import { getState } from "../api/store";
+import { canOpen } from "../lib/roles";
+import { reset, signedIn, website } from "../test/panelApi";
+
+afterEach(() => {
+  cleanup();
+  reset();
+});
+
+describe("a member with a list of websites", () => {
+  it("cannot add a staging copy or a preview of a website in the list", async () => {
+    await signedIn("owner");
+    getState().session.user.limitedWebsites = true;
+    const site = website("api.acme.example.com");
+    render(<MemoryRouter initialEntries={[`/websites/${site.id}/deploys`]}><App /></MemoryRouter>);
+
+    expect(await screen.findByRole("heading", { name: "Access to the repository" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Previews of pull requests" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `More actions for ${site.name}` }));
+    expect(screen.getByRole("menuitem", { name: "Restart" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Make staging copy" })).toBeNull();
+  });
+
+  it("does not open the page of the account without the scope customers", () => {
+    expect(canOpen("owner", "/account", ["websites:read", "tokens:read"])).toBe(false);
+    expect(canOpen("owner", "/account", ["customers:read"])).toBe(true);
+  });
+});
+
+describe("support staff of the provider", () => {
+  it("change the users of customers, but not the administrators", async () => {
+    await signedIn("administrator");
+    const user = getState().session.user;
+    user.scopes = user.scopes.filter((s) => !s.startsWith("team:"));
+    render(<MemoryRouter initialEntries={["/customers/users"]}><App /></MemoryRouter>);
+
+    expect(await screen.findByRole("button", { name: "Actions for owner@example.com" })).toBeTruthy();
+    const admins = getState().users.filter((u) => !u.customerId && u.id !== user.id);
+    expect(admins.length).toBeGreaterThan(0);
+    for (const admin of admins) expect(screen.queryByRole("button", { name: `Actions for ${admin.email}` })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add user" }));
+    expect(screen.queryByRole("option", { name: "No customer: administrator" })).toBeNull();
+  });
+});

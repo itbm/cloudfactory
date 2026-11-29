@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\Role;
+use App\Enums\TeamRole;
 use App\Http\Controllers\Api\AuthController;
 use App\Models\AccessToken;
 use App\Models\AuditEntry;
@@ -12,6 +13,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Services\SecurityPolicy;
 use App\Services\Totp;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -103,6 +105,20 @@ class SupportSessionTest extends TestCase
         $this->assertDatabaseHas('audit_entries', ['action' => 'Signed out a session', 'target' => 'Support session']);
     }
 
+    public function test_a_manager_who_signs_out_a_member_also_ends_the_support_sessions_as_the_member(): void
+    {
+        $customer = $this->customer();
+        $member = $this->user(Role::Owner, $customer);
+        $member->forceFill(['team_role' => TeamRole::Collaborator])->save();
+        [, $session, $secret] = $this->staff();
+        $token = $this->start($session, $member, $secret)->json('token');
+        $this->app['auth']->forgetGuards();
+
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->postJson("/api/v1/team/{$member->id}/sign-out")->assertOk()->assertJsonPath('signedOut', 1);
+        $this->assertNull(AccessToken::findToken($token));
+    }
+
     public function test_nobody_signs_in_as_an_administrator_or_without_a_reason(): void
     {
         $customer = $this->customer();
@@ -139,6 +155,50 @@ class SupportSessionTest extends TestCase
         $manager = AuthController::sessionToken($colleague)->plainTextToken;
         $colleague->forceFill(['totp_secret' => Totp::generateSecret()])->save();
         $this->withToken($manager)->postJson("/api/v1/team/{$staff->id}/sign-out")->assertOk();
+        $this->assertNull(AccessToken::findToken($token));
+    }
+
+    public function test_the_support_sessions_end_when_the_staff_member_loses_the_access(): void
+    {
+        $reseller = $this->customer(null, ['role' => 'reseller', 'email' => 'r@example.com']);
+        $own = $this->user(Role::Owner, $this->customer(null, ['reseller_id' => $reseller->id]));
+        [$staff, $session, $secret] = $this->staff(Role::Reseller, $reseller);
+        $manager = $this->user(Role::Reseller, $reseller);
+        $again = function () use ($staff, $own, $secret, &$session): string {
+            User::whereKey($staff->id)->update(['totp_last_step' => null]);
+            $session = AuthController::sessionToken($staff->fresh())->plainTextToken;
+
+            return $this->start($session, $own, $secret)->assertCreated()->json('token');
+        };
+
+        // A manager gives the staff member a different team role.
+        $token = $this->start($session, $own, $secret)->json('token');
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($manager);
+        $this->patchJson("/api/v1/team/{$staff->id}", ['teamRole' => 'viewer'])->assertOk();
+        $this->assertNull(AccessToken::findToken($token));
+
+        // The team role changes without a sign-out: the session cannot continue.
+        $staff->forceFill(['team_role' => TeamRole::Support])->save();
+        $token = $again();
+        $staff->forceFill(['team_role' => TeamRole::Viewer])->save();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->getJson('/api/v1/me')->assertForbidden()
+            ->assertJsonPath('message', 'This support session cannot continue. Go back to your own account.');
+
+        // The staff member signs out the other sessions.
+        $staff->forceFill(['team_role' => TeamRole::Support])->save();
+        $token = $again();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($session)->deleteJson('/api/v1/me/sessions')->assertOk();
+        $this->assertNull(AccessToken::findToken($token));
+
+        // The staff member sets a new password with the link of a password reset email.
+        $token = $again();
+        $this->app['auth']->forgetGuards();
+        $code = Password::broker()->getRepository()->create($staff->fresh());
+        $this->postJson('/api/v1/auth/password-reset/confirm', ['email' => $staff->email, 'token' => $code, 'password' => 'a-new-long-password', 'password_confirmation' => 'a-new-long-password'])
+            ->assertNoContent();
         $this->assertNull(AccessToken::findToken($token));
     }
 

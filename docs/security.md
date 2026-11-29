@@ -982,7 +982,11 @@ token of the request does not have, so a role cannot make a token with more acce
 Obey these rules:
 
 - Only a token of the kind `session` is a sign-in session. An API token with all scopes is not
-  a sign-in session. It cannot change the password, TOTP, the passkeys or the tokens.
+  a sign-in session. It cannot change the password, TOTP or the passkeys. It can make and
+  delete API tokens only with the scope `tokens:write`, and only with its own scopes.
+- The token of a page or an action of a plugin has only the scopes of the plugin that the
+  session of the user also has. A plugin does not give a member more access than its team
+  role.
 - The settings that apply to all customers need the scope `platform`: the plans, the default
   brand, the backup policy, the secondary DNS servers and the single sign-on providers.
 - A request that shows a secret needs the write scope, also when the request is a `GET`: the
@@ -1027,8 +1031,10 @@ Such a member:
 - Uses only the routes of its own user (`me`, `auth`, `tokens`) and the routes of its websites
   (`websites/{id}/...`). The API gives 404 for a different website.
 - Reads only these lists: the websites, the jobs, the uptime checks, the uptime incidents and
-  the usage alerts of its websites, the plans, the runtime images, the database engines and the
-  database servers.
+  the usage alerts of its websites, the runtime images, the database engines and the database
+  servers.
+- Cannot add websites. The API also refuses a staging copy and a preview of a website in the
+  list, because they are new websites.
 - Gets 403 for all other routes, also for the routes that a later change adds
   (`api/app/Http/Middleware/EnsureWebsiteList.php`). The rule applies to the API tokens of the
   member too.
@@ -1041,9 +1047,9 @@ because the scopes change. A change of the websites in the list applies at the n
 
 Each user sees its sign-in sessions in **Settings > Sessions** (`GET /v1/me/sessions`). Each
 session shows the device and the client address of the sign-in. The user can sign out one
-session, or all sessions except the current session. A manager can sign out all sessions of a
-team member on the **Team** page. The API tokens stay. `GET /v1/tokens` lists only the API
-tokens.
+session, or all sessions except the current session. A sign-out of all other sessions also
+ends the support sessions that the user started. A manager can sign out all sessions of a team
+member on the **Team** page. The API tokens stay. `GET /v1/tokens` lists only the API tokens.
 
 An administrator sets the session controls of the panel in **Settings > Session controls**
 (`/v1/security-policy`, scope `platform`):
@@ -1051,10 +1057,13 @@ An administrator sets the session controls of the panel in **Settings > Session 
 - **Administrator networks**: IP addresses and networks in CIDR form. When the list is not
   empty, an administrator can sign in and use the panel only from these networks. The rule
   applies to each request, with a session or an API token. It does not apply to the users of
-  plugins, resellers or website owners.
-- **Blocked domain names**: no customer can use these names, or their sub-domains, for a
-  website, a DNS zone or a mail domain (`DomainPolicy::reserved`). The domains that customers
-  have now stay.
+  plugins, resellers or website owners. It also does not apply to the 15-minute token of a
+  page or an action of a plugin: the administrator made it from an allowed network, and the
+  plugin server uses it from its own address.
+- **Blocked domain names**: nobody can add these names, or their sub-domains, as a website
+  domain, a DNS zone or a mail domain (`DomainPolicy::isBlocked`). The rule applies to
+  administrators too. A zone above a blocked name stays possible. The domains and the
+  certificates that customers have now stay.
 
 Obey these rules:
 
@@ -1094,8 +1103,12 @@ A support session has these limits:
 - It cannot change the password, TOTP, passkeys or single sign-on accounts of the user.
 - The rules for the staff member apply to each request: the administrator networks, and the
   suspension of a reseller.
-- A sign-out of the staff member everywhere, a new password of the staff member and a password
-  reset of the staff member end its support sessions.
+- A new team role, a sign-out of the staff member everywhere, a sign-out of its other
+  sessions, a new password and a password reset of the staff member end its support sessions.
+  A support session also stops when the team role of the staff member no longer has the scope
+  `users:write`.
+- The command logs of WordPress and the account exports show "Administrator" or "Your
+  provider" to the customer, as the audit log does.
 
 The panel tells the customer:
 

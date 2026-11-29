@@ -150,7 +150,8 @@ export async function sendBytes<T>(method: string, path: string, bytes: Blob): P
 async function send<T>(method: string, path: string, body: BodyInit | undefined, contentType: string | undefined): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (contentType) headers["Content-Type"] = contentType;
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const sent = token;
+  if (sent) headers.Authorization = `Bearer ${sent}`;
   let res: Response;
   try {
     res = await fetch(BASE + path, { method, headers, body });
@@ -160,7 +161,8 @@ async function send<T>(method: string, path: string, body: BodyInit | undefined,
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data as T;
-  if (res.status === 401 && token) {
+  // A 401 of a request that the panel sent with an earlier token does not change the token in use.
+  if (res.status === 401 && token && token === sent) {
     // When a support session ends, the panel goes back to the session of the staff member.
     token = takeReturnToken();
     writeToken(token);

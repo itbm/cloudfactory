@@ -118,6 +118,9 @@ class TeamTest extends TestCase
             ->assertJsonPath('teamRole', 'support')
             ->json('id');
         $this->assertDatabaseHas('audit_entries', ['action' => 'Created administrator', 'target' => 'jo@panel.example (Support)']);
+        // The new administrator gets no security notice about its own account.
+        $this->app['auth']->forgetGuards();
+        $this->withToken(AuthController::sessionToken(User::findOrFail($id))->plainTextToken)->getJson('/api/v1/me')->assertOk()->assertJsonPath('securityNotices', []);
 
         // A code works one time only. The test lets the same code work again.
         User::whereKey($admin->id)->update(['totp_last_step' => null]);

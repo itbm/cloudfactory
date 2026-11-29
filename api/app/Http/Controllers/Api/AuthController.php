@@ -448,7 +448,10 @@ class AuthController extends Controller
         return AuditEntry::whereIn('action', self::ADMINISTRATOR_CHANGES)
             ->where('created_at', '>=', now()->subDays(7))
             ->where(fn ($q) => $q->whereNull('user_id')->orWhere('user_id', '!=', $user->id))
-            ->whereNot(fn ($q) => $q->where('action', 'Created administrator')->where('target', $user->email))
+            // The target is the email, and for a new administrator also the team role:
+            // "jo@example.com (Support)".
+            ->whereNot(fn ($q) => $q->where('action', 'Created administrator')->where(fn ($q) => $q->where('target', $user->email)
+                ->orWhereRaw('substr(target, 1, ?) = ?', [mb_strlen($user->email) + 2, "{$user->email} ("])))
             ->latest('id')->limit(10)->get()
             // Only a sign-in session makes these changes, so the notice gives the name only.
             ->map(fn (AuditEntry $e) => ['action' => $e->action, 'target' => $e->target, 'actor' => str_replace(' (token '.self::SESSION.')', '', $e->actor), 'at' => $e->created_at?->toIso8601String()])

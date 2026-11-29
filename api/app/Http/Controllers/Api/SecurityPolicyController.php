@@ -29,6 +29,8 @@ class SecurityPolicyController extends Controller
             'blockedDomains' => ['sometimes', 'array', 'max:1000'],
             'blockedDomains.*' => ['string', 'max:253', 'distinct'],
         ]);
+        // All values are checked before the panel saves one of them.
+        $networks = null;
         if (array_key_exists('administratorNetworks', $data)) {
             $networks = array_values(array_unique(array_map('trim', $data['administratorNetworks'])));
             foreach ($networks as $i => $network) {
@@ -41,15 +43,8 @@ class SecurityPolicyController extends Controller
             if ($networks !== [] && ! SecurityPolicy::inNetworks((string) $request->ip(), $networks)) {
                 throw ValidationException::withMessages(['administratorNetworks' => "Your address {$request->ip()} is not in the list. Add it, so that you can still use the panel."]);
             }
-            if ($networks !== SecurityPolicy::networks()) {
-                // Audit finding F09: a change to who can sign in as an administrator needs a
-                // sign-in session and the identity of the administrator.
-                abort_unless(AuthController::isSession($request), 403, 'Sign in to the panel to change the administrator networks. An API token cannot change them.');
-                AuthController::confirmIdentity($request);
-                Setting::put(SecurityPolicy::NETWORKS, $networks);
-                Audit::record($request, 'Changed administrator networks', $networks === [] ? 'All networks' : implode(', ', $networks));
-            }
         }
+        $domains = null;
         if (array_key_exists('blockedDomains', $data)) {
             $domains = [];
             foreach ($data['blockedDomains'] as $i => $domain) {
@@ -61,10 +56,18 @@ class SecurityPolicyController extends Controller
             }
             $domains = array_values(array_unique($domains));
             sort($domains);
-            if ($domains !== SecurityPolicy::blockedDomains()) {
-                Setting::put(SecurityPolicy::BLOCKED_DOMAINS, $domains);
-                Audit::record($request, 'Changed blocked domain names', (string) count($domains));
-            }
+        }
+        if ($networks !== null && $networks !== SecurityPolicy::networks()) {
+            // Audit finding F09: a change to who can sign in as an administrator needs a
+            // sign-in session and the identity of the administrator.
+            abort_unless(AuthController::isSession($request), 403, 'Sign in to the panel to change the administrator networks. An API token cannot change them.');
+            AuthController::confirmIdentity($request);
+            Setting::put(SecurityPolicy::NETWORKS, $networks);
+            Audit::record($request, 'Changed administrator networks', $networks === [] ? 'All networks' : implode(', ', $networks));
+        }
+        if ($domains !== null && $domains !== SecurityPolicy::blockedDomains()) {
+            Setting::put(SecurityPolicy::BLOCKED_DOMAINS, $domains);
+            Audit::record($request, 'Changed blocked domain names', (string) count($domains));
         }
 
         return response()->json(self::present($request));

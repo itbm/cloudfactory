@@ -12,6 +12,12 @@ info:
 
     Each API token has scopes and an expiry date (FR-104). A GET request needs the
     `<area>:read` scope. Other methods need `<area>:write`. A write scope also gives read access.
+    A GET request that shows a secret needs the write scope: the TSIG key of the zone transfers
+    (`dns:write`), the TSIG key of a secondary DNS server and the password of the backup
+    repository (`platform:write`). The settings that apply to all customers need the scope
+    `platform`: the plans (POST and PATCH), the default brand, the backup policy, the secondary
+    DNS servers and the single sign-on providers. A sign-in session gets the scopes of the team
+    role of the user (TeamRole).
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
@@ -713,7 +719,7 @@ paths:
     get:
       tags: [Auth]
       summary: List the single sign-on providers
-      description: Only for an administrator, with the users scope.
+      description: Only for an administrator, with the users and platform scopes.
       responses:
         '200':
           description: The providers.
@@ -4083,7 +4089,7 @@ paths:
     get:
       tags: [DNS]
       summary: Get the TSIG key of the zone transfers
-      description: The audit log records each request. The limit is 10 requests in one minute.
+      description: Needs the scope dns:write, because the answer is a secret. The audit log records each request. The limit is 10 requests in one minute.
       responses:
         '200':
           description: The TSIG key.
@@ -4199,7 +4205,7 @@ paths:
     get:
       tags: [DNS]
       summary: Get the TSIG key of a secondary DNS server
-      description: Administrators only. The audit log records each request. The limit is 10 requests in one minute.
+      description: Administrators only, with the scope platform:write, because the answer is a secret. The audit log records each request. The limit is 10 requests in one minute.
       responses:
         '200':
           description: The TSIG key.
@@ -5119,8 +5125,8 @@ paths:
       tags: [Backups]
       summary: Get the backup repository and the repository password of each server
       description: >-
-        Administrators only. A token needs the scope backups:write, and the token of a plugin
-        cannot make this request. Each server that has websites has its own restic repository below
+        Administrators only. A token needs the scopes backups:read and platform:write, and the
+        token of a plugin cannot make this request. Each server that has websites has its own restic repository below
         the backup target, and its own repository password. The panel sends a password only to
         its server. Keep a copy of all passwords in a safe place: without the password of a
         server, you cannot restore the websites of that server with restic directly. Get the
@@ -6401,7 +6407,7 @@ paths:
     delete:
       tags: [Users]
       summary: Delete a user
-      description: Deletes the user with all sessions and API tokens. You cannot delete your own user. The rules of POST /v1/users apply. To delete an administrator, give your password and your TOTP code in the body.
+      description: Deletes the user with all sessions and API tokens. You cannot delete your own user. An account with more members must keep at least one manager. The rules of POST /v1/users apply. To delete an administrator, give your password and your TOTP code in the body.
       requestBody:
         content:
           application/json:
@@ -6414,6 +6420,7 @@ paths:
         '204': { description: Deleted. }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The user is the last manager of an account that has more members. }
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: Too many wrong passwords or codes for a change to an administrator. The Retry-After header gives the number of seconds to wait. }
 
@@ -6583,6 +6590,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: The member is the last manager of the account. }
+        '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: Too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
 
   /v1/team/{id}/sign-out:
@@ -6591,7 +6599,7 @@ paths:
     post:
       tags: [Users]
       summary: Sign out a team member
-      description: Signs out all sign-in sessions of the member, for example after the loss of a laptop. The API tokens of the member stay. Needs the scope team:write.
+      description: Signs out all sign-in sessions of the member, for example after the loss of a laptop. It also ends the support sessions that the member started, and the support sessions as the member. The API tokens of the member stay. Needs the scope team:write.
       responses:
         '200':
           description: Signed out.
@@ -8387,7 +8395,7 @@ components:
                 type: object
                 properties:
                   action: { type: string, enum: [Changed role of administrator, Created administrator, Deleted administrator, Reset password and removed TOTP of administrator, Reset password of administrator] }
-                  target: { type: string, description: The email address of the administrator that changed. }
+                  target: { type: string, description: The email address of the administrator that changed. For a new administrator or a new team role, the team role follows in brackets, for example "jo@example.com (Support)". }
                   actor: { type: string }
                   at: { type: string, format: date-time }
             brand: { $ref: '#/components/schemas/Brand', description: 'White label: the brand that the user sees. A customer of a reseller sees only the brand of the reseller.' }
@@ -8410,8 +8418,9 @@ components:
         The websites that a collaborator or a viewer of a website owner can see. Null gives all
         websites of the account. A member with a list uses only the routes of its own user, of
         these websites, and the lists of the websites, the jobs, the uptime checks, the usage
-        alerts, the plans, the runtime images and the database servers. Such a member gets only
-        the scopes of the websites, the databases, the backups and the tokens.
+        alerts, the runtime images and the database servers. It cannot add websites, also not a
+        staging copy or a preview. Such a member gets only the scopes of the websites, the
+        databases, the backups and the tokens.
     NewUser:
       allOf:
         - { $ref: '#/components/schemas/ManagedUser' }

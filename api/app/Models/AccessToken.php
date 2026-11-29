@@ -24,4 +24,10 @@ class AccessToken extends PersonalAccessToken
      * (SupportSessionController). "impersonator_id" is the staff member.
      */
     public const SUPPORT = 'support';
+
+    /**
+     * The token of a page or an action of a plugin, for 15 minutes (PluginController). The
+     * plugin server can call the API with it.
+     */
+    public const PLUGIN = 'plugin';
 }

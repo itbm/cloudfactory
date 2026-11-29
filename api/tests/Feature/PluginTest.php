@@ -5,16 +5,19 @@ namespace Tests\Feature;
 use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Enums\Role;
+use App\Enums\TeamRole;
 use App\Http\Controllers\Api\AuthController;
 use App\Jobs\DeliverPluginEvent;
 use App\Models\AgentJob;
 use App\Models\Plugin;
 use App\Models\PluginDelivery;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\Audit;
 use App\Services\JobOutcome;
 use App\Services\Plugins\Events;
 use App\Services\Plugins\Outbound;
+use App\Services\SecurityPolicy;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -224,6 +227,32 @@ class PluginTest extends TestCase
         // A page token is not a session: it cannot make a token or a second page token.
         $this->withToken($page['token'])->postJson("/api/v1/plugin-pages/{$pluginId}/status/session")->assertForbidden();
         $this->assertLessThanOrEqual(15, now()->diffInMinutes(PersonalAccessToken::findToken($page['token'])->expires_at));
+    }
+
+    public function test_a_page_token_has_no_more_scopes_than_the_team_role(): void
+    {
+        $admin = $this->admin();
+        $this->trustKey();
+        $pluginId = $this->install($this->manifest(['scopes' => ['websites:read', 'websites:write', 'audit:read']]))['plugin']['id'];
+        $customer = $this->customer();
+        $website = $this->website($customer, $this->server(), $this->image());
+        $viewer = $this->user(Role::Owner, $customer);
+        $viewer->forceFill(['team_role' => TeamRole::Viewer])->save();
+
+        $session = AuthController::sessionToken($viewer)->plainTextToken;
+        $this->app['auth']->forgetGuards();
+        $page = $this->withToken($session)->postJson("/api/v1/plugin-pages/{$pluginId}/status/session")->assertCreated()
+            ->assertJsonPath('scopes', ['audit:read', 'websites:read'])->json('token');
+        $this->app['auth']->forgetGuards();
+        $this->withToken($page)->deleteJson("/api/v1/websites/{$website->id}")->assertForbidden();
+
+        // The plugin server uses the page token of an administrator from its own address.
+        Setting::put(SecurityPolicy::NETWORKS, ['127.0.0.1']);
+        $this->totp($admin);
+        $this->app['auth']->forgetGuards();
+        $adminPage = $this->withToken(AuthController::sessionToken($admin)->plainTextToken)->postJson("/api/v1/plugin-pages/{$pluginId}/status/session")->assertCreated()->json('token');
+        $this->app['auth']->forgetGuards();
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50'])->withToken($adminPage)->getJson('/api/v1/websites')->assertOk();
     }
 
     public function test_a_plugin_that_is_off_has_no_access(): void

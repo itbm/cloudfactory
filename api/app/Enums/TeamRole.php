@@ -16,7 +16,7 @@ enum TeamRole: string
     case Collaborator = 'collaborator';
     case Viewer = 'viewer';
 
-    /** The scopes that each user can have, whatever the role: the API tokens of the user. */
+    /** The scopes that each user can have, whatever the role: the API tokens and the own email preferences of the user. */
     private const PERSONAL = ['tokens:read', 'tokens:write'];
 
     public function label(): string

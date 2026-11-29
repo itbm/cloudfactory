@@ -97,6 +97,24 @@ class WebsiteListTest extends TestCase
             ->assertJsonPath('message', 'Your access is limited to some websites of the account. Ask a manager of the account for more access.');
     }
 
+    public function test_the_member_cannot_add_websites_but_chooses_its_emails(): void
+    {
+        $token = AuthController::sessionToken($this->freelancer())->plainTextToken;
+        $api = fn () => $this->withToken($token);
+        $message = 'Your access is limited to some websites of the account, so you cannot add websites. Ask a manager of the account.';
+
+        $api()->postJson("/api/v1/websites/{$this->mine->id}/staging", ['name' => 'staging.shop.example'])->assertForbidden()->assertJsonPath('message', $message);
+        $api()->postJson("/api/v1/websites/{$this->mine->id}/previews", [])->assertForbidden()->assertJsonPath('message', $message);
+        $api()->putJson("/api/v1/websites/{$this->mine->id}/previews", ['enabled' => true])->assertForbidden();
+        $api()->getJson("/api/v1/websites/{$this->mine->id}/previews")->assertOk();
+        $api()->getJson('/api/v1/plans')->assertForbidden();
+
+        // The own email settings need no scope "notifications".
+        $api()->getJson('/api/v1/me/notification-preferences')->assertOk();
+        $api()->putJson('/api/v1/me/notification-preferences', ['events' => ['job.failed' => false]])->assertOk();
+        $api()->getJson('/api/v1/notifications')->assertForbidden();
+    }
+
     public function test_an_api_token_of_the_member_has_the_same_limit(): void
     {
         $member = $this->freelancer();

@@ -491,9 +491,13 @@ Route::prefix('v1')->group(function () {
         Route::post('plugin-actions/{id}/{actionId}', [PluginController::class, 'runAction'])->middleware('throttle:30,1,post-plugin-actions-x-x');
         // Email notifications: the events that each user receives, the emails that the panel
         // sent, and for administrators and resellers the SMTP server and the templates.
-        Route::middleware('scope:notifications')->group(function () {
+        // Each user chooses its own emails: the scope notifications, or the scope tokens of the
+        // own account that each team role has (TeamRole::PERSONAL).
+        Route::middleware('scope:notifications,tokens')->group(function () {
             Route::get('me/notification-preferences', [NotificationController::class, 'preferences']);
             Route::put('me/notification-preferences', [NotificationController::class, 'updatePreferences']);
+        });
+        Route::middleware('scope:notifications')->group(function () {
             Route::get('notifications', [NotificationController::class, 'index']);
             Route::get('notifications/{id}', [NotificationController::class, 'show']);
             Route::post('notifications/{id}/retry', [NotificationController::class, 'retry'])->middleware('throttle:30,1,post-notifications-x-retry');

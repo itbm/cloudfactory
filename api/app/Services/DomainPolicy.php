@@ -44,8 +44,23 @@ class DomainPolicy
             $domains[] = $host;
         }
 
-        // Session controls: the domain names that the administrators block.
-        return self::normalise([...$domains, ...SecurityPolicy::blockedDomains()]);
+        return self::normalise($domains);
+    }
+
+    /**
+     * Session controls: true when the name is a blocked domain name or a sub-domain of one. The
+     * certificates do not use this list (Certificates::reserved), so the domains and the
+     * certificates that customers have now stay.
+     */
+    public function isBlocked(string $name): bool
+    {
+        foreach (self::normalise(SecurityPolicy::blockedDomains()) as $domain) {
+            if (self::within($name, $domain)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -62,9 +77,12 @@ class DomainPolicy
         return self::normalise($domains);
     }
 
-    /** True when the name is reserved for the panel, a server or a different reseller. */
+    /** True when the name is reserved for the panel, a server or a different reseller, or is blocked. */
     public function isReserved(string $name, ?string $exceptCustomerId = null): bool
     {
+        if ($this->isBlocked($name)) {
+            return true;
+        }
         foreach ($this->reserved() as $domain) {
             if (self::within($name, $domain)) {
                 return true;

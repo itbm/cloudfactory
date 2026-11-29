@@ -41,8 +41,8 @@ class SupportSession
 
     /**
      * Refuses a request of a support session when the staff member cannot use the panel now:
-     * the staff member is suspended, or is outside the administrator networks. EnsureActive
-     * calls this check for each signed-in request.
+     * the staff member is suspended, is outside the administrator networks, or its team role no
+     * longer has the scope users:write. EnsureActive calls this check for each signed-in request.
      */
     public static function refuse(Request $request): ?JsonResponse
     {
@@ -51,7 +51,7 @@ class SupportSession
             return null;
         }
         $staff = self::staff($request);
-        if ($staff === null || $staff->isSuspended() || ! SecurityPolicy::allowsAddress($staff, $request->ip())) {
+        if ($staff === null || $staff->isSuspended() || ! SecurityPolicy::allowsAddress($staff, $request->ip()) || ! in_array('users:write', $staff->sessionScopes(), true)) {
             return response()->json(['message' => 'This support session cannot continue. Go back to your own account.'], 403);
         }
 
