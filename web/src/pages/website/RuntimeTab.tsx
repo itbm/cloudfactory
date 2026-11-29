@@ -9,6 +9,7 @@ import { longDate } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
 import { OwnImageCard } from "./OwnImageCard";
 import { PhpIniCard } from "./PhpIniCard";
+import { PhpWorkersCard } from "./PhpWorkersCard";
 
 export function RuntimeTab({ website }: { website: Website }) {
   const state = useStore();
@@ -138,6 +139,7 @@ export function RuntimeTab({ website }: { website: Website }) {
           </form>
         </Card>
       )}
+      {isPhp && website.kind !== "worker" && <PhpWorkersCard website={website} plan={plan} />}
       {isPhp && <PhpIniCard website={website} />}
       </div>
     </div>

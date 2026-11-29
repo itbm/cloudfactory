@@ -39,6 +39,15 @@
                 "default": true
             },
             {
+                "key": "php_workers",
+                "kind": "limit",
+                "label": "PHP workers",
+                "description": "The largest number of PHP requests that a website runs at the same time. A website can set a smaller number.",
+                "default": 10,
+                "unit": "count",
+                "max": 256
+            },
+            {
                 "key": "self_restore",
                 "kind": "switch",
                 "label": "Restore by owners",
