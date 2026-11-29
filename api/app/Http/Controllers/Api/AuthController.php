@@ -17,6 +17,7 @@ use App\Services\Notifications\Senders;
 use App\Services\Passkeys;
 use App\Services\SecurityPolicy;
 use App\Services\Sso\SingleSignOn;
+use App\Services\SupportSession;
 use App\Services\Totp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -178,6 +179,9 @@ class AuthController extends Controller
     public function logout(Request $request): JsonResponse
     {
         $token = $request->user()->currentAccessToken();
+        if (SupportSession::staff($request)) {
+            Audit::record($request, 'Ended support session', $request->user()->email);
+        }
         if ($token && method_exists($token, 'delete')) {
             $token->delete();
         }
@@ -203,6 +207,7 @@ class AuthController extends Controller
         $user->forceFill(['password' => $data['password'], 'must_change_password' => false, 'temporary_password_at' => null])->save();
         $current = $user->currentAccessToken();
         $user->tokens()->when($current?->id, fn ($q, $id) => $q->where('id', '!=', $id))->delete();
+        SupportSession::endStartedBy($user);
         Audit::record($request, 'Changed password', $user->email);
 
         return response()->json(null, 204);
@@ -278,6 +283,7 @@ class AuthController extends Controller
      */
     public static function sessionUser(Request $request): User
     {
+        abort_if(SupportSession::staff($request) !== null, 403, 'A support session cannot change how the user signs in.');
         abort_unless(self::isSession($request), 403, 'Sign in to the panel to change your sign-in settings. An API token cannot change them.');
 
         return $request->user();
@@ -398,6 +404,8 @@ class AuthController extends Controller
             'scopes' => self::scopes($user->currentAccessToken()),
             // The member sees only the websites of its list (EnsureWebsiteList).
             'limitedWebsites' => (bool) $user->limited_websites,
+            // Sign in as a customer: the staff member of a support session, for a banner.
+            'supportSession' => SupportSession::present($request),
             'customerId' => $user->customer_id,
             'totpEnabled' => $user->totp_secret !== null,
             // The user has a temporary password. The API refuses all other work until the user

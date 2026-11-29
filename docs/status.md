@@ -90,6 +90,14 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/SecurityPolicy.tsx`
   - `web/src/features/Sessions.tsx`
 
+- Sign in as a customer: an administrator, or a reseller for its own customers, starts a support session as a user of a customer. The session ends after 60 minutes, and needs a reason, the password and a TOTP code. The user gets an email, sees the session and can end it. The audit log records each change with the staff member
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/SupportSessionController.php`
+  - `api/app/Services/SupportSession.php`
+  - `web/src/features/SupportSession.tsx`
+
 - A PostgreSQL database for the panel, and HTTPS with a pinned certificate between the panel and the agent on the panel server
 
   Where: `agent/internal/quadlet`, `install/install.sh`

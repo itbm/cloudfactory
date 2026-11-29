@@ -14,6 +14,15 @@ export interface User {
   scopes: TokenScope[];
   /** The user sees only the websites of its list. The panel shows only the pages of websites. */
   limitedWebsites?: boolean;
+  /** Sign in as a customer: a staff member uses the panel as this user. The panel shows a banner. */
+  supportSession?: SupportSession | null;
+}
+
+/** A support session (docs/security.md#support-sessions). */
+export interface SupportSession {
+  /** The name of the staff member. */
+  by: string;
+  expiresAt: string | null;
 }
 
 /** The role of a user in the team of its account (api/app/Enums/TeamRole.php). */

@@ -11,6 +11,7 @@ import { BrandMark, useBrand } from "./Brand";
 import { CommandPalette } from "./CommandPalette";
 import { NAV_ICONS } from "./navIcons";
 import { SecurityNotices } from "./SecurityNotices";
+import { SupportSessionBanner } from "../features/SupportSession";
 import { Status } from "./ui";
 
 interface LayoutState {
@@ -265,6 +266,7 @@ export function Layout() {
             </div>
           )}
           {state.session.user.role === "administrator" && <SecurityNotices />}
+          <SupportSessionBanner />
           <Outlet />
         </div>
       </div>

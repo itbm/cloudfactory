@@ -6,6 +6,7 @@ use App\Enums\Role;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\PluginController;
 use App\Services\SecurityPolicy;
+use App\Services\SupportSession;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -36,6 +37,10 @@ class EnsureActive
         // Session controls: an administrator uses the panel only from the allowed networks.
         if ($request->user() && ! SecurityPolicy::allowsAddress($request->user(), $request->ip())) {
             return response()->json(['message' => AuthController::NETWORK_REFUSED], 403);
+        }
+        // Sign in as a customer: the staff member of a support session must be able to use the panel.
+        if ($response = SupportSession::refuse($request)) {
+            return $response;
         }
         if ($request->user()?->isSuspended()) {
             return response()->json(['message' => 'This account is suspended. Contact your provider.'], 403);

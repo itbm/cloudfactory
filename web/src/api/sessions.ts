@@ -16,6 +16,8 @@ export interface Session {
   expiresAt: string | null;
   /** The session of this browser. */
   current: boolean;
+  /** A support session of the provider (docs/security.md#support-sessions). */
+  support?: boolean;
 }
 
 export interface SecurityPolicy {

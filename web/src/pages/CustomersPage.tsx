@@ -11,6 +11,7 @@ import { bytes, shortDate } from "../lib/format";
 import { ROLE_LABEL, TEAM_ROLE_LABEL } from "../lib/roles";
 import { CopyField } from "./website/AccessTab";
 import { AccountExportsPanel } from "../features/AccountExports";
+import { SupportSessionDialog } from "../features/SupportSession";
 
 /** The customers and their users. Only an administrator and a reseller have this page. */
 export function CustomersPage() {
@@ -205,6 +206,7 @@ function Users() {
   const [access, setAccess] = useState<NewAccess | null>(null);
   const [resetting, setResetting] = useState<ManagedUser | null>(null);
   const [deleting, setDeleting] = useState<ManagedUser | null>(null);
+  const [supporting, setSupporting] = useState<ManagedUser | null>(null);
   // An administrator has no customer. The value "" in the form is an administrator.
   const customers = admin ? state.customers : state.customers.filter((c) => c.resellerId === state.session.contextId);
   const [form, setForm] = useState({ name: "", email: "", customerId: customers[0]?.id ?? "" });
@@ -239,6 +241,8 @@ function Users() {
                 <td className="cell-actions">
                   {self(u) ? <span className="muted small nowrap">Your account</span> : canChange(u) && (
                     <RowMenu label={`Actions for ${u.email}`} actions={[
+                      // Sign in as a customer: not for an administrator, and not for a user with a temporary password.
+                      ...(u.customerId && !u.mustChangePassword ? [{ label: "Sign in as this user…", onSelect: () => setSupporting(u) }] : []),
                       { label: "Reset password…", onSelect: () => setResetting(u) },
                       { label: "Delete user…", onSelect: () => setDeleting(u), danger: true },
                     ]} />
@@ -275,6 +279,7 @@ function Users() {
           </form>
         </Modal>
       )}
+      {supporting && <SupportSessionDialog user={supporting} onClose={() => setSupporting(null)} />}
       {resetting && <ResetDialog user={resetting} onClose={() => setResetting(null)} onDone={(a) => { setResetting(null); setAccess(a); }} />}
       {deleting && !deleting.customerId && <DeleteAdministratorDialog user={deleting} onClose={() => setDeleting(null)} />}
       {deleting?.customerId && (

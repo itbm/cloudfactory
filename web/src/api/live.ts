@@ -91,6 +91,47 @@ function writeToken(token: string | null) {
 let token = readToken();
 export const hasSession = () => token !== null;
 
+/**
+ * Sign in as a customer: during a support session, the browser keeps the session of the staff
+ * member here. The panel goes back to it when the support session ends.
+ */
+const RETURN_KEY = "cloudfactory.returnToken";
+
+function takeReturnToken(): string | null {
+  try {
+    const saved = sessionStorage.getItem(RETURN_KEY);
+    sessionStorage.removeItem(RETURN_KEY);
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+/** Starts to use the token of a support session, and keeps the session of the staff member. */
+export function beginSupportSession(supportToken: string) {
+  try {
+    if (token) sessionStorage.setItem(RETURN_KEY, token);
+  } catch {
+    // The browser keeps no data. The staff member signs in again after the support session.
+  }
+  token = supportToken;
+  writeToken(token);
+}
+
+/** Ends the support session, and goes back to the session of the staff member. */
+export function endSupportSession() {
+  logout(token);
+  token = takeReturnToken();
+  writeToken(token);
+}
+
+/** Deletes a token in the API. The panel does not wait for the answer. */
+function logout(old: string | null) {
+  if (old) {
+    void fetch(`${BASE}/auth/logout`, { method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${old}` }, keepalive: true }).catch(() => {});
+  }
+}
+
 /** Called when the session token is no longer valid. store.ts signs the user out. */
 let onUnauthorised: () => void = () => {};
 export function setUnauthorisedHandler(fn: () => void) {
@@ -120,8 +161,9 @@ async function send<T>(method: string, path: string, body: BodyInit | undefined,
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data as T;
   if (res.status === 401 && token) {
-    token = null;
-    writeToken(null);
+    // When a support session ends, the panel goes back to the session of the staff member.
+    token = takeReturnToken();
+    writeToken(token);
     onUnauthorised();
   }
   const fields: Record<string, string> = {};
@@ -172,7 +214,7 @@ const shown = new Set<string>();
 // Shapes of the API (openapi/openapi.yaml, components/schemas).
 
 interface ApiMe {
-  id: number; name: string; email: string; role: User["role"]; teamRole: User["teamRole"]; scopes: User["scopes"]; limitedWebsites?: boolean; customerId: string | null; totpEnabled: boolean; mustChangePassword?: boolean;
+  id: number; name: string; email: string; role: User["role"]; teamRole: User["teamRole"]; scopes: User["scopes"]; limitedWebsites?: boolean; supportSession?: User["supportSession"]; customerId: string | null; totpEnabled: boolean; mustChangePassword?: boolean;
   totpSetupRequired?: boolean; securityNotices?: { action: string; target: string; actor: string; at: string | null }[];
   brand?: Brand;
 }
@@ -508,7 +550,7 @@ async function allNamed<T extends object>(promises: T): Promise<{ [K in keyof T]
 /** Loads the full state for the signed-in user from the API. */
 export async function load(previous: State): Promise<State> {
   const me = await request<ApiMe>("GET", "/me");
-  const user: User = { id: String(me.id), name: me.name, email: me.email, role: me.role, teamRole: me.teamRole, scopes: me.scopes, limitedWebsites: me.limitedWebsites ?? false };
+  const user: User = { id: String(me.id), name: me.name, email: me.email, role: me.role, teamRole: me.teamRole, scopes: me.scopes, limitedWebsites: me.limitedWebsites ?? false, supportSession: me.supportSession ?? null };
   // Audit finding B5: with a temporary password, the API refuses each other request. The
   // panel shows only the form for a new password.
   if (me.mustChangePassword) {
@@ -892,9 +934,9 @@ export async function listIdentityProviders(): Promise<{ providers: IdentityProv
  * after the sign-out. The panel does not wait for the answer.
  */
 export function signOut() {
-  if (token) {
-    void fetch(`${BASE}/auth/logout`, { method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${token}` }, keepalive: true }).catch(() => {});
-  }
+  logout(token);
+  // A sign-out in a support session also signs out the staff member.
+  logout(takeReturnToken());
   token = null;
   writeToken(null);
 }

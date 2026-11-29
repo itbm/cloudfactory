@@ -21,6 +21,7 @@ use App\Models\UptimeIncident;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Certificates\Certificates;
+use App\Services\SupportSession;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
@@ -194,6 +195,14 @@ class Notifier
     {
         $this->send(NotificationEvent::NewDeviceSignIn, [$user], [
             'device' => $device, 'ip' => $ip, 'time' => now()->format('j M Y H:i T'),
+        ]);
+    }
+
+    /** Sign in as a customer: a staff member of the provider started a support session as the user. */
+    public function supportSession(User $user, string $reason): void
+    {
+        $this->send(NotificationEvent::SupportSignIn, [$user], [
+            'reason' => $reason, 'minutes' => (string) SupportSession::MINUTES, 'time' => now()->format('j M Y H:i T'),
         ]);
     }
 

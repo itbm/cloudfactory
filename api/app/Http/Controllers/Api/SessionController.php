@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AccessToken;
 use App\Services\Audit;
+use App\Services\SupportSession;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -22,12 +23,15 @@ class SessionController extends Controller
         return response()->json(['data' => $this->sessions($request)->orderByDesc('last_used_at')->orderByDesc('id')->get()
             ->map(fn (AccessToken $t) => [
                 'id' => $t->id,
-                'device' => $t->device ?? 'An unknown client',
-                'ip' => $t->ip,
+                'device' => self::device($t),
+                // Sign in as a customer: the user does not see the address of the staff member.
+                'ip' => $t->kind === AccessToken::SUPPORT ? null : $t->ip,
                 'createdAt' => $t->created_at?->toIso8601String(),
                 'lastUsedAt' => $t->last_used_at?->toIso8601String(),
                 'expiresAt' => $t->expires_at?->toIso8601String(),
                 'current' => $current instanceof AccessToken && $current->id === $t->id,
+                // A support session of the provider. The user sees it and can end it.
+                'support' => $t->kind === AccessToken::SUPPORT,
             ])]);
     }
 
@@ -35,7 +39,7 @@ class SessionController extends Controller
     {
         $session = $this->sessions($request)->findOrFail($id);
         $session->delete();
-        Audit::record($request, 'Signed out a session', trim("{$session->device} {$session->ip}"));
+        Audit::record($request, 'Signed out a session', $session->kind === AccessToken::SUPPORT ? SupportSession::NAME : trim("{$session->device} {$session->ip}"));
 
         return response()->json(null, 204);
     }
@@ -52,12 +56,17 @@ class SessionController extends Controller
         return response()->json(['signedOut' => $count]);
     }
 
+    private static function device(AccessToken $token): string
+    {
+        return $token->kind === AccessToken::SUPPORT ? SupportSession::NAME : ($token->device ?? 'An unknown client');
+    }
+
     private function sessions(Request $request)
     {
         return AccessToken::query()
             ->where('tokenable_type', $request->user()->getMorphClass())
             ->where('tokenable_id', $request->user()->id)
-            ->where('kind', AccessToken::SESSION)
+            ->whereIn('kind', [AccessToken::SESSION, AccessToken::SUPPORT])
             ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
     }
 }

@@ -1,4 +1,4 @@
-import { useAction, useLoad } from "../api/hooks";
+import { useAction, useLoad, useStore } from "../api/hooks";
 import { listSessions, signOutOtherSessions, signOutSession } from "../api/sessions";
 import { Card, ConfirmButton, FormError, TableWrap } from "../components/ui";
 import { longDate, relativeTime } from "../lib/format";
@@ -12,10 +12,12 @@ export function SessionsCard() {
   const signOut = useAction(signOutSession);
   const others = useAction(signOutOtherSessions);
   const rows = sessions.data ?? [];
+  // A support session cannot sign out the sessions of the user (docs/security.md#support-sessions).
+  const support = Boolean(useStore().session.user.supportSession);
   return (
     <Card
       title="Sessions"
-      actions={rows.some((s) => !s.current) && (
+      actions={!support && rows.some((s) => !s.current) && (
         <ConfirmButton
           title="Sign out all other sessions?"
           message="The panel signs out all sessions except this one. Your API tokens stay."
@@ -36,15 +38,15 @@ export function SessionsCard() {
           <tbody>
             {rows.map((s) => (
               <tr key={s.id}>
-                <td>{s.device}</td>
-                <td className="mono">{s.ip ?? "Unknown"}</td>
+                <td>{s.device}{s.support && <span className="cell-sub">Your provider signed in as you to help you.</span>}</td>
+                <td className="mono">{s.ip ?? (s.support ? "Not shown" : "Unknown")}</td>
                 <td>{longDate(s.createdAt)}</td>
                 <td>{s.lastUsedAt ? relativeTime(s.lastUsedAt) : "Not used"}</td>
                 <td className="cell-actions">
-                  {s.current ? <span className="muted small nowrap">This session</span> : (
+                  {s.current ? <span className="muted small nowrap">This session</span> : !support && (
                     <ConfirmButton
-                      title="Sign out this session?"
-                      message={`The panel signs out ${s.device}${s.ip ? ` at ${s.ip}` : ""}.`}
+                      title={s.support ? "End this support session?" : "Sign out this session?"}
+                      message={s.support ? "The panel ends the support session of your provider." : `The panel signs out ${s.device}${s.ip ? ` at ${s.ip}` : ""}.`}
                       confirm="Sign out"
                       onConfirm={async () => { if ((await signOut.run(s.id)).ok) sessions.reload(); }}
                     >

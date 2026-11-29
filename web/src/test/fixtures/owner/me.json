@@ -43,6 +43,7 @@
             "team:write"
         ],
         "limitedWebsites": false,
+        "supportSession": null,
         "customerId": "01m7cqzs80h56kh10000000004",
         "totpEnabled": false,
         "mustChangePassword": false,

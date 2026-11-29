@@ -1072,6 +1072,44 @@ Obey these rules:
 
 The **Team** page and the **Users** tab show which users use TOTP.
 
+### Support sessions
+
+A member of the support staff can sign in as a user of a customer, and see the panel as that
+user sees it. This is a support session (`POST /v1/users/{id}/support-session`). To start one,
+open **Customers > Users**, open the menu of the user, and select **Sign in as this user**.
+
+- An administrator signs in as a user of a customer or of a reseller. A reseller signs in as a
+  user of its own customers.
+- Nobody signs in as an administrator, or as a user of the own account.
+- The staff member needs a sign-in session with the scope `users:write`. An API token cannot
+  start a support session.
+- The staff member gives a reason, the password and, when TOTP is on, a code.
+- The panel refuses a user of a suspended customer, and a user with a temporary password.
+
+A support session has these limits:
+
+- It ends after 60 minutes. The staff member cannot make it longer.
+- It has the scopes of the user that the session of the staff member also has. It never has
+  `tokens:write`, so it cannot make API tokens or sign out the sessions of the user.
+- It cannot change the password, TOTP, passkeys or single sign-on accounts of the user.
+- The rules for the staff member apply to each request: the administrator networks, and the
+  suspension of a reseller.
+- A sign-out of the staff member everywhere, a new password of the staff member and a password
+  reset of the staff member end its support sessions.
+
+The panel tells the customer:
+
+- The user gets the email "Support session" (`signin.support`) with the reason. The user cannot
+  turn off this email.
+- The user sees the support session in **Settings > Sessions**, with no device and no address,
+  and can end it.
+- The audit log of the customer records the start, each change and the end of the session. The
+  customer sees "Administrator" or "Your provider" as the person who made the change. The audit
+  log of the provider shows the name of the staff member.
+
+The panel shows a banner during a support session. Select **Back to your account** to end the
+session and go back to your own session.
+
 ## Signed software
 
 - The release pipeline signs each image with cosign. It also attaches an SBOM and scans each

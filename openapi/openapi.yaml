@@ -800,7 +800,7 @@ paths:
     get:
       tags: [Auth]
       summary: List your sign-in sessions
-      description: The sessions that did not expire, with the device and the client address of the sign-in. Needs the tokens:read scope.
+      description: The sessions that did not expire, with the device and the client address of the sign-in. The list also has the support sessions of your provider (POST /v1/users/{id}/support-session), with no device and no address. Needs the tokens:read scope.
       responses:
         '200':
           description: The sessions. The session of the request has current true.
@@ -821,6 +821,7 @@ paths:
                         lastUsedAt: { type: [string, 'null'], format: date-time }
                         expiresAt: { type: [string, 'null'], format: date-time }
                         current: { type: boolean }
+                        support: { type: boolean, description: A support session of your provider. You can end it. }
     delete:
       tags: [Auth]
       summary: Sign out all your other sessions
@@ -6443,6 +6444,48 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: Too many requests, or too many wrong passwords or codes for a change to an administrator. The Retry-After header gives the number of seconds to wait. }
 
+  /v1/users/{id}/support-session:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [Users]
+      summary: Sign in as a user of a customer
+      description: >-
+        Starts a support session: a token that uses the panel as the user, for 60 minutes. An
+        administrator signs in as a user of a customer. A reseller signs in as a user of its own
+        customers. Nobody signs in as an administrator, or as a user of the own account. Only a
+        sign-in session can start a support session, with the scope users:write, your password
+        and your TOTP code. The support session has the scopes of the user that your session also
+        has, but not tokens:write. It cannot change how the user signs in. The user gets an email
+        with the reason, and can end the session. The audit log records each change with your
+        name. To end the session, sign out with its token (POST /v1/auth/logout).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, password]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500, description: Why you sign in as the user. The user sees it in the email. }
+                password: { type: string, description: Your password. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary when your TOTP is on. }
+      responses:
+        '201':
+          description: The support session.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The account of the user is suspended, or the user has a temporary password. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+
   /v1/team:
     get:
       tags: [Users]
@@ -8330,6 +8373,12 @@ components:
           properties:
             scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: The scopes of the token of the request. }
             limitedWebsites: { type: boolean, description: The user sees only the websites of its list. Refer to WebsiteList. }
+            supportSession:
+              type: [object, 'null']
+              description: In a support session, the staff member who started it. Null for all other tokens.
+              properties:
+                by: { type: string, description: The name of the staff member. }
+                expiresAt: { type: [string, 'null'], format: date-time }
             totpSetupRequired: { type: boolean, description: The user is an administrator or a reseller in a sign-in session with no TOTP. The user must turn on TOTP before all other work. }
             securityNotices:
               type: array
@@ -10319,7 +10368,7 @@ components:
             id: { type: string }
     NotificationEvent:
       type: string
-      enum: [job.failed, backup.failed, certificate.expiring, account.suspended, account.restored, signin.new_device, usage.alert, server.offline, deploy.attention, uptime.down, uptime.up, password.reset, malware.found]
+      enum: [job.failed, backup.failed, certificate.expiring, account.suspended, account.restored, signin.new_device, signin.support, usage.alert, server.offline, deploy.attention, uptime.down, uptime.up, password.reset, malware.found]
     NotificationPreference:
       type: object
       properties:

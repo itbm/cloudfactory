@@ -9,6 +9,7 @@ use App\Models\AccessToken;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Audit;
+use App\Services\SupportSession;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -121,7 +122,7 @@ class TeamController extends Controller
         $member = $this->find($user, $id);
         abort_if($member->id === $user->id, 403, 'Sign out your own sessions in the settings.');
         $this->refuseWider($request, $member->team_role);
-        $count = $member->tokens()->where('kind', AccessToken::SESSION)->delete();
+        $count = $member->tokens()->where('kind', AccessToken::SESSION)->delete() + SupportSession::endStartedBy($member);
         Audit::record($request, 'Signed out team member', $member->email, $user->customer_id);
 
         return response()->json(['signedOut' => $count]);

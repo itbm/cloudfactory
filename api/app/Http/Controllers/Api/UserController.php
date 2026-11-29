@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\User;
 use App\Services\Audit;
 use App\Services\LoginThrottle;
+use App\Services\SupportSession;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -134,7 +135,8 @@ class UserController extends Controller
 
     /**
      * Sets a new temporary password, removes all sessions, tokens, passkeys and connected
-     * single sign-on accounts, and removes the sign-in locks. A passkey and an account of an
+     * single sign-on accounts, and removes the sign-in locks. It also ends the support sessions
+     * that the user started. A passkey and an account of an
      * identity provider are a full sign-in: after a reset, only the person with the temporary
      * password can sign in.
      */
@@ -143,6 +145,7 @@ class UserController extends Controller
         $password = self::temporaryPassword();
         $user->forceFill(['password' => $password, 'must_change_password' => true, 'temporary_password_at' => now()] + ($removeTotp ? ['totp_secret' => null, 'totp_last_step' => null] : []))->save();
         $user->tokens()->delete();
+        SupportSession::endStartedBy($user);
         $user->passkeys()->delete();
         $user->identities()->delete();
         LoginThrottle::unlock($user->email);
