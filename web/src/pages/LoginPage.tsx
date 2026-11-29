@@ -29,8 +29,10 @@ export function LoginPage() {
   const [step, setStep] = useState<"start" | "totp">("start");
   const pw = useAction(async (totp: string) => signIn(email, password, totp));
   const passkey = useAction(signInWithPasskey);
-  // Each role has its own first page (lib/roles.ts).
-  const go = () => navigate("/");
+  // Each role has its own first page (lib/roles.ts). A user who opened a page of the panel goes
+  // back to it, for example to open a website for panel users only (OpenWebsitePage).
+  const from = (location.state as { from?: { pathname: string; search: string } } | null)?.from;
+  const go = () => navigate(from ? from.pathname + from.search : "/");
   const busy = pw.busy || passkey.busy;
   // FR-103: a passkey works only on a panel domain, and only in a browser that has WebAuthn.
   const passkeys = methods?.passkeys && passkeysSupported();

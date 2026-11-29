@@ -22,6 +22,7 @@ import { ImportsPage } from "./pages/ImportsPage";
 import { JobsPage } from "./pages/JobsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NewWebsitePage } from "./pages/NewWebsitePage";
+import { OpenWebsitePage } from "./pages/OpenWebsitePage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { NetworkPage } from "./pages/NetworkPage";
 import { ForgotPasswordPage, ResetPasswordPage } from "./pages/PasswordResetPages";
@@ -109,6 +110,7 @@ export function App() {
             <Route path="websites" element={<WebsitesPage />} />
             <Route path="websites/new" element={<NewWebsitePage />} />
             <Route path="websites/:id" element={<WebsiteDetailPage />} />
+            <Route path="websites/:id/open" element={<OpenWebsitePage />} />
             <Route path="websites/:id/:tab" element={<WebsiteDetailPage />} />
             <Route path="files" element={<FilesPage />} />
             <Route path="databases" element={<DatabasesPage />} />

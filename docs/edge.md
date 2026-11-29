@@ -1,8 +1,8 @@
 # Edge settings and pages of the brand
 
 This document describes the settings of a website in the edge proxy that are not its
-protection: the maintenance mode and the page cache. It also describes the pages that the
-visitors see in place of a website. For the edge proxy and
+protection: the maintenance mode, the page cache and the panel-only mode. It also describes the
+pages that the visitors see in place of a website. For the edge proxy and
 the protection of a website, refer to
 [architecture.md](architecture.md#the-edge-proxy).
 
@@ -216,19 +216,86 @@ server with 16 GB keeps 2048 pages. Most pages are smaller than 512 KB, so the c
 uses less memory. All websites on the server share the cache. When the cache is full, it
 removes the pages that the visitors use least.
 
+## Panel users only
+
+A website can be for panel users only. Then only the users of the panel who can see the website
+can open it, for example for an intranet, a staging site or a website that is not ready. The
+edge proxy sends each other visitor to the sign-in page of the panel. The website does not
+restart, and it does not need a plugin.
+
+To turn on the mode, use one of these:
+
+- The card **Panel users only** on the **Security** tab of the website. A WordPress site also
+  has the card on the **WordPress** tab.
+- `cf panel-only on WEBSITE`.
+- `PATCH /v1/websites/{id}/access` with `{"panelOnly": true}`.
+
+Only a website with domains can be for panel users only. The customer must not be suspended.
+
+### How a user opens the website
+
+```text
+ Browser ──► website ──► edge route ──► agent /verify ──► no cookie: 302 to the panel
+    │                                                       │
+    │   panel /websites/{id}/open?to=<address>  ◄───────────┘
+    │     The user signs in. The panel checks that the user can see the website, and
+    │     signs a one-time ticket.
+    └─► website /.cloudfactory/sign-in?t=<ticket>&to=<path>
+          The agent checks the ticket, sets the access cookie, and sends the browser to the path.
+```
+
+1. The user opens the website. The edge proxy sends the request to the agent first. With no
+   valid access cookie, the agent sends the browser to the page `/websites/{id}/open` of the
+   panel, with the address of the request.
+2. The user signs in to the panel, if necessary. The panel checks that the user can see the
+   website, and records the sign-in in the audit log.
+3. The panel signs a ticket for 60 seconds, and sends the browser to `/.cloudfactory/sign-in`
+   on the domain of the request. A ticket works one time only.
+4. The agent checks the ticket, and sets the cookie `__Host-cf-access` for 12 hours. The cookie
+   is for the host only, with the attributes `Secure`, `HttpOnly` and `SameSite=Lax`.
+5. The agent sends the browser to the path of the request. Each later request goes to the
+   website after the agent checks the cookie.
+
+The card has the button **Open the website**, and `cf panel-only open WEBSITE [PATH]` gives the
+address of a ticket. The page of the panel accepts only an address on a domain of the website
+that is not a redirect domain. Each other address opens the home page of the primary domain.
+
+The panel is not part of each request. The agent checks the cookie with the key of the website,
+so a website stays open to its users when the panel is stopped. A new sign-in needs the panel.
+
+### Sign out all users
+
+**Sign out all users** (`cf panel-only sign-out WEBSITE`) makes a new key for the website. The
+cookies and the tickets of the old key are not valid. Each user must open the website from the
+panel again. A user of the panel who loses access to the website can use the cookie until it
+expires. Use **Sign out all users** to stop that at once.
+
+### Limits
+
+- The edge proxy keeps no pages of the website in the page cache. The settings of the page
+  cache stay, and apply again when all visitors can open the website.
+- Search engines, uptime checks, webhooks and other programs get a redirect to the panel
+  (302). A request that is not GET or HEAD gets the status 401. Thus an uptime check of the
+  website reports the status 302.
+- The cookie is for one host. A user who opens a different domain of the website opens it from
+  the panel again.
+- The protection of the website and the maintenance mode apply after the check of the cookie.
+
 ## How the panel sends the pages
 
-The panel keeps the maintenance mode and the page cache in the column `edge` of the website,
-and the texts of a reseller in the column `edge_pages` of the customer. The texts of the default brand are in the
+The panel keeps the maintenance mode, the page cache and the panel-only mode in the column
+`edge` of the website. The key of the panel-only mode is encrypted. The panel keeps
+the texts of a reseller in the column `edge_pages` of the customer. The texts of the default brand are in the
 setting `edge_pages`.
 
 The jobs do not have the pages. The panel makes the pages each time that it sends a job, as
 for the protection. Thus a job that waited in the queue does not undo a later change.
 
 - `SetWebsiteEdge` has the value `edge`: the maintenance mode with its page and allowed
-  addresses, the page of a stopped website, and the page cache. The agent changes only the
-  route of the website. The value has the page cache only when the cache is on, the plan
-  permits it and the website has domains.
+  addresses, the page of a stopped website, the page cache and the panel-only mode. The agent
+  changes only the route of the website. The value has the page cache only when the cache is
+  on, the plan permits it, the website has domains and it is not for panel users only. The
+  value has the panel-only mode (`access`) with the key and the sign-in page of the panel.
 - `SetWebsitePower` has the value `edge`, so that a stop for a suspension gets the `suspended`
   page and a stop by the owner gets the `stopped` page.
 - Each job with the website (for example `SetRuntime` and `Deploy`) has the value in
@@ -247,19 +314,24 @@ The agent checks the value before it changes the route:
 - The list has 200 addresses or less.
 - Each page is valid UTF-8 and 32 KB or less.
 - The time of the page cache is 60 to 86400 seconds, and it has 50 excluded paths or less.
+- The key of the panel-only mode has 32 bytes. The sign-in page is an `https` address with a
+  host, and with no user and no fragment.
 
 The route of a website has these handlers, in this order:
 
 1. `log_append`, for the access log.
 2. A stopped website: the stopped page with the status 503. The route has no other handler.
-3. With a page cache: the purge path. A `PURGE` request to `/.cloudfactory/purge` goes to the
+3. Panel users only: the path `/.cloudfactory/sign-in` goes to the agent. Each other request
+   goes to the agent first, with the method GET and no body. An answer 2xx lets the request
+   continue. Each other answer goes to the browser.
+4. With a page cache: the purge path. A `PURGE` request to `/.cloudfactory/purge` goes to the
    agent.
-4. The maintenance mode: a request from an allowed address goes to the next handler. Each other
+5. The maintenance mode: a request from an allowed address goes to the next handler. Each other
    request gets the maintenance page with the status 503.
-5. The protection of the website. Thus the firewall examines each request, also a request for
+6. The protection of the website. Thus the firewall examines each request, also a request for
    a page in the cache.
-6. With a page cache: the cache. A request that the cache does not keep goes to the website.
-7. The website.
+7. With a page cache: the cache. A request that the cache does not keep goes to the website.
+8. The website.
 
 The route of a website with a path prefix (a path of a different website) has no page cache.
 

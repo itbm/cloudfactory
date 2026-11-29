@@ -15,16 +15,18 @@ import (
 // the worker can open it.
 const edgeHooksDir = "edgehooks"
 
-// startEdgeHooks answers the calls of the edge proxy on the private service address
-// (docs/edge.md#page-cache). Without its secret, the agent writes no must-use plugin, and the
-// websites cannot purge the page cache. The panel can purge it.
+// startEdgeHooks answers the calls of the edge proxy on the private service address: the purges
+// of the page cache (docs/edge.md#page-cache) and the access cookies of the panel-only websites
+// (docs/edge.md#panel-users-only). Without the secret of the purge tokens, the agent writes no
+// must-use plugin, and the websites cannot purge the page cache. The panel can purge it.
 func startEdgeHooks(ctx context.Context, cfg config.Config, deps *actions.Deps) {
+	hooks := &edgehooks.Server{Addr: caddy.HookAddress, Purge: deps.PurgeCache, Access: deps.WebsiteAccess}
 	key, err := edgehooks.LoadKey(filepath.Join(cfg.DataDir, edgeHooksDir, "key"))
 	if err != nil {
 		slog.Error("the websites cannot purge the page cache", "err", err)
-		return
+	} else {
+		hooks.Key = key
+		deps.CacheToken = func(websiteID string) string { return edgehooks.Token(key, websiteID) }
 	}
-	deps.CacheToken = func(websiteID string) string { return edgehooks.Token(key, websiteID) }
-	hooks := &edgehooks.Server{Addr: caddy.HookAddress, Key: key, Purge: deps.PurgeCache}
 	go hooks.Run(ctx)
 }
