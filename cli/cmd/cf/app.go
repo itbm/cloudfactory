@@ -101,6 +101,21 @@ Usage:
   cf wordpress cli WEBSITE -- ARGUMENTS...             Run one WP-CLI command, for example: cf wordpress cli acme.example -- plugin list.
                                                        No shell: each argument goes to WP-CLI as it is. Fails when the exit code is not 0.
   cf wordpress commands WEBSITE                        The WP-CLI commands that users ran, with no passwords.
+  cf wordpress plugin-install WEBSITE SOURCE [--activate]
+                                                       Install a plugin: a slug from WordPress.org or the https:// address of a ZIP
+                                                       file. With --activate, the agent checks that WordPress loads, and
+                                                       deactivates the plugin again when it does not.
+  cf wordpress plugin-activate|plugin-deactivate|plugin-delete WEBSITE NAME
+                                                       Delete runs the uninstall code of the plugin. It can delete its data.
+  cf wordpress theme-install WEBSITE SOURCE [--activate]
+  cf wordpress theme-activate|theme-delete WEBSITE NAME
+  cf wordpress users WEBSITE                           The users of the site from the last check.
+  cf wordpress password WEBSITE USER_ID                Give a user a new password. The command shows it once.
+  cf wordpress sign-in WEBSITE [--user USER_ID]        A link that opens wp-admin with no password. It works one time, for 5 minutes.
+  cf wordpress debug WEBSITE on|off                    WP_DEBUG in wp-config.php. The errors go to the log of the website.
+  cf wordpress admin-access WEBSITE [ADDRESS]... [--all]
+                                                       Only these IP addresses open wp-admin. --all opens it to all addresses.
+                                                       With no address, show the list.
   cf uptime-checks list [WEBSITE] [--state up|down|pending|paused]
                                                        The checks that are down come first.
   cf uptime-checks get WEBSITE CHECK_ID                The state, the uptime and the incidents of a check.
