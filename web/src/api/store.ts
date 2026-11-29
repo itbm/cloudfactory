@@ -1052,16 +1052,24 @@ export function backupNow(websiteId: string) {
 
 export type RestoreScope = { kind: "website" } | { kind: "database"; name: string } | { kind: "file"; path: string };
 
+/** A database of a snapshot that a full restore does not include, and the reason. */
+export type SkippedDatabase = { database: string; reason: string };
+
 /**
- * Audit finding R8: removeNewFiles is for the restore of a full website. The panel then also
- * removes the files that are not in the backup, for example the files that an attacker added.
+ * The options of the restore of a full website. Audit finding R8: removeNewFiles also removes
+ * the files that are not in the backup, for example the files that an attacker added. G18:
+ * the restore includes the databases, unless includeDatabases is false.
  */
-export function restore(snapshotId: string, scope: RestoreScope, removeNewFiles = false) {
-  const extra = removeNewFiles && scope.kind === "website";
+export type FullRestoreOptions = { removeNewFiles?: boolean; includeDatabases?: boolean };
+
+export function restore(snapshotId: string, scope: RestoreScope, options: FullRestoreOptions = {}) {
+  const full = scope.kind === "website";
   const snapshot = state.snapshots.find((x) => x.id === snapshotId);
   if (!snapshot) throw new ApiError("The snapshot does not exist.");
   const item = scope.kind === "website" ? undefined : scope.kind === "file" ? scope.path : scope.name;
-  return call(() => live.request<JobAnswer>("POST", `/websites/${snapshot.websiteId}/snapshots/${snapshotId}/restore`, { scope: scope.kind, item, ...(extra ? { removeNewFiles: true } : {}) })).then((r) => track(r.job));
+  const body = { scope: scope.kind, item, ...(full && options.removeNewFiles ? { removeNewFiles: true } : {}), ...(full && options.includeDatabases === false ? { includeDatabases: false } : {}) };
+  return call(() => live.request<JobAnswer & { skippedDatabases?: SkippedDatabase[] }>("POST", `/websites/${snapshot.websiteId}/snapshots/${snapshotId}/restore`, body))
+    .then((r) => ({ job: track(r.job), skipped: r.skippedDatabases ?? [] }));
 }
 
 export function setBackupPolicy(policy: BackupPolicy) {

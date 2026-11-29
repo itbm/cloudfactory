@@ -343,7 +343,8 @@ Usage:
   cf mail-server test [--to ADDRESS]                   Send a test email at once.
   cf mail-server remove
   cf backups list|create WEBSITE
-  cf backups restore WEBSITE SNAPSHOT [--scope website|database|file] [--item ITEM] [--remove-new-files]
+  cf backups restore WEBSITE SNAPSHOT [--scope website|database|file] [--item ITEM] [--remove-new-files] [--no-databases]
+                       A full website includes its databases. --no-databases restores the files only.
                        --remove-new-files is for a full website. It deletes the files that are not in the backup.
   cf backups policy
   cf backups policy password   Show the restic repository and its password for each server. Keep a copy in a safe place.
@@ -914,6 +915,14 @@ func (a *app) change(ctx context.Context, method, path string, body any) error {
 		json.Unmarshal(raw, &wp)
 		if wp.Database != "" && wp.User != "" {
 			fmt.Fprintf(a.out, "WordPress in the copy uses the database copy %s with the user %s. When the copy runs, the panel changes the site address and asks search engines not to index the copy.\n", wp.Database, wp.User)
+		}
+	}
+	// G18: the databases of a snapshot that a full restore does not include.
+	if raw, ok := out["skippedDatabases"]; ok {
+		var skipped []struct{ Database, Reason string }
+		json.Unmarshal(raw, &skipped)
+		for _, s := range skipped {
+			fmt.Fprintf(a.out, "The restore does not include the database %s. %s\n", s.Database, s.Reason)
 		}
 	}
 	if raw, ok := out["domain"]; ok {
@@ -1676,6 +1685,8 @@ func (a *app) backups(ctx context.Context, sub string, args []string) error {
 		item := fs.String("item", "", `the database (for example "mariadb:shop") or the file path`)
 		// Audit finding R8: without this option, a file that an attacker added stays.
 		removeNew := fs.Bool("remove-new-files", false, "for a full website: delete the files that are not in the backup")
+		// G18: a full restore also restores the databases, unless this option is set.
+		noDatabases := fs.Bool("no-databases", false, "for a full website: restore the files only")
 		if err := fs.Parse(args[2:]); err != nil {
 			return err
 		}
@@ -1683,11 +1694,14 @@ func (a *app) backups(ctx context.Context, sub string, args []string) error {
 		if *item != "" {
 			body["item"] = *item
 		}
+		if (*removeNew || *noDatabases) && *scope != "website" {
+			return errors.New("--remove-new-files and --no-databases are only for --scope website")
+		}
 		if *removeNew {
-			if *scope != "website" {
-				return errors.New("--remove-new-files is only for --scope website")
-			}
 			body["removeNewFiles"] = true
+		}
+		if *noDatabases {
+			body["includeDatabases"] = false
 		}
 		return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/snapshots/"+url.PathEscape(args[1])+"/restore", body)
 	}

@@ -387,6 +387,14 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/Backups/SftpCredentials.php`
   - `web/src/pages/BackupsPage.tsx`
 
+- A restore of a full website also restores its databases. The agent checks the dump of each database before it changes the website, then restores the files, and then the databases. The administrator or the owner can restore the files only
+
+  Where:
+
+  - `agent/internal/actions/data.go` (`Restore`)
+  - `api/app/Http/Controllers/Api/BackupController.php` (`fullRestoreDatabases`)
+  - `web/src/features/BackupsPanel.tsx`
+
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
   Where: `agent/internal/migrate`, `agent/internal/actions/imports.go`, `api/app/Services/Imports`, `api/app/Http/Controllers/Api/ImportController.php`, `web/src/pages/ImportsPage.tsx`, `cli/cmd/cf/imports.go`, [imports.md](imports.md)
@@ -437,7 +445,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration.
 
-- **Restore of a full website**: A restore of the full website restores the files only. Restore each database separately.
+- **Restore of a full website**: A restore of the full website restores only the databases in the database servers on the server of the website. Restore a database on a different server from the backup of that server. A database that the website does not have now is not in the restore: make the database first, then restore it.
 
 - **Email from the panel**: A new user gets a temporary password from the person who makes the user, not an email with a link. A user who lost the authenticator app cannot reset TOTP by email: an administrator or the reseller resets it.
 

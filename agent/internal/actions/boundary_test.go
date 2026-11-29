@@ -137,6 +137,8 @@ func TestTheRootHelperRunsTheCommandsOfThePolicy(t *testing.T) {
 		jailOf(root, dumps) + resticHead + "backup " + dumps + " --tag " + tagOne + " --tag kind=scheduled-databases",
 		resticHead + "forget --tag " + tagOne + ",kind=manual-databases --group-by  --keep-last 10",
 		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + "/public/index.php",
+		// A full website with its databases: the files and the dumps.
+		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --include " + dumps,
 		// The backup of a mailbox reads stdin and its restore writes to stdout: no jail.
 		resticHead + "backup --stdin --stdin-filename mailbox.tar --tag " + mailboxTag + " --tag kind=scheduled",
 		resticHead + "dump 1a2b3c4d /mailbox.tar",
@@ -358,6 +360,9 @@ func TestTheRootHelperRefusesCommandsOutsideThePolicy(t *testing.T) {
 		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + root.Host.SitesDir + "/../etc",
 		resticHead + "restore latest:/etc --target " + stage + " --include " + app,
 		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --overwrite always",
+		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --include /etc",
+		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --exclude " + dumps,
+		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --include " + dumps + " --include " + dumps,
 		// The backup of a mailbox reads only stdin, and its restore writes only to stdout.
 		resticHead + "backup --stdin --stdin-filename mailbox.tar --tag " + mailboxTag + " --tag kind=manual " + app,
 		resticHead + "backup --stdin --stdin-filename ../x --tag " + mailboxTag + " --tag kind=manual",

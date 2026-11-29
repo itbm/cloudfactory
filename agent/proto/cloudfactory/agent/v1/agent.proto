@@ -775,6 +775,20 @@ message RestoreRequest {
   // Scope "database": the ID of the customer of the website. It is necessary for a website
   // of a different server.
   string customer = 12;
+  // Scope "website": the databases to restore with the files. The agent checks the dump of
+  // each database before it changes the website. Then it restores the files, and then the
+  // databases.
+  repeated DatabaseRestore databases = 13;
+}
+
+// A database of a full restore of a website.
+message DatabaseRestore {
+  string engine = 1;
+  string name = 2;
+  // The SHA-256 hash of the dump at backup time.
+  string dump_sha256 = 3;
+  // The ID of its database server.
+  string database_server = 4;
 }
 
 // Makes a backup of one mailbox. The snapshot has the tags "mailbox=<mailbox_id>" and
