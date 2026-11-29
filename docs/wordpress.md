@@ -20,12 +20,20 @@ Each change is a job `ConfigureWordPress` with two steps:
 
 The rules:
 
-- The commands that deactivate, uninstall or delete use `--skip-plugins --skip-themes`. Thus
-  a plugin with a fatal error does not stop the command that repairs the site.
+- To deactivate a plugin, the agent first runs `wp plugin deactivate` with all plugins, so
+  that the plugin runs its deactivation code. Then it runs the command again with
+  `--skip-plugins --skip-themes`. The second command deactivates the plugin also when the
+  first command fails, for example because of a plugin with a fatal error.
+- The commands that uninstall or delete use `--skip-plugins --skip-themes`. Thus a plugin
+  with a fatal error does not stop the command that repairs the site.
 - After an activation, the agent makes sure that WordPress loads with the plugins and the
-  theme (`wp eval`). When WordPress does not load, the agent runs the undo commands: it
-  deactivates the plugin, or activates the previous theme again. The job fails with the
-  error of PHP and the words "the agent undid the change".
+  theme (`wp eval`). The agent also does this check when the command of the activation fails.
+  When WordPress does not load, the agent runs the undo commands: it deactivates the plugin,
+  or activates the theme that was active just before the change. The job fails with the error
+  of PHP and the words "the agent undid the change". When the undo fails too, the error has
+  the words "the agent could not undo the change".
+- A job that fails keeps the output of its commands, and the panel reads the plugins, the
+  themes and the users again.
 - The panel refuses a change while a different WordPress job of the site runs (status 409).
 - The history of WP-CLI commands on the **WordPress** tab has each change, with no
   passwords. The audit log also records each change.
@@ -47,6 +55,7 @@ The rules:
   installs inactive, because the panel does not know its name before the install. Activate it
   in the list after the install.
 - WordPress always has one active theme. To change the theme, activate a different theme.
+  When the active theme is a child theme, you can activate its parent theme.
 - **Delete** of a plugin deactivates the plugin and runs its uninstall code
   (`wp plugin uninstall --deactivate`). This is the same as **Delete** in wp-admin. The
   uninstall code can delete the data of the plugin.
@@ -105,7 +114,8 @@ cf wordpress password shop.example.com 3
 
 ## Sign-in links
 
-A sign-in link opens wp-admin with no password. It works one time, for 5 minutes.
+A sign-in link opens wp-admin with no password. It works one time, for 5 minutes. The 5
+minutes start when the agent writes the link to the site.
 
 - **Open WordPress admin** at the top of the **WordPress** tab makes a link for the
   administrator of the install. When the site does not have that administrator, the link is
@@ -119,7 +129,9 @@ How the link works:
    SHA-256 hash of the token, the user and the end time to the option
    `cloudfactory_sign_in`. The job is not in the history of WP-CLI commands.
 3. The panel gives the link `https://<site>/wp-login.php?cloudfactory-sign-in=<token>`. The
-   panel does not keep the token.
+   panel does not keep the token. The link always uses `https`. It uses the address of the
+   site in WordPress only when that address is the name of the website or a verified domain
+   of the website, with no port. Otherwise, the link uses the name of the website.
 4. The plugin compares the hash of the token in the link with the option. It removes the
    option, signs in the user and opens wp-admin. Only the request that removes the option
    signs in.
@@ -147,11 +159,11 @@ cf wordpress sign-in shop.example.com --user 3
 The debug mode sets `WP_DEBUG` in `wp-config.php`. The errors of PHP go to the log of the
 website. Open the **Logs** tab to see them.
 
-- **On** sets `WP_DEBUG_DISPLAY` to `false`, then `WP_DEBUG` to `true`. Thus the visitors do
-  not see the errors.
+- **On** sets `WP_DEBUG_DISPLAY` to `false` and `WP_DEBUG_LOG` to `false`, then `WP_DEBUG` to
+  `true`. Thus the visitors do not see the errors.
 - **Off** sets `WP_DEBUG` to `false`.
-- The panel never sets `WP_DEBUG_LOG`. With `WP_DEBUG_LOG`, WordPress writes the errors to
-  `wp-content/debug.log`, and each visitor can read that file.
+- The panel never sets `WP_DEBUG_LOG` to `true`. With `WP_DEBUG_LOG`, WordPress writes the
+  errors to `wp-content/debug.log`, and each visitor can read that file.
 
 Turn off the debug mode when you do not need it.
 
@@ -169,12 +181,18 @@ a different address with the status 403. The list applies to these paths, also f
 in a directory:
 
 - `/wp-admin` and each path in it.
-- `/wp-login.php`.
+- `/wp-login.php`, and each path that starts with `/wp-login.php`, for example
+  `/wp-login.php/x`. PHP runs `wp-login.php` for these paths too.
 
 The paths `/wp-admin/admin-ajax.php` and `/wp-admin/admin-post.php` stay open, because the
-pages of the site use them for the forms and the requests of the visitors. The list does not
-apply to `xmlrpc.php` and to the REST API. To limit the requests to `xmlrpc.php`, use the
-sign-in limit on the **Security** tab.
+pages of the site use them for the forms and the requests of the visitors. A path that has a
+different PHP file before these names is not open, for example
+`/wp-admin/options.php/wp-admin/admin-ajax.php`. The list does not apply to `xmlrpc.php` and
+to the REST API. To limit the requests to `xmlrpc.php`, use the sign-in limit on the
+**Security** tab.
+
+WordPress checks the password of a post that has a password in `wp-login.php`. Thus the
+visitors from an address that is not in the list cannot open these posts.
 
 The list is a part of the protection of the website. Refer to
 [architecture.md](architecture.md#protection-of-a-website). A list can have 200 addresses and

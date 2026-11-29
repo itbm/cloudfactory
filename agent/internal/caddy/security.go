@@ -79,7 +79,9 @@ type Security struct {
 // wordPressAdminOpen are the scripts in it that the pages of a site use, so they stay open:
 // the Ajax requests and the forms of the visitors. A path with two ".php"
 // (wordPressScriptInPath) does not stay open, because PHP runs the first script, for example
-// /wp-admin/options.php/wp-admin/admin-ajax.php runs options.php.
+// /wp-admin/options.php/wp-admin/admin-ajax.php runs options.php. The password form of a
+// post (wp-login.php?action=postpass) is not open, so the visitors from other addresses
+// cannot open a post with a password.
 var (
 	wordPressAdminPaths   = []string{"*/wp-admin", "*/wp-admin/*", "*/wp-login.php*"}
 	wordPressAdminOpen    = []string{"*/wp-admin/admin-ajax.php", "*/wp-admin/admin-post.php"}

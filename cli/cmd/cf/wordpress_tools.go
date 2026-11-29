@@ -62,12 +62,20 @@ func (a *app) wordpressTools(ctx context.Context, sub string, w client.Website, 
 		return a.change(ctx, http.MethodPost, base+"/users/"+args[0]+"/password", nil)
 	case "sign-in", "login":
 		fs := flag.NewFlagSet("sign-in", flag.ContinueOnError)
-		user := fs.Int("user", 0, "the ID of the WordPress user. With no ID, the first administrator")
+		user := fs.Int("user", 0, "the ID of the WordPress user. With no ID, the administrator of the install")
 		if err := fs.Parse(args); err != nil {
 			return err
 		}
+		if fs.NArg() > 0 {
+			return fmt.Errorf("give the user with --user ID, for example: cf wordpress sign-in %s --user 3", w.Name)
+		}
 		body := map[string]any{}
-		if *user > 0 {
+		userSet := false
+		fs.Visit(func(f *flag.Flag) { userSet = userSet || f.Name == "user" })
+		if userSet && *user < 1 {
+			return errors.New("the ID of a WordPress user is a number, for example 1. Show the users: cf wordpress users WEBSITE")
+		}
+		if userSet {
 			body["userId"] = *user
 		}
 		return a.wordpressSignIn(ctx, base, body)
@@ -117,9 +125,9 @@ func (a *app) wordpressItem(ctx context.Context, kind, verb, base string, args [
 // wordpressSignIn makes a one-time sign-in link and prints it when its job is complete.
 func (a *app) wordpressSignIn(ctx context.Context, base string, body map[string]any) error {
 	var out struct {
-		URL       string `json:"url"`
-		ExpiresAt string `json:"expiresAt"`
-		User      struct {
+		URL              string `json:"url"`
+		ExpiresInSeconds int    `json:"expiresInSeconds"`
+		User             struct {
 			Login string `json:"login"`
 		} `json:"user"`
 		Job struct {
@@ -138,9 +146,10 @@ func (a *app) wordpressSignIn(ctx context.Context, base string, body map[string]
 			return err
 		}
 	}
-	fmt.Fprintf(a.out, "Sign-in link for %s. It works one time, until %s", out.User.Login, out.ExpiresAt)
+	minutes := (out.ExpiresInSeconds + 30) / 60
+	fmt.Fprintf(a.out, "Sign-in link for %s. It works one time, for %d minutes", out.User.Login, minutes)
 	if a.noWait {
-		fmt.Fprintf(a.out, ", after job %s", out.Job.ID)
+		fmt.Fprintf(a.out, " after job %s is complete", out.Job.ID)
 	}
 	fmt.Fprintf(a.out, ":\n%s\nDo not give the link to other people.\n", out.URL)
 	return nil

@@ -35,7 +35,7 @@ func wordpressToolsPanel(t *testing.T) (*httptest.Server, *[]siteCall) {
 			w.Write([]byte(`{"password":"N3w-password-once",` + job + `}`))
 		case key == "POST /websites/W1/wordpress/sign-in":
 			w.WriteHeader(http.StatusAccepted)
-			w.Write([]byte(`{"url":"https://acme.example/wp-login.php?cloudfactory-sign-in=tok","expiresAt":"2026-11-29T10:05:00+00:00","user":{"id":1,"login":"olu"},` + job + `}`))
+			w.Write([]byte(`{"url":"https://acme.example/wp-login.php?cloudfactory-sign-in=tok","expiresInSeconds":300,"user":{"id":1,"login":"olu"},` + job + `}`))
 		case key == "GET /websites/W1/security":
 			w.Write([]byte(`{"security":{"wordpressAdmin":{"allow":["203.0.113.0/24"]}}}`))
 		case key == "PATCH /websites/W1/security", key == "PATCH /websites/W1/wordpress",
@@ -115,8 +115,13 @@ func TestWordPressUsersPasswordsAndSignInLinks(t *testing.T) {
 	if c := lastSite(calls); c.Path != "/websites/W1/wordpress/sign-in" || !reflect.DeepEqual(c.Body, map[string]any{"userId": float64(1)}) {
 		t.Errorf("sign-in = %+v", c)
 	}
-	if !strings.Contains(out.String(), "https://acme.example/wp-login.php?cloudfactory-sign-in=tok") || !strings.Contains(out.String(), "It works one time") {
+	if !strings.Contains(out.String(), "https://acme.example/wp-login.php?cloudfactory-sign-in=tok") || !strings.Contains(out.String(), "It works one time, for 5 minutes") {
 		t.Errorf("sign-in output = %s", out)
+	}
+	for _, bad := range [][]string{{"sign-in", "acme.example", "1"}, {"sign-in", "acme.example", "--user", "0"}, {"sign-in", "acme.example", "--user", "-2"}} {
+		if err := a.dispatch(ctx, append([]string{"wordpress"}, bad...)); err == nil {
+			t.Errorf("%v gave no error", bad)
+		}
 	}
 }
 
