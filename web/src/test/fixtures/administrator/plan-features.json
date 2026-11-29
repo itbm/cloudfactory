@@ -25,6 +25,15 @@
                 "default": true
             },
             {
+                "key": "log_forwarders",
+                "kind": "limit",
+                "label": "Log forwarders",
+                "description": "The number of log forwarders of each website. 0 turns log forwarding off.",
+                "default": 3,
+                "unit": "count",
+                "max": 10
+            },
+            {
                 "key": "self_restore",
                 "kind": "switch",
                 "label": "Restore by owners",

@@ -52,6 +52,7 @@
                 "dns": true,
                 "email": true,
                 "git_deploys": true,
+                "log_forwarders": 3,
                 "self_restore": true,
                 "staging": true,
                 "terminal": true,
