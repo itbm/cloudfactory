@@ -33,6 +33,7 @@ import { PluginsPage } from "./pages/PluginsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
 import { SsoPage } from "./pages/SsoPage";
+import { TeamPage } from "./pages/TeamPage";
 import { UpdatesPage } from "./pages/UpdatesPage";
 import { UptimePage } from "./pages/UptimePage";
 import { WebsiteDetailPage } from "./pages/WebsiteDetailPage";
@@ -122,6 +123,7 @@ export function App() {
             <Route path="brand" element={<BrandPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="settings/:tab" element={<SettingsPage />} />
+            <Route path="team" element={<TeamPage />} />
             <Route path="packs" element={<PacksPage />} />
             <Route path="plugins" element={<PluginsPage />} />
             <Route path="plugin/:pluginId/:pageId" element={<PluginFramePage />} />

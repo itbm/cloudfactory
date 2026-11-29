@@ -992,6 +992,28 @@ Obey these rules:
 - `GET /v1/me` gives the team role and the scopes of the token. The web panel shows only the
   pages of these scopes. The API checks the scopes on each request.
 
+#### Team members
+
+A manager changes the team of its own account on the **Team** page, with `cf team` or with
+`/v1/team` (`api/app/Http/Controllers/Api/TeamController.php`). For an administrator, the team
+is the administrators of the panel. For a reseller or a website owner, the team is the users of
+the same customer. The new member gets a temporary password. The panel sends no email.
+
+Obey these rules:
+
+- A user cannot give a role with a scope that its token does not have. A user also cannot
+  change a member whose role has such a scope.
+- A user cannot change its own role and cannot remove its own user.
+- Each account keeps at least one manager. The API refuses a change that removes the last
+  manager with the status 409.
+- A new role deletes the sessions and the API tokens of the member, because they have the
+  scopes of the old role.
+- A change to the administrators needs a sign-in session, the password and, when TOTP is on,
+  a code (audit finding F09). The other administrators see the change in the notices of the
+  panel.
+- On the **Users** tab of the customers page, only a manager can make, reset or delete an
+  administrator. Support staff change only the users of the customers.
+
 ## Signed software
 
 - The release pipeline signs each image with cosign. It also attaches an SBOM and scans each

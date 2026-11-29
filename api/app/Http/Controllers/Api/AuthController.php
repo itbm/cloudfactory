@@ -403,7 +403,13 @@ class AuthController extends Controller
     }
 
     /** The audit actions that change who can sign in as an administrator. */
-    public const ADMINISTRATOR_CHANGES = ['Created administrator', 'Reset password of administrator', 'Reset password and removed TOTP of administrator', 'Deleted administrator'];
+    public const ADMINISTRATOR_CHANGES = [
+        'Changed role of administrator',
+        'Created administrator',
+        'Deleted administrator',
+        'Reset password and removed TOTP of administrator',
+        'Reset password of administrator',
+    ];
 
     /**
      * Audit finding F09: each administrator sees the changes that a different person made to
@@ -469,7 +475,7 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['name' => 'This name is reserved. Give a different name.']);
         }
         $expires = now()->addDays($data['expiresInDays']);
-        if ($current?->name !== self::SESSION && $current?->expires_at && $expires->gt($current->expires_at)) {
+        if (! self::isSession($request) && $current?->expires_at && $expires->gt($current->expires_at)) {
             $expires = $current->expires_at;
         }
         $token = $user->createToken($data['name'], $data['scopes'], $expires);
@@ -498,7 +504,7 @@ class AuthController extends Controller
     }
 
     /** A write scope also gives the read scope of the same area (EnsureScope). */
-    private static function tokenHas(mixed $token, string $scope): bool
+    public static function tokenHas(mixed $token, string $scope): bool
     {
         if (! $token || ! method_exists($token, 'can')) {
             return false;

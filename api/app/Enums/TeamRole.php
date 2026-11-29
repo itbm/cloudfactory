@@ -30,6 +30,18 @@ enum TeamRole: string
         };
     }
 
+    /** What a user with the role does, for the team page. */
+    public function description(): string
+    {
+        return match ($this) {
+            self::Manager => 'Sees and changes all. Adds and removes team members.',
+            self::Support => 'Helps the customers: changes their websites, email, DNS, databases, backups and users. Does not change the settings of the panel, the servers or the team.',
+            self::Operator => 'Changes the servers and the images. Reads the customers and their websites.',
+            self::Collaborator => 'Changes the websites, the databases and the backups. Reads the DNS and the email. Does not see the users or the team.',
+            self::Viewer => 'Reads all. Changes nothing.',
+        };
+    }
+
     /** True when a user in an account of this kind can have the role. */
     public function allowedFor(Role $kind): bool
     {

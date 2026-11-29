@@ -165,6 +165,8 @@ class UserController extends Controller
      *   the users scope cannot, because a new administrator has all rights. Audit finding F09:
      *   the administrator also gives the password and, when TOTP is on, a code
      *   (AuthController::confirmIdentity).
+     * - Only a manager (the scope team:write) changes administrators. A member of the support
+     *   staff changes only the users of customers (docs/security.md#team-roles).
      */
     private static function refuse(Request $request, ?Customer $customer, bool $forCustomer): ?JsonResponse
     {
@@ -184,6 +186,9 @@ class UserController extends Controller
         }
         if ($customer === null && ! AuthController::isSession($request)) {
             return response()->json(['message' => 'Sign in to the panel to change administrators. An API token cannot change them.'], 403);
+        }
+        if ($customer === null && ! AuthController::tokenHas($user->currentAccessToken(), 'team:write')) {
+            return response()->json(['message' => 'Only a manager can change administrators.'], 403);
         }
 
         return null;
@@ -205,6 +210,7 @@ class UserController extends Controller
             'name' => $u->name,
             'email' => $u->email,
             'role' => $u->role->value,
+            'teamRole' => $u->team_role->value,
             'customerId' => $u->customer_id,
             'totpEnabled' => $u->totp_secret !== null,
             'mustChangePassword' => (bool) $u->must_change_password,

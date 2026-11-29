@@ -6,7 +6,7 @@ import { markNotificationsRead, setContext, signOut } from "../api/store";
 import type { AccountContext, Tone } from "../api/types";
 import { relativeTime } from "../lib/format";
 import { jobActive } from "../lib/labels";
-import { HOME, NAVIGATION, ROLE_LABEL, canOpen, pluginPagePath, type NavSection } from "../lib/roles";
+import { HOME, NAVIGATION, ROLE_LABEL, TEAM_ROLE_LABEL, canOpen, pluginPagePath, type NavSection } from "../lib/roles";
 import { BrandMark, useBrand } from "./Brand";
 import { CommandPalette } from "./CommandPalette";
 import { NAV_ICONS } from "./navIcons";
@@ -242,7 +242,7 @@ export function Layout() {
             <span className="avatar" aria-hidden="true">{initials}</span>
             <span style={{ flex: 1 }}>
               <span className="name" style={{ display: "block" }}>{user.name}</span>
-              <span className="role">{ROLE_LABEL[user.role]}</span>
+              <span className="role">{ROLE_LABEL[user.role]}{user.teamRole !== "manager" && ` · ${TEAM_ROLE_LABEL[user.teamRole]}`}</span>
             </span>
             <button
               type="button"

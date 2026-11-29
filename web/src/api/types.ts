@@ -23,6 +23,7 @@ export interface ManagedUser {
   name: string;
   email: string;
   role: Role;
+  teamRole: TeamRole;
   /** Not set for an administrator. */
   customerId?: string;
   totpEnabled: boolean;

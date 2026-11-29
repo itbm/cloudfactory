@@ -6393,6 +6393,104 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: Too many requests, or too many wrong passwords or codes for a change to an administrator. The Retry-After header gives the number of seconds to wait. }
 
+  /v1/team:
+    get:
+      tags: [Users]
+      summary: List the team of your account
+      description: The members of your own account, with their team roles. For an administrator, the members are the administrators. For a reseller or a website owner, the members are the users of the same customer. The roles list gives the team roles that a member of this account can have. Needs the scope team:read.
+      responses:
+        '200':
+          description: The members and the team roles.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ManagedUser' } }
+                  roles:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        value: { $ref: '#/components/schemas/TeamRole' }
+                        label: { type: string }
+                        description: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Users]
+      summary: Add a team member
+      description: Adds a user to your own account with a team role. The panel sends no email. The answer has a temporary password one time. You cannot give a role with a scope that your token does not have. Needs the scope team:write. An administrator must be in a sign-in session and give the password and, when TOTP is on, a code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, teamRole]
+              properties:
+                name: { type: string, maxLength: 200 }
+                email: { type: string, format: email }
+                teamRole: { $ref: '#/components/schemas/TeamRole' }
+                password: { type: string, description: Your password. Necessary for an administrator. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for an administrator when your TOTP is on. }
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NewUser' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+
+  /v1/team/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    patch:
+      tags: [Users]
+      summary: Change the team role of a member
+      description: The panel deletes the sessions and the API tokens of the member, because they have the scopes of the old role. You cannot change your own role, and the account must keep at least one manager. The rules of POST /v1/team apply.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [teamRole]
+              properties:
+                teamRole: { $ref: '#/components/schemas/TeamRole' }
+                password: { type: string, description: Your password. Necessary for an administrator. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for an administrator when your TOTP is on. }
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagedUser' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The member is the last manager of the account. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+    delete:
+      tags: [Users]
+      summary: Remove a team member
+      description: Deletes the user with all sessions and API tokens. You cannot remove your own user, and the account must keep at least one manager. The rules of POST /v1/team apply.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password: { type: string, description: Your password. Necessary for an administrator. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for an administrator when your TOTP is on. }
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The member is the last manager of the account. }
+        '429': { description: Too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+
   /v1/setup:
     get:
       tags: [Servers]
@@ -8095,15 +8193,24 @@ components:
         name: { type: string }
         email: { type: string }
         role: { type: string, enum: [administrator, reseller, owner] }
+        teamRole: { $ref: '#/components/schemas/TeamRole' }
         customerId: { type: [string, 'null'] }
         totpEnabled: { type: boolean }
         mustChangePassword: { type: boolean, description: The user has a temporary password and must set a new one. }
+    TeamRole:
+      type: string
+      description: The role of the user in the team of its account. The role gives the scopes of a sign-in session (docs/security.md#team-roles).
+      enum:
+        - collaborator
+        - manager
+        - operator
+        - support
+        - viewer
     Me:
       allOf:
         - { $ref: '#/components/schemas/User' }
         - type: object
           properties:
-            teamRole: { type: string, enum: [manager, support, operator, collaborator, viewer], description: 'The role of the user in the team of its account. The role gives the scopes of a sign-in session.' }
             scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: The scopes of the token of the request. }
             totpSetupRequired: { type: boolean, description: The user is an administrator or a reseller in a sign-in session with no TOTP. The user must turn on TOTP before all other work. }
             securityNotices:
@@ -8112,7 +8219,7 @@ components:
               items:
                 type: object
                 properties:
-                  action: { type: string, enum: [Created administrator, Reset password of administrator, Reset password and removed TOTP of administrator, Deleted administrator] }
+                  action: { type: string, enum: [Changed role of administrator, Created administrator, Deleted administrator, Reset password and removed TOTP of administrator, Reset password of administrator] }
                   target: { type: string, description: The email address of the administrator that changed. }
                   actor: { type: string }
                   at: { type: string, format: date-time }

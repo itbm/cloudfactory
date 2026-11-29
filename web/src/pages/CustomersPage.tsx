@@ -8,7 +8,7 @@ import { ConfirmIdentityFields, NO_CONFIRMATION } from "../components/ConfirmIde
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap, Tabs, type RowAction } from "../components/ui";
 import { bytes, shortDate } from "../lib/format";
-import { ROLE_LABEL } from "../lib/roles";
+import { ROLE_LABEL, TEAM_ROLE_LABEL } from "../lib/roles";
 import { CopyField } from "./website/AccessTab";
 import { AccountExportsPanel } from "../features/AccountExports";
 
@@ -183,7 +183,7 @@ function PlanChangeDialog({ customer, onClose }: { customer: Customer; onClose: 
 }
 
 /** Audit finding B5: the panel shows a temporary password one time only. */
-function AccessDialog({ access, onClose }: { access: NewAccess; onClose: () => void }) {
+export function AccessDialog({ access, onClose }: { access: NewAccess; onClose: () => void }) {
   return (
     <Modal title={`Temporary password for ${access.email}`} onClose={onClose} footer={<button type="button" className="btn btn-primary" onClick={onClose}>Done</button>}>
       <p>The panel shows this password one time only. Give it to the user in a safe way. The panel sends no email.</p>
@@ -230,7 +230,7 @@ function Users() {
             {state.users.map((u) => (
               <tr key={u.id}>
                 <td><strong>{u.name}</strong><span className="cell-sub">{u.email}</span></td>
-                <td>{ROLE_LABEL[u.role]}</td>
+                <td>{ROLE_LABEL[u.role]}<span className="cell-sub">{TEAM_ROLE_LABEL[u.teamRole]}</span></td>
                 <td>{u.customerId ? customer(u.customerId)?.name ?? "Removed customer" : <span className="muted">All customers</span>}</td>
                 <td>
                   {u.mustChangePassword ? <Status tone="warning">Temporary password</Status> : u.totpEnabled ? <Status tone="success">Password and TOTP</Status> : <Status tone="neutral">Password only</Status>}

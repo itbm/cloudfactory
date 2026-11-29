@@ -1,7 +1,7 @@
 // The panel has one console for each role: an administrator console, a reseller console and
 // an owner console. Each console has its own menu, its own first page, and only its own pages.
 
-import type { Role, TokenScope } from "../api/types";
+import type { Role, TeamRole, TokenScope } from "../api/types";
 import type { NavIcon } from "../components/navIcons";
 
 /** The first page of each console. */
@@ -15,6 +15,15 @@ export const ROLE_LABEL: Record<Role, string> = {
   administrator: "Administrator",
   reseller: "Reseller",
   owner: "Website owner",
+};
+
+/** The team roles (docs/security.md#team-roles). The team page gives a description of each. */
+export const TEAM_ROLE_LABEL: Record<TeamRole, string> = {
+  collaborator: "Collaborator",
+  manager: "Manager",
+  operator: "Operator",
+  support: "Support",
+  viewer: "Viewer",
 };
 
 export interface NavEntry {
@@ -54,6 +63,7 @@ const account: NavSection = {
   title: "Account",
   items: [
     { to: "/account", label: "My account", icon: "account" },
+    { to: "/team", label: "Team", icon: "team", scope: "team" },
     { to: "/settings", label: "Settings", icon: "settings" },
   ],
 };
@@ -92,6 +102,7 @@ export const NAVIGATION: Record<Role, NavSection[]> = {
       items: [
         { to: "/packs", label: "Packs", icon: "packs", scope: "packs" },
         { to: "/plugins", label: "Plugins", icon: "plugins", scope: "plugins" },
+        { to: "/team", label: "Team", icon: "team", scope: "team" },
         { to: "/settings", label: "Settings", icon: "settings" },
       ],
     },

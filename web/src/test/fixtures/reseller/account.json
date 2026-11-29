@@ -70,6 +70,7 @@
                 "name": "Sam Reseller",
                 "email": "reseller@example.com",
                 "role": "reseller",
+                "teamRole": "manager",
                 "customerId": "01m7cqzs80h56kh10000000001",
                 "totpEnabled": false,
                 "mustChangePassword": false,
