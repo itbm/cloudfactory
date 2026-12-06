@@ -19,6 +19,7 @@ use App\Models\MailDomain;
 use App\Models\Network;
 use App\Models\User;
 use App\Models\Website;
+use App\Services\Dns\Records;
 use App\Services\Projects\Variables;
 
 /**
@@ -89,7 +90,7 @@ class Description
                     'type' => $r->type,
                     'ttl' => $r->ttl,
                     'value' => $r->value,
-                    'priority' => in_array($r->type, ['MX', 'SRV'], true) ? (int) $r->priority : null,
+                    'priority' => in_array($r->type, Records::WITH_PRIORITY, true) ? (int) $r->priority : null,
                     // "ns" and "website": the panel made the record. A different panel makes
                     // its own name servers and the records of its websites.
                     'managed' => $r->managed,
