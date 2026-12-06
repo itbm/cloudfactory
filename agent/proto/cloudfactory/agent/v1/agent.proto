@@ -238,6 +238,9 @@ message Website {
   bool worker_mode = 7;
   repeated string extensions = 8;
   map<string, string> php_ini = 9;
+  // A PHP runtime: the largest number of PHP workers, the PHP-FPM processes or the FrankenPHP
+  // threads. Each worker answers one request at a time. 0 means DefaultPHPWorkers.
+  uint32 php_workers = 21;
   Limits limits = 10;
   repeated Domain domains = 11;
   // Runtime "custom": the port in the container that serves HTTP. 0 means 8080 (FR-307).
@@ -697,6 +700,9 @@ message SetDatabaseUserRequest {
   // to the others.
   repeated string website_databases = 10;
   DatabaseServer database_server = 11;
+  // G15: the password hash from a backup, in place of a password. The user then has the
+  // password that it had at the time of the backup.
+  string password_hash = 12;
 }
 
 message DeleteDatabaseUserRequest {
@@ -743,6 +749,10 @@ message BackupRequest {
   // The paths in the website that the backup leaves out, for example "/wp-content/cache".
   // Each path starts with "/".
   repeated string excludes = 11;
+  // G15: the database users of the website in the database servers of the backup. The
+  // result of the job has the password hash of each user, so that the panel can make the
+  // user again with the same password.
+  repeated DatabaseRef users = 12;
 }
 
 // The snapshots of a website or a mailbox that the agent keeps. The policy applies to the

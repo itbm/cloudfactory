@@ -7,11 +7,13 @@
         "name": "Dashboard",
         "description": "The Next.js dashboard for the staff.",
         "environment": [],
+        "secretReferences": [],
         "environments": [
             {
                 "id": "01m7cqzs80j8yk2j0000000004",
                 "name": "production",
                 "environment": [],
+                "secretReferences": [],
                 "websites": [
                     {
                         "id": "01m7cqzs80jjfnwd000000000d",

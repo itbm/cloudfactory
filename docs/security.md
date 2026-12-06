@@ -836,6 +836,16 @@ environment and of the website to the job when it sends the job to the agent. Ea
 access to a website of the project can read the shared variables in its container, so a team
 member with a list of websites cannot use projects. Refer to [projects.md](projects.md).
 
+The credentials of a secret manager account are encrypted with `APP_KEY`. The API gives only
+the names of the credentials, never the values (`api/tests/Feature/SecretManagerTest.php`). The
+panel keeps no value of a variable that comes from a secret manager. It reads the value when
+it sends a job to the agent, so the value is not in the database, not in `agent_jobs.payload`,
+not in the log, not in the audit log and not in an account export. The panel connects only to
+a public address of a secret manager, with no redirects and a time limit. Only an
+administrator can set an address in a private network. A new address needs the credentials
+again, so the panel never sends the credentials that it keeps to a different host. Refer to
+[secret-managers.md](secret-managers.md#security).
+
 These secrets are files, not rows in the database. Each file has mode 0600 or is in a
 directory with mode 0700:
 
