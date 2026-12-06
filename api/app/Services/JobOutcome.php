@@ -480,8 +480,8 @@ class JobOutcome
             AgentAction::SetMailServer => $job->server->update(($p['previous']['status'] ?? null) === 'running' && ! $job->server->mailDomains()->exists()
                 ? ['mail_hostname' => $p['previous']['hostname'] ?? $job->server->mail_hostname, 'mail_status' => 'running']
                 : ['mail_status' => 'failed']),
-            // The panel shows the settings from before the change. The password of a relay stays.
-            AgentAction::SetMailSettings => $job->server->update(['mail_settings' => $p['revert']['mail_settings'] ?? null]),
+            // The settings of the steps that completed stay.
+            AgentAction::SetMailSettings => MailSettings::failed($job),
             AgentAction::SetMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]),
             // The catch-all address and the sender rules from before the change.
             AgentAction::SetMailDomainPolicy => MailPolicy::failed($p, $job->step),

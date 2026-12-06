@@ -251,6 +251,39 @@ jobs:
             echo "$out" | grep -qx '/scan/public/eicar.php: Cf.Test.Eicar.UNOFFICIAL FOUND'
             echo "$out" | grep -qx 'Infected files: 1'
             docker run --rm --user 1001:1001 --network=none --read-only scan:test freshclam --version
+            # The virus scan of incoming mail, with the limits of quadlet.MailScanUnit. The start
+            # script starts clamd and clamav-milter. clamd finds the EICAR test file through its
+            # socket, and clamav-milter answers the option negotiation of the milter protocol
+            # (version 6). A TCP connection alone is not sufficient: the port proxy of Docker
+            # accepts it also when nothing listens in the container. When clamd stops, the
+            # container stops with an error, so that systemd starts it again.
+            docker run -d --name smoke --user 1001:1001 --cap-drop=all --security-opt no-new-privileges --read-only --tmpfs /tmp \
+              -v "$RUNNER_TEMP/scan/sigs:/var/lib/clamav:ro" -p 127.0.0.1:19028:19028 scan:test cf-mail-scan
+            # The packet has the length (13), the command "O", the version (6), the actions and the
+            # protocol steps. The answer of clamav-milter has the same command.
+            negotiate() {
+              timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/19028 && printf "\0\0\0\15O\0\0\0\6\0\0\1\377\0\37\377\377" >&3 && head -c 5 <&3 | tail -c 1' 2>/dev/null || true
+            }
+            ok=""
+            for _ in $(seq 1 30); do
+              if [ "$(negotiate)" = O ]; then ok=1; break; fi
+              sleep 2
+            done
+            docker logs smoke
+            [ -n "$ok" ]
+            set +e
+            out=$(docker exec -i smoke clamdscan --stream --no-summary - <"$RUNNER_TEMP/scan/site/public/eicar.php")
+            set -e
+            echo "$out"
+            [ "$out" = 'stream: Cf.Test.Eicar.UNOFFICIAL FOUND' ]
+            docker exec smoke pkill clamd
+            for _ in $(seq 1 15); do
+              [ "$(docker inspect -f '{{.State.Running}}' smoke)" = false ] && break
+              sleep 1
+            done
+            docker logs smoke 2>&1 | tail -n 3
+            [ "$(docker inspect -f '{{.State.Running}}' smoke)" = false ]
+            [ "$(docker inspect -f '{{.State.ExitCode}}' smoke)" != 0 ]
             exit 0
           fi
           if [ "$IMAGE" = webmail ]; then

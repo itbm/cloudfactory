@@ -9406,12 +9406,20 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     put:
       tags: [Servers]
-      summary: Set the spam filter and the outbound relay of a mail server
+      summary: Set the spam filter, the outbound relay and the virus scan of a mail server
       description: >-
         Only an administrator. The spam filter gives each new message a score. A message with
         `spamScore` or more goes to the junk folder of the mailbox. With `rejectScore`, the
         mail server refuses a message with that score or more. The mail server gets the rules
         of the spam filter from its image.
+
+
+        With `virusScan`, ClamAV examines each message from the internet. The mail server
+        refuses a message with malware (550). While the scanner does not operate, the mail
+        server asks the senders to send the message again later (451). The mail that the users
+        of the server send is not scanned. The scanner uses about 1 GB of memory, and up to
+        3 GB while it examines large messages. It uses the same signatures as the malware scan
+        of websites.
 
 
         With a relay, the mail server sends the outgoing mail through the relay, for example
@@ -9422,19 +9430,22 @@ paths:
 
 
         The response is 422 when the server has no mail server, when it is a member of a mail
-        cluster, and when a change of the mail server is in progress. When the job fails, the
-        panel shows the settings from before the change.
+        cluster, and when a change of the mail server is in progress. The job sets the spam
+        filter, then the relay, then the virus scan. When the job fails, the panel keeps the new
+        settings of the steps that completed. The other settings go back to the settings from
+        before the change. The virus scan always goes back.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [spamFilter, spamScore]
+              required: [spamFilter, spamScore, virusScan]
               properties:
                 spamFilter: { type: boolean }
                 spamScore: { type: number, minimum: 1, maximum: 50, example: 5 }
                 rejectScore: { type: [number, 'null'], maximum: 100, description: More than spamScore. Null refuses no message for its score., example: 15 }
+                virusScan: { type: boolean, description: True to scan the mail from the internet for malware. The request replaces all the settings, so give the current value to keep it. }
                 relay:
                   type: [object, 'null']
                   required: [host, port]
@@ -9445,7 +9456,7 @@ paths:
                     password: { type: [string, 'null'], maxLength: 500, writeOnly: true, description: Leave out to keep the password. Needed with a user name. }
       responses:
         '202':
-          description: The job sets the spam filter and the relay.
+          description: The job sets the spam filter, the relay and the virus scan.
           content:
             application/json:
               schema:
@@ -15049,12 +15060,13 @@ components:
       enum: [web, database, email, dns, backup, storage]
     MailSettings:
       type: object
-      description: The spam filter and the outbound relay of a mail server. A new mail server has the default values.
-      required: [spamFilter, spamScore, rejectScore, relay]
+      description: The spam filter, the outbound relay and the virus scan of a mail server. A new mail server has the default values.
+      required: [spamFilter, spamScore, rejectScore, relay, virusScan]
       properties:
         spamFilter: { type: boolean, description: True when the mail server gives each new message a spam score. Default true. }
         spamScore: { type: number, description: A message with this score or more goes to the junk folder. Default 5. }
         rejectScore: { type: [number, 'null'], description: The mail server refuses a message with this score or more. Null refuses no message for its score. Default null. }
+        virusScan: { type: boolean, description: True when ClamAV examines each message from the internet and the mail server refuses a message with malware. Default false. }
         relay:
           type: [object, 'null']
           description: Null when the mail server sends each message directly to the mail server of the recipient.

@@ -836,8 +836,8 @@ func (a *app) panelCertificate(ctx context.Context, sub string, args []string) e
 	return fmt.Errorf("unknown command panel-certificate %s", sub)
 }
 
-// mailSettings changes the spam filter and the outbound relay of the mail server of a server.
-// The values that the user does not give stay as they are.
+// mailSettings changes the spam filter, the virus scan and the outbound relay of the mail
+// server of a server. The values that the user does not give stay as they are.
 func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, fs *flag.FlagSet, args []string) error {
 	mail, _ := s["mail"].(map[string]any)
 	current, _ := mail["settings"].(map[string]any)
@@ -848,6 +848,7 @@ func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, f
 	spam := fs.Float64("spam-score", 0, "a message with this score or more goes to the junk folder (1 to 50)")
 	reject := fs.Float64("reject-score", 0, "refuse a message with this score or more (more than the spam score)")
 	noReject := fs.Bool("no-reject", false, "refuse no message for its score")
+	scan := fs.String("virus-scan", "", "true or false: scan the mail from the internet for malware, and refuse a message with malware")
 	relay := fs.String("relay", "", "send the outgoing mail through this relay, HOST:PORT (port 25, 465, 587 or 2525)")
 	user := fs.String("relay-user", "", "the user name for the relay")
 	newPassword := fs.Bool("new-relay-password", false, "give a new password for the same user")
@@ -856,12 +857,12 @@ func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, f
 		return err
 	}
 	if fs.NFlag() == 0 {
-		return errors.New("give --spam-filter, --spam-score, --reject-score, --no-reject, --relay or --no-relay")
+		return errors.New("give --spam-filter, --spam-score, --reject-score, --no-reject, --virus-scan, --relay or --no-relay")
 	}
 	if (*reject != 0 && *noReject) || (*relay != "" && *noRelay) || (*user == "" && *newPassword) || (*user != "" && *relay == "") {
 		return errors.New("give --reject-score or --no-reject, and --relay (with --relay-user) or --no-relay")
 	}
-	body := map[string]any{"spamFilter": current["spamFilter"], "spamScore": current["spamScore"], "rejectScore": current["rejectScore"]}
+	body := map[string]any{"spamFilter": current["spamFilter"], "spamScore": current["spamScore"], "rejectScore": current["rejectScore"], "virusScan": current["virusScan"]}
 	switch *filter {
 	case "":
 	case "true", "on":
@@ -870,6 +871,15 @@ func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, f
 		body["spamFilter"] = false
 	default:
 		return errors.New("--spam-filter is true or false")
+	}
+	switch *scan {
+	case "":
+	case "true", "on":
+		body["virusScan"] = true
+	case "false", "off":
+		body["virusScan"] = false
+	default:
+		return errors.New("--virus-scan is true or false")
 	}
 	if *spam != 0 {
 		body["spamScore"] = *spam

@@ -31,7 +31,7 @@ func boundary(t *testing.T) (*Deps, *execx.Fake) {
 	t.Helper()
 	d, f, _ := deps(t)
 	ids := map[string]int{
-		"acme_x7k2": 20001, "bolt_k3m9": 20002, "cf-edge": 991, "cf-mail": 985, "cf-webmail": 984, "cf-scan": 983,
+		"acme_x7k2": 20001, "bolt_k3m9": 20002, "cf-edge": 991, "cf-mail": 985, "cf-webmail": 984, "cf-scan": 983, "cf-mail-scan": 982,
 		// The user of the shared database containers of an earlier release. A server from
 		// that release has it. The worker cannot use it.
 		oldDBUser: 990,
@@ -121,6 +121,11 @@ func TestTheRootHelperRunsTheCommandsOfThePolicy(t *testing.T) {
 		scanPodman + "pull --quiet " + scanImage,
 		"systemctl --user --machine=cf-scan@ daemon-reload",
 		"systemctl --user --machine=cf-scan@ start cf-scan-update.service",
+		// The service user of the virus scan of incoming mail: the image of the malware scanner.
+		mailScanPodman + "image exists " + scanImage,
+		"systemctl --user --machine=cf-mail-scan@ daemon-reload",
+		"systemctl --user --machine=cf-mail-scan@ restart cf-mail-scan.service",
+		"systemctl --user --machine=cf-mail-scan@ is-active cf-mail-scan.service",
 		// The user managers.
 		"systemctl --user --machine=acme_x7k2@ daemon-reload",
 		"systemctl --user --machine=acme_x7k2@ restart cf-acme_x7k2.service",
@@ -305,6 +310,15 @@ func TestTheRootHelperRefusesCommandsOutsideThePolicy(t *testing.T) {
 		scanPodman + "pull --quiet docker.io/library/alpine",
 		scanPodman + "pull --quiet ghcr.io/itbm/mail:0.2.0",
 		"systemctl --user --machine=cf-scan@ set-property --runtime cf-scan-update.service MemoryMax=1",
+		// The virus scanner reads the mail from the internet. The worker cannot run a program as
+		// its user or in its container, or use a different image.
+		"runuser -u cf-mail-scan -- sh -c id",
+		mailScanPodman + "exec cf-mail-scan sh",
+		mailScanPodman + "run --rm -v /:/host " + scanImage + " sh",
+		mailScanPodman + "pull --quiet docker.io/library/alpine",
+		mailScanPodman + "pull --quiet ghcr.io/itbm/mail:0.2.0",
+		mailScanPodman + "image exists " + webmailImage,
+		"systemctl --user --machine=cf-mail-scan@ set-property --runtime cf-mail-scan.service MemoryMax=1",
 		// Only the root helper asks the database node of a mail cluster for its state.
 		mailPodman + "exec cf-mail-db mariadb",
 		mailPodman + "exec cf-mail-db sh -c id",
@@ -716,6 +730,7 @@ func TestTheRootHelperConnectsOnlyToTheAddressesOfTheList(t *testing.T) {
 		service + ":2200",                      // the SFTP container
 		service + ":19443",                     // the agent port of the panel
 		service + ":19025",                     // the management API of the mail server
+		service + ":19028",                     // the virus scanner of the mail server
 		service + ":18000", service + ":18999", // the S3 APIs of the storage instances
 		customerAddress + ":6379", // a Valkey database server
 	} {

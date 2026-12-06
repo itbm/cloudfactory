@@ -359,6 +359,9 @@ type Deps struct {
 	// the networks, the database servers, the DNS server, the SFTP port and the mail server
 	// all change this file (adversarial review, finding G7-04).
 	firewallMu sync.Mutex
+	// mailScanMu makes each change of the virus scan of incoming mail one step in the worker:
+	// the job step "Set virus scan" and the part of RefreshMail for the virus scan.
+	mailScanMu sync.Mutex
 	// meshMu makes each change of the tunnels one step.
 	meshMu sync.Mutex
 	// networkMu makes each change of the networks one step in the worker.
