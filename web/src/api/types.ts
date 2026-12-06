@@ -1223,6 +1223,8 @@ export interface AccountExport {
   id: string;
   customerId: string;
   customerName: string | null;
+  /** G18: the snapshot of the download of a backup, or null for an export of the account. */
+  backup: { websiteId: string; websiteName: string | null; snapshotId: string; createdAt: string | null } | null;
   /** running: the servers send the parts. ready: the user can download the archive. */
   state: "running" | "ready" | "failed";
   files: boolean;

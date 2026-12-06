@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\AccountExportController;
 use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\BackupDownloadController;
 use App\Http\Controllers\Api\BackupSettingsController;
 use App\Http\Controllers\Api\BrandController;
 use App\Http\Controllers\Api\CertificateController;
@@ -336,6 +337,9 @@ Route::prefix('v1')->group(function () {
             Route::get('exports/{id}', [AccountExportController::class, 'show']);
             Route::post('exports/{id}/download-link', [AccountExportController::class, 'downloadLink'])->middleware('throttle:30,1,post-exports-x-download-link');
             Route::delete('exports/{id}', [AccountExportController::class, 'destroy']);
+            // G18: the download of a backup is an export of one snapshot of a website.
+            Route::get('websites/{websiteId}/backup-downloads', [BackupDownloadController::class, 'index'])->middleware('scope:backups:read');
+            Route::post('websites/{websiteId}/snapshots/{snapshotId}/download', [BackupDownloadController::class, 'store'])->middleware(['scope:backups:read', 'throttle:10,1,post-backup-downloads']);
         });
 
         Route::middleware('scope:backups')->group(function () {
