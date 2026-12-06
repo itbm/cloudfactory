@@ -177,9 +177,10 @@ a built image. Wait until the job is complete.
   job runs one. When the website then runs the image of the website with the old version, the
   **Runtime** tab shows a warning. Select **Get the latest digest** again.
 - An update of a custom image of an administrator does not change a website that runs a
-  built image, or whose deploy or go back runs a built image during the update. The website
-  gets the new tag when it runs the image of the website again. When the deploy or the go back
-  runs the image of the website with the old tag, the website keeps the old tag.
+  built image, or whose deploy or go back runs a built image during the update. When the
+  website runs a built image after the job, it gets the new version when it runs the image of
+  the website again. When the website runs the image of the website after the job, it keeps
+  the old version until the next update of the image.
 - A roll back of such an update waits for the deploy or the go back of the website. Then the
   website gets the old tag, if it runs the image of the website.
 - A move to a different server sends only the built image that the website runs. The other

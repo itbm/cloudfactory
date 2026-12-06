@@ -441,6 +441,12 @@ class JobOutcome
             AgentAction::DeleteMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::REMOVING)->update(['status' => self::mailStatus($p)]),
             default => null,
         };
+        // A website that still runs a built image after a deploy or a go back gets the current
+        // version of its own image when it runs that image again, as after releaseLive. An update
+        // of the image during the job possibly kept the version of the job (ImageBuilds).
+        if (in_array($job->action, [AgentAction::Deploy, AgentAction::ActivateRelease], true) && $website?->built_image !== null) {
+            $website->update(['image_pin' => null, 'image_tag' => null]);
+        }
     }
 
     /** The agent removed a database server. Its record goes, and the networks do not have it. */

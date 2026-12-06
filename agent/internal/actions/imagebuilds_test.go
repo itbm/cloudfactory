@@ -501,6 +501,32 @@ func TestABranchCheckDoesNotWaitForASlowPullOfTheBuilder(t *testing.T) {
 	}
 }
 
+// A pull of the builder that failed stays for builderRetry: the checks give its error and do
+// not start a new pull each minute. After builderRetry, the next check starts a new pull.
+func TestAFailedPullOfTheBuilderWaitsBeforeTheNextPull(t *testing.T) {
+	old := builderRetry
+	builderRetry = 100 * time.Millisecond
+	t.Cleanup(func() { builderRetry = old })
+	var b builderRuns
+	pulls := 0
+	fail := func() error { pulls++; return errors.New("the registry refused the pull") }
+	first := b.start(fail)
+	<-first.done
+	if again := b.start(fail); again != first || pulls != 1 || again.err == nil {
+		t.Fatalf("a new pull before builderRetry: %d pulls, err = %v", pulls, again.err)
+	}
+	time.Sleep(3 * builderRetry)
+	next := b.start(func() error { pulls++; return nil })
+	<-next.done
+	if next == first || pulls != 2 || next.err != nil {
+		t.Fatalf("no new pull after builderRetry: %d pulls, err = %v", pulls, next.err)
+	}
+	// A pull that is complete does not stay.
+	if last := b.start(func() error { pulls++; return nil }); last == next {
+		t.Fatal("a complete pull stays")
+	}
+}
+
 // "podman save" sends nothing until it has the full archive. The new server has the end of
 // the files and the known hosts before the save starts, so that it waits for the image with the
 // idle limit of the image part.

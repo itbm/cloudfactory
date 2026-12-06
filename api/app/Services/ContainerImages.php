@@ -160,9 +160,10 @@ final class ContainerImages
 
                 continue;
             }
-            // The website runs an image that a deploy built from a Dockerfile (ImageBuilds). It
-            // gets the current version when it runs its own image again.
-            if ($website->built_image !== null && ! ImageBuilds::busy($website)) {
+            // The website runs an image that a deploy built from a Dockerfile (ImageBuilds), and
+            // no deploy or go back that runs its own image is in progress. It gets the current
+            // version when it runs its own image again.
+            if ($website->built_image !== null && ! ImageBuilds::runsOwnImage($website)) {
                 if ($website->image_pin !== null) {
                     $website->update(['image_pin' => null]);
                 }
@@ -174,7 +175,8 @@ final class ContainerImages
             }
             // A website that moves keeps its version. So does a website whose deploy or go back
             // runs a built image, or runs its own image after a built image. The job of the
-            // update would wait behind the job of the move or of the deploy.
+            // update would wait behind the job of the move or of the deploy. When that job fails
+            // and the website still runs a built image, the panel removes the pin (JobOutcome).
             if ($website->status === WebsiteStatus::Moving || ImageBuilds::busy($website)) {
                 $website->update(['image_pin' => $current]);
 

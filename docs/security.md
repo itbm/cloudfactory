@@ -1754,8 +1754,8 @@ These items stay open in release 0.1:
   deploy. During a deploy, the image of that deploy is there too, so there are at most 7
   images. The last step of each deploy removes the other built images. A build on a server
   with disk limits makes an image that is smaller than the disk limit of the website. But a
-  moved image, or an image from before a change of the plan, can be larger, up to 64 GiB. A
-  user quota counts these files.
+  moved image can be larger, up to 64 GiB. An image from before a change of the plan can be as
+  large as the disk limit of the old plan. A user quota counts these files.
 - **Sum of the disk limits.** A user quota and a disk image use only the disk space that
   the website or the database server uses, and the sum of the disk limits can be more than
   the disk of the server. Monitor the free disk space of the server.

@@ -70,6 +70,19 @@ final class ImageBuilds
     }
 
     /**
+     * True when a deploy or a go back of the website is in progress, and that job runs the own
+     * image of the website, not a built image. When the job is complete, the website can run the
+     * version of its own image that the job has. With $lock, the row of the job is locked, so
+     * that the job cannot end before the caller changes the website (JobOutcome).
+     */
+    public static function runsOwnImage(Website $website, bool $lock = false): bool
+    {
+        $job = Deploys::busy($website) ? self::openJob($website, $lock) : null;
+
+        return $job !== null && ! str_starts_with((string) ($job->payload['website']['image'] ?? ''), self::REPOSITORY.':');
+    }
+
+    /**
      * Sends a change of the runtime of a busy website when its deploy or go back is complete
      * (jobFinished), not now. $title and $ref are the title and the reference of the job. It
      * gives false when that job is complete already: then the caller sends the change. The

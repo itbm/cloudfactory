@@ -1547,7 +1547,8 @@ The job `Deploy` has these steps:
   of before the deploy. A roll back of a rollout puts its job in the payload of the open job
   (`thenRuntime`). The panel sends that job when the open job ends (`Deploys::jobFinished`).
   When a release with a built image goes live, the website loses its update pin and its
-  rollout tag. Refer to
+  rollout tag. When a deploy or a go back fails and the website still runs a built image, the
+  website loses them too. Refer to
   [container-images.md](container-images.md#builds-from-a-dockerfile).
 
 #### The health check after the switch (FR-1008 and FR-1009)
@@ -1594,10 +1595,15 @@ The trigger of the Git source is `manual`, `webhook` or `schedule`.
   source whose check is due (`check_minutes`, the default is 5). For each server, it sends
   one request `CheckBranches` to the agent, with at most 20 checks. This request does not
   make a job. The agent runs `git ls-remote` in the build container of each website, at
-  most 4 at a time, and gives the last commit of each branch. When the commit is not the
-  commit of the last release, the panel deploys that commit. The panel deploys each commit
-  one time: when the deploy of a commit fails, the next check does not deploy it again. The
-  panel records the time and the error of the last check in `checked_at` and `check_error`.
+  most 4 at a time, and gives the last commit of each branch. For a website that runs a
+  container image, Git runs in the builder image. The agent gets the builder image in the
+  background, with one pull at a time and a limit of 25 minutes. A check waits 30 seconds at
+  most for it. After a pull that failed, the checks give its error for 5 minutes, and then a
+  check starts a new pull. When the commit is not the commit of the last release, the panel
+  deploys that commit. The panel deploys each commit one time: when the deploy of a commit
+  fails, the next check does not deploy it again. The panel records the time and the error of
+  the last check in `checked_at` and `check_error`. An image that the shared image store has
+  does not wait for a pull of a different image.
 
 ### Previews of pull requests
 
@@ -2728,10 +2734,28 @@ that ran a migration command is the exception: refer to
 A rollout sends a new image tag to a set of websites. The panel API does the rollout in
 batches. The first batch is the canary. If a job fails in a batch, the rollout stops. An
 operator can roll back a rollout. The API then stops the jobs in the queue and changes the
-updated websites back to the old tag. At the end of a rollout, a website that the rollout did
-not update keeps the old tag and the old digest (`image_pin`). Thus its next job does not run
-the new version with no health check. A website that the rollout updated loses its
-`image_pin`.
+updated websites back to the old tag.
+
+The image keeps the old digest until the end of the rollout. Thus when the job of a website
+succeeds, the website keeps the new digest in `image_pin`, and its later jobs do not go back to
+the old version. An empty digest pulls the tag. A job that the panel sends while the update
+runs has the version of before the update, because the update can fail. The agent runs that
+job after the update, so the panel then sends the new version again (`RolloutEngine::updated`).
+When the job fails, or the roll back stops the job, the website gets the tag and the
+`image_pin` of before the job again (the `revert` of the job). A roll back gives the old tag
+and no `image_pin`. A website that changes to a different image during the rollout does not
+get the update.
+
+At the end of a rollout, the updated websites that run the new version lose their
+`image_pin`. A different website keeps the old tag. It also keeps the old digest in
+`image_pin`, or the older `image_pin` that it has. Thus its next job does not run the new
+version with no health check. Two types of website follow the image:
+
+- A website that the panel could not make.
+- A website that runs a built image, when no deploy or go back of its own image is in progress.
+
+The `image_pin` of an image of an administrator has the digest only. Thus a change of the HTTP
+port or of the start command of the image applies to all its websites.
 
 ## Updates of the host and the agent
 

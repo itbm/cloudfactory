@@ -31,12 +31,22 @@ const (
 	// branchCheckLimit is the time limit of one check.
 	branchCheckLimit = 45 * time.Second
 	// builderPullLimit is the time limit of a pull of the builder image for the branch checks.
-	builderPullLimit = 15 * time.Minute
+	// The shared image store does one pull at a time, and a job that needs a different image
+	// waits for this pull. The limit is less than the time limit of a job (30 minutes), so that
+	// such a job can still pull its image. A slow pull must be complete before the limit: the
+	// next pull starts again from zero.
+	builderPullLimit = 25 * time.Minute
 )
 
-// builderWait is the longest time that the checks of a request wait for the builder image. The
-// panel waits for the answer to all the checks, so a slow pull must not stop the other checks.
-var builderWait = 30 * time.Second
+var (
+	// builderWait is the longest time that the checks of a request wait for the builder image.
+	// The panel waits for the answer to all the checks, so a slow pull must not stop the other
+	// checks.
+	builderWait = 30 * time.Second
+	// builderRetry is the time after a pull that failed before the checks start a new pull. Until
+	// then, the checks give the error of the pull that failed.
+	builderRetry = 5 * time.Minute
+)
 
 // lsRemoteScript writes the commit of a branch. "$1" is the branch and "$2" is the repository.
 const lsRemoteScript = `set -e
@@ -170,7 +180,8 @@ func (d *Deps) waitBuilder(ctx context.Context) error {
 }
 
 // builderRuns is the pull of the builder image for the branch checks. One pull runs at a time:
-// a later request waits for the pull that runs, and does not start a new pull.
+// a later request waits for the pull that runs, and does not start a new pull. A pull that
+// failed stays for builderRetry, so that the checks do not start a new pull each minute.
 type builderRuns struct {
 	mu  sync.Mutex
 	run *builderRun
@@ -182,7 +193,8 @@ type builderRun struct {
 	err  error
 }
 
-// start starts a pull when no pull runs, and gives the pull that runs.
+// start starts a pull when no pull runs, and gives the pull that runs, or the pull that failed
+// less than builderRetry ago.
 func (b *builderRuns) start(pull func() error) *builderRun {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -192,11 +204,19 @@ func (b *builderRuns) start(pull func() error) *builderRun {
 	r := &builderRun{done: make(chan struct{})}
 	b.run = r
 	go func() {
-		r.err = pull()
-		b.mu.Lock()
-		b.run = nil
-		b.mu.Unlock()
-		close(r.done)
+		defer close(r.done)
+		forget := func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if b.run == r {
+				b.run = nil
+			}
+		}
+		if r.err = pull(); r.err != nil {
+			time.AfterFunc(builderRetry, forget)
+			return
+		}
+		forget()
 	}()
 	return r
 }
