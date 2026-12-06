@@ -84,7 +84,7 @@ export interface Runtime {
   digest?: string;
   /** The website runs a container image of its customer (docs/container-images.md). */
   ownImage?: boolean;
-  /** The website runs an older version of its own container image: its last update failed, or it moved during the update. */
+  /** The website runs an older version of its own container image: its last update failed, or it moved or deployed during the update. */
   behind?: boolean;
   /** The release whose image the website runs: a deploy built that image from a Dockerfile. */
   builtRelease?: string;

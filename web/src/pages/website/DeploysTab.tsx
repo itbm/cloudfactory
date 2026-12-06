@@ -242,6 +242,9 @@ export function DeploysTab({ website }: { website: Website }) {
                           {(p) => <input {...p} className="input mono" inputMode="numeric" style={{ maxWidth: 140 }} value={editing!.containerPort} onChange={(e) => setForm({ ...editing!, containerPort: e.target.value.replace(/\D/g, "") })} />}
                         </Field>
                       </div>
+                      <p className="muted small" style={{ marginTop: 8 }}>
+                        When the image runs, <code>/app</code> has the files of the website, and it hides the <code>/app</code> directory of the image. Put the files of the image in a different directory, for example <code>/srv/app</code>.
+                      </p>
                     </>
                   ) : (
                     <div style={{ marginTop: 14 }}>
@@ -251,7 +254,9 @@ export function DeploysTab({ website }: { website: Website }) {
                     </div>
                   )}
                   <div style={{ marginTop: 14 }}>
-                    <Field label="Migration command" hint={<>Optional. For example <code>php artisan migrate --force</code>. It runs after the build, before the switch. After a migration, the panel does not go back automatically when the health check fails.</>} error={field("migrationCommand")}>
+                    <Field label="Migration command" hint={editing!.buildMode === "dockerfile"
+                      ? <>Optional. It runs with <code>sh</code> in the new image, in the directory of the release, after the build and before the switch. For example <code>cd /srv/app &amp;&amp; php artisan migrate --force</code>. After a migration, the panel does not go back automatically when the health check fails.</>
+                      : <>Optional. For example <code>php artisan migrate --force</code>. It runs after the build, before the switch. After a migration, the panel does not go back automatically when the health check fails.</>} error={field("migrationCommand")}>
                       {(p) => <input {...p} className="input mono" value={editing!.migrationCommand} onChange={(e) => setForm({ ...editing!, migrationCommand: e.target.value })} spellCheck={false} autoCapitalize="none" />}
                     </Field>
                   </div>

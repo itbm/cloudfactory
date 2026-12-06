@@ -1404,6 +1404,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
+        '409': { description: The customer of the website is suspended, or a deploy that builds the image of the website is in progress. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/php-ini-settings:
@@ -1499,7 +1500,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
-        '409': { description: The customer of the website is suspended. }
+        '409': { description: The customer of the website is suspended, or a deploy that builds the image of the website is in progress. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/files:
@@ -2994,7 +2995,8 @@ paths:
         Each deploy makes a release: the directory `releases/<id>` in the files of the website.
         The agent gets the code and runs the build commands in a build container: a container
         from the image of the website, as the Unix user of the website, in a gVisor sandbox,
-        with the limits of the website. Thus the image must have `git`. The working directory of
+        with the limits of the website. Thus the image must have `git`. For a website that runs a
+        container image, Git runs in the builder image instead. The working directory of
         the build commands is the release. The directory `/app/shared` is for the files that all
         releases use, for example an `.env` file. The link `/app/current` points to the release
         that the website serves.
@@ -3014,7 +3016,10 @@ paths:
         release, in place of the build commands. The website then runs the image of the release
         on `containerPort`. Only a website that runs a container image can do this
         (`canBuildImage`), and the plan must include own container images. A go back to a release
-        runs the image of that release. Refer to docs/container-images.md.
+        runs the image of that release. The files of the website are at `/app` when the image
+        runs, so the image must keep its own files in a different directory. The migration
+        command runs with `sh` in the new image, with no ENTRYPOINT, in the directory of the
+        release. Refer to docs/container-images.md.
       requestBody:
         required: true
         content:
@@ -3033,7 +3038,7 @@ paths:
                 buildMode: { type: string, enum: [commands, dockerfile], default: commands, description: '"commands" runs the build commands. "dockerfile" builds the image of the website from a Dockerfile.' }
                 dockerfile: { type: string, maxLength: 200, default: Dockerfile, example: docker/web.Dockerfile, description: The path of the Dockerfile in the repository. }
                 buildContext: { type: string, maxLength: 200, default: '.', example: web, description: 'The directory of the repository that the build gets. "." is the top of the repository.' }
-                containerPort: { type: integer, minimum: 1, maximum: 65535, description: The HTTP port of the image that the build makes. The default is the port of the image of the website, or 8080. }
+                containerPort: { type: [integer, 'null'], minimum: 1, maximum: 65535, description: The HTTP port of the image that the build makes. null is the port of the image that the website has now, or 8080. The default keeps the port of the settings. }
       responses:
         '200':
           description: The repository and the releases.

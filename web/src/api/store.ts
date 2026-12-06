@@ -943,18 +943,19 @@ export interface GitSourceInput {
 
 /** Connects a Git repository to the website, or changes the connection. */
 export function setGitSource(websiteId: string, input: GitSourceInput): Promise<Deploy> {
-  const { dockerfile, buildContext, containerPort, ...rest } = input;
+  const { dockerfile, buildContext, containerPort, buildCommands, ...rest } = input;
   const body = {
     ...rest,
     repository: input.repository.trim(),
     branch: input.branch.trim(),
     webDirectory: input.webDirectory.trim() || ".",
-    buildCommands: input.buildCommands.map((c) => c.trim()).filter(Boolean),
     migrationCommand: input.migrationCommand.trim() || null,
-    // The settings of the image build go only with a Dockerfile build.
+    // The settings of the image build go only with a Dockerfile build, and the build commands
+    // only with the build commands. The panel keeps the other settings. An empty port is the
+    // port of the image that the website has now.
     ...(input.buildMode === "dockerfile"
-      ? { dockerfile: dockerfile.trim(), buildContext: buildContext.trim() || ".", ...(containerPort.trim() ? { containerPort: Number(containerPort) } : {}) }
-      : {}),
+      ? { dockerfile: dockerfile.trim(), buildContext: buildContext.trim() || ".", containerPort: containerPort.trim() ? Number(containerPort) : null }
+      : { buildCommands: buildCommands.map((c) => c.trim()).filter(Boolean) }),
   };
   return call(() => live.request<Deploy>("PUT", `/websites/${websiteId}/deploy`, body));
 }

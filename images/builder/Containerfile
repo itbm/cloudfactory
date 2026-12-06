@@ -9,8 +9,9 @@
 FROM docker.io/library/alpine:3.23
 
 # Buildah builds with no daemon. It runs as root in the user namespace of the website user,
-# which is not root on the host. The isolation "chroot" and the storage driver "vfs" need no
-# mount and no new user namespace in the sandbox.
+# which is not root on the host. In the gVisor sandbox, Buildah makes its own user namespace
+# and mount namespace inside that user namespace, and the isolation "chroot" runs each RUN
+# line. The storage driver "vfs" needs no overlay mount and no FUSE.
 RUN apk add --no-cache buildah ca-certificates git netavark openssh-client-default \
  && command -v buildah git ssh >/dev/null
 

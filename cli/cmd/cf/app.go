@@ -132,7 +132,9 @@ Usage:
                                                        before the switch. After a migration, the panel does not go back
                                                        when the health check fails: it sends an email. With the build mode
                                                        dockerfile, a website that runs a container image builds its image
-                                                       from the Dockerfile of each release.
+                                                       from the Dockerfile of each release. The files of the website are
+                                                       at /app when the image runs: keep the files of the image in a
+                                                       different directory, for example /srv/app.
   cf deploys secret set WEBSITE NAME                   An environment variable of the build commands. The value is read
                                                        from CF_SECRET or stdin.
   cf deploys secret remove WEBSITE NAME

@@ -43,14 +43,16 @@ export function OwnImageCard({ website }: { website: Website }) {
           {list.loading && !list.data ? <p className="muted">Loading…</p> : (
             <>
               <FormError error={revert.error} />
-              {website.runtime.ownImage
-                ? <p>The website runs the container image <code>{website.imageReference}</code> of the customer.</p>
-                : <p>The website runs the custom image <code>{website.imageReference ?? "of an administrator"}</code>. An administrator selected it.</p>}
-              {digest && <p className="muted small">Digest <code title={digest}>{shortDigest(digest)}</code></p>}
-              {built}
+              {/* A website that runs a built image keeps its own image for a deploy with build commands. */}
+              {website.runtime.builtRelease
+                ? <p>The own image of the website is the {website.runtime.ownImage ? "container image" : "custom image"} <code>{website.imageReference ?? "of an administrator"}</code>.</p>
+                : website.runtime.ownImage
+                  ? <p>The website runs the container image <code>{website.imageReference}</code> of the customer.</p>
+                  : <p>The website runs the custom image <code>{website.imageReference ?? "of an administrator"}</code>. An administrator selected it.</p>}
+              {built || (digest && <p className="muted small">Digest <code title={digest}>{shortDigest(digest)}</code></p>)}
               {website.runtime.behind && (
                 <div className="alert alert-warning" style={{ marginTop: 10 }}>
-                  <p>The website runs an older version of the image. The last update of the website failed, or the website moved to a different server during the update.{limited ? " Ask a manager of the account to update the image." : ""}</p>
+                  <p>The website runs an older version of the image. The last update of the website failed, or the website moved to a different server or deployed during the update.{limited ? " Ask a manager of the account to update the image." : ""}</p>
                 </div>
               )}
               {previous && <button type="button" className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={() => void revert.run(website.id)}>Go back to {previous.name}</button>}
@@ -74,7 +76,7 @@ export function OwnImageCard({ website }: { website: Website }) {
         {website.runtime.behind && (
           <div className="alert alert-warning" style={{ marginTop: 10 }}>
             <p>
-              The website runs an older version of the image. The last update of the website failed, or the website moved to a different server during the update.
+              The website runs an older version of the image. The last update of the website failed, or the website moved to a different server or deployed during the update.
               {" "}{canChange
                 ? <>Look at the jobs of the website, then select <strong>Get the latest digest</strong> on the <Link to="/container-images">Container images</Link> page again. The website then gets the current version.</>
                 : "Your plan does not include own container images, so the panel cannot update the image."}

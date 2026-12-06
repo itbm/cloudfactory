@@ -230,6 +230,12 @@ jobs:
             printf '%s\n' 'FROM scratch' 'COPY index.html /srv/index.html' >"$RUNNER_TEMP/build/src/Dockerfile"
             echo ok >"$RUNNER_TEMP/build/src/index.html"
             chmod -R a+rwX "$RUNNER_TEMP/build"
+            # Ubuntu 24.04 and later move a process with no CAP_SYS_ADMIN that makes a user
+            # namespace to an AppArmor profile with no capabilities. Buildah makes one, so turn
+            # the rule off for this step. An older runner has no such rule.
+            if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
             docker run --rm --cap-drop=all --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID \
               --cap-add SETFCAP --cap-add SETGID --cap-add SETUID --cap-add SYS_CHROOT --security-opt no-new-privileges \
               --security-opt seccomp=unconfined --security-opt apparmor=unconfined --tmpfs /tmp \

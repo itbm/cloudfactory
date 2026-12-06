@@ -470,9 +470,16 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/actions/containerimages.go`, `api/app/Services/ContainerImages.php`, `api/app/Services/Registry/ContainerRegistry.php`, `api/app/Http/Controllers/Api/ContainerImageController.php`, `web/src/pages/ContainerImagesPage.tsx`, `cli/cmd/cf/containerimages.go`, [container-images.md](container-images.md)
 
-- Builds from a Dockerfile: a website that runs a container image builds its image from the Dockerfile of each release with Buildah, in its own gVisor sandbox, as its Unix user and with its limits. Each release keeps its image, so a go back runs the image of that release. A move and a staging copy take the built image with them. Not tested on a real server: a build in gVisor with the limits of a website, the network of the build, the pull of the builder image, and the move of a built image
+- Builds from a Dockerfile: a website that runs a container image builds its image from the Dockerfile of each release with Buildah, in its own gVisor sandbox, as its Unix user and with its limits. The files of the build use the disk of the website. Each release keeps its image, so a go back runs the image of that release. A move and a staging copy take the image that the website runs with them. Not tested on a real server: a build in gVisor with the limits of a website, the network of the build, the pull of the builder image, and the move of a built image
 
-  Where: `images/builder`, `agent/internal/actions/imagebuilds.go`, `api/app/Services/Deploys/ImageBuilds.php`, `web/src/pages/website/DeploysTab.tsx`, `cli/cmd/cf/sitetools.go`, [container-images.md](container-images.md#builds-from-a-dockerfile)
+  Where:
+
+  - `images/builder`
+  - `agent/internal/actions/imagebuilds.go`
+  - `api/app/Services/Deploys/ImageBuilds.php`
+  - `web/src/pages/website/DeploysTab.tsx`
+  - `cli/cmd/cf/sitetools.go`
+  - [container-images.md](container-images.md#builds-from-a-dockerfile)
 
 - Node.js (22, 24 and 26) and Python (3.13 and 3.14) websites: a start command, an install command that runs in a build container, a change of version with no stop, Git deploys, private websites and workers. Environment variables for each website, encrypted in the panel and written to a file that only the website user can read
 
@@ -505,7 +512,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Logs**: The search covers the access log of the edge proxy for 30 days and the last 10 MB that the containers of a website wrote. The agent does not keep the log of the containers after Podman starts a new file. The search reads each file from its end, at most 16 MiB, with no index. The panel has no live view of new entries and no alerts from the logs.
 
-- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
+- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image gets its code with Git in the builder image, and can build its image from a Dockerfile. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
 
 - **WordPress**: WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
 

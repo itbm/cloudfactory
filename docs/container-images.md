@@ -107,15 +107,35 @@ To set up the build:
 4. Type the path of the Dockerfile in the repository, for example `Dockerfile`.
 5. Type the build directory. Type `.` for the top directory of the repository.
 6. Type the HTTP port of the image. Leave it empty to use the port of the current image.
-7. Select **Save**.
+7. Select **Connect repository**, or **Save** for a change.
 8. Select **Deploy now**.
 
 With the CLI:
 
 ```sh
-cf deploys connect shop.example.com --build-mode dockerfile \
-  --dockerfile docker/web.Dockerfile --build-context web --container-port 3000
+cf deploys connect shop.example.com --repository git@github.com:acme/shop.git --branch main \
+  --build-mode dockerfile --dockerfile docker/web.Dockerfile --build-context web --container-port 3000
 ```
+
+### The rules of the image
+
+- When the image runs, `/app` has the files of the website: the releases, `shared` and the
+  link `current`. These files hide the `/app` directory of the image. Thus put the files of
+  the image in a different directory, for example `/srv/app`:
+
+  ```dockerfile
+  FROM node:22-alpine
+  WORKDIR /srv/app
+  COPY . .
+  RUN npm ci --omit=dev
+  CMD ["node", "server.js"]
+  ```
+
+- The image must answer HTTP on its port. It can write files only to `/app` and to `/tmp`.
+- The migration command runs with `sh` in the new image, with no `ENTRYPOINT`. Its working
+  directory is the release, `/app/releases/<release ID>`, which has the files of the Git
+  repository. Thus the image must have `sh`. To use the files of the image, change the
+  directory first, for example `cd /srv/app && php artisan migrate --force`.
 
 ### How a build operates
 
@@ -125,14 +145,19 @@ cf deploys connect shop.example.com --build-mode dockerfile \
 2. The agent runs Buildah in the builder image. The build container is in the gVisor sandbox
    of the website, runs as the Unix user of the website, and has the limits of the website.
    The release is read-only in the build container.
-3. Buildah writes the image to an OCI archive. The agent loads the archive into the storage of
+3. The files of the build use the disk space of the website. When the disk of the website is
+   full, the build fails.
+4. Buildah writes the image to an OCI archive. The agent loads the archive into the storage of
    the website user, with the name `localhost/cf-build:<release ID>`.
-4. The agent starts the new image on a copy of the website, does a health check, and then
-   switches, as for each deploy. The migration command runs in the new image, so the image
-   must have a shell for it.
+5. The migration command runs, if the settings have one.
+6. The agent starts the new image on a copy of the website, does a health check, and then
+   switches, as for each deploy.
 
 A build that fails stops the deploy. The website continues to run the image that it has. The
 release shows the end of the output of Buildah.
+
+While a deploy builds an image, you cannot change the runtime or the environment variables of
+the website. Wait until the deploy is complete.
 
 ### The images of the releases
 
@@ -144,10 +169,15 @@ release shows the end of the output of Buildah.
 - A new image on the **Runtime** tab stops the built image. The website runs the new image
   until the next deploy builds its image again.
 - **Get the latest digest** does not change a website that runs a built image. The website
-  gets the current version when it runs the image of the website again.
-- A move to a different server sends the image that the website runs. A staging copy gets a
-  copy of that image. A preview of a pull request runs the image of the website until its
-  first deploy builds its own image.
+  gets the current version when it runs the image of the website again. A website that builds
+  its image during the update keeps its version. Select **Get the latest digest** again after
+  the deploy.
+- An update of a custom image of an administrator does not change a website that runs a
+  built image, or that builds its image during the update.
+- A move to a different server sends only the image that the website runs. The other
+  releases with a built image are then removed: you cannot go back to them. A staging copy
+  gets a copy of the image that the source runs. A preview of a pull request runs the image of
+  the website until its first deploy builds its own image.
 - When the plan stops own container images, no deploy builds an image. The website keeps the
   image that it runs. Select **Build commands** to deploy again.
 
@@ -193,8 +223,13 @@ job fails, the website goes back to that image.
 - A build gets no sign-in to a registry. The base images of a Dockerfile must be public.
 - A build gets no build secrets. Do not put a secret in a Dockerfile.
 - A build keeps no cache. Each deploy builds all the steps of the Dockerfile again.
+- On a server with disk images for the websites, the images of the releases are in the home
+  directory of the website user, which is not on the disk image. Refer to
+  [security.md](security.md#known-limits).
 
 Not tested on a real server: the pull with the policy of the images of the customers, and the
-pull from a private registry. Also not tested on a real server: a build in gVisor with the
-limits of a website, the network of the build container, the pull of the builder image from
-the shared image store, and the move of a built image.
+pull from a private registry. Also not tested on a real server: a build in gVisor with
+`systemd-run` and the limits of a website, the network of the build container, the pull of
+the builder image from the shared image store, the load of a built image next to the shared
+image store, and the move of a built image. A test build in gVisor put the files of the build
+on the disk of the website.

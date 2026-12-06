@@ -50,7 +50,7 @@ describe("the builds of an image from a Dockerfile", () => {
 
     expect(await screen.findByText(/Each release gets its own image/)).toBeTruthy();
     expect(api.changes.at(-1)?.body).toEqual({
-      repository: "git@github.com:acme/storefront.git", branch: "main", webDirectory: ".", trigger: "manual", checkMinutes: 5, buildCommands: [], migrationCommand: null,
+      repository: "git@github.com:acme/storefront.git", branch: "main", webDirectory: ".", trigger: "manual", checkMinutes: 5, migrationCommand: null,
       buildMode: "dockerfile", dockerfile: "docker/web.Dockerfile", buildContext: "web", containerPort: 3000,
     });
     const releases = within(screen.getByRole("heading", { name: "Releases" }).closest("section")!);
@@ -105,5 +105,9 @@ describe("the builds of an image from a Dockerfile", () => {
     render(<MemoryRouter initialEntries={[`/websites/${id}/runtime`]}><App /></MemoryRouter>);
     const note = within((await screen.findByText(/runs the image of its live release/)).closest(".alert") as HTMLElement);
     expect(note.getByRole("link", { name: "Deploys" }).getAttribute("href")).toBe(`/websites/${id}/deploys`);
+    // The card does not say that the website runs its own image and its digest.
+    expect(screen.getByText(/The own image of the website is the custom image/)).toBeTruthy();
+    expect(screen.queryByText(/The website runs the custom image/)).toBeNull();
+    expect(screen.queryByText(/^Digest/)).toBeNull();
   });
 });

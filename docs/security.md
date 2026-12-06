@@ -141,8 +141,15 @@ The product specification, section 6.4, gives the requirements.
   container has only the capabilities that Buildah needs for the files of the image (`CHOWN`,
   `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `SETFCAP`, `SETGID`, `SETUID` and `SYS_CHROOT`), cannot
   get new privileges, and sees the release read-only. The build gets no build secrets and no
-  deploy key. The built image stays in the storage of the website user, as an image of the
-  customer. Refer to [container-images.md](container-images.md#builds-from-a-dockerfile).
+  deploy key. gVisor keeps the changes of the root file system of the build container, with
+  the storage of Buildah, in a file with no name in the directory of the website. Thus the disk
+  limit of the website applies to the build: the user quota or the disk image. The built image
+  stays in the storage of the website user, as an image of the customer, with no layer of the
+  shared image store. Refer to
+  [container-images.md](container-images.md#builds-from-a-dockerfile).
+- A move to a different server sends a built image only for a website that runs one. The new
+  server refuses an image part for a different website, and an image part that is larger than
+  the disk limit of the website.
 - A preview of a pull request clones the branch from the repository of the Git source, not
   from the fork of the pull request. The panel ignores a pull request from a fork. A pull
   request event needs the same signature as a push. Thus a preview gets only the code of a
@@ -1735,7 +1742,9 @@ These items stay open in release 0.1:
   website. It does not limit the home directory of the website user, which has the files of
   Podman, the log file of the website (10 MB at most) and, for a custom image, the copy of
   the image. A customer with a custom image can thus use disk space of the server with the
-  size of that image. A user quota counts these files.
+  size of that image. The images of the releases that deploys built from a Dockerfile are
+  there too: at most 5 images, and each one is smaller than the disk limit of the website. A
+  user quota counts these files.
 - **Sum of the disk limits.** A user quota and a disk image use only the disk space that
   the website or the database server uses, and the sum of the disk limits can be more than
   the disk of the server. Monitor the free disk space of the server.
