@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\DeletedWebsiteController;
 use App\Http\Controllers\Api\DeployController;
 use App\Http\Controllers\Api\DnsAccountController;
 use App\Http\Controllers\Api\DnsSecondaryController;
+use App\Http\Controllers\Api\DnsTemplateController;
 use App\Http\Controllers\Api\DnsZoneController;
 use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\FileController;
@@ -459,6 +460,11 @@ Route::prefix('v1')->group(function () {
             // White label: the default brand of the panel.
             Route::get('brand/default', [BrandController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
             Route::put('brand/default', [BrandController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
+            // The DNS zone templates: the default template of the panel, and the template of a reseller.
+            Route::get('brand/default/dns-template', [DnsTemplateController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
+            Route::put('brand/default/dns-template', [DnsTemplateController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
+            Route::get('brand/dns-template', [DnsTemplateController::class, 'show']);
+            Route::put('brand/dns-template', [DnsTemplateController::class, 'update'])->middleware('throttle:10,1,put-brand-dns-template');
             Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['admin', 'scope:platform']);
         });
 

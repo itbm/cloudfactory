@@ -22,6 +22,7 @@ import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
+import "cloudfactory/agent/v1/visitorstats.proto";
 import "cloudfactory/agent/v1/wordpress.proto";
 
 service AgentService {
@@ -155,6 +156,9 @@ service AgentService {
   // Storage servers (storage.proto).
   rpc SetStorageInstance(SetStorageInstanceRequest) returns (JobAccepted);
   rpc SetStorageServer(SetStorageServerRequest) returns (JobAccepted);
+  // Turns the visitor statistics of a website on or off (visitorstats.proto). Off removes the
+  // days of the website.
+  rpc SetVisitorStats(SetVisitorStatsRequest) returns (JobAccepted);
   // Sets the settings of a website in the edge proxy that are not its protection: the
   // maintenance mode and the page of a stopped website (WebsiteEdge). The agent keeps the value
   // with the website and changes only the edge route. The container does not restart.
@@ -197,6 +201,8 @@ service AgentService {
   rpc GetLogForwarding(GetLogForwardingRequest) returns (LogForwardingState);
   // Returns the actual state of the server.
   rpc GetStatus(GetStatusRequest) returns (HostStatus);
+  // The visitor statistics of a website for a range of days. This method does not make a job.
+  rpc GetVisitorStats(GetVisitorStatsRequest) returns (VisitorStats);
   rpc ListFiles(FileRequest) returns (FileList);
   rpc MakeDirectory(FileRequest) returns (FileEntry);
   rpc MoveFile(MoveFileRequest) returns (FileEntry);

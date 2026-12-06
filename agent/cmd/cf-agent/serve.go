@@ -41,6 +41,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/signature"
 	"github.com/itbm/cloudfactory/agent/internal/sitelogs"
 	"github.com/itbm/cloudfactory/agent/internal/status"
+	"github.com/itbm/cloudfactory/agent/internal/visitorstats"
 )
 
 // Second audit, the privilege boundary: the two processes of the agent service.
@@ -359,6 +360,12 @@ func prepareWorker(cfg config.Config, uid, gid int) error {
 	if err := ownWorkerDir(cfg.DataDir, logshipDir, uid, gid); err != nil {
 		return err
 	}
+	if err := ownWorkerDir(cfg.DataDir, statsDir, uid, gid); err != nil {
+		return err
+	}
+	if err := ownWorkerDir(cfg.DataDir, geoipDir, uid, gid); err != nil {
+		return err
+	}
 	return ownImports(cfg.DataDir, uid, gid)
 }
 
@@ -369,6 +376,14 @@ const logsDir = "logs"
 // logshipDir is the directory of the log forwarders of the websites in the data directory. The
 // files have credentials, so only the worker can open it (logship.Manager).
 const logshipDir = "logship"
+
+// statsDir is the directory of the visitor statistics of the websites in the data directory,
+// and geoipDir is the directory of the country database. Only the worker can open them
+// (visitorstats.Aggregator and visitorstats.Geo).
+const (
+	statsDir = "stats"
+	geoipDir = "geoip"
+)
 
 // ownLogs gives the directory of the access logs to the worker.
 func ownLogs(dataDir string, uid, gid int) error {
@@ -639,8 +654,19 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	// of the log of the containers (docs/log-forwarding.md).
 	deps.LogShip = &logship.Manager{Dir: filepath.Join(cfg.DataDir, logshipDir), Follow: deps.FollowContainerLog}
 	go deps.LogShip.Run(ctx)
+	// The visitor statistics of the websites count each entry of the access log, and the
+	// country database gives the country of each visitor (docs/visitor-statistics.md). The
+	// agent downloads the database only while a website has statistics on.
+	deps.Geo = &visitorstats.Geo{Dir: filepath.Join(cfg.DataDir, geoipDir), Source: cfg.GeoIP}
+	deps.VisitorStats = &visitorstats.Aggregator{Dir: filepath.Join(cfg.DataDir, statsDir), Country: deps.Geo.Country, OnEnable: deps.Geo.Wake}
+	statsDone := make(chan struct{})
+	go func() {
+		deps.VisitorStats.Run(ctx)
+		close(statsDone)
+	}()
+	go deps.Geo.Run(ctx, func() bool { return deps.VisitorStats.Enabled() > 0 })
 	receiver := &sitelogs.Receiver{Addr: net.JoinHostPort(quadlet.ServiceAddress, strconv.Itoa(quadlet.EdgeLogPort)), Store: deps.AccessLogs,
-		Taps: []func(string, sitelogs.Access){deps.LogShip.Access}}
+		Taps: []func(string, sitelogs.Access){deps.LogShip.Access, deps.VisitorStats.Access}}
 	go receiver.Run(ctx)
 	// The calls of the edge proxy: a purge of the page cache from a website.
 	startEdgeHooks(ctx, cfg, deps)
@@ -712,6 +738,12 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	runner.Wait()
 	// The sessions of the web terminal end when ctx ends. They report their end to the panel.
 	deps.WaitTerminals(10 * time.Second)
+	// The visitor statistics write the current day of each website.
+	cancel()
+	select {
+	case <-statsDone:
+	case <-time.After(10 * time.Second):
+	}
 	return err
 }
 
