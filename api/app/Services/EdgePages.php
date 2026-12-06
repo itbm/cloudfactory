@@ -250,7 +250,8 @@ final class EdgePages
     /**
      * Sends the new pages to the websites of a brand that show one now: the stopped websites,
      * the websites in maintenance mode and the websites with a bandwidth block. The other
-     * websites get the new pages with their next job. Null is the default brand: the customers with no reseller. Gives the number of jobs.
+     * websites get the new pages with their next job. Null is the default brand: the customers
+     * with no reseller. Gives the number of jobs.
      */
     public static function reapply(?Customer $reseller, JobDispatcher $jobs): int
     {
