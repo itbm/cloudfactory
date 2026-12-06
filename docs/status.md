@@ -389,6 +389,16 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/dbdumps.go`
   - `docs/databases.md`
 
+- MongoDB example database pack: `plugins/packs/mongodb` adds MongoDB 9.0 as a database pack (`cf-pack/2`, `cf-database/1`) for publishers. The image starts from the official image `mongo` with no MongoDB Shell, and runs a standalone server with access control. At the first start, `cf-start` makes the administrator on a server on 127.0.0.1 only, and the administrator can authenticate only on 127.0.0.1 in the container. The program `/cf/manage` in Go uses the official MongoDB driver: each website user is in the database with its own name and gets the role `read` or `readWrite`, a list in the database `admin` keeps the empty databases, a dump is an archive of `mongodump` with no compression, and a restore loads the archive into a database of any name. A contract test starts the image as the agent starts a database server, and runs each operation against a real MongoDB server (`test.sh`). The release does not publish the pack, because MongoDB Community Server uses the SSPL. Not done yet: a replica set (transactions and change streams) and sharding. Not tested on a real server: the image in gVisor with Podman, and the agent with the pack
+
+  Where:
+
+  - `plugins/packs/mongodb/Containerfile`
+  - `plugins/packs/mongodb/cf-start`
+  - `plugins/packs/mongodb/manage/main.go`
+  - `plugins/packs/mongodb/test.sh`
+  - `plugins/packs/mongodb/README.md`
+
 - OpenAPI 3.1 document, with a test that compares it to the routes
 
   Where: `openapi/`, `api/tests/Feature/OpenApiTest.php`

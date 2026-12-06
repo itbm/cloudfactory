@@ -10,7 +10,8 @@ panel then sends the pack to each web server. Customers can then select the runt
 
 This document is the contract between a publisher and Cloudfactory. The example runtime pack
 is in [plugins/packs/golang](../plugins/packs/golang/README.md). The example database pack is
-in [plugins/packs/mysql](../plugins/packs/mysql/README.md). The packs of Cloudfactory for older
+in [plugins/packs/mysql](../plugins/packs/mysql/README.md), and a second one, for MongoDB, is in
+[plugins/packs/mongodb](../plugins/packs/mongodb/README.md). The packs of Cloudfactory for older
 versions of PHP are in [plugins/packs](../plugins/packs/README.md). Refer to
 [The packs of Cloudfactory](#the-packs-of-cloudfactory).
 
