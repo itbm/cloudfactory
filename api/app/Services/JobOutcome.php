@@ -155,6 +155,12 @@ class JobOutcome
             if ($state === JobState::Succeeded && in_array($job->action, [AgentAction::CreateWebsite, AgentAction::DeleteWebsite, AgentAction::ReceiveWebsite, AgentAction::AddDomain, AgentAction::RemoveDomain], true)) {
                 app(Certificates::class)->serverChanged($job->server, $job->customer_id);
             }
+            // G15: the removal after the last backup, and the next step of a restore of a
+            // deleted website or mailbox.
+            WebsiteRemoval::backupFinished($job);
+            WebsiteRebuild::jobFinished($job);
+            WebsiteRebuild::removalFailed($job);
+            MailboxRestore::jobFinished($job, $state === JobState::Succeeded);
             // A job of an import: the next parts of the import can start.
             if ($job->import_id !== null) {
                 app(Runner::class)->jobFinished($job, $state === JobState::Succeeded, $result);
@@ -353,8 +359,12 @@ class JobOutcome
      */
     private function mailboxRemoved(array $p): void
     {
-        $removed = Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::REMOVING)->delete();
-        if ($removed) {
+        $mailbox = Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::REMOVING)->first();
+        // G15: a user can restore the mailbox while its backups stay.
+        if ($mailbox) {
+            MailboxRestore::recordDeleted($mailbox);
+        }
+        if ($mailbox?->delete()) {
             MailboxSnapshot::where('mailbox_id', $p['mailboxId'])->whereNull('remove_after')
                 ->update(['remove_after' => now()->addDays(max(0, (int) config('cloudfactory.deleted_mailbox_backup_days', 30)))]);
         }
@@ -517,6 +527,9 @@ class JobOutcome
         // A website that moved has the backups of its databases on the server still.
         Snapshot::where('server_id', $job->server_id)->whereIn('website_id', $moved)->where('part', Snapshot::WEBSITE)->delete();
         MailboxSnapshot::where('server_id', $job->server_id)->whereNotNull('remove_after')->whereIn('mailbox_id', array_filter((array) ($p['forgetMailboxIds'] ?? []), 'is_string'))->delete();
+        // G15: a deleted website or mailbox with no backups now cannot be restored.
+        WebsiteRebuild::backupsGone(array_values($deleted));
+        MailboxRestore::backupsGone(array_values(array_filter((array) ($p['forgetMailboxIds'] ?? []), 'is_string')));
     }
 
     /**
@@ -831,6 +844,8 @@ class JobOutcome
                 'files_only' => false,
             ]);
         }
+        // G15: a user can restore the website while its backups stay.
+        WebsiteRebuild::recordDeleted($website);
 
         return (bool) $website->delete();
     }
@@ -851,6 +866,8 @@ class JobOutcome
             'databases' => collect($p['databases'] ?? [])->map(fn ($d) => ($d['engine'] ?? '').':'.($d['name'] ?? ''))->values()->all(),
             // CF-06: the restore checks each dump against the hash from the backup.
             'dump_hashes' => self::dumpHashes($result['dumps'] ?? []),
+            // G15: the password hashes of the database users, for a restore of a deleted website.
+            'user_hashes' => WebsiteRebuild::userHashes($p, $result),
         ]);
         // FR-902: the agent removed the snapshots that the retention policy does not keep.
         $forgotten = array_filter((array) ($result['forgotten'] ?? []), 'is_string');

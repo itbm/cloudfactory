@@ -13,6 +13,7 @@ use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\Mail;
+use App\Services\MailboxRestore;
 use App\Services\OpenPgpKey;
 use App\Validation\Input;
 use Illuminate\Database\Eloquent\Builder;
@@ -243,7 +244,10 @@ class MailboxController extends Controller
         }
         $previous = $mailbox->status;
         $mailbox->update(['status' => MailDomain::REMOVING]);
-        $job = $this->jobs->dispatch($mailbox->domain->server, AgentAction::DeleteMailbox, self::payload($mailbox) + ['previousStatus' => $previous], "Remove mailbox {$mailbox->address()}", customerId: $mailbox->customer_id);
+        // G15: a last backup first, so that a restore of the deleted mailbox has its newest messages.
+        $remove = self::payload($mailbox) + ['previousStatus' => $previous];
+        $job = app(MailboxRestore::class)->lastBackup($mailbox, $previous, $remove)
+            ?? $this->jobs->dispatch($mailbox->domain->server, AgentAction::DeleteMailbox, $remove, "Remove mailbox {$mailbox->address()}", customerId: $mailbox->customer_id);
         Audit::record($request, 'Removed mailbox', $mailbox->address(), $mailbox->customer_id);
 
         return response()->json(['job' => new JobResource($job)], 202);

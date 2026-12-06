@@ -17,6 +17,7 @@ import { FilterRulesDialog } from "./FilterRules";
 import { MailboxBackupsDialog } from "./MailboxBackups";
 import { MailLogsCard } from "./MailLogs";
 import { CopyField } from "./website/AccessTab";
+import { DeletedMailboxesCard } from "../features/RecentlyDeleted";
 
 const PURPOSE: Record<string, string> = {
   mx: "Other mail servers send the mail of the domain to this server",
@@ -163,6 +164,7 @@ export function EmailPage() {
           ]}
         />
         {tab === "mailboxes" && <MailboxesCard boxes={boxes} aliases={aliases} domains={domains} domainId={filter} onDomain={setDomainId} search={wanted} />}
+        {tab === "mailboxes" && <DeletedMailboxesCard domainId={filter} />}
         {tab === "forwarders" && <ForwardersCard forwarders={forwarders} domains={domains} domainId={filter} onDomain={setDomainId} />}
         {tab === "domains" && <DomainsCard domains={domains} onShowMailboxes={(id) => { setDomainId(id); setTab("mailboxes"); }} onShowLogs={(id) => { setDomainId(id); setTab("logs"); }} />}
         {tab === "logs" && <MailLogsCard domains={domains} domainId={filter} onDomain={setDomainId} />}

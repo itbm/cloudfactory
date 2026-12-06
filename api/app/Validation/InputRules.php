@@ -87,6 +87,9 @@ final class InputRules
     /** The password of a database user. The panel makes it. It has only letters and digits, so that it needs no quotation marks in a command, in SQL or in a connection address. */
     public const DATABASE_PASSWORD = '/^(?:^[A-Za-z0-9]{16,64}$)/D';
 
+    /** The password hash of a database user from a backup: mysql_native_password for MariaDB, SCRAM-SHA-256 for PostgreSQL, or SHA-256 in hexadecimal for Valkey. The agent reads it during a backup. The panel gives it back to the agent when it makes the user again. */
+    public const DATABASE_PASSWORD_HASH = '/^(?:^(\\*[0-9A-F]{40}|SCRAM-SHA-256\\$[0-9]{1,7}:[A-Za-z0-9+\\/]{4,88}={0,2}\\$[A-Za-z0-9+\\/]{43}=:[A-Za-z0-9+\\/]{43}=|[0-9a-f]{64})$)/D';
+
     /** The digest of an image. An empty digest is permitted. */
     public const DIGEST = '/^(?:\\z|(?:^sha256:[0-9a-f]{64}$))/D';
 
@@ -316,6 +319,7 @@ final class InputRules
         'databaseName' => self::DATABASE_NAME,
         'databaseNameSuffix' => self::DATABASE_NAME_SUFFIX,
         'databasePassword' => self::DATABASE_PASSWORD,
+        'databasePasswordHash' => self::DATABASE_PASSWORD_HASH,
         'digest' => self::DIGEST,
         'dnsCaa' => self::DNS_CAA,
         'dnsDs' => self::DNS_DS,
@@ -413,6 +417,7 @@ final class InputRules
         'databaseName' => 'Use 2 to 63 lower-case letters, digits and underscores. Start with a letter.',
         'databaseNameSuffix' => 'Use 1 to 32 lower-case letters, digits and underscores. Start with a letter or a digit.',
         'databasePassword' => 'Use 16 to 64 letters and digits.',
+        'databasePasswordHash' => 'Enter a password hash from a backup.',
         'digest' => 'Enter a digest: sha256: and 64 hexadecimal digits in lower case.',
         'dnsCaa' => 'Enter the flags, the tag and the value in quotation marks, for example: 0 issue "letsencrypt.org".',
         'dnsDs' => 'Enter the key tag, the algorithm, the digest type and the digest, for example: 12345 13 2 and 64 hexadecimal digits. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2 (SHA-256) or 4 (SHA-384).',

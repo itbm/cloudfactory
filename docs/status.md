@@ -506,6 +506,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/Backups/PanelBackups.php`
   - `web/src/features/PanelBackupsCard.tsx`
 
+- A last backup before the removal of a website or a mailbox, and the restore of a deleted website or mailbox while its backups stay. A deleted website comes back on its server with the same ID, its domains, databases, database users with their password hashes from the backup, files, cron jobs and SFTP access. A step that fails stops the restore, and "Try again" runs only the jobs that failed. A deleted mailbox comes back with its encryption keys and a new password, and gets the messages of its newest backup. An owner can restore only with the plan switch `self_restore`. Not tested on a real server: the password hashes of MariaDB, PostgreSQL and Valkey users in a real backup (the tests give the answers of the database clients)
+
+  Where:
+
+  - `agent/internal/actions/user_hashes.go`
+  - `api/app/Services/MailboxRestore.php`
+  - `api/app/Services/WebsiteRebuild.php`
+  - `web/src/features/RecentlyDeleted.tsx`
+
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
   Where: `agent/internal/migrate`, `agent/internal/actions/imports.go`, `api/app/Services/Imports`, `api/app/Http/Controllers/Api/ImportController.php`, `web/src/pages/ImportsPage.tsx`, `cli/cmd/cf/imports.go`, [imports.md](imports.md)
