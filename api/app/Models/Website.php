@@ -40,6 +40,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'plan_id',
     'previous_image_id',
     'previous_image_tag',
+    'project_environment_id',
     'security',
     'server_id',
     'sftp_closed_by_suspension',
@@ -176,6 +177,12 @@ class Website extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    /** The environment of a project that the website is in (docs/projects.md), or null. */
+    public function projectEnvironment(): BelongsTo
+    {
+        return $this->belongsTo(ProjectEnvironment::class);
     }
 
     public function image(): BelongsTo

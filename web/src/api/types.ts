@@ -3,6 +3,7 @@
 
 import type { ThemeChoice } from "../lib/theme";
 import type { InterfacePreferences } from "./interface";
+import type { DatabaseServerProject, WebsiteProject } from "./projects";
 
 export type Role = "administrator" | "reseller" | "owner";
 
@@ -227,6 +228,8 @@ export interface Website {
   installCommand: string | null;
   /** The names of the environment variables. The API never gives the values. */
   environment: string[];
+  /** The project and the environment of the website, with the names of the variables that it gets from them. */
+  project?: WebsiteProject | null;
   createdAt: string;
   status: WebsiteStatus;
   runtime: Runtime;
@@ -932,6 +935,8 @@ export interface DatabaseServer {
   databases: number;
   /** The number of databases that the plan of the database server allows. */
   maxDatabases: number;
+  /** The project and the environment of the database server. */
+  project?: DatabaseServerProject | null;
   createdAt: string;
 }
 
