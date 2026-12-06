@@ -5592,6 +5592,45 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/mail/domains/{id}/catch-all:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Email]
+      summary: Set the catch-all address of a mail domain
+      description: >-
+        The catch-all address gets the mail for each address of the domain that does not
+        exist. Without it, the mail server refuses that mail. The catch-all address also gets
+        more spam. It must be an active mailbox or an active alias of the same domain. A
+        forwarder cannot be the catch-all address, because it would send spam to other mail
+        servers. `localPart: null` turns off the catch-all address. A mailbox or an alias that
+        is the catch-all address cannot be removed.
+
+
+        The domain must be active, with no other change in progress. The job sends all of the
+        policy of the domain to the mail server. The same address again also starts a job: it
+        sends the policy again, for example after a job that failed. When the job fails at the
+        first step, the panel puts back the catch-all address from before the change. After the
+        first step, the mail server has the new address, and the panel keeps it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [localPart]
+              properties:
+                localPart: { type: [string, 'null'], maxLength: 64, example: info, description: The local part of the address. Null turns off the catch-all address. }
+      responses:
+        '202':
+          description: The job sets the catch-all address on the mail server.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailDomainPolicyChange' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/mail/domains/{id}/check:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -5663,6 +5702,94 @@ paths:
                 properties:
                   mailDomain: { $ref: '#/components/schemas/MailDomain' }
                   job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/mail/domains/{id}/sender-rules:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Email]
+      summary: List the sender rules of a mail domain
+      description: >-
+        The rules of the domain come first, then the rules of each mailbox by its address. The
+        rules of one address are in the order of the sender.
+      responses:
+        '200':
+          description: The sender rules of the domain and of its mailboxes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/MailSenderRule' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Email]
+      summary: Add sender rules to a mail domain
+      description: >-
+        Adds one rule for each sender, with the same action. A sender is a mail address, or an
+        @ sign and a domain for all addresses of that domain, in lower-case letters. `block`:
+        the mail server refuses the mail of the sender. `allow`: the spam filter does not check
+        the mail of the sender. Other mail servers can send a false sender address, so add an
+        allow rule only for a sender that you trust.
+
+
+        A block rule with `mailboxId` is for the address of that mailbox, also with a tag (for
+        example `info+tag@`), but not for its aliases or the catch-all address. An allow rule
+        with `mailboxId` also applies to the mail that goes to the mailbox through an alias or
+        the catch-all address. A rule with no mailbox is for all addresses of the domain. A rule of a mailbox comes before a rule of
+        the domain. For one mailbox or the domain, a rule for the address of the sender comes
+        before a rule for the domain of the sender. An allow rule applies only when each
+        recipient of the message allows the sender, for at most 10 recipients.
+
+
+        A mail domain has at most 500 rules, and a request has at most 100 senders. A mailbox
+        or the domain has one rule for each sender: remove a rule before you add a different
+        rule for the same sender. The address and the sender have at most 254 characters
+        together. The domain must be active, with no other change in progress. When the job
+        fails, the panel removes the new rules.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [senders, action]
+              properties:
+                senders:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, maxLength: 254 }
+                  example: ['news@shop.example', '@spam.example']
+                action: { type: string, enum: [block, allow] }
+                mailboxId: { type: [string, 'null'], description: A mailbox of the domain. Null for all addresses of the domain. }
+      responses:
+        '202':
+          description: The job sets the sender rules on the mail server.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  senderRules: { type: array, items: { $ref: '#/components/schemas/MailSenderRule' } }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/mail/sender-rules/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      tags: [Email]
+      summary: Remove a sender rule
+      description: >-
+        The domain must be active, with no other change in progress. When the job fails, the
+        panel puts back the rule. A suspended customer can remove a rule.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
@@ -5779,9 +5906,14 @@ paths:
     delete:
       tags: [Email]
       summary: Remove a mailbox and its messages
+      description: >-
+        The aliases of the mailbox go with it. The response is 422 when the mailbox, or one of
+        its aliases, is the catch-all address of its domain, and when the mailbox has sender
+        rules and a change of the sender rules of its domain is in progress.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/mail/mailboxes/{id}/private-key:
     parameters:
@@ -5937,6 +6069,7 @@ paths:
     delete:
       tags: [Email]
       summary: Remove an alias or a forwarder
+      description: The response is 422 when the alias is the catch-all address of its domain.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -12387,7 +12520,7 @@ components:
         createdAt: { type: string, format: date-time }
     MailDomain:
       type: object
-      required: [id, name, customerId, serverId, status, records, dnsReady]
+      required: [id, name, customerId, serverId, status, records, dnsReady, catchAll]
       properties:
         id: { type: string }
         name: { type: string }
@@ -12411,6 +12544,29 @@ components:
         dnsCheckedAt: { type: [string, 'null'], format: date-time }
         mailboxes: { type: integer }
         aliases: { type: integer, description: The number of aliases and forwarders. }
+        catchAll:
+          type: [string, 'null']
+          example: info
+          description: >-
+            The local part of the mailbox or the alias that gets the mail for each address of
+            the domain that does not exist. Null: the mail server refuses that mail.
+        createdAt: { type: string, format: date-time }
+    MailDomainPolicyChange:
+      type: object
+      required: [mailDomain, job]
+      properties:
+        mailDomain: { $ref: '#/components/schemas/MailDomain' }
+        job: { $ref: '#/components/schemas/Job' }
+    MailSenderRule:
+      type: object
+      required: [id, mailDomainId, mailboxId, address, sender, action]
+      properties:
+        id: { type: string }
+        mailDomainId: { type: string }
+        mailboxId: { type: [string, 'null'], description: Null for a rule of all addresses of the domain. }
+        address: { type: string, example: '@acme.example.com', description: The address of the mailbox, or an @ sign and the domain for a rule of the domain. }
+        sender: { type: string, example: '@spam.example', description: A mail address, or an @ sign and a domain for all addresses of that domain. }
+        action: { type: string, enum: [block, allow], description: '`block`: the mail server refuses the mail of the sender. `allow`: the spam filter does not check the mail of the sender.' }
         createdAt: { type: string, format: date-time }
     MailStatus:
       type: string
