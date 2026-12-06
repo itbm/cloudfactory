@@ -1510,6 +1510,12 @@ An archive can take a long time, so the panel makes a job for each archive opera
   file has no more lines. With `summary`, the agent also counts all the entries that agree
   with the search: the sources, the status classes, the size of the answers, and the 5
   paths and the 5 clients with the most requests.
+- The live view of the web panel (`web/src/features/useLiveLogs.ts`) does not use a stream.
+  Every 3 seconds, it sends the same search with `from` at one second before its newest
+  entry. It removes the duplicates and keeps the newest 500 entries. It pauses when the page
+  is not visible and when the user scrolls down the list. After a failed request, it waits
+  3, 6, 12 and 24 seconds, and then 30 seconds. After a validation error, for example an
+  incorrect client filter, it stops until the search changes.
 - An administrator can search the server log, the requests that are not for a website
   (`GET /api/v1/servers/{id}/access-log`).
 
