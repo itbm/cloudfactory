@@ -2927,7 +2927,13 @@ updated websites back to the old tag.
 - **Edge proxy and SFTP.** A new agent version brings new images for the edge proxy and the
   SFTP container. The agent starts each of them again when its unit changed.
 - **Panel.** The installation script of a new release, or `cf-agent panel update`, changes the
-  panel containers to the images of the version of the agent. Refer to
+  panel containers to the images of the version of the agent. An administrator can also
+  update the panel from the panel. The panel then sends these jobs to the agent of the panel
+  server: `CheckPanelUpdate`, a backup of the kind `update` (`BackupPanel`) unless the
+  administrator updates with no backup, `UpdateAgent` when the agent does not have the
+  release, and `UpdatePanel`. If a step of `UpdatePanel` fails, the agent puts back the
+  previous panel. When this update installed a new agent, the agent also puts back the
+  previous agent. Refer to
   [installation.md](installation.md#update-to-a-new-release).
 
 ## Backups
@@ -3159,7 +3165,9 @@ of the browser with the certificate of the panel domain.
 
 Each night, after the backups of the websites, the panel starts a backup of the panel
 (`BackupPanel`) on the panel server. The installer makes one before an update
-(`cf-agent panel backup --kind update`), and an administrator can make one at any time.
+(`cf-agent panel backup --kind update`). An update from the panel makes one after the check of
+the release, unless the administrator updates with no backup. An administrator can make one at
+any time.
 
 ```text
  root helper ──► pg_dump in cf-panel-db ──► /var/lib/cloudfactory/panel-backup/panel.dump
@@ -3178,9 +3186,13 @@ Each night, after the backups of the websites, the panel starts a backup of the 
   retention applies to the snapshots of one kind.
 - `cf-agent panel restore` runs as root, with no panel. It restores a snapshot into a
   directory that only root can read, stops the panel, puts back the files with the owners of
-  this server, loads the dump with `pg_restore --single-transaction`, and starts the panel
-  (`agent/internal/actions/panelrestore.go`). The API applies the migrations of a later
-  release when it starts.
+  this server, puts back the database, and starts the panel
+  (`agent/internal/actions/panelrestore.go`). pg_restore writes the SQL of the dump. psql then
+  empties the schema `public` and runs that SQL in one transaction, so an error leaves the
+  database as it was, and the tables of a later release go. The same transaction sets an update
+  of the panel that the backup has in the state `running` to `failed`
+  (`restorePanelDatabase` and `panelStopUpdateSQL` in `agent/internal/actions/panelupdate.go`).
+  The API applies the migrations of a later release when it starts.
 
 ### The panel certificate
 

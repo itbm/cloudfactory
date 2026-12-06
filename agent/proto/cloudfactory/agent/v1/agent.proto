@@ -38,6 +38,10 @@ service AgentService {
   // Makes an encrypted backup of the panel on the panel server: a dump of the panel database,
   // the settings and the certificates of the panel, and the identity of the agent.
   rpc BackupPanel(BackupPanelRequest) returns (JobAccepted);
+  // Pulls the images of the panel of a new release, and compares them with the images of the
+  // panel that operates: the migrations and the major version of PostgreSQL. The agent
+  // refuses the update when a migration of the current release changed. Nothing changes.
+  rpc CheckPanelUpdate(CheckPanelUpdateRequest) returns (JobAccepted);
   // Reads the versions of WordPress, of its plugins and of its themes, and the updates that
   // are available. The result has the inventory.
   rpc CheckWordPress(CheckWordPressRequest) returns (JobAccepted);
@@ -174,6 +178,10 @@ service AgentService {
   // index the copy.
   rpc StageWordPress(StageWordPressRequest) returns (JobAccepted);
   rpc UpdateAgent(UpdateAgentRequest) returns (JobAccepted);
+  // Updates the panel on the panel server to the version of this agent: it copies the units,
+  // the settings and the database of the panel, installs the new panel and checks it. When a
+  // step fails, it puts back the copy.
+  rpc UpdatePanel(UpdatePanelRequest) returns (JobAccepted);
   // Saves a restore point, then updates WordPress, plugins and themes, then does a health
   // check. When an update or the health check fails, the agent puts back the restore point.
   rpc UpdateWordPress(UpdateWordPressRequest) returns (JobAccepted);
@@ -866,6 +874,14 @@ message BackupPanelRequest {
   Retention retention = 5;
 }
 
+// G20: the check of an update of the panel. The agent pulls the images of the version with the
+// signature policy, and compares them with the images of the panel that operates.
+message CheckPanelUpdateRequest {
+  string job_id = 1;
+  // The release, for example "0.5.0".
+  string version = 2;
+}
+
 // Makes a backup of one mailbox. The snapshot has the tags "mailbox=<mailbox_id>" and
 // "kind=<kind>". Its one file is a tar stream of the folders and the messages of the mailbox
 // (agent/internal/stalwart/backup.go).
@@ -1177,6 +1193,17 @@ message UpdateAgentRequest {
   string version = 2;
   // The agent refuses a version that is older than its own version, unless this is true.
   bool allow_downgrade = 3;
+}
+
+// G20: an update of the panel on the panel server. The version must be the version of the
+// agent: the agent of the new release installs its own panel.
+message UpdatePanelRequest {
+  string job_id = 1;
+  string version = 2;
+  // True when the panel updated the agent for this update. When the update of the panel fails,
+  // the agent then also puts back the previous agent binary, so that the agent and the panel
+  // have the same release.
+  bool rollback_agent = 3;
 }
 
 message GetStatusRequest {}

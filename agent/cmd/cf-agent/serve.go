@@ -260,6 +260,7 @@ func newDeps(cfg config.Config, run execx.Runner) (*actions.Deps, error) {
 		// The images of the services have the version of the agent. The release signs them.
 		ServiceImage: func(name string) string { return cfg.Registry + "/" + name + ":" + version },
 		EdgeImage:    cfg.Registry + "/edge:" + version,
+		Registry:     cfg.Registry,
 		AgentBinary:  binaryPath,
 		SftpImage:    cfg.Registry + "/sftp:" + version,
 		MailImage:    cfg.Registry + "/mail:" + version,
@@ -632,6 +633,10 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	deps.Exports = reporter
 	deps.TerminalPanel = reporter
 	deps.PanelDownload = reporter.Download
+	// G20: the update of the panel checks that the new panel API answers.
+	deps.PanelEvent = func(ctx context.Context, jobID string, step int) error {
+		return reporter.JobEvent(ctx, jobID, panel.Event{State: "running", Step: step})
+	}
 
 	h := deps.Host
 	// FR-202: the disk I/O limit needs the disk of the websites. The disk limit is a user
@@ -720,8 +725,12 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	}()
 	runner := &jobs.Runner{Dir: filepath.Join(cfg.DataDir, "jobs"), Reporter: reporter,
 		Timeout: time.Duration(cfg.JobTimeoutMinutes) * time.Minute, LongTimeout: time.Duration(cfg.LongJobTimeoutMinutes) * time.Minute}
-	deps.OtherJobs = runner.Running
+	deps.OtherJobs = runner.RunningExcept
 	if job, ok := deps.ResumeReboot(); ok {
+		runner.Resume(job)
+	}
+	// G20: an update of the panel that stopped with the agent continues, or goes back.
+	if job, ok := deps.ResumePanelUpdate(runner.Finished); ok {
 		runner.Resume(job)
 	}
 	collector := status.Collector{Run: g, Apt: apt, AgentVersion: version, GVisorVersion: gv.Current, Services: []string{"cf-agent", "ssh", "cf-sftp"}, UserServices: []string{host.EdgeUser + ":cf-edge.service"}, DiskPath: cfg.SitesDir, Net: &status.NetCounter{}, Extra: deps.FillReport}

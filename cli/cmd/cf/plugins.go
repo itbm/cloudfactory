@@ -28,6 +28,7 @@ func init() {
 		"network", "backups", "backup", "jobs", "job", "servers", "server", "mesh", "panel-certificate", "images", "image", "sftp",
 		"apps", "app",
 		"projects", "project",
+		"panel",
 		"container-images", "container-image",
 		"exports", "export",
 		"maintenance",

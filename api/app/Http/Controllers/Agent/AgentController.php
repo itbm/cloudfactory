@@ -22,6 +22,7 @@ use App\Services\JobOutcome;
 use App\Services\Mesh;
 use App\Services\Packs\Packs;
 use App\Services\PanelCertificate;
+use App\Services\PanelUpdates;
 use App\Services\UsageRecorder;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
@@ -332,6 +333,10 @@ class AgentController extends Controller
         // CF-10: only the panel server has the panel and its edge proxy.
         if ($server->local && isset($data['panelCertificate'])) {
             PanelCertificate::record($data['panelCertificate']);
+        }
+        // G20: the new agent of the panel server started. It installs its own panel now.
+        if ($server->local) {
+            PanelUpdates::reported($server, $data['agentVersion']);
         }
 
         // Each agent trusts the CA of the panel, also when the panel has a certificate from

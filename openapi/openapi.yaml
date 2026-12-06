@@ -7271,6 +7271,70 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/panel/update:
+    get:
+      tags: [Servers]
+      summary: Get the release of the panel and the state of the last update
+      description: >-
+        Administrators only. The panel checks the registry of the installation each day for a
+        newer release with a good signature (the image "panel-api"). "blocked" tells why an
+        update cannot start now. The rule of the backup is not in "blocked": you can update with
+        no backup.
+      responses:
+        '200':
+          description: The release and the last update.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PanelUpdateState' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Servers]
+      summary: Update the panel to the available release
+      description: >-
+        Administrators only. The agent of the panel server checks the release, makes a backup of
+        the panel, installs the agent of the release and then the panel of the release. These
+        are four jobs, one after the other. The panel is not available for a few minutes. If a
+        step of the panel update fails, the agent puts back the previous panel. The panel
+        refuses the update while a different update, a backup of the panel, or a job that
+        changes the panel server runs, and when the panel cannot make a backup and skipBackup
+        is not true.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: string, description: The available release, for example "0.5.0". }
+                skipBackup: { type: boolean, default: false, description: True to update with no backup of the panel. }
+      responses:
+        '202':
+          description: The update started. The job is the check of the release.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [update, job]
+                properties:
+                  update: { $ref: '#/components/schemas/PanelUpdate' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/panel/update/check:
+    post:
+      tags: [Servers]
+      summary: Check the registry for a new release of the panel now
+      description: Administrators only. The answer is the same as the answer of GET /v1/panel/update.
+      responses:
+        '200':
+          description: The release and the last update.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PanelUpdateState' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /v1/backup-policy/repository-password:
     get:
       tags: [Backups]
@@ -7649,6 +7713,7 @@ paths:
     post:
       tags: [Servers]
       summary: Reboot a server
+      description: The panel refuses a reboot of the panel server while an update of the panel runs.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -7662,6 +7727,8 @@ paths:
       description: >-
         The agent keeps the previous binary. It goes back to it if the new binary does not start.
         The agent refuses a version that is older than its version, unless allowDowngrade is true.
+        The panel refuses an update of the agent of the panel server while an update of the panel
+        runs.
       requestBody:
         required: false
         content:
@@ -13157,6 +13224,48 @@ components:
         sizeBytes: { type: integer }
         target: { type: string, description: The restic repository of the backup. }
         createdAt: { type: string, format: date-time }
+    PanelUpdateState:
+      type: object
+      required: [currentVersion, release, update, backupUnavailable, blocked]
+      properties:
+        currentVersion: { type: string, description: The version of the panel that operates now, for example "0.4.0". }
+        release:
+          type: object
+          required: [version, checkedAt, error]
+          properties:
+            version: { type: [string, 'null'], description: The newest signed release that is newer than the panel. Null when the panel has the newest release. }
+            checkedAt: { type: [string, 'null'], format: date-time, description: The time of the last check. }
+            error: { type: [string, 'null'], description: The error of the last check. Null when the check succeeded. }
+        update:
+          description: The last update. Null when the panel has no update.
+          oneOf:
+            - { $ref: '#/components/schemas/PanelUpdate' }
+            - { type: 'null' }
+        backupUnavailable: { type: [string, 'null'], description: Why the panel cannot make a backup before the update. Null when it can. }
+        blocked: { type: [string, 'null'], description: Why an update cannot start now. Null when an update can start. }
+    PanelUpdate:
+      type: object
+      required: [id, fromVersion, toVersion, state, stage, jobId, skipBackup, agentReplaced, error, startedAt, finishedAt]
+      properties:
+        id: { type: string }
+        fromVersion: { type: string, description: The version of the panel at the start of the update. }
+        toVersion: { type: string, description: The release of the update. }
+        state: { type: string, enum: [running, done, failed] }
+        stage:
+          type: string
+          enum: [check, backup, agent, wait_agent, panel]
+          description: >-
+            The current stage, or the last stage of an update that ended. `check`: the agent
+            checks the images and the migrations of the release. `backup`: the agent makes a
+            backup of the panel. `agent`: the agent installs the agent of the release.
+            `wait_agent`: the panel waits for the report of the new agent (10 minutes at most).
+            `panel`: the new agent installs the panel of the release.
+        jobId: { type: [string, 'null'], description: The job of the current stage. Null in the stage `wait_agent`. }
+        skipBackup: { type: boolean, description: True when the update makes no backup. }
+        agentReplaced: { type: boolean, description: True when the update installed the agent of the release. If the panel update fails, the agent then also puts back the previous agent. }
+        error: { type: [string, 'null'], description: Why the update failed. }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
     AccountExport:
       type: object
       properties:

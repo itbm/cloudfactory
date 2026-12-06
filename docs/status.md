@@ -632,6 +632,17 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/ServerRecovery.tsx`
   - `cli/cmd/cf/recovery.go`
 
+- An update of the panel to a new release from the panel: the panel finds the newest signed release in its registry each day. An administrator selects **Update panel** on the page **Images and updates**, or runs `cf panel update`. The agent of the panel server checks the release and its database migrations, makes a backup of the panel unless the administrator updates with no backup, installs the agent of the release, and the new agent installs its own panel. If the installation of the panel fails, the agent puts back the previous panel, and the previous agent when the update installed a new agent. The host steps of `install.sh` do not run. Not tested on a real server: an update from one release to the next
+
+  Where:
+
+  - `agent/internal/actions/panelmigrations.go`
+  - `agent/internal/actions/panelupdate.go`
+  - `api/app/Services/PanelUpdates.php`
+  - `api/app/Services/ReleaseChecker.php`
+  - `cli/cmd/cf/panel.go`
+  - `web/src/features/PanelUpdateCard.tsx`
+
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
   Where: `agent/internal/migrate`, `agent/internal/actions/imports.go`, `api/app/Services/Imports`, `api/app/Http/Controllers/Api/ImportController.php`, `web/src/pages/ImportsPage.tsx`, `cli/cmd/cf/imports.go`, [imports.md](imports.md)
