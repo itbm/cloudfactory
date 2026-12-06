@@ -286,6 +286,8 @@ func (d *Deps) ConfigureHost(req *agentv1.ConfigureHostRequest) (jobs.Job, error
 			// The mail server and the webmail also get the new settings (adversarial review,
 			// finding G6-10). A server with no mail does nothing here.
 			errs = append(errs, d.RefreshMail(ctx))
+			// The storage instances (docs/storage.md). A server with no storage does nothing here.
+			errs = append(errs, d.RefreshStorage(ctx))
 			return errors.Join(errs...)
 		}},
 	}}, nil

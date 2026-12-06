@@ -32,6 +32,7 @@ func init() {
 		"exports", "export",
 		"github",
 		"maintenance",
+		"mcp",
 		"cache",
 		"panel-only",
 		"static-copy",

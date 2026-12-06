@@ -8,6 +8,7 @@ use App\Jobs\ReportCommitStatus;
 use App\Jobs\SendJobToAgent;
 use App\Models\AgentJob;
 use App\Models\GitHubApp as GitHubAppRecord;
+use App\Models\StorageInstance;
 use App\Services\AgentClient;
 use App\Services\Git\GitHubApp;
 use App\Services\JobOutcome;
@@ -65,6 +66,13 @@ class SecretsAtRestTest extends TestCase
         ])->assertOk();
         $secrets[] = 'AKIAEXAMPLEKEYID0002';
         $secrets[] = 'wJalrXUtnFEMI-secret-access-key-0002';
+
+        // The secret key of an S3 key of a customer.
+        $storage = StorageInstance::create([
+            'customer_id' => $website->customer_id, 'server_id' => $website->server_id, 'port' => StorageInstance::FIRST_PORT,
+            'limits' => ['vcpus' => 1, 'memoryBytes' => 512 * 1024 ** 2, 'diskBytes' => 1024 ** 3], 'status' => StorageInstance::RUNNING,
+        ]);
+        $secrets[] = $auth()->postJson('/api/v1/storage-keys', ['name' => 'Uploads', 'storageInstanceId' => $storage->id, 'grants' => []])->assertAccepted()->json('secretKey');
 
         // Database passwords. The jobs that carry them are not finished yet.
         $database = $auth()->postJson("/api/v1/websites/{$website->id}/databases", ['engine' => 'mariadb', 'name' => 'shop'])->assertAccepted();

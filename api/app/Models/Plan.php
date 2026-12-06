@@ -89,7 +89,7 @@ class Plan extends Model
         return (bool) $this->feature($key);
     }
 
-    /** The value of a limit of the plan, for example limit('storageBuckets'). */
+    /** The value of a limit of the plan, for example limit('storage_buckets'). */
     public function limit(string $key): int
     {
         return (int) $this->feature($key);
