@@ -141,6 +141,43 @@ func TestTheBandwidthBlockStaysAfterAChangeOfTheRoute(t *testing.T) {
 	blocked("a start of the agent")
 }
 
+// During a block, the route has no purge path and no cache: a purge from the website or from the
+// panel does not reach the pages from before the block. Thus the end of a block empties the
+// cache of a website with a page cache. The start of a block does not.
+func TestTheEndOfABandwidthBlockEmptiesThePageCache(t *testing.T) {
+	d, _, edge := deps(t)
+	w := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")
+	w.Domains = append(w.Domains, &agentv1.Domain{Name: "www.acme.example", Kind: "alias"})
+	w.Edge = cacheSettings(600)
+	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: w})); err != nil {
+		t.Fatal(err)
+	}
+	edge.purges = nil
+	block(t, d, jobID2, true)
+	block(t, d, "job-3", true)
+	if len(edge.purges) != 0 {
+		t.Errorf("the block emptied the cache: %v", edge.purges)
+	}
+	block(t, d, "job-4", false)
+	if got := edge.sites[websiteID]; got.BandwidthBlocked || got.Cache == nil {
+		t.Errorf("edge site = %+v", got)
+	}
+	if len(edge.purges) != 1 || strings.Join(edge.purges[0], " ") != "acme.example www.acme.example" {
+		t.Errorf("purges = %v", edge.purges)
+	}
+	// A website that has no block, and a website with no page cache, keep their pages.
+	block(t, d, "job-5", false)
+	if err := run(t)(d.SetWebsiteEdge(&agentv1.SetWebsiteEdgeRequest{JobId: "job-6", WebsiteId: websiteID, UnixUser: "acme_x7k2"})); err != nil {
+		t.Fatal(err)
+	}
+	edge.purges = nil
+	block(t, d, "job-7", true)
+	block(t, d, "job-8", false)
+	if len(edge.purges) != 0 {
+		t.Errorf("purges = %v", edge.purges)
+	}
+}
+
 // A stopped website gives the page of a stopped website, also with a bandwidth block. A start
 // gives the bandwidth page again, not the route to the container.
 func TestAStoppedWebsiteWinsOverTheBandwidthBlock(t *testing.T) {

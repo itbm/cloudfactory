@@ -165,6 +165,8 @@ A purge removes the pages of the website from the cache. These events start a pu
 - A change of the settings of the cache. The agent purges after it changes the route.
 - The start and the end of maintenance mode. The allowed addresses can change the website in
   maintenance mode.
+- The end of a bandwidth block. During the block, the route has no purge path and no cache.
+  Thus the purges during the block do not reach the cache.
 - A job that changes the files or the database: `ActivateRelease`, `Deploy`, `ExtractArchive`,
   `ImportDatabase`, `ImportFiles`, `InstallWordPress`, `Restore`, `RestoreWordPress`,
   `RunWpCli` and `UpdateWordPress`. The panel sends a `PurgeWebsiteCache` job after the job is

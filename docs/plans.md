@@ -144,7 +144,8 @@ The block ends in these cases:
 When the block ends, the panel sends the job `SetBandwidthBlock` again and writes the audit
 entry "Unblocked website traffic" with the reason. It sends the email
 `website.bandwidth_unblocked` to the same users. The email gives the reason and says that the
-visitors can open the website again.
+visitors can open the website again. The agent empties the page cache of the website. Refer
+to [edge.md](edge.md#purge).
 
 The panel starts and ends a block only when the agent sends a report or when the limits
 change. A website on a server that does not report stays blocked until the next report.
