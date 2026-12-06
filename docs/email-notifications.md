@@ -4,6 +4,9 @@ The panel sends an email when an event occurs, for example when a job fails. Thi
 administrators and resellers how to set up the emails. It also tells each user how to select
 the emails that they get.
 
+The panel can also send the events to Slack, Microsoft Teams, Discord, Telegram or your own
+webhook. Refer to [notification-channels.md](notification-channels.md).
+
 ## Events
 
 | Event                         | Key                    | Who can get it                                     |
@@ -54,8 +57,8 @@ Who gets the email of an event:
   emails are off by default for an administrator. Refer to
   [Uptime checks](architecture.md#uptime-checks).
 - **Password reset:** the user, when somebody asks for a link to set a new password on the
-  sign-in page. The template must have `{{resetUrl}}` in the text. **Sent emails** shows the
-  email with a placeholder in the place of the link, and you cannot send it again. Refer to
+  sign-in page. The template must have `{{resetUrl}}` in the text. **Sent notifications** shows
+  the email with a placeholder in the place of the link, and you cannot send it again. Refer to
   [security.md](security.md#users-and-api-tokens).
 - **Malware found:** the users of the customer of the website, the users of its reseller, and
   the administrators. You get one email for each malware scan that finds infected files. The
@@ -143,10 +146,11 @@ cf notifications preferences
 cf notifications off job.failed usage.alert
 ```
 
-## Sent emails
+## Sent notifications
 
-**Settings**, **Notifications**, **Sent emails** shows each email that the panel sent, or
-tried to send. Select an email to read its text.
+**Settings**, **Notifications**, **Sent notifications** shows each email that the panel sent,
+or tried to send. Select an email to read its text. A customer sees the card **Notifications
+to your account**.
 
 | State        | Meaning                                                              |
 | ------------ | -------------------------------------------------------------------- |
@@ -160,6 +164,9 @@ its customers. A customer sees the emails to the users of its account. Only the 
 administrators see a sign-in email, because it has the IP address of the sign-in.
 
 After you correct the SMTP server, select **Send again** for a failed email.
+
+The list also shows the messages to the chat and webhook channels. The column **Via** shows
+the type of the channel. Refer to [notification-channels.md](notification-channels.md).
 
 ## API
 
