@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { MAX_TEMPLATE_RECORDS, readDnsTemplate, saveDnsTemplate, type DnsTemplate, type DnsTemplateRecord, type DnsTemplateScope } from "../api/dnsTemplates";
 import { useAction, useLoad } from "../api/hooks";
 import type { DnsRecordType } from "../api/types";
@@ -71,7 +71,7 @@ function TemplateForm({ scope, saved, done, onSaved }: { scope: DnsTemplateScope
                   {rowErrors(i).map((m) => <span key={m} className="cell-sub text-danger" role="alert">{m}</span>)}
                 </td>
                 <td className="nowrap">{ttlText(r.ttl)}</td>
-                <td>{PROXY_TYPES.includes(r.type) ? (r.proxied ? "On" : "Off") : ""}</td>
+                <td>{PROXY_TYPES.includes(r.type) ? (r.proxied ? "On" : "Off") : "–"}</td>
                 <td className="cell-actions">
                   <RowMenu label={`Actions for the ${r.type} record ${r.name}`} actions={[
                     { label: "Change", onSelect: () => setEditing(i) },
@@ -102,7 +102,7 @@ function TemplateForm({ scope, saved, done, onSaved }: { scope: DnsTemplateScope
           For example, the record <code>@ MX 10 {"{mailHost}"}</code> gives <code>example.com. MX 10 {mailHost ?? "mail.example.net"}.</code> in the zone <code>example.com</code>.
           The zone does not get a record with a variable that has no value, or a record that it cannot take, for example a CNAME record for the name of a website. The panel shows these records when it makes the zone.
         </p>
-        <div className="btn-group" style={{ marginTop: 14 }}>
+        <div className="btn-group" style={{ marginTop: 14, alignItems: "center" }}>
           <button type="button" className="btn btn-primary" disabled={save.busy || !changed} onClick={() => void save.run()}>{save.busy ? "Saving…" : "Save template"}</button>
           {changed && <span className="muted">You have changes that are not saved.</span>}
           {done && !changed && <span role="status" className="muted">Saved.</span>}
@@ -135,6 +135,7 @@ function TemplateRecordDialog({ record, onClose, onSave }: { record?: DnsTemplat
   const withPriority = DNS_PRIORITY_TYPES.includes(type);
   const proxy = PROXY_TYPES.includes(type);
   const ttls = TTLS.includes(ttl) ? TTLS : [...TTLS, ttl].sort((a, b) => a - b);
+  const proxyHint = useId();
 
   return (
     <Modal
@@ -191,8 +192,8 @@ function TemplateRecordDialog({ record, onClose, onSave }: { record?: DnsTemplat
         </div>
         {proxy && (
           <>
-            <label className="check" style={{ marginTop: 14 }}><input type="checkbox" checked={proxied} onChange={(e) => setProxied(e.target.checked)} />Use the proxy of the DNS provider</label>
-            <p className="hint">Only for a zone at a DNS provider with a proxy, for example Cloudflare. A zone on the name servers of the panel does not use this setting.</p>
+            <label className="check" style={{ marginTop: 14 }}><input type="checkbox" aria-describedby={proxyHint} checked={proxied} onChange={(e) => setProxied(e.target.checked)} />Use the proxy of the DNS provider</label>
+            <p id={proxyHint} className="muted small" style={{ marginTop: 0 }}>Only for a zone at a DNS provider with a proxy, for example Cloudflare. A zone on the name servers of the panel does not use this setting.</p>
           </>
         )}
       </form>

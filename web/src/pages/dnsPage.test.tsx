@@ -80,8 +80,12 @@ describe("the DNS page", () => {
     api.on("POST /dns-zones", () => [202, { zone: { ...(JSON.parse(JSON.stringify(zone("acme-outlet.example.com"))) as object), delegation: { state: "unknown", nameServers: [], checkedAt: null }, dnssec: { enabled: false, ds: null, dnskey: null } }, jobs: [] }]);
     fireEvent.click(screen.getByRole("button", { name: "New DNS zone" }));
     fireEvent.change(screen.getByLabelText("Domain"), { target: { value: " Acme-Outlet.example.com. " } });
-    expect((screen.getByLabelText("Add the records of the DNS template") as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByRole("dialog").textContent).toContain("4 records, for example the mail records of the brand.");
+    const check = screen.getByLabelText("Add the records of the DNS template") as HTMLInputElement;
+    expect(check.checked).toBe(true);
+    // The hint describes the check box. It is not in a field, thus it has the classes of the other help texts.
+    const hint = document.getElementById(check.getAttribute("aria-describedby") ?? "");
+    expect(hint?.textContent).toContain("4 records, for example the mail records of the brand.");
+    expect(hint?.className).toBe("muted small");
     fireEvent.click(screen.getByRole("button", { name: "Create zone" }));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("acme-outlet.example.com"));
     expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: "/dns-zones", body: { name: "acme-outlet.example.com", applyTemplate: true } });

@@ -1,5 +1,5 @@
 import { Check, Circle, Cloud, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
 import { contextCustomers, inContext, visibleWebsites } from "../api/selectors";
@@ -261,6 +261,7 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
   const full = allowed !== undefined && own >= allowed;
   // The template of the customer that the user selects: each brand can have a different template.
   const template = state.dnsTemplateRecords[customerId] ?? 0;
+  const templateHint = useId();
 
   if (made) return <TemplateSkippedDialog template={made.template} onOpen={() => { onClose(); navigate(`/dns/${made.id}`); }} />;
   return (
@@ -317,8 +318,9 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
         )}
         {template > 0 && (
           <>
-            <label className="check" style={{ marginTop: 10 }}><input type="checkbox" checked={applyTemplate} onChange={(e) => setApplyTemplate(e.target.checked)} />Add the records of the DNS template</label>
-            <p className="hint">
+            <label className="check" style={{ marginTop: 10 }}><input type="checkbox" aria-describedby={templateHint} checked={applyTemplate} onChange={(e) => setApplyTemplate(e.target.checked)} />Add the records of the DNS template</label>
+            {/* The hint is not in a field, thus it has the classes of the other help texts of the dialog. */}
+            <p id={templateHint} className="muted small" style={{ marginTop: 0 }}>
               {plural(template, "record", "records")}, for example the mail records of the brand. You can change or remove them later.
               {account && importRecords && ` The zone gets the template only when ${account.providerName} has no records for the domain.`}
             </p>

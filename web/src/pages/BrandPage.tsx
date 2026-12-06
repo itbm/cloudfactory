@@ -152,7 +152,7 @@ export function BrandForm({ saved, fallback, onSave, description }: {
             </div>
           </div>
         </div>
-        <div className="btn-group" style={{ marginTop: 16 }}>
+        <div className="btn-group" style={{ marginTop: 16, alignItems: "center" }}>
           <button type="submit" className="btn btn-primary" disabled={busy || logoError !== null || (contrast !== null && contrast < 4.5)}>{busy ? "Saving…" : "Save"}</button>
           {done && <span role="status" className="muted">Saved.</span>}
         </div>

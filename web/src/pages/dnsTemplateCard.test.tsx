@@ -38,6 +38,9 @@ describe("the DNS template of a reseller", () => {
     expect(rows(c)[1]).toContain("Priority 10");
     expect(c.getByText("mail.northwind.example.com", { selector: "li code" })).toBeTruthy();
     expect((c.getByRole("button", { name: "Save template" }) as HTMLButtonElement).disabled).toBe(true);
+    // A record of a type with no proxy shows a dash in the column of the proxy.
+    const proxyCells = c.getAllByRole("row").slice(1).map((r) => r.querySelectorAll("td")[5].textContent);
+    expect(proxyCells.slice(0, 2)).toEqual(["Off", "–"]);
 
     // Add an A record with the variable {ipv4}.
     fireEvent.click(c.getByRole("button", { name: "Add record" }));
@@ -47,7 +50,11 @@ describe("the DNS template of a reseller", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Add record" }));
     expect(dialog.getByText("Enter a value.")).toBeTruthy();
     fireEvent.change(dialog.getByLabelText("IPv4 address"), { target: { value: "{ipv4}" } });
-    fireEvent.click(dialog.getByLabelText("Use the proxy of the DNS provider"));
+    const proxy = dialog.getByLabelText("Use the proxy of the DNS provider");
+    const proxyHint = document.getElementById(proxy.getAttribute("aria-describedby") ?? "");
+    expect(proxyHint?.textContent).toContain("Only for a zone at a DNS provider with a proxy");
+    expect(proxyHint?.className).toBe("muted small");
+    fireEvent.click(proxy);
     fireEvent.click(dialog.getByRole("button", { name: "Add record" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(rows(c)).toHaveLength(6);
