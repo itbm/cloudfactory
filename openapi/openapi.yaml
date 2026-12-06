@@ -4195,6 +4195,271 @@ paths:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/websites/{websiteId}/databases/{databaseId}/dumps:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Databases]
+      summary: List the dumps of a database
+      description: >-
+        The 20 newest exports and imports of the database (docs/databases.md), newest first.
+        The panel keeps the file of a dump for 7 days, and the newest 3 dumps of each database
+        that are not in progress.
+      responses:
+        '200':
+          description: The dumps.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DatabaseDump' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Databases]
+      summary: Export a database
+      description: >-
+        The agent makes a dump of the database, compresses it with gzip and sends it to the
+        panel. A MariaDB or PostgreSQL dump is SQL text. The dump of a database pack is the
+        output of the operation `dump` of the pack. When the job is complete, the dump has the
+        status `ready`: get a download link. The response is 422 for a Valkey database, and
+        while an export of the database is in progress.
+      responses:
+        '202':
+          description: The dump and the job that makes it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dump: { $ref: '#/components/schemas/DatabaseDump' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [Databases]
+      summary: Remove a dump
+      description: Removes the dump and its file. The response is 409 while the job of the dump runs.
+      responses:
+        '204': { description: Removed. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The job of the dump runs. }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}/download-link:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Databases]
+      summary: Get a download link of an export
+      description: >-
+        Gives a link that downloads the file of an export with no token. The link is valid for
+        10 minutes. A dump has all the data of the database, so this request needs the scope
+        `databases:write`. The audit log records each link.
+      responses:
+        '200':
+          description: The link.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, fileName, sizeBytes, expiresAt]
+                properties:
+                  url: { type: string, description: 'A path on the panel, for example "/api/v1/database-dump-downloads/{id}?expires=...&signature=...".' }
+                  fileName: { type: string, description: 'For example "acme_x7k2_shop-20261206-1015.sql.gz".' }
+                  sizeBytes: { type: integer }
+                  sha256: { type: string, description: The SHA-256 hash of the file that the agent sent. The panel does not calculate it again. Compare it with the hash of the downloaded file. }
+                  expiresAt: { type: string, format: date-time }
+        '403': { description: The token does not have the scope databases:write. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The dump is not an export, or it is not ready.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/database-dump-downloads/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Databases]
+      summary: Download a database export
+      description: >-
+        The file of an export, with gzip. Use the link from
+        /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}/download-link. The
+        signature in the link is the only credential. A request with a range
+        (`Range: bytes=N-`) continues a download that stopped.
+      security: []
+      parameters:
+        - { name: expires, in: query, required: true, schema: { type: integer } }
+        - { name: signature, in: query, required: true, schema: { type: string } }
+        - { name: Range, in: header, required: false, schema: { type: string }, description: 'One range of bytes, for example "bytes=1048576-".' }
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        '206':
+          description: The range of the file.
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        '403':
+          description: The signature is not correct, or the link expired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '410':
+          description: The export is not ready, or it expired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/imports:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Databases]
+      summary: Start the import of a dump
+      description: >-
+        Makes an import of a dump file into a MariaDB or PostgreSQL database. Then send the file
+        in parts, and start the import. The file can be plain SQL, or SQL with gzip, bzip2 or
+        zstd. A PostgreSQL dump can also have the custom format of pg_dump. The size of a file
+        has the limit of an account import (50 GiB by default).
+
+
+        A database has one import that did not start: a new import removes it and its file.
+        The panel removes the file of an import that does not start and gets no part for one
+        day, and the import then has the status "expired". Each part moves `expiresAt`.
+
+
+        The response is 422 for a Valkey database or a database of a pack, when the dump is
+        larger than the free disk space of the database server (with `replace`, the space of
+        the data of the database counts as free), and when the panel does not have enough free
+        disk space for the file and the other uploads that are not complete. It is 409 for a
+        suspended customer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileName, sizeBytes, replace]
+              properties:
+                fileName: { type: string, maxLength: 255, example: shop.sql.gz }
+                sizeBytes: { type: integer, minimum: 1 }
+                replace: { type: boolean, description: 'The choice that the start will have: true for "Replace", false for "Add". The panel checks the free disk space of the database server with it before the upload.' }
+      responses:
+        '201':
+          description: The import waits for the file.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dump: { $ref: '#/components/schemas/DatabaseDump' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/parts:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [Databases]
+      summary: Send a part of a dump
+      description: >-
+        Send the parts in order. Each part has 1 byte to 4 MiB. `offset` is the number of
+        bytes that the panel has. After a connection error, read `receivedBytes` and send from
+        that offset. After the last part, the dump has the status `uploaded`.
+      parameters:
+        - { name: offset, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 4194304 }
+      responses:
+        '200':
+          description: The panel has the part.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  receivedBytes: { type: integer }
+                  status: { type: string, enum: [uploading, uploaded] }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The offset is not the number of bytes that the panel has, or the import does not wait for a file.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  receivedBytes: { type: integer }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '507':
+          description: The disk of the panel does not have sufficient free space.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/start:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Databases]
+      summary: Load an uploaded dump into the database
+      description: >-
+        The agent downloads the file from the panel, and loads it as a user that can use only
+        this database. It makes the extensions of the database first. With `replace`, the
+        agent removes all data of the database first. Without, the dump goes into the database
+        as it is: a table that the database has already can stop the load. The panel removes
+        the file when the job ends.
+
+
+        The response is 409 when the panel does not have all of the file, when the import
+        started already or expired, and for a suspended customer. It is 422 when the dump is
+        larger than the free disk space of the database server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [replace]
+              properties:
+                replace: { type: boolean, description: True empties the database before the load. }
+      responses:
+        '202':
+          description: The dump and the job that loads it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dump: { $ref: '#/components/schemas/DatabaseDump' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The panel does not have all of the file, the import started already, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/websites/{websiteId}/databases/{databaseId}/adminer:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -11158,6 +11423,77 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /agent/v1/database-dumps/{id}/file:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Agent]
+      summary: Send a piece of a database export
+      description: >-
+        The agent of an ExportDatabase job sends the dump in pieces of at most 4 MiB, as the
+        parts of an account export. The panel keeps a piece only when `offset` is 0 or the size
+        of the file that it has. Offset 0 starts the file again.
+      security:
+        - agentToken: []
+      parameters:
+        - { name: offset, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: The panel has the piece.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sizeBytes: { type: integer, description: The size of the file that the panel has now. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The piece does not start at the end of the file. `sizeBytes` is the size of the file that the panel has.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  sizeBytes: { type: integer }
+        '410':
+          description: The export or its job is not in progress.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          description: The piece has more than 4 MiB.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '507':
+          description: The disk of the panel does not have sufficient free space. The agent does not try again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    get:
+      tags: [Agent]
+      summary: Download the file of a database import
+      description: >-
+        The uploaded dump of an import, for the agent of the server with the open
+        ImportDatabase job of the dump. Each other agent gets 404.
+      security:
+        - agentToken: []
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     token:
@@ -14575,6 +14911,29 @@ components:
         privileges: { type: string, enum: [readonly, readwrite] }
         username: { type: string, description: The temporary database user. }
         expiresAt: { type: string, format: date-time }
+    DatabaseDump:
+      type: object
+      description: An export or an import of one database (docs/databases.md).
+      properties:
+        id: { type: string }
+        databaseId: { type: string }
+        direction: { type: string, enum: [export, import] }
+        status:
+          type: string
+          enum: [uploading, uploaded, running, ready, imported, failed, expired]
+          description: >-
+            Import: "uploading", "uploaded" (start the import), "running", then "imported" or
+            "failed". Export: "running", then "ready" (download the file) or "failed". The
+            panel removes the file at `expiresAt`, and the dump then has the status "expired".
+        fileName: { type: string }
+        sizeBytes: { type: [integer, 'null'], description: The size of the file. Null for an export that is not ready. }
+        receivedBytes: { type: integer, description: The bytes of the file that the panel has. }
+        replace: { type: [boolean, 'null'], description: 'Import only: true for "Replace", false for "Add". Null before the start.' }
+        jobId: { type: [string, 'null'] }
+        error: { type: [string, 'null'], description: The reason of a failed dump. Only an administrator sees the internal details of the server. }
+        createdBy: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
     DatabaseGrant:
       type: object
       properties:

@@ -3,6 +3,7 @@
 namespace App\Demo;
 
 use App\Models\Certificate;
+use App\Models\DatabaseDump;
 use App\Models\DnsZone;
 use App\Models\Import;
 use App\Models\Mailbox;
@@ -164,6 +165,11 @@ class Fixtures
         foreach (self::websites($user) as $id) {
             foreach (self::WEBSITE_PATHS as $path) {
                 $paths[] = str_replace('{id}', $id, $path);
+            }
+            // The dialog of the dumps of a database reads the dumps. The fixtures have the
+            // databases that have dumps.
+            foreach (DatabaseDump::whereHas('database', fn ($q) => $q->where('website_id', $id))->distinct()->orderBy('database_id')->pluck('database_id') as $database) {
+                $paths[] = "/websites/{$id}/databases/{$database}/dumps";
             }
             // The tab "Uptime" of a website reads each check with its history.
             foreach (UptimeCheck::where('website_id', $id)->orderBy('created_at')->pluck('id') as $check) {
