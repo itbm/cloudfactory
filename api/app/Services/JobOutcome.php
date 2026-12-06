@@ -650,7 +650,7 @@ class JobOutcome
         }
         $changed = (array) ($sent['phpIni'] ?? []) != (array) $now['phpIni']
             || PhpIni::memoryChangesFile((array) $now['phpIni'], (int) ($sent['limits']['memoryBytes'] ?? 0), (int) ($now['limits']['memoryBytes'] ?? 0));
-        foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'documentRoot', 'command'] as $field) {
+        foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'phpWorkers', 'documentRoot', 'command'] as $field) {
             $changed = $changed || ($sent[$field] ?? null) != $now[$field];
         }
         if ($changed) {

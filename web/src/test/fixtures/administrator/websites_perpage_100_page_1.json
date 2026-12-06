@@ -42,6 +42,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2028-12-31"
@@ -178,6 +180,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": "releases/01m7cqzs80w9ds6h0000000006/public",
                     "supportEndsAt": "2029-12-31"
@@ -283,6 +287,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2027-01-13"
@@ -389,6 +395,8 @@
                     "workerMode": false,
                     "extensions": [],
                     "phpIni": [],
+                    "phpWorkers": null,
+                    "phpWorkersLimit": null,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2028-04-30"
@@ -478,6 +486,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": "public",
                     "supportEndsAt": "2029-12-31"
@@ -575,6 +585,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2028-12-31"
@@ -664,6 +676,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2029-12-31"
@@ -756,6 +770,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2029-12-31"
@@ -845,6 +861,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2027-01-13"
@@ -949,6 +967,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2029-12-31"
@@ -1024,6 +1044,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": "releases/01m7cqzs80w9ds6h0000000008/public",
                     "supportEndsAt": "2029-12-31"
@@ -1134,6 +1156,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": null,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2029-12-31"
@@ -1207,6 +1231,8 @@
                     "workerMode": false,
                     "extensions": [],
                     "phpIni": [],
+                    "phpWorkers": null,
+                    "phpWorkersLimit": null,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2030-10-31"
@@ -1311,6 +1337,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2028-12-31"
@@ -1406,6 +1434,8 @@
                     "workerMode": false,
                     "extensions": [],
                     "phpIni": [],
+                    "phpWorkers": null,
+                    "phpWorkersLimit": null,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": null

@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 use App\Services\Certificates\Certificates;
 use App\Services\ContainerImages;
 use App\Services\Networks;
@@ -66,6 +67,12 @@ class WebsiteResource extends JsonResource
                 'workerMode' => $this->worker_mode,
                 'extensions' => $this->extensions,
                 'phpIni' => (object) $this->php_ini,
+                // The number of PHP workers that the website sets. Null means the limit of the plan.
+                'phpWorkers' => $this->php_workers,
+                // The PHP worker limit of the plan of the website. Null for a website that is not
+                // PHP and for a background worker. The panel cannot always read the plan: an owner
+                // sees only the plan of the customer, and a website can have a different plan.
+                'phpWorkersLimit' => $image->isPhp() && ! $this->isWorker() ? PhpWorkers::limitOf($this->plan) : null,
                 'previousImageId' => $this->previous_image_id,
                 'documentRoot' => $this->document_root ?? ($image->isApp() ? '.' : 'public'),
                 'supportEndsAt' => $image->support_ends_at?->toDateString(),

@@ -41,6 +41,9 @@ func CheckWebsite(w *agentv1.Website) error {
 	for k, v := range w.GetPhpIni() {
 		errs = append(errs, validate.PHPIni(k, v))
 	}
+	if w.GetPhpWorkers() > validate.MaxPhpWorkers {
+		errs = append(errs, fmt.Errorf("a website can have %d PHP workers", validate.MaxPhpWorkers))
+	}
 	if len(w.GetEnvironment()) > validate.MaxEnvironmentVariables {
 		errs = append(errs, fmt.Errorf("a website can have %d environment variables", validate.MaxEnvironmentVariables))
 	}
@@ -341,7 +344,7 @@ func (d *Deps) unit(w *agentv1.Website, port int, suffix string) quadlet.Website
 	return quadlet.Website{
 		ID: w.GetId(), Name: primaryDomain(w), UnixUser: w.GetUnixUser(), Image: imageRef(w), Port: port,
 		SiteDir: d.Host.AppDir(w.GetUnixUser()), IniFile: d.iniPath(w.GetUnixUser(), suffix),
-		Runtime: w.GetRuntime(), WorkerMode: w.GetWorkerMode(), Gvisor: d.runtime(), Suffix: suffix,
+		Runtime: w.GetRuntime(), WorkerMode: w.GetWorkerMode(), PHPWorkers: int(w.GetPhpWorkers()), Gvisor: d.runtime(), Suffix: suffix,
 		DocumentRoot: documentRoot(w), ContainerPort: int(w.GetContainerPort()), Command: w.GetCommand(), Worker: w.GetWorker(),
 		EnvFile: envFileOf(d, w, suffix),
 		// The database host names of the container point to the database containers of the

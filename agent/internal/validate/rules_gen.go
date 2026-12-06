@@ -1391,6 +1391,9 @@ const MaxPacks = 50
 // MaxPathUsers: The largest number of users of one password-protected path.
 const MaxPathUsers = 10
 
+// MaxPhpWorkers: The largest number of PHP workers of a website: the PHP-FPM processes or the FrankenPHP threads.
+const MaxPhpWorkers = 256
+
 // MaxProtectedPaths: The largest number of password-protected paths of a website.
 const MaxProtectedPaths = 20
 

@@ -228,7 +228,7 @@ interface ApiJob { id: string; title: string; ref: string | null; action?: strin
 interface ApiWebsite {
   id: string; name: string; application: string; customerId: string; serverId: string; movingToServerId?: string | null; planId: string; unixUser: string; networkHost?: string | null; networkPort?: number | null; kind?: Website["kind"]; command?: string | null; installCommand?: string | null; environment?: string[]; status: Website["status"];
   project?: Website["project"];
-  runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; signatureVerified?: boolean };
+  runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; phpWorkers?: number | null; phpWorkersLimit?: number | null; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; signatureVerified?: boolean };
   sftp?: { enabled: boolean; host: string | null; port: number; username: string; authorizedKeys: string[] };
   maintenance?: boolean;
   limits: Limits; limitsNotApplied?: string[] | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number; bandwidthBlocked?: boolean;
@@ -263,7 +263,7 @@ interface ApiPanelCertificate {
   reportedAt: string | null; letsEncryptAvailable: boolean; serversWithoutCa: string[]; job: ApiJob | null;
 }
 interface ApiDatabaseServer extends Omit<DatabaseServer, "usage" | "createdAt" | "engineVersion"> { usage: DatabaseServer["usage"] | null; createdAt: string | null; engineVersion?: string | null }
-interface ApiDnsRecord extends Omit<DnsRecord, "priority" | "managed"> { priority: number | null; managed: DnsRecord["managed"] | null }
+interface ApiDnsRecord extends Omit<DnsRecord, "priority" | "proxied" | "managed"> { priority: number | null; proxied: boolean | null; managed: DnsRecord["managed"] | null }
 interface ApiDnsZoneProvider extends Omit<DnsZoneProvider, "error" | "syncedAt" | "changes" | "imported" | "handover"> {
   error: string | null; syncedAt: string | null; changes: DnsZoneProvider["changes"] | null; imported: DnsZoneProvider["imported"] | null; handover: { endsAt: string | null } | null;
 }
@@ -353,6 +353,7 @@ export function toWebsite(w: ApiWebsite): Website {
       kind: runtimeKind(w.runtime.family), imageId: w.runtime.imageId, phpVersion: (w.runtime.phpVersion ?? undefined) as Website["runtime"]["phpVersion"],
       version: w.runtime.version ?? undefined,
       workerMode: w.runtime.workerMode, extensions: w.runtime.extensions ?? [], phpIni: w.runtime.phpIni ?? {},
+      phpWorkers: w.runtime.phpWorkers ?? null, phpWorkersLimit: w.runtime.phpWorkersLimit ?? null,
       previous: w.runtime.previousImageId ? { imageId: w.runtime.previousImageId, tag: "" } : undefined,
       documentRoot: w.runtime.documentRoot ?? (w.runtime.family === "node" || w.runtime.family === "python" || runtimeKind(w.runtime.family) === "app" ? "." : "public"),
       digest: w.runtime.digest ?? undefined, signatureVerified: w.runtime.signatureVerified ?? undefined,
@@ -430,7 +431,7 @@ export const toMailDomain = (d: ApiMailDomain): MailDomain => ({ ...d, records: 
 export const toMailbox = (m: ApiMailbox): Mailbox => ({ ...m, usedBytes: m.usedBytes ?? 0 });
 export const toDatabaseServer = (s: ApiDatabaseServer): DatabaseServer => ({ ...s, engineVersion: s.engineVersion ?? null, usage: s.usage ?? undefined, createdAt: s.createdAt ?? "" });
 
-export const toDnsRecord = (r: ApiDnsRecord): DnsRecord => ({ id: r.id, name: r.name, type: r.type, value: r.value, ttl: r.ttl, priority: r.priority ?? undefined, managed: r.managed ?? undefined });
+export const toDnsRecord = (r: ApiDnsRecord): DnsRecord => ({ id: r.id, name: r.name, type: r.type, value: r.value, ttl: r.ttl, priority: r.priority ?? undefined, proxied: r.proxied ?? undefined, managed: r.managed ?? undefined });
 
 export interface ApiNetwork extends PrivateNetwork { createdAt?: string | null }
 
