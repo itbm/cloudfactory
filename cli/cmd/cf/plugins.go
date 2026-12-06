@@ -24,11 +24,13 @@ func init() {
 	for _, c := range []string{
 		"help", "version", "login", "use", "logout", "websites", "website", "domains", "domain", "runtime", "database-servers",
 		"database-server", "db-servers", "databases", "database", "database-users", "database-user", "db-users", "dns", "networks",
+		"cache",
 		"certificates", "certificate", "certs",
 		"network", "backups", "backup", "jobs", "job", "servers", "server", "mesh", "panel-certificate", "images", "image", "sftp",
 		"container-images", "container-image",
 		"exports", "export",
 		"maintenance",
+		"panel-only",
 		"server-groups", "server-group",
 		"storage",
 		"customers", "customer", "users", "user", "plans", "plan", "audit", "account", "rollouts", "rollout", "tokens", "token",
