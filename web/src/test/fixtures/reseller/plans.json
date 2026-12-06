@@ -47,6 +47,7 @@
                     "theme": null
                 },
                 "features": {
+                    "apps": 5,
                     "backupsPerDay": 4,
                     "container_images": true,
                     "dns": true,
@@ -111,6 +112,7 @@
                     "theme": "astra"
                 },
                 "features": {
+                    "apps": 5,
                     "backupsPerDay": 2,
                     "container_images": true,
                     "dns": true,
@@ -167,6 +169,7 @@
                     "theme": null
                 },
                 "features": {
+                    "apps": 5,
                     "backupsPerDay": 1,
                     "container_images": false,
                     "dns": true,

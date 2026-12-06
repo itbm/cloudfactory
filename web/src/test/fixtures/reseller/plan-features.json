@@ -4,6 +4,15 @@
     "body": {
         "data": [
             {
+                "key": "apps",
+                "kind": "limit",
+                "label": "Websites with an app",
+                "description": "The number of websites of a customer with an app from an app pack, for example Joomla. WordPress does not count. 0: the customer cannot install an app.",
+                "default": 0,
+                "unit": "count",
+                "max": 1000
+            },
+            {
                 "key": "backupsPerDay",
                 "kind": "limit",
                 "label": "Backups each day",

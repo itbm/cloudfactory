@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
+	"github.com/itbm/cloudfactory/agent/internal/appunpack"
 	"github.com/itbm/cloudfactory/agent/internal/jobs"
 	"github.com/itbm/cloudfactory/agent/internal/migrate"
 	"github.com/itbm/cloudfactory/agent/internal/validate"
@@ -42,8 +43,9 @@ import (
 
 // Limits of an import.
 const (
-	// importReserve is the free disk space that a download leaves on the file system.
-	importReserve = 2 << 30
+	// importReserve is the free disk space that a download leaves on the file system. The
+	// download and the unpack of the archives of an app leave the same space.
+	importReserve = appunpack.DiskReserve
 	// importIdle is the longest time with no data while a download operates.
 	importIdle = 2 * time.Minute
 	// maxImportMessage is the largest message that an import copies.

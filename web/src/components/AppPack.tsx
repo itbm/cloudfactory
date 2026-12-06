@@ -4,10 +4,10 @@ import { ENGINE_NAME, RUNTIME_KIND } from "../lib/labels";
 import { TableWrap } from "./ui";
 
 /** A list in words with "or", for example "24 or 22". */
-const orList = (items: string[]) => (items.length < 2 ? items[0] ?? "" : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`);
+export const orList = (items: string[]) => (items.length < 2 ? items[0] ?? "" : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`);
 
 /** The runtimes of an app in words, for example "Node.js 24 or 22" or "FrankenPHP with PHP 8.5 or 8.4". */
-export function appRuntimeText(app: PackApp): string {
+export function appRuntimeText(app: Pick<PackApp, "runtimes">): string {
   return app.runtimes.map((r) => (r.runtime === "node" || r.runtime === "python"
     ? `${RUNTIME_KIND[r.runtime]} ${orList(r.versions)}`
     : `${RUNTIME_KIND[r.runtime]} with PHP ${orList(r.versions)}`)).join("; ");
@@ -27,7 +27,7 @@ export function appDatabaseText(app: PackApp): string {
 }
 
 /** The smallest limits of the plan for the app, for example "512 MiB of memory and 1024 MiB of disk space". */
-export function appLimitsText(app: PackApp): string | null {
+export function appLimitsText(app: Pick<PackApp, "minMemory" | "minDisk">): string | null {
   const parts = [app.minMemory && `${app.minMemory} MiB of memory`, app.minDisk && `${app.minDisk} MiB of disk space`].filter(Boolean);
   return parts.length === 0 ? null : parts.join(" and ");
 }

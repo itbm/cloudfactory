@@ -15,6 +15,7 @@ use App\Models\Server;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Website;
+use App\Services\Apps\Apps;
 use App\Services\Audit;
 use App\Services\DatabaseEngines;
 use App\Services\JobDispatcher;
@@ -182,6 +183,7 @@ class Packs
         }
         if ($upgrade !== null) {
             self::checkRemovedVersions($upgrade, $spec);
+            Apps::refuseBusyPack($upgrade, 'manifest');
         }
 
         return [$spec, $signer];
@@ -251,6 +253,7 @@ class Packs
      */
     public function remove(Pack $pack): void
     {
+        Apps::refuseBusyPack($pack);
         if ($pack->isDatabase() && ($servers = $pack->databaseServers()->count()) > 0) {
             throw ValidationException::withMessages(['pack' => "{$servers} database ".($servers === 1 ? 'server uses' : 'servers use')." the engine {$pack->name}. Remove these database servers first."]);
         }
