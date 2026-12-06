@@ -100,6 +100,7 @@ class DatabaseDumps
                 'direction' => DatabaseDump::EXPORT,
                 'status' => DatabaseDump::RUNNING,
                 'file_name' => self::downloadName($database, now()),
+                'received_bytes' => 0,
                 'created_by' => $user?->id,
             ]);
             $dump->update(['path' => self::DIRECTORY."/{$dump->id}/dump"]);
@@ -150,6 +151,7 @@ class DatabaseDumps
                 'status' => DatabaseDump::UPLOADING,
                 'file_name' => $fileName,
                 'size_bytes' => $sizeBytes,
+                'received_bytes' => 0,
                 'created_by' => $user?->id,
                 'expires_at' => self::openUntil(),
             ]);

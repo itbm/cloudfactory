@@ -18,6 +18,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'application',
+    'backup_excludes',
+    'backups_enabled',
+    'bandwidth_blocked',
     'bandwidth_bytes',
     'bandwidth_month',
     'command',
@@ -32,24 +35,29 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'install_command',
     'kind',
     'limits',
+    'limits_not_applied',
     'malware_scan_schedule',
     'managed_by_terraform',
     'moving_to_server_id',
     'name',
     'php_ini',
+    'php_workers',
     'plan_id',
     'previous_image_id',
     'previous_image_tag',
+    'project_environment_id',
     'security',
     'server_id',
     'sftp_closed_by_suspension',
     'sftp_enabled',
     'sftp_keys',
+    'sftp_shell',
     'staging_of',
     'status',
     'stopped_by_suspension',
     'unix_user',
     'usage',
+    'visitor_stats',
     'worker_mode',
 ])]
 // The API never gives the values of the environment variables, or the password hashes of the
@@ -119,16 +127,23 @@ class Website extends Model
             'edge' => 'array',
             'extensions' => 'array',
             'php_ini' => 'array',
+            'php_workers' => 'integer',
             'image_pin' => 'array',
             'limits' => 'array',
+            'limits_not_applied' => 'array',
+            'bandwidth_blocked' => 'boolean',
             'usage' => 'array',
             'managed_by_terraform' => 'boolean',
             'sftp_enabled' => 'boolean',
             'sftp_keys' => 'array',
+            'sftp_shell' => 'boolean',
+            'backups_enabled' => 'boolean',
+            'backup_excludes' => 'array',
             'stopped_by_suspension' => 'boolean',
             'sftp_closed_by_suspension' => 'boolean',
             'environment' => 'encrypted:array',
             'security' => 'array',
+            'visitor_stats' => 'boolean',
         ];
     }
 
@@ -176,6 +191,12 @@ class Website extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    /** The environment of a project that the website is in (docs/projects.md), or null. */
+    public function projectEnvironment(): BelongsTo
+    {
+        return $this->belongsTo(ProjectEnvironment::class);
     }
 
     public function image(): BelongsTo
@@ -253,6 +274,12 @@ class Website extends Model
     public function uptimeChecks(): HasMany
     {
         return $this->hasMany(UptimeCheck::class)->oldest()->orderBy('id');
+    }
+
+    /** The app of an app pack that the panel installed in the website (App\Services\Apps\Apps). */
+    public function app(): HasOne
+    {
+        return $this->hasOne(WebsiteApp::class);
     }
 
     public function gitSource(): HasOne

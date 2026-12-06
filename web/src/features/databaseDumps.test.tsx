@@ -125,6 +125,53 @@ describe("the dumps of a database", () => {
     expect(sent()[2].body).toEqual({ replace: true });
   });
 
+  it("does not offer to remove the import that it sends, and empties the file chooser after it", async () => {
+    const file = new File(["INSERT INTO t VALUES (1);\n"], "rows.sql");
+    const made: DatabaseDump = { ...sample()[0], id: "imp-1", direction: "import", status: "uploading", fileName: "rows.sql", sizeBytes: file.size, receivedBytes: 0, expiresAt: null };
+    // An import that a different upload left. The user can remove it.
+    const left: DatabaseDump = { ...made, id: "imp-0", fileName: "old.sql" };
+    let list = [left, ...sample()];
+    api.on(`GET ${base()}/dumps`, () => ({ data: list }));
+    api.on(`POST ${base()}/imports`, () => {
+      list = [made, ...sample()];
+      return [201, { dump: made }];
+    });
+    api.on(`PUT ${base()}/imports/imp-1/parts?offset=0`, () => ({ receivedBytes: file.size, status: "uploaded" }));
+    api.on(`POST ${base()}/imports/imp-1/start`, () => {
+      list = [{ ...made, status: "imported", replace: false }, ...sample()];
+      return [202, { dump: { ...made, status: "running", replace: false }, job: apiJob({ action: "ImportDatabase" }) }];
+    });
+    // The part waits until the test lets it go.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const fake = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      if (init.method === "PUT") await gate;
+      return fake(url, init);
+    });
+    const dialog = open();
+    await waitFor(() => expect(dumpRows(dialog)[0].textContent).toContain("old.sql"));
+    expect(within(dumpRows(dialog)[0]).getByRole("button", { name: "Remove old.sql" })).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByLabelText("Dump file"), { target: { files: [file] } });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Add/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Upload and import" }));
+    await waitFor(() => expect(dumpRows(dialog)[0].textContent).toContain("rows.sql"));
+    expect(dumpRows(dialog)[0].textContent).toContain("Uploading");
+    expect(within(dumpRows(dialog)[0]).queryByRole("button", { name: "Remove rows.sql" })).toBeNull();
+
+    release();
+    await waitFor(() => expect(within(dialog).getAllByRole("status")[0].textContent).toBe(`The panel added the dump to ${shop().name}.`));
+    await waitFor(() => expect(within(dumpRows(dialog)[0]).getByRole("button", { name: "Remove rows.sql" })).toBeTruthy());
+    expect(dumpRows(dialog)[0].textContent).toContain("Import (add)");
+    // The chooser shows no file, as the dialog has none: a second import needs a new file.
+    expect((within(dialog).getByLabelText("Dump file") as HTMLInputElement).files).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Add/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Upload and import" }));
+    await waitFor(() => expect(within(dialog).getByText("Select the dump file.")).toBeTruthy());
+    expect(sent().filter((c) => c.method === "POST" && c.path === `${base()}/imports`)).toHaveLength(1);
+  });
+
   it("tells the user to turn on the extensions of a PostgreSQL dump before Replace", () => {
     const site = website("api.acme.example.com");
     const pg = getState().databases.find((d) => d.websiteId === site.id && d.engine === "postgresql")!;

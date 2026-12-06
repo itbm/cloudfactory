@@ -8,6 +8,8 @@
 // screenshots, the panel API has a demo seeder and a demo agent (docs/development.md).
 
 import { BUILT_IN_ENGINES } from "../lib/labels";
+import type { AppAdmin, AppInstall } from "./apps";
+import type { DnsTemplateResult } from "./dnsTemplates";
 import * as live from "./live";
 import type {
   AccountExport,
@@ -116,6 +118,7 @@ export function emptyState(): State {
     databases: [],
     dnsAccounts: [],
     dnsProviders: [],
+    dnsTemplateRecords: {},
     dnsZones: [],
     exports: [],
     images: [],
@@ -220,7 +223,7 @@ export function retryLoad(): Promise<void> {
 }
 
 /** Loads the state after a change. A load that started before the change does not count. */
-async function reload(): Promise<void> {
+export async function reload(): Promise<void> {
   await loading;
   return refresh();
 }
@@ -245,6 +248,24 @@ export function track(job: live.ApiJob | null | undefined): Promise<Job> {
     if (started === session) await refresh();
     return done;
   });
+}
+
+/** The jobs that followJob waits for. */
+const followed = new Set<string>();
+
+/**
+ * Follows a job that the panel started itself, for example the next job of an app install. The
+ * panel loads all data again when the job ends. A second call for the same job does nothing.
+ */
+export function followJob(job: Job) {
+  if (followed.has(job.id)) return;
+  followed.add(job.id);
+  const started = session;
+  void live.waitForJob(job, (j) => update((d) => {
+    d.jobs = d.jobs.map((x) => (x.id === j.id ? j : x));
+  }), () => started === session)
+    .then(() => (started === session ? refresh() : undefined), () => undefined)
+    .finally(() => followed.delete(job.id));
 }
 
 /** Batch 1, finding 9: with many websites, reads the databases and snapshots of a website when the user opens it. */
@@ -407,6 +428,8 @@ export interface NewWebsite {
   app?: boolean;
   /** FR-206: install WordPress in the new website. */
   wordpress?: WordPressInstall;
+  /** Install an app of an app pack in the new website (docs/apps.md). */
+  appInstall?: AppInstall;
 }
 
 /** The site and the first administrator of a new WordPress site. */
@@ -421,9 +444,9 @@ export interface WordPressInstall {
 
 const wordpressBody = (w: WordPressInstall) => ({ title: w.title.trim(), adminUser: w.adminUser.trim(), adminEmail: w.adminEmail.trim(), locale: w.locale || undefined, plugins: w.plugins?.length ? w.plugins : undefined });
 
-export function createWebsite(input: NewWebsite): Promise<{ websiteId: string; job: Promise<Job>; wordpress?: WordPressAdmin }> {
+export function createWebsite(input: NewWebsite): Promise<{ websiteId: string; job: Promise<Job>; wordpress?: WordPressAdmin; app?: { admin: AppAdmin | null } }> {
   return call(async () => {
-    const r = await live.request<{ website: live.ApiWebsite; job: live.ApiJob; wordpress?: { admin: WordPressAdmin } }>("POST", "/websites", {
+    const r = await live.request<{ website: live.ApiWebsite; job: live.ApiJob; wordpress?: { admin: WordPressAdmin }; app?: { admin: AppAdmin | null } }>("POST", "/websites", {
       // CF-07: only an administrator selects the plan here. The panel uses the plan of the customer.
       // A private website and a worker have no domain: the name is a short name.
       kind: input.kind && input.kind !== "public" ? input.kind : undefined,
@@ -432,11 +455,12 @@ export function createWebsite(input: NewWebsite): Promise<{ websiteId: string; j
       name: input.name.trim().toLowerCase(), application: input.application, imageId: input.imageId, planId: state.session.contextId === "platform" || state.session.user.role === "administrator" ? input.planId : undefined,
       serverId: input.serverId || undefined, customerId: input.customerId && input.customerId !== "platform" ? input.customerId : undefined,
       wordpress: input.wordpress ? wordpressBody(input.wordpress) : undefined,
+      app: input.appInstall,
     });
     update((d) => {
       d.websites = [live.toWebsite(r.website), ...d.websites.filter((w) => w.id !== r.website.id)];
     });
-    return { websiteId: r.website.id, job: track(r.job), wordpress: r.wordpress?.admin };
+    return { websiteId: r.website.id, job: track(r.job), wordpress: r.wordpress?.admin, app: r.app };
   });
 }
 
@@ -926,7 +950,10 @@ export function readDeploy(websiteId: string): Promise<Deploy> {
 }
 
 export interface GitSourceInput {
+  /** With a GitHub account: "owner/name". Else the SSH or HTTPS address. */
   repository: string;
+  /** The GitHub account of the customer (GitHubInstallation.id), or null for none. Not set: the source keeps its account. */
+  githubInstallationId?: string | null;
   branch: string;
   webDirectory: string;
   trigger: DeployTrigger;
@@ -1019,9 +1046,12 @@ export function removePreview(websiteId: string, number: number): Promise<{ job:
 
 /**
  * Spec section 10: the SFTP access of a website. The owner signs in as the Unix
- * user of the website with an SSH key. SFTP accepts no passwords.
+ * user of the website with an SSH key. SFTP accepts no passwords. With the SSH shell, the same
+ * keys also open a shell or run a command in the container of the website. With no shell in
+ * the change, the website keeps its shell. When SFTP goes on and the plan or the image no longer
+ * permits the shell, the API turns off the shell.
  */
-export function setSftp(websiteId: string, change: { enabled: boolean; authorizedKeys: string[] }): Promise<{ job: Promise<Job> }> {
+export function setSftp(websiteId: string, change: { enabled: boolean; shell?: boolean; authorizedKeys: string[] }): Promise<{ job: Promise<Job> }> {
   const keys = change.authorizedKeys.map((k) => k.trim().replace(/\s+/g, " ")).filter(Boolean);
   const bad = keys.findIndex((k) => !SSH_KEY.test(k));
   if (bad >= 0) return Promise.reject(new ApiError("This is not an SSH public key.", { key: "Paste a public key that starts with ssh-ed25519, ssh-rsa or ecdsa-sha2." }));
@@ -1729,18 +1759,20 @@ export async function showDnsZone(zoneId: string): Promise<void> {
 
 /**
  * Makes a zone for a domain of a customer. With a DNS account, the zone goes to its external
- * provider, and first gets the records that the provider has now ("importRecords"). The
- * promise gives the ID of the zone.
+ * provider, and first gets the records that the provider has now ("importRecords"). A zone that
+ * gets no records from a provider gets the records of the DNS template ("applyTemplate"). The
+ * promise gives the ID of the zone, and the records of the template that the zone got or did not
+ * get (null: the zone did not use a template).
  */
-export function createDnsZone(name: string, customerId?: string, accountId?: string, importRecords = true): Promise<string> {
+export function createDnsZone(name: string, customerId?: string, accountId?: string, importRecords = true, applyTemplate = true): Promise<{ id: string; template: DnsTemplateResult | null }> {
   return call(async () => {
-    const r = await live.request<{ zone: live.ApiDnsZone } & DnsJobs>("POST", "/dns-zones", {
-      name: name.trim().toLowerCase().replace(/\.$/, ""), customerId: customerId || undefined, ...(accountId ? { accountId, importRecords } : {}),
+    const r = await live.request<{ zone: live.ApiDnsZone; template: DnsTemplateResult | null } & DnsJobs>("POST", "/dns-zones", {
+      name: name.trim().toLowerCase().replace(/\.$/, ""), customerId: customerId || undefined, ...(accountId ? { accountId, importRecords } : {}), applyTemplate,
     });
     putDnsZone(r.zone);
     trackZone(r.zone.id, r.jobs);
     patchAccountZones(accountId, 1);
-    return r.zone.id;
+    return { id: r.zone.id, template: r.template ?? null };
   });
 }
 
@@ -1924,14 +1956,16 @@ export interface DnsRecordInput {
   name: string;
   value: string;
   ttl: number;
-  /** Only for an MX or an SRV record. */
+  /** Only for a type in DNS_PRIORITY_TYPES (lib/labels). */
   priority?: number;
+  /** Only for an A, AAAA or CNAME record of a zone at a DNS provider with a proxy. */
+  proxied?: boolean;
 }
 
 /** Adds a record, or changes the record with the ID. The type of a record does not change. */
 export function saveDnsRecord(zoneId: string, input: DnsRecordInput, recordId?: string): Promise<void> {
   return call(async () => {
-    const body = { type: recordId ? undefined : input.type, name: input.name.trim() || "@", value: input.value.trim(), ttl: input.ttl, priority: input.priority };
+    const body = { type: recordId ? undefined : input.type, name: input.name.trim() || "@", value: input.value.trim(), ttl: input.ttl, priority: input.priority, proxied: input.proxied };
     const r = await live.request<{ record: live.ApiDnsRecord } & DnsJobs>(recordId ? "PATCH" : "POST", `/dns-zones/${zoneId}/records${recordId ? `/${recordId}` : ""}`, body);
     update((d) => {
       const z = d.dnsZones.find((x) => x.id === zoneId);
@@ -2269,10 +2303,17 @@ export function savePlan(plan: Plan) {
     databaseLimits: plan.databaseLimits,
     dnsZones: plan.dnsZones,
     networks: plan.networks,
-    serverGroupId: plan.serverGroupId ?? null,
+    // Only an administrator selects the server group of a plan of the provider. With no value, the plan keeps its group.
+    ...(plan.serverGroupId !== undefined ? { serverGroupId: plan.serverGroupId } : {}),
     features: plan.features,
+    wordpressDefaults: plan.wordpressDefaults,
   };
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());
+}
+
+/** Deletes a plan. The API refuses a plan that a customer, a website or a database server has. */
+export function deletePlan(planId: string) {
+  return call(() => live.request<void>("DELETE", `/plans/${planId}`)).then(() => refresh());
 }
 
 // Settings (FR-103, FR-104, FR-1303, FR-1813)

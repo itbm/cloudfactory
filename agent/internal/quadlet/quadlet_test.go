@@ -2,6 +2,7 @@ package quadlet
 
 import (
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -47,7 +48,7 @@ func TestContainerUnitUsesGvisorAndNoHostNetwork(t *testing.T) {
 func TestWorkerModeAndApache(t *testing.T) {
 	w := website()
 	w.WorkerMode = true
-	if !strings.Contains(ContainerUnit(w), "Environment=\"FRANKENPHP_CONFIG=worker /app/public/index.php\"\n") {
+	if !strings.Contains(ContainerUnit(w), "Environment=\"FRANKENPHP_CONFIG=worker /app/public/index.php 10\"\n") {
 		t.Error("worker mode is not on")
 	}
 	w.Runtime = "apache-php-fpm"
@@ -64,7 +65,7 @@ func TestDiskLimitNeedsADevice(t *testing.T) {
 	if strings.Contains(ContainerUnit(w), "BandwidthMax") {
 		t.Error("I/O limit with no device")
 	}
-	w.Limits.BlockDevice = "/dev/vda"
+	w.Limits.Device = "/dev/vda"
 	u := ContainerUnit(w)
 	if !strings.Contains(u, "IOReadBandwidthMax=/dev/vda 1000\n") || !strings.Contains(u, "IOWriteBandwidthMax=/dev/vda 1000\n") {
 		t.Errorf("no I/O limit:\n%s", u)
@@ -78,7 +79,7 @@ func TestIOPSLimitNeedsADevice(t *testing.T) {
 	if strings.Contains(ContainerUnit(w), "IOPSMax") {
 		t.Error("IOPS limit with no device")
 	}
-	w.Limits.BlockDevice = "/dev/vda"
+	w.Limits.Device = "/dev/vda"
 	u := ContainerUnit(w)
 	if !strings.Contains(u, "IOReadIOPSMax=/dev/vda 500\n") || !strings.Contains(u, "IOWriteIOPSMax=/dev/vda 500\n") {
 		t.Errorf("no IOPS limit:\n%s", u)
@@ -86,6 +87,26 @@ func TestIOPSLimitNeedsADevice(t *testing.T) {
 	w.Limits.DiskIOPS = 0
 	if strings.Contains(ContainerUnit(w), "IOPSMax") {
 		t.Error("IOPS limit of 0")
+	}
+}
+
+// A website with a disk image has the mount point of the image as the device of its I/O
+// limits. systemd finds the loop device of the image.
+func TestIOLimitsOnAPath(t *testing.T) {
+	root := "/srv/cloudfactory/sites/acme_x7k2"
+	got := LimitProperties(Limits{VCPUs: 1, MemoryBytes: 1 << 30, Processes: 50, DiskIOBytesPerSecond: 10 << 20, DiskIOPS: 400, Device: root})
+	want := []string{
+		"CPUQuota=100%", "MemoryMax=1073741824", "MemorySwapMax=0", "TasksMax=50",
+		"IOReadBandwidthMax=" + root + " 10485760", "IOWriteBandwidthMax=" + root + " 10485760",
+		"IOReadIOPSMax=" + root + " 400", "IOWriteIOPSMax=" + root + " 400",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("properties = %q, want %q", got, want)
+	}
+	w := website()
+	w.Limits = Limits{VCPUs: 1, MemoryBytes: 1 << 30, Processes: 50, DiskIOPS: 400, Device: root}
+	if u := ContainerUnit(w); !strings.Contains(u, "\nIOReadIOPSMax="+root+" 400\nIOWriteIOPSMax="+root+" 400\n") {
+		t.Errorf("no IOPS limit on the path:\n%s", u)
 	}
 }
 
@@ -123,7 +144,7 @@ func TestPanelUnits(t *testing.T) {
 	if strings.Contains(relay, "DB_") || strings.Contains(relay, "db.env") {
 		t.Errorf("the relay has the database settings:\n%s", relay)
 	}
-	if !strings.Contains(units["cf-panel-queue.container"], "Exec=php artisan queue:work") || !strings.Contains(units["cf-panel-api.container"], "--runtime=/usr/local/bin/runsc") ||
+	if !strings.Contains(units["cf-panel-queue.container"], "Exec=php artisan queue:work --queue=default,notifications ") || !strings.Contains(units["cf-panel-api.container"], "--runtime=/usr/local/bin/runsc") ||
 		!strings.Contains(units["cf-panel-scheduler.container"], "Exec=php artisan schedule:work") ||
 		!strings.Contains(units["cf-panel-scheduler.container"], "Volume=/etc/cloudfactory/cosign.pub:/run/cloudfactory/cosign.pub:ro") {
 		t.Error(units)
@@ -236,13 +257,14 @@ func TestSftpUnit(t *testing.T) {
 	u := SftpUnit(Sftp{
 		Image: "ghcr.io/cloudfactory/sftp:0.2.0", Port: 2222, SitesDir: "/srv/cloudfactory/sites",
 		KeysDir: "/etc/cloudfactory/sftp", UsersDir: "/etc/cloudfactory/sftp-users", HostKeysDir: "/var/lib/cloudfactory/sftp-host-keys",
-		Gvisor: Runtime{RunscPath: "/usr/local/bin/runsc", Platform: "systrap"},
+		SSHSocketDir: "/run/cloudfactory-ssh", Gvisor: Runtime{RunscPath: "/usr/local/bin/runsc", Platform: "systrap"},
 	})
 	for _, want := range []string{
 		"ContainerName=cf-sftp",
 		"Pull=never",
-		// gVisor keeps no file of a website open after a session closes it.
-		"GlobalArgs=--runtime=/usr/local/bin/runsc --runtime-flag=platform=systrap --runtime-flag=network=sandbox --runtime-flag=ignore-cgroups --runtime-flag=dcache=0",
+		// gVisor keeps no file of a website open after a session closes it. The SSH relay
+		// can connect to a socket of the host, but not make one.
+		"GlobalArgs=--runtime=/usr/local/bin/runsc --runtime-flag=platform=systrap --runtime-flag=network=sandbox --runtime-flag=ignore-cgroups --runtime-flag=dcache=0 --runtime-flag=host-uds=open",
 		"Network=bridge",
 		"After=nftables.service",
 		"PartOf=nftables.service",
@@ -252,9 +274,13 @@ func TestSftpUnit(t *testing.T) {
 		"Volume=/etc/cloudfactory/sftp:/etc/cloudfactory/sftp:ro",
 		"Volume=/etc/cloudfactory/sftp-users:/var/lib/extrausers:ro",
 		"Volume=/var/lib/cloudfactory/sftp-host-keys:/etc/ssh/keys",
+		// The sockets of the SSH relay, read-only, and their directory at boot.
+		"Volume=/run/cloudfactory-ssh:/srv/cf-shell/sock:ro",
+		"ExecStartPre=/usr/bin/install -d -m 0711 /run/cloudfactory-ssh",
 		"NoNewPrivileges=true",
 		"DropCapability=all",
-		"AddCapability=SYS_CHROOT SETUID SETGID KILL",
+		// CHOWN: sshd gives the terminal of an SSH shell session to the website user.
+		"AddCapability=CHOWN SYS_CHROOT SETUID SETGID KILL",
 		"ReadOnly=true",
 		"WantedBy=multi-user.target",
 		"MemoryMax=512M",
@@ -276,6 +302,10 @@ func TestSftpUnit(t *testing.T) {
 	}
 	if !strings.Contains(SftpUnit(Sftp{Image: "x"}), "PublishPort=2200:2200\n") {
 		t.Error("the default SFTP port is not 2200")
+	}
+	// host-uds=create or all would let the container make sockets in the mounts.
+	if strings.Contains(u, "host-uds=create") || strings.Contains(u, "host-uds=all") || !strings.Contains(SftpUnit(Sftp{Image: "x"}), "Volume="+SSHSocketDir+":/srv/cf-shell/sock:ro\n") {
+		t.Errorf("the sockets of the SSH relay:\n%s", u)
 	}
 }
 

@@ -1,11 +1,14 @@
 import { type ReactNode, useState } from "react";
 import { useAction, useStore } from "../../api/hooks";
+import { plansUnder } from "../../api/resellerPlans";
+import { limitNotApplied } from "../../api/selectors";
 import { setLimits, setWebsitePlan } from "../../api/store";
-import type { Limits, Website } from "../../api/types";
+import type { Limits, UnappliedLimit, Website } from "../../api/types";
 import { Card, Field, FormError } from "../../components/ui";
 import { GB, MB } from "../../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../../lib/labels";
 import { MaintenanceCard } from "./MaintenanceCard";
+import { ProjectCard } from "./ProjectCard";
 
 /** Resource limits of the website (FR-202). Only administrators can change them. */
 export function SettingsTab({ website }: { website: Website }) {
@@ -35,14 +38,14 @@ export function SettingsTab({ website }: { website: Website }) {
     return setLimits(website.id, limits);
   });
   // Audit item U4: the field of a limit that the server does not apply says so.
-  const diskHint = website.diskLimitApplied === false ? <span className="note-warning">{DISK_LIMIT_NOT_APPLIED}</span> : undefined;
+  const hint = (limit: UnappliedLimit) => (limitNotApplied(website, limit) ? <span className="note-warning">{DISK_LIMIT_NOT_APPLIED}</span> : undefined);
   const fields: [keyof typeof form, string, ReactNode?][] = [
     ["vcpus", "CPU (vCPU)"],
     ["memory", "Memory (MB)"],
-    ["disk", "Disk (GB)", diskHint],
-    ["io", "Disk I/O (MB/s)"],
-    ["iops", "Disk operations (IOPS, 0 is no limit)"],
-    ["inodes", "Files (0 is from the disk limit)", diskHint],
+    ["disk", "Disk (GB)", hint("diskBytes")],
+    ["io", "Disk I/O (MB/s)", hint("diskIoBytesPerSecond")],
+    ["iops", "Disk operations (IOPS, 0 is no limit)", hint("diskIops")],
+    ["inodes", "Files (0 is from the disk limit)", hint("inodes")],
     ["processes", "Processes"],
   ];
   return (
@@ -50,7 +53,7 @@ export function SettingsTab({ website }: { website: Website }) {
       <Card title="Resource limits">
         <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void save.run(); }}>
           <FormError error={save.error} />
-          <p className="muted" style={{ marginBottom: 14 }}>{isAdmin ? "cgroup v2 applies these limits to the container of the website. The plan sets the default values." : "The server applies these limits to the website. They come from the plan. Only your provider can change them."}</p>
+          <p className="muted" style={{ marginBottom: 14 }}>{isAdmin ? "The kernel limits the CPU, the memory, the processes and the disk speed. A user quota or the disk image limits the disk space and the files. The edge proxy blocks the website after it uses its bandwidth for the month. The plan sets the default values." : "The server applies these limits to the website. They come from the plan. Only your provider can change them."}</p>
           <div className="form-row">
             {fields.map(([k, label, hint]) => (
               <Field key={k} label={label} hint={hint}>
@@ -75,7 +78,7 @@ export function SettingsTab({ website }: { website: Website }) {
                 const plan = state.plans.find((x) => x.id === e.target.value)!;
                 setForm({ vcpus: String(plan.limits.vcpus), memory: String(plan.limits.memoryBytes / MB), disk: String(plan.limits.diskBytes / GB), io: String(plan.limits.diskIoBytesPerSecond / MB), iops: String(plan.limits.diskIops ?? 0), inodes: String(plan.limits.inodes ?? 0), processes: String(plan.limits.processes) });
               }}>
-                {state.plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+                {plansUnder(state, state.customers.find((c) => c.id === website.customerId)?.resellerId, website.planId).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
               </select>
             )}
           </Field>
@@ -83,6 +86,8 @@ export function SettingsTab({ website }: { website: Website }) {
         </div>
       </Card>
       <MaintenanceCard website={website} />
+      {/* A preview follows the project of its website (docs/projects.md). */}
+      {!state.session.user.limitedWebsites && !website.previewOf && <ProjectCard website={website} />}
       <Card title="Isolation">
         <div className="card-body">
           <table className="kv">

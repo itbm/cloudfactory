@@ -13,6 +13,8 @@ use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\Mail;
+use App\Services\MailboxRestore;
+use App\Services\MailPolicy;
 use App\Services\OpenPgpKey;
 use App\Validation\Input;
 use Illuminate\Database\Eloquent\Builder;
@@ -184,7 +186,14 @@ class MailboxController extends Controller
             $changes['key_password_current'] = $old === null ? true : ($changes['key_password_current'] ?? false);
         }
         $previous = $mailbox->quota_bytes;
-        $mailbox->update($changes);
+        // A larger size: the check and the change are in one transaction, with the locks of a
+        // new mailbox (Mail::locked). Two changes at the same time cannot go above the plan.
+        Mail::locked($mailbox->customer, function (Customer $customer) use ($mailbox, $quota, $changes) {
+            if ($quota > $mailbox->quota_bytes) {
+                Mail::checkPlan($customer, $quota, $mailbox);
+            }
+            $mailbox->update($changes);
+        });
         $job = $this->jobs->dispatch($mailbox->domain->server, AgentAction::SetMailbox, self::payload($mailbox) + ['previousQuotaBytes' => $previous]
             + ($password !== null ? ['passwordHash' => Mail::hash($password)] : [])
             + ($setKey ? ['setEncryption' => true, 'publicKey' => $key] : []), "Change mailbox {$mailbox->address()}", customerId: $mailbox->customer_id);
@@ -231,19 +240,36 @@ class MailboxController extends Controller
         Mail::refuseRemoved($mailbox, 'mailboxId', 'mailbox');
         Mail::refuseOpenChange($mailbox, 'mailboxId', 'mailbox');
         MailBackupController::refuseBusy($mailbox);
-        $aliases = MailAlias::with('domain.server')->where('customer_id', $mailbox->customer_id)->where('kind', MailAlias::ALIAS)->where('status', '!=', MailDomain::REMOVING)
-            ->get()->filter(fn (MailAlias $a) => $a->destinations === [$mailbox->address()]);
-        foreach ($aliases as $alias) {
-            Mail::refuseOpenChange($alias, 'mailAliasId', 'alias');
-        }
-        foreach ($aliases as $alias) {
-            $was = $alias->status;
-            $alias->update(['status' => MailDomain::REMOVING]);
+        $previous = $mailbox->status;
+        // A change of the catch-all address also locks the customer. Thus the address that the
+        // check sees cannot become the catch-all address before it has the status "removing".
+        $removed = Mail::locked($mailbox->customer, function () use ($mailbox) {
+            MailPolicy::refuseCatchAll($mailbox->domain->refresh(), [$mailbox->local_part]);
+            MailPolicy::refuseOpenPolicy($mailbox);
+            $aliases = MailAlias::with('domain.server')->where('customer_id', $mailbox->customer_id)->where('kind', MailAlias::ALIAS)->where('status', '!=', MailDomain::REMOVING)
+                ->get()->filter(fn (MailAlias $a) => $a->destinations === [$mailbox->address()]);
+            foreach ($aliases as $alias) {
+                Mail::refuseOpenChange($alias, 'mailAliasId', 'alias');
+                // An alias of the mailbox can be in a different domain of the customer.
+                MailPolicy::refuseCatchAll($alias->domain, [$alias->local_part]);
+            }
+            // Each alias with its status from before the removal.
+            $removed = [];
+            foreach ($aliases as $alias) {
+                $removed[] = [$alias, $alias->status];
+                $alias->update(['status' => MailDomain::REMOVING]);
+            }
+            $mailbox->update(['status' => MailDomain::REMOVING]);
+
+            return $removed;
+        });
+        foreach ($removed as [$alias, $was]) {
             $this->jobs->dispatch($alias->domain->server, AgentAction::DeleteMailAlias, ['mailAliasId' => $alias->id, 'domain' => $alias->domain->name, 'localPart' => $alias->local_part, 'previousStatus' => $was], "Remove alias {$alias->address()}", customerId: $alias->customer_id);
         }
-        $previous = $mailbox->status;
-        $mailbox->update(['status' => MailDomain::REMOVING]);
-        $job = $this->jobs->dispatch($mailbox->domain->server, AgentAction::DeleteMailbox, self::payload($mailbox) + ['previousStatus' => $previous], "Remove mailbox {$mailbox->address()}", customerId: $mailbox->customer_id);
+        // G15: a last backup first, so that a restore of the deleted mailbox has its newest messages.
+        $remove = self::payload($mailbox) + ['previousStatus' => $previous];
+        $job = app(MailboxRestore::class)->lastBackup($mailbox, $previous, $remove)
+            ?? $this->jobs->dispatch($mailbox->domain->server, AgentAction::DeleteMailbox, $remove, "Remove mailbox {$mailbox->address()}", customerId: $mailbox->customer_id);
         Audit::record($request, 'Removed mailbox', $mailbox->address(), $mailbox->customer_id);
 
         return response()->json(['job' => new JobResource($job)], 202);

@@ -79,6 +79,8 @@ func (a *app) databaseExport(ctx context.Context, websiteID string, args []strin
 		return err
 	}
 	id := *existing
+	// --dump continues the download of an export, which stopped.
+	fresh, again := false, "Run the command again to continue"
 	if id == "" {
 		var out dumpAnswer
 		if err := a.api.Do(ctx, http.MethodPost, base+"/dumps", nil, nil, &out); err != nil {
@@ -105,8 +107,14 @@ func (a *app) databaseExport(ctx context.Context, websiteID string, args []strin
 		if dump["status"] != "ready" {
 			return fmt.Errorf("the export failed: %s", cell(dump["error"]))
 		}
+		// A FILE.partial has the data of an earlier export. A new run of the command makes a
+		// new export, so only --dump continues the download of this export.
+		fresh, again = true, fmt.Sprintf("To continue, run: cf databases export %s %s --dump %s", args[0], args[1], id)
+		if *output != "" {
+			again += " --output " + *output
+		}
 	}
-	return a.downloadLink(ctx, http.MethodGet, base+"/dumps/"+id+"/download-link", *output)
+	return a.downloadLink(ctx, http.MethodGet, base+"/dumps/"+id+"/download-link", *output, fresh, again)
 }
 
 // findDump gives one dump from the list of the recent dumps of a database.

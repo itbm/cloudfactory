@@ -28,9 +28,13 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
   const engine = engineName(state.databaseEngines, database.engine);
   const imports = canImport(database.engine);
   const [file, setFile] = useState<File | null>(null);
+  // A new key empties the file chooser after an import, so that it does not show the old file.
+  const [chooser, setChooser] = useState(0);
   const [mode, setMode] = useState<"replace" | "add" | null>(null);
   const [sent, setSent] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // The import that this dialog sends or starts now. The user cannot remove it.
+  const [current, setCurrent] = useState<string | null>(null);
   // An upload stops when the user closes the dialog.
   const closed = useRef(false);
   useEffect(() => {
@@ -60,16 +64,18 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
         file,
         replace: mode === "replace",
         onProgress: setSent,
-        onCreated: () => dumps.reload(),
+        onCreated: (d) => { setCurrent(d.id); dumps.reload(); },
         onStarted: () => { setSent(null); dumps.reload(); },
         stopped: () => closed.current,
       });
       if (closed.current) return;
       setDone(mode === "replace" ? `The dump replaced the data of ${database.name}.` : `The panel added the dump to ${database.name}.`);
       setFile(null);
+      setChooser((k) => k + 1);
       setMode(null);
     } finally {
       setSent(null);
+      setCurrent(null);
       if (!closed.current) dumps.reload();
     }
   });
@@ -107,7 +113,7 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
           <>
             <FormError error={importing.error} shown={["fileName", "sizeBytes", "replace"]} />
             <Field label="Dump file" hint={`SQL, or SQL with gzip, bzip2 or zstd. ${database.engine === "postgresql" ? "A PostgreSQL database also takes the custom format of pg_dump. The import leaves out the owners and the privileges of the dump. " : ""}The dump must not make or select a database.`} error={err.fileName ?? err.sizeBytes}>
-              {(p) => <input {...p} type="file" accept=".sql,.gz,.bz2,.zst,.dump" disabled={busy} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
+              {(p) => <input {...p} key={chooser} type="file" accept=".sql,.gz,.bz2,.zst,.dump" disabled={busy} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
             </Field>
             <fieldset className="radio-cards" style={{ marginTop: 14 }}>
               <legend>Existing data</legend>
@@ -156,37 +162,37 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
           <TableWrap>
             <table>
               <thead>
-                <tr><th scope="col">File</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Size</th><th scope="col">Made</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr>
+                <tr><th scope="col">File</th><th scope="col">State</th><th scope="col">Size</th><th scope="col">Made</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr>
               </thead>
               <tbody>
                 {list.map((d) => (
                   <tr key={d.id}>
                     <td>
                       <code>{d.fileName}</code>
+                      <span className="cell-sub">{d.direction === "export" ? "Export" : d.replace === null ? "Import" : d.replace ? "Import (replace)" : "Import (add)"}</span>
                       {d.error && <span className="cell-sub text-danger">{d.error}</span>}
                     </td>
-                    <td>{d.direction === "export" ? "Export" : d.replace === null ? "Import" : d.replace ? "Import (replace)" : "Import (add)"}</td>
                     <td>
                       <Status tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Status>
                       {dumpActive(d) && jobStep(d) && <span className="cell-sub">{jobStep(d)}…</span>}
-                      {d.status === "ready" && d.expiresAt && <span className="cell-sub">Until {shortDate(d.expiresAt)}</span>}
+                      {d.status === "ready" && d.expiresAt && <span className="cell-sub nowrap">Until {shortDate(d.expiresAt)}</span>}
                     </td>
-                    <td>{d.sizeBytes === null ? "—" : bytes(d.sizeBytes)}</td>
-                    <td>{relativeTime(d.createdAt)}{d.createdBy && <span className="cell-sub">{d.createdBy}</span>}</td>
+                    <td className="nowrap">{d.sizeBytes === null ? "—" : bytes(d.sizeBytes)}</td>
+                    <td><span className="nowrap">{relativeTime(d.createdAt)}</span>{d.createdBy && <span className="cell-sub">{d.createdBy}</span>}</td>
                     <td className="cell-actions">
                       <div className="cell-buttons">
                         {d.direction === "export" && d.status === "ready" && <button type="button" className="btn btn-sm btn-primary" disabled={download.busy} onClick={() => void download.run(d.id)}>Download</button>}
-                        {!dumpActive(d) && <button type="button" className="btn btn-sm btn-danger" disabled={remove.busy} onClick={() => void remove.run(d.id)} aria-label={`Remove ${d.fileName}`}>Remove</button>}
+                        {!dumpActive(d) && d.id !== current && <button type="button" className="btn btn-sm btn-danger" disabled={remove.busy} onClick={() => void remove.run(d.id)} aria-label={`Remove ${d.fileName}`}>Remove</button>}
                       </div>
                     </td>
                   </tr>
                 ))}
-                {list.length === 0 && <tr><td colSpan={6} className="muted">No dumps.</td></tr>}
+                {list.length === 0 && <tr><td colSpan={5} className="muted">No dumps.</td></tr>}
               </tbody>
             </table>
           </TableWrap>
         )}
-        <p className="muted small" style={{ marginTop: 8 }}>The panel keeps the files of the last 3 dumps for 7 days. It removes the file of an import when the import ends, or when the import does not start and gets no part for 1 day. Remove removes the file, not the data of the database.</p>
+        <p className="muted small" style={{ marginTop: 8 }}>The panel keeps the last 3 dumps of the database. A new dump removes the older dumps and their files, so they are not in this list. The panel keeps the file of an export for 7 days, then the export is expired. It removes the file of an import when the import ends, or when the import does not start and gets no part for 1 day. Remove removes the dump and its file, not the data of the database.</p>
       </section>
     </Modal>
   );

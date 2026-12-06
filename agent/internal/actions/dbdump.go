@@ -34,11 +34,12 @@ import (
 //   - The custom format is compressed already, so gzip makes it no smaller.
 //
 // The import downloads the dump file from the panel first, to the directory of the worker.
-// Then it loads the file as the temporary user of a restore, which can use only the one
-// database. The database container runs the client:
+// Then it loads the file as the user of a restore, which can use only the one database. The
+// database container runs the client:
 //
-//   - MariaDB: "mariadb --sandbox", which refuses the client commands. The import removes the
-//     statements that select or make a database (importDump) and the DEFINER clauses.
+//   - MariaDB: "mariadb --sandbox --local-infile=0", which refuses the client commands and
+//     LOAD DATA LOCAL INFILE. The import removes the statements that select or make a database
+//     (importDump) and the DEFINER clauses.
 //   - PostgreSQL, plain SQL: psql in restricted mode ("\restrict" with a random key), which
 //     refuses all meta-commands of the dump, for example "\!" and "\connect". The import removes
 //     the statements that set owners and privileges, as pg_restore --no-owner --no-privileges

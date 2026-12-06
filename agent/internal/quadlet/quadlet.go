@@ -42,6 +42,11 @@ func (r Runtime) GlobalArgs() string {
 // them on the cgroup of the service, which holds the gVisor sandbox. The installer lets the
 // user managers use the cpu, io, memory and pids controllers. The values are for a unit file
 // and for "systemctl set-property".
+//
+// The I/O limits name Limits.Device. When it is a path that is not a device node, systemd
+// finds the block device of the file system of the path each time that it applies the
+// limits: for the mount point of a disk image, that is the loop device of the image, also
+// when the image gets a different loop device after a restart of the server.
 func LimitProperties(l Limits) []string {
 	var props []string
 	if l.VCPUs > 0 {
@@ -55,12 +60,12 @@ func LimitProperties(l Limits) []string {
 	if l.Processes > 0 {
 		props = append(props, "TasksMax="+strconv.FormatInt(l.Processes, 10))
 	}
-	if l.DiskIOBytesPerSecond > 0 && l.BlockDevice != "" {
-		v := l.BlockDevice + " " + strconv.FormatInt(l.DiskIOBytesPerSecond, 10)
+	if l.DiskIOBytesPerSecond > 0 && l.Device != "" {
+		v := l.Device + " " + strconv.FormatInt(l.DiskIOBytesPerSecond, 10)
 		props = append(props, "IOReadBandwidthMax="+v, "IOWriteBandwidthMax="+v)
 	}
-	if l.DiskIOPS > 0 && l.BlockDevice != "" {
-		v := l.BlockDevice + " " + strconv.FormatInt(l.DiskIOPS, 10)
+	if l.DiskIOPS > 0 && l.Device != "" {
+		v := l.Device + " " + strconv.FormatInt(l.DiskIOPS, 10)
 		props = append(props, "IOReadIOPSMax="+v, "IOWriteIOPSMax="+v)
 	}
 	return props
@@ -74,8 +79,10 @@ type Limits struct {
 	DiskIOBytesPerSecond int64
 	// DiskIOPS is the limit of the read and of the write operations of each second. 0 means no limit.
 	DiskIOPS int64
-	// BlockDevice is the disk for the I/O limits, for example "/dev/vda". Empty means no I/O limits.
-	BlockDevice string
+	// Device is the disk for the I/O limits: a block device, for example "/dev/vda", or a path
+	// on the file system of the disk, for example the mount point of the disk image of a
+	// website. Empty means no I/O limits.
+	Device string
 }
 
 // Website is the input for the units of one website.
@@ -89,6 +96,9 @@ type Website struct {
 	IniFile    string // the generated php.ini on the host
 	Runtime    string // a name of Runtimes, for example "frankenphp", "node" or "custom"
 	WorkerMode bool
+	// PHPWorkers is the largest number of PHP workers of a PHP runtime. 0 means
+	// DefaultPHPWorkers.
+	PHPWorkers int
 	Limits     Limits
 	Gvisor     Runtime
 	// Suffix makes a second container name for a runtime change with no stop (FR-1108).
@@ -299,9 +309,21 @@ func ContainerUnit(w Website) string {
 		// The variables of the customer. Podman reads the file as the Unix user of the website.
 		line("EnvironmentFile", w.EnvFile)
 	}
-	if spec, _ := RuntimeOf(w.Runtime); spec.FrankenPHPWorkerMode && w.WorkerMode {
-		// The value has a space, so it is in quotes. systemd splits Environment at spaces.
-		line("Environment", `"FRANKENPHP_CONFIG=worker `+path.Join(root, "index.php")+`"`)
+	if IsPHP(w.Runtime) {
+		line("Environment", "CF_PHP_WORKERS="+strconv.Itoa(PHPWorkers(w.PHPWorkers)))
+	}
+	if spec, _ := RuntimeOf(w.Runtime); spec.FrankenPHPWorkerMode {
+		// CF_PHP_THREADS is num_threads of FrankenPHP: the threads for the requests that no
+		// worker answers. The worker threads come in addition (FrankenPHP 1.13 and later).
+		threads := PHPWorkers(w.PHPWorkers)
+		if w.WorkerMode {
+			// The workers get the limit, and one more thread answers the requests for the PHP
+			// files that are not the worker script. The value has a space, so it is in quotes.
+			// systemd splits Environment at spaces.
+			line("Environment", `"FRANKENPHP_CONFIG=worker `+path.Join(root, "index.php")+" "+strconv.Itoa(threads)+`"`)
+			threads = 1
+		}
+		line("Environment", "CF_PHP_THREADS="+strconv.Itoa(threads))
 	}
 	// Spec section 6.4: no new privileges, and only the capabilities that the container needs.
 	line("NoNewPrivileges", "true")
@@ -598,7 +620,9 @@ type Sftp struct {
 	UsersDir string
 	// HostKeysDir holds the SSH host keys of the service. Only root can read it.
 	HostKeysDir string
-	Gvisor      Runtime
+	// SSHSocketDir holds the sockets of the SSH relay of the agent. The default is SSHSocketDir.
+	SSHSocketDir string
+	Gvisor       Runtime
 }
 
 // Dns is the DNS server of a server with the role "dns": one container, cf-dns, with Knot DNS.
@@ -669,6 +693,10 @@ const SftpContainerPort = 2200
 // SftpUnitName is the file name of the unit of the SFTP service. Root runs it.
 const SftpUnitName = "cf-sftp.container"
 
+// SSHSocketDir holds a directory for the UID of each website user with the SSH shell, with the
+// socket of the SSH relay of the agent in it (docs/security.md#the-ssh-shell).
+const SSHSocketDir = "/run/cloudfactory-ssh"
+
 // SftpUnit gives the container unit of the SFTP service.
 //
 // Root runs this container, not a rootless user, because each SFTP session must run as the
@@ -679,6 +707,10 @@ func SftpUnit(s Sftp) string {
 	port := s.Port
 	if port == 0 {
 		port = DefaultSftpPort
+	}
+	sockets := s.SSHSocketDir
+	if sockets == "" {
+		sockets = SSHSocketDir
 	}
 	return Header + strings.Join([]string{
 		"[Unit]",
@@ -696,7 +728,10 @@ func SftpUnit(s Sftp) string {
 		// "dcache=0": gVisor keeps no file of a website open after a session closes it. With
 		// its usual cache, the server cannot unmount the disk image of a website that a
 		// session used, and the disk space of a removed file stays in use.
-		"GlobalArgs=" + s.Gvisor.GlobalArgs() + " --runtime-flag=dcache=0",
+		// "host-uds=open": the SSH relay can connect to a socket of the host, but the
+		// container cannot make one. The only sockets of the host in the mounts are the
+		// sockets of the SSH relay.
+		"GlobalArgs=" + s.Gvisor.GlobalArgs() + " --runtime-flag=dcache=0 --runtime-flag=host-uds=open",
 		// Audit finding B3: Podman refuses the pasta network for a container that root runs
 		// ("pasta networking is only supported for rootless mode"), so the service did not
 		// start. The bridge network of Podman also gives the container its own network
@@ -717,18 +752,25 @@ func SftpUnit(s Sftp) string {
 		// libnss-extrausers reads the website users from this directory.
 		"Volume=" + s.UsersDir + ":/var/lib/extrausers:ro",
 		"Volume=" + s.HostKeysDir + ":/etc/ssh/keys",
+		// The sockets of the SSH relay, in the chroot of the users with the SSH shell. The
+		// container cannot remove or make a socket there.
+		"Volume=" + sockets + ":/srv/cf-shell/sock:ro",
 		"Label=io.cloudfactory.service=sftp",
 		"NoNewPrivileges=true",
 		"DropCapability=all",
 		// sshd locks each session in the directory of the website (chroot), changes to the
-		// website user, and stops the processes of its sessions.
-		"AddCapability=SYS_CHROOT SETUID SETGID KILL",
+		// website user, and stops the processes of its sessions. It gives the terminal of a
+		// session of the SSH shell to the website user (chown of /dev/pts/N): without CHOWN,
+		// sshd closes each session with a terminal.
+		"AddCapability=CHOWN SYS_CHROOT SETUID SETGID KILL",
 		"ReadOnly=true",
 		"Tmpfs=/run",
 		"Tmpfs=/tmp",
 		"",
 		"[Service]",
 		"Restart=always",
+		// The unit starts at boot before the agent, and Podman refuses a mount with no source.
+		"ExecStartPre=/usr/bin/install -d -m 0711 " + sockets,
 		// The limits are on the cgroup of the service (Runtime.GlobalArgs).
 		"MemoryMax=512M",
 		"MemorySwapMax=0",
@@ -902,9 +944,12 @@ func PanelUnits(p Panel) map[string]string {
 			append([]string{"ContainerName=cf-panel-api", "Image=" + api,
 				fmt.Sprintf("PublishPort=%s:%d:8080", ServiceAddress, p.APIPort),
 				fmt.Sprintf("PublishPort=%s:%d:8443", ServiceAddress, p.AgentPort)}, env...)...),
-		// The API makes the tables when it starts. The two other containers need them.
+		// The API makes the tables when it starts. The two other containers need them. The
+		// worker takes a message to a chat or webhook channel (the queue "notifications") only
+		// when the queue "default" is empty, so that a slow address of a customer does not stop
+		// the jobs to the agents.
 		"cf-panel-queue.container": unit("Cloudfactory panel queue worker", []string{database, "cf-panel-api.service"},
-			append([]string{"ContainerName=cf-panel-queue", "Image=" + api, "Exec=php artisan queue:work --tries=5"}, env...)...),
+			append([]string{"ContainerName=cf-panel-queue", "Image=" + api, "Exec=php artisan queue:work --queue=default,notifications --tries=5"}, env...)...),
 		"cf-panel-scheduler.container": unit("Cloudfactory panel scheduler", []string{database, "cf-panel-api.service"},
 			append([]string{"ContainerName=cf-panel-scheduler", "Image=" + api, "Exec=php artisan schedule:work"}, env...)...),
 		"cf-panel-terminal.container": unit("Cloudfactory panel terminal relay", nil,

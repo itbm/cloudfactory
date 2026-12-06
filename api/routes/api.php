@@ -4,12 +4,15 @@ use App\Http\Controllers\Agent\AgentController;
 use App\Http\Controllers\Agent\DatabaseDumpFileController;
 use App\Http\Controllers\Agent\ExportPartController;
 use App\Http\Controllers\Agent\JoinController;
+use App\Http\Controllers\Agent\SshSessionController;
 use App\Http\Controllers\Agent\TerminalController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AccountExportController;
 use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\BackupDownloadController;
+use App\Http\Controllers\Api\BackupSettingsController;
 use App\Http\Controllers\Api\BrandController;
 use App\Http\Controllers\Api\CertificateController;
 use App\Http\Controllers\Api\CronJobController;
@@ -19,9 +22,12 @@ use App\Http\Controllers\Api\DatabaseEngineController;
 use App\Http\Controllers\Api\DatabaseServerController;
 use App\Http\Controllers\Api\DatabaseToolController;
 use App\Http\Controllers\Api\DatabaseUserController;
+use App\Http\Controllers\Api\DeletedMailboxController;
+use App\Http\Controllers\Api\DeletedWebsiteController;
 use App\Http\Controllers\Api\DeployController;
 use App\Http\Controllers\Api\DnsAccountController;
 use App\Http\Controllers\Api\DnsSecondaryController;
+use App\Http\Controllers\Api\DnsTemplateController;
 use App\Http\Controllers\Api\DnsZoneController;
 use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\FileController;
@@ -45,6 +51,7 @@ use App\Http\Controllers\Api\NotificationTemplateController;
 use App\Http\Controllers\Api\PackController;
 use App\Http\Controllers\Api\PanelBackupController;
 use App\Http\Controllers\Api\PanelCertificateController;
+use App\Http\Controllers\Api\PanelUpdateController;
 use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\PlanController;
@@ -54,6 +61,7 @@ use App\Http\Controllers\Api\RolloutController;
 use App\Http\Controllers\Api\RuntimeController;
 use App\Http\Controllers\Api\SecurityController;
 use App\Http\Controllers\Api\ServerController;
+use App\Http\Controllers\Api\ServerRecoveryController;
 use App\Http\Controllers\Api\SetupController;
 use App\Http\Controllers\Api\SftpController;
 use App\Http\Controllers\Api\SsoController;
@@ -337,16 +345,28 @@ Route::prefix('v1')->group(function () {
             Route::get('exports/{id}', [AccountExportController::class, 'show']);
             Route::post('exports/{id}/download-link', [AccountExportController::class, 'downloadLink'])->middleware('throttle:30,1,post-exports-x-download-link');
             Route::delete('exports/{id}', [AccountExportController::class, 'destroy']);
+            // G18: the download of a backup is an export of one snapshot of a website.
+            Route::get('websites/{websiteId}/backup-downloads', [BackupDownloadController::class, 'index'])->middleware('scope:backups:read');
+            Route::post('websites/{websiteId}/snapshots/{snapshotId}/download', [BackupDownloadController::class, 'store'])->middleware(['scope:backups:read', 'throttle:10,1,post-backup-downloads']);
         });
 
         Route::middleware('scope:backups')->group(function () {
             Route::get('websites/{websiteId}/snapshots', [BackupController::class, 'index']);
             Route::post('websites/{websiteId}/snapshots', [BackupController::class, 'store'])->middleware('throttle:20,1,post-snapshots');
             Route::post('websites/{websiteId}/snapshots/{snapshotId}/restore', [BackupController::class, 'restore'])->middleware('throttle:20,1,post-restore');
+            // G18: the excluded paths of a website, and its scheduled backups on or off.
+            Route::get('websites/{websiteId}/backup-settings', [BackupSettingsController::class, 'show']);
+            Route::put('websites/{websiteId}/backup-settings', [BackupSettingsController::class, 'update'])->middleware('throttle:20,1,put-backup-settings');
             // The backups of a mailbox. A restore also needs the scope mail:write.
             Route::get('mail/mailboxes/{id}/backups', [MailBackupController::class, 'index']);
             Route::post('mail/mailboxes/{id}/backups', [MailBackupController::class, 'store'])->middleware('throttle:20,1,post-mailbox-backups');
             Route::post('mail/mailboxes/{id}/backups/{snapshotId}/restore', [MailBackupController::class, 'restore'])->middleware('throttle:20,1,post-mailbox-restore');
+            // G15: the deleted websites and mailboxes that a user can restore. A restore also
+            // needs the scopes of the website or of the mail.
+            Route::get('deleted-mailboxes', [DeletedMailboxController::class, 'index']);
+            Route::post('deleted-mailboxes/{id}/restore', [DeletedMailboxController::class, 'restore'])->middleware('throttle:20,1,post-deleted-mailbox-restore');
+            Route::get('deleted-websites', [DeletedWebsiteController::class, 'index']);
+            Route::post('deleted-websites/{id}/restore', [DeletedWebsiteController::class, 'restore'])->middleware('throttle:20,1,post-deleted-website-restore');
             Route::get('backup-policy', [BackupController::class, 'showPolicy']);
             Route::put('backup-policy', [BackupController::class, 'updatePolicy'])->middleware(['admin', 'scope:platform']);
             Route::get('backup-policy/repository-password', [BackupController::class, 'showRepositoryPassword'])->middleware(['admin', 'throttle:10,1,get-repository-password', 'scope:platform:write']);
@@ -358,6 +378,11 @@ Route::prefix('v1')->group(function () {
             Route::post('panel-backups', [PanelBackupController::class, 'store'])->middleware(['admin', 'throttle:10,1,post-panel-backups', 'scope:platform']);
         });
 
+        // G20: the update of the panel to a new release from the panel.
+        Route::get('panel/update', [PanelUpdateController::class, 'show'])->middleware(['admin', 'scope:platform']);
+        Route::post('panel/update', [PanelUpdateController::class, 'store'])->middleware(['admin', 'scope:platform', 'throttle:10,1,post-panel-update']);
+        Route::post('panel/update/check', [PanelUpdateController::class, 'check'])->middleware(['admin', 'scope:platform', 'throttle:10,1,post-panel-update-check']);
+
         Route::middleware(['admin', 'scope:servers'])->group(function () {
             Route::get('servers', [ServerController::class, 'index']);
             Route::post('servers/join-tokens', [ServerController::class, 'joinToken']);
@@ -367,6 +392,10 @@ Route::prefix('v1')->group(function () {
             Route::post('servers/{id}/reboot', [ServerController::class, 'reboot']);
             Route::post('servers/{id}/update-agent', [ServerController::class, 'updateAgent']);
             Route::post('servers/{id}/check-connection', [ServerController::class, 'checkConnection']);
+            // G04: recover a lost server onto different servers from the newest backups.
+            Route::get('servers/{id}/recovery', [ServerRecoveryController::class, 'show']);
+            Route::post('servers/{id}/recovery', [ServerRecoveryController::class, 'store'])->middleware('throttle:10,1,post-server-recovery');
+            Route::post('servers/{id}/recovery/retry', [ServerRecoveryController::class, 'retry'])->middleware('throttle:10,1,post-server-recovery-retry');
             // Turns on email for a server with the email role.
             Route::put('servers/{id}/mail', [ServerController::class, 'setMail']);
             // The spam filter and the outbound relay of the mail server of a server.
@@ -430,11 +459,17 @@ Route::prefix('v1')->group(function () {
             Route::patch('customers/{id}', [CustomerController::class, 'update'])->middleware('throttle:customer-changes');
             Route::get('plan-features', [PlanController::class, 'features']);
             Route::get('plans', [PlanController::class, 'index']);
-            Route::post('plans', [PlanController::class, 'store'])->middleware(['admin', 'scope:platform']);
+            Route::post('plans', [PlanController::class, 'store'])->middleware(['throttle:plan-changes', 'scope:platform']);
             // White label: the default brand of the panel.
             Route::get('brand/default', [BrandController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
             Route::put('brand/default', [BrandController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
-            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['admin', 'scope:platform']);
+            // The DNS zone templates: the default template of the panel, and the template of a reseller.
+            Route::get('brand/default/dns-template', [DnsTemplateController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
+            Route::put('brand/default/dns-template', [DnsTemplateController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
+            Route::get('brand/dns-template', [DnsTemplateController::class, 'show']);
+            Route::put('brand/dns-template', [DnsTemplateController::class, 'update'])->middleware('throttle:10,1,put-brand-dns-template');
+            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['throttle:plan-changes', 'scope:platform']);
+            Route::delete('plans/{id}', [PlanController::class, 'destroy'])->middleware(['throttle:plan-changes', 'scope:platform']);
         });
 
         // Audit finding B5: the users who can sign in.
@@ -534,6 +569,9 @@ Route::prefix('agent/v1')->group(function () {
         // (DatabaseDumpFileController).
         Route::put('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'upload']);
         Route::get('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'download']);
+        // The agent asks to open each SSH session (docs/security.md#the-ssh-shell). The limit
+        // "ssh-sessions" is for each website and for each server (AppServiceProvider).
+        Route::post('ssh-sessions', [SshSessionController::class, 'store'])->middleware('throttle:ssh-sessions');
         Route::post('terminal-sessions/{id}/commands', [TerminalController::class, 'commands']);
         Route::post('terminal-sessions/{id}/end', [TerminalController::class, 'end']);
         // The uploaded archive of an import, for a server with a download job of the import.

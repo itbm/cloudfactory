@@ -410,8 +410,20 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 			errs = append(errs, fmt.Errorf("the database %s is not a database of the website", g.GetDatabase()))
 		}
 	}
-	pass := req.GetPassword()
-	if (pass != "" || req.GetCreate()) && validate.DatabasePassword(pass) != nil {
+	pass, hash := req.GetPassword(), req.GetPasswordHash()
+	switch {
+	case hash != "" && pass != "":
+		errs = append(errs, errors.New("a request has a password or a password hash, not both"))
+	case hash != "":
+		errs = append(errs, checkUserHash(engine, hash))
+		if isManaged(engine) {
+			errs = append(errs, errPackEngine(engine, "a password hash"))
+		}
+		// A new user gets a random password first. The next statement replaces it.
+		if req.GetCreate() {
+			pass = randomHex(24)
+		}
+	case (pass != "" || req.GetCreate()) && validate.DatabasePassword(pass) != nil:
 		errs = append(errs, errors.New("the database password must have 16 to 64 letters and digits"))
 	}
 	_, err := mariaHost(req.GetAccess())
@@ -464,12 +476,15 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 		}
 		return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: []jobs.Step{
 			{Name: "Set password", Do: func(ctx context.Context) error {
-				if pass == "" {
+				if pass == "" && hash == "" {
 					return nil
 				}
 				srv, _, err := server(ctx)
 				if err != nil {
 					return err
+				}
+				if hash != "" {
+					return d.valkeySetHash(ctx, srv, user, hash)
 				}
 				return d.valkeySetPassword(ctx, srv, user, pass)
 			}},
@@ -486,9 +501,14 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 				return err
 			}
 			if req.GetCreate() {
-				return d.createUser(ctx, srv, user, pass, host, req.GetAccess())
+				err = d.createUser(ctx, srv, user, pass, host, req.GetAccess())
+			} else {
+				err = drv.setUser(ctx, d, srv, user, pass, host, req.GetAccess())
 			}
-			return drv.setUser(ctx, d, srv, user, pass, host, req.GetAccess())
+			if err != nil || hash == "" {
+				return err
+			}
+			return d.setUserHash(ctx, srv, user, host, hash)
 		}},
 		{Name: "Set access to databases", Do: func(ctx context.Context) error {
 			srv, host, err := server(ctx)
@@ -794,7 +814,7 @@ func (d *Deps) ensureRepo(ctx context.Context, r repo) error {
 // Audit finding R8: the policy is for the snapshots of one kind. The retention of the
 // scheduled backups thus does not remove the backups that a user made.
 func (d *Deps) forget(ctx context.Context, r repo, tags string, keep *agentv1.Retention) ([]string, error) {
-	if keep.GetDaily() <= 0 && keep.GetWeekly() <= 0 && keep.GetMonthly() <= 0 && keep.GetLast() <= 0 {
+	if keep.GetDaily() <= 0 && keep.GetWeekly() <= 0 && keep.GetMonthly() <= 0 && keep.GetLast() <= 0 && keep.GetHourly() <= 0 {
 		return nil, nil
 	}
 	args := []string{"forget", "--tag", tags, "--group-by", ""}
@@ -803,6 +823,9 @@ func (d *Deps) forget(ctx context.Context, r repo, tags string, keep *agentv1.Re
 	}
 	if keep.GetDaily() > 0 || keep.GetWeekly() > 0 || keep.GetMonthly() > 0 {
 		args = append(args, "--keep-daily", fmt.Sprint(keep.GetDaily()), "--keep-weekly", fmt.Sprint(keep.GetWeekly()), "--keep-monthly", fmt.Sprint(keep.GetMonthly()))
+	}
+	if keep.GetHourly() > 0 {
+		args = append(args, "--keep-within-hourly", fmt.Sprintf("%dh", keep.GetHourly()))
 	}
 	out, err := d.restic(ctx, r, args...)
 	if err != nil {
@@ -970,8 +993,17 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 	if err := d.checkOwner(req.GetWebsiteId(), req.GetUnixUser()); err != nil {
 		return jobs.Job{}, err
 	}
-	if k := req.GetRetention(); k.GetLast() < 0 || k.GetDaily() < 0 || k.GetWeekly() < 0 || k.GetMonthly() < 0 {
+	if k := req.GetRetention(); k.GetLast() < 0 || k.GetDaily() < 0 || k.GetWeekly() < 0 || k.GetMonthly() < 0 || k.GetHourly() < 0 {
 		return jobs.Job{}, errors.New("a retention value must not be negative")
+	}
+	if err := checkBackupExcludes(req.GetExcludes()); err != nil {
+		return jobs.Job{}, err
+	}
+	if err := d.checkBackupUsers(req); err != nil {
+		return jobs.Job{}, err
+	}
+	if req.GetDatabasesOnly() && len(req.GetExcludes()) > 0 {
+		return jobs.Job{}, errors.New("a backup of the databases only has no excluded paths")
 	}
 	r, err := newRepo(req.GetTarget(), req.GetCredentials())
 	if err != nil {
@@ -1015,6 +1047,7 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 	hashes := map[string]any{}
 	// "engine:name" => the extensions that the dump does not have. A restore makes them first.
 	extensions := map[string]any{}
+	users := map[string]any{}
 	var snapshotID string
 	var size float64
 	forgotten := []string{}
@@ -1054,6 +1087,7 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 					return err
 				}
 			}
+			users = d.backupUserHashes(ctx, req)
 			return nil
 		}},
 		{Name: "Upload to object storage", Do: func(ctx context.Context) error {
@@ -1081,6 +1115,7 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 					args = append(args, "--exclude-larger-than", strconv.FormatInt(limit, 10))
 				}
 			}
+			args = append(args, backupExcludeArgs(app, req.GetExcludes())...)
 			out, err := d.restic(ctx, r, args...)
 			if err != nil {
 				return err
@@ -1100,7 +1135,12 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 			return err
 		}},
 	}, OnFailure: removeDumps, Result: func() map[string]any {
-		return map[string]any{"snapshotId": snapshotID, "sizeBytes": int64(size), "dumps": hashes, "extensions": extensions, "forgotten": forgotten}
+		result := map[string]any{"snapshotId": snapshotID, "sizeBytes": int64(size), "dumps": hashes, "extensions": extensions, "forgotten": forgotten}
+		// G15: the password hashes of the database users, for a restore of a deleted website.
+		if len(users) > 0 {
+			result["userHashes"] = users
+		}
+		return result
 	}}, nil
 }
 
@@ -1302,22 +1342,9 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 	cleanup := func(ctx context.Context) { _ = d.removeStage(context.WithoutCancel(ctx), req.GetJobId()) }
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Long: true, Steps: []jobs.Step{
 		{Name: "Download snapshot", Do: func(ctx context.Context) error {
-			out, err := d.restic(ctx, r, "snapshots", req.GetSnapshotId())
-			if err != nil {
-				return err
-			}
 			// The snapshot is a snapshot of this website. The panel checks this too
 			// (adversarial review, findings G4-10 and X2-02).
-			var found []struct {
-				Tags []string `json:"tags"`
-			}
-			if err := json.Unmarshal([]byte(lastJSONLine(out)), &found); err != nil || len(found) != 1 {
-				return errors.New("the agent cannot read the snapshot from the backup storage")
-			}
-			if !slices.Contains(found[0].Tags, "website="+req.GetWebsiteId()) {
-				return errors.New("the snapshot is not a snapshot of this website")
-			}
-			return nil
+			return d.checkSnapshotOf(ctx, r, req.GetSnapshotId(), req.GetWebsiteId())
 		}},
 		{Name: "Restore", Do: func(ctx context.Context) error {
 			// A restore makes a copy of the website on the file system of the agent. It takes

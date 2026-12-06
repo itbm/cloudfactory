@@ -10,6 +10,7 @@ use App\Models\DatabaseServer;
 use App\Models\DnsZone;
 use App\Models\Server;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 
 /** Spec section 6.3, step 4: put a job in the queue for the agent on the correct server. */
 class JobDispatcher
@@ -108,6 +109,7 @@ class JobDispatcher
                 'workerMode' => $website->worker_mode,
                 'extensions' => $website->extensions,
                 'phpIni' => (object) $website->php_ini,
+                'phpWorkers' => PhpWorkers::of($website),
                 'limits' => $website->limits,
                 // Batch 1, finding 11: the directory in /app that the web server serves. For a
                 // Node.js or Python website, the application directory.
@@ -129,6 +131,30 @@ class JobDispatcher
                 // customer on its server.
                 'databaseInstance' => $website->customer_id,
             ],
+        ];
+    }
+
+    /**
+     * The SFTP access of a website for the job SetSftp. Each path that sends the job starts
+     * from these fields, so that no path drops the SSH shell. The result of the job records the
+     * new state (JobOutcome). The agent does the jobs of a website in sequence and each job
+     * replaces the full state, so a job that is not complete gives the fields: a new job from
+     * the state of the website would undo it.
+     *
+     * @return array{websiteId: string, unixUser: string, enabled: bool, shell: bool, authorizedKeys: list<string>}
+     */
+    public static function sftpPayload(Website $website): array
+    {
+        $pending = AgentJob::where('website_id', $website->id)->where('action', AgentAction::SetSftp->value)
+            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->latest('id')->first()?->payload;
+
+        return [
+            'websiteId' => $website->id,
+            'unixUser' => $website->unix_user,
+            'enabled' => (bool) ($pending['enabled'] ?? $website->sftp_enabled),
+            // The SSH shell has effect only when SFTP is on (docs/security.md#the-ssh-shell).
+            'shell' => (bool) ($pending['shell'] ?? $website->sftp_shell),
+            'authorizedKeys' => $pending['authorizedKeys'] ?? $website->sftp_keys ?? [],
         ];
     }
 

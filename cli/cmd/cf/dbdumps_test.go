@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // dumpsPanel is a panel API with a MariaDB database that has one export and takes one import.
@@ -113,6 +116,92 @@ func TestDatabasesExportMakesADumpAndDownloadsIt(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "u1a2_prod-20261206-1015.sql.gz") || !strings.Contains(out.String(), "imported") {
 		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestDatabasesExportDoesNotContinueTheFileOfAnEarlierExport(t *testing.T) {
+	const dump = "NEWDUMP-BBBBBBBB"
+	sum := sha256.Sum256([]byte(dump))
+	var mu sync.Mutex
+	sha, cut, ranges := hex.EncodeToString(sum[:]), false, []string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		path := strings.TrimPrefix(r.URL.Path, "/api/v1")
+		base := "/websites/W1/databases/D1"
+		if path != "/database-dump-downloads/X2" {
+			w.Header().Set("Content-Type", "application/json")
+		}
+		switch {
+		case path == "/websites":
+			w.Write([]byte(`{"data":[{"id":"W1","name":"shop.example","status":"running"}]}`))
+		case path == "/websites/W1/databases":
+			w.Write([]byte(`{"prefix":"u1a2_","databases":[{"id":"D1","engine":"mariadb","name":"u1a2_prod","databaseServerId":"DS1"}],"users":[],"servers":[]}`))
+		case path == base+"/dumps" && r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"dump":{"id":"X2","direction":"export","status":"running"},"job":null}`))
+		case path == base+"/dumps":
+			w.Write([]byte(`{"data":[{"id":"X2","direction":"export","status":"ready","fileName":"u1a2_prod.sql.gz","sizeBytes":16,"error":null}]}`))
+		case path == base+"/dumps/X2/download-link":
+			w.Write([]byte(`{"url":"/api/v1/database-dump-downloads/X2?expires=1&signature=s","fileName":"u1a2_prod.sql.gz","sizeBytes":16,"sha256":"` + sha + `"}`))
+		case path == "/database-dump-downloads/X2":
+			ranges = append(ranges, r.Header.Get("Range"))
+			if cut {
+				// The connection stops after 4 bytes.
+				cut = false
+				w.Header().Set("Content-Length", strconv.Itoa(len(dump)))
+				w.Write([]byte(dump[:4]))
+				w.(http.Flusher).Flush()
+				panic(http.ErrAbortHandler)
+			}
+			// The panel honours a range, as BinaryFileResponse does.
+			http.ServeContent(w, r, "dump", time.Time{}, strings.NewReader(dump))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	a, out := testApp(srv)
+	output := filepath.Join(t.TempDir(), "prod.sql.gz")
+	ctx := context.Background()
+
+	// An earlier export stopped. A new export downloads its own file from the first byte.
+	if err := os.WriteFile(output+".partial", []byte("OLDDUMP"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(ctx, []string{"databases", "export", "shop.example", "prod", "--output", output}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got, _ := os.ReadFile(output); string(got) != dump || ranges[0] != "" || strings.Contains(out.String(), "Continuing") {
+		t.Errorf("file %q, ranges %q, output:\n%s", got, ranges, out)
+	}
+
+	// The download of a new export stops: --dump continues it.
+	cut, ranges = true, nil
+	err := a.dispatch(ctx, []string{"databases", "export", "shop.example", "prod", "--output", output})
+	if err == nil || !strings.Contains(err.Error(), "To continue, run: cf databases export shop.example prod --dump X2 --output "+output) {
+		t.Fatalf("error %v", err)
+	}
+	out.Reset()
+	if err := a.dispatch(ctx, []string{"databases", "export", "shop.example", "prod", "--dump", "X2", "--output", output}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got, _ := os.ReadFile(output); string(got) != dump || ranges[1] != "bytes=4-" || !strings.Contains(out.String(), "Continuing the download at 4 bytes") {
+		t.Errorf("file %q, ranges %q, output:\n%s", got, ranges, out)
+	}
+
+	// A file that does not agree with the hash of the panel is not saved.
+	os.Remove(output)
+	other := sha256.Sum256([]byte("a different file"))
+	sha = hex.EncodeToString(other[:])
+	if err := a.dispatch(ctx, []string{"databases", "export", "shop.example", "prod", "--output", output}); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("error %v", err)
+	}
+	for _, f := range []string{output, output + ".partial"} {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("%s stays: %v", f, err)
+		}
 	}
 }
 
