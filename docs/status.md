@@ -384,6 +384,21 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/pages/DnsPage.tsx`
   - `cli/cmd/cf/dns.go`
 
+- DNS record types DS, TLSA, HTTPS and SVCB: the panel and the agent check the values with the same test cases, the DNS servers of the panel serve the records, and the DNS provider plugins send them to the providers that take them. A DS record needs NS records of the same name. The form of a record shows only the types of the DNS provider of the zone, and the panel refuses a value above the limits of the provider (for example a priority above 32767 at Amazon Route 53). Refer to [dns.md](dns.md#record-types). Not tested on a real server: the new types at Cloudflare, Amazon Route 53, PowerDNS and Hetzner (the tests of the plugins use fakes of the APIs)
+
+  Where:
+
+  - `schema/dns-record-vectors.json`
+  - `api/app/Services/Dns/ServiceBinding.php`
+  - `agent/internal/validate/svcb.go`
+  - `plugins/dns-cloudflare/cloudflare.mjs`
+  - `plugins/dns-hetzner/hetzner.mjs`
+  - `plugins/dns-powerdns/powerdns.mjs`
+  - `plugins/dns-route53/route53.mjs`
+  - `plugins/dns-route53/plugin.json`
+  - `web/src/pages/DnsPage.tsx`
+  - `docs/dns.md`
+
 - Adminer for MariaDB and PostgreSQL databases: **Open in Adminer** in the web panel and `cf databases adminer`. Each customer has one Adminer container in gVisor on the panel server, which connects only to the database servers of the customer. The panel signs the user in with a temporary database user for one database, and removes the user after 60 minutes
 
   Where: `api/app/Services/DatabaseTools.php`, `api/app/Http/Controllers/Api/DatabaseToolController.php`, `images/adminer`, `web/src/features/DatabasesPanel.tsx`, `cli/cmd/cf/app.go`
@@ -581,6 +596,6 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Tests on real servers**: The tests use fakes for the system commands. The Caddy routes have a test with a real edge container. Nobody has installed release 0.1 on a real Debian 13 or Ubuntu 26.04 server yet. Test these items on a real server: the Caddy admin socket in gVisor (`--runtime-flag=host-uds=create`), the route from the edge to a website through the private service address `169.254.77.1`, the MariaDB client host of a website container and the nftables rule between websites (all checked with Debian 13 packages in a container only, with cgroup v1 and no systemd), file owners with `--userns=keep-id` in gVisor, the shared image store with fuse-overlayfs under systemd and AppArmor, a restore with the PostgreSQL group roles, the firewall rules for the connections from the websites (checked with nftables in a network namespace only), the PostgreSQL container of the panel, the tunnels of the mesh with the WireGuard of the kernel (checked between network namespaces with `wireguard-go` only), the connection of a website to a database server on a different server by its network name (checked between network namespaces with `wireguard-go`, a gVisor container for the website and a test program in place of the database server), the connection of a website to a different website by its network name (checked the same way, with a test program in place of the website container), the move of a database server between two servers through the tunnel (checked with a pipe in place of the tunnel only), a reboot from the panel, `needrestart` after an update, backups to real object storage, the log file of a website container (`--log-opt path=` with the `k8s-file` driver in rootless Podman), the access log from the edge container in gVisor through pasta to `169.254.77.1:19514` (checked with Caddy 2.11.7 on the host only), a cron command and a command of **Run a command** with `podman exec` in gVisor (with the time limit of `timeout` in the container), the web terminal with `podman exec -it` in gVisor through the root helper (the PTY, `SIGHUP` to the shell when the connection closes, and the route of the edge proxy to the terminal relay with a WebSocket for 12 hours), and a deploy: the build container with `systemd-run --user`, a clone with the deploy key, and the switch to the new release.
 
-- **DNS: not complete**: The panel changes a DNSSEC key only when a user asks, not on a schedule. Secondary DNS is only outbound: other DNS servers can copy the zones of the panel, but the panel does not copy a zone from a different server. Import a zone file to move a zone into the panel. The tests of the zone transfers, NOTIFY, the catalog zone and the change of the DNSSEC key use a real Knot DNS, but nobody has run the container `cf-dns` on a real server yet.
+- **DNS: not complete**: The panel changes a DNSSEC key only when a user asks, not on a schedule. The panel does not take the record types PTR, SSHFP, NAPTR and LOC, or other SvcParams of HTTPS and SVCB records than the seven of RFC 9460 (for example `dohpath`). It does not take a list of ALPN IDs with a one-character ID before the last ID, because Knot DNS 3.3 cannot load it. DigitalOcean does not take DS, TLSA, HTTPS and SVCB records. Secondary DNS is only outbound: other DNS servers can copy the zones of the panel, but the panel does not copy a zone from a different server. Import a zone file to move a zone into the panel. The tests of the zone transfers, NOTIFY, the catalog zone and the change of the DNSSEC key use a real Knot DNS, but nobody has run the container `cf-dns` on a real server yet.
 
 - **Migration, Terraform**: Account import from CyberPanel and Virtualmin, and Terraform, are in releases 0.2 to 1.0.

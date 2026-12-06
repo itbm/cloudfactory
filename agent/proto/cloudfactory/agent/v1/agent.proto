@@ -1152,15 +1152,15 @@ message Service {
 message DnsRecord {
   // The name in the zone: "@" for the zone itself, or labels such as "www" and "_dmarc".
   string name = 1;
-  // "A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA" or "NS".
+  // One of the set "dnsRecordTypes" of schema/input-rules.json, for example "A" or "MX".
   string type = 2;
   // In seconds, from 60 to 604800.
   int32 ttl = 3;
-  // A: an IPv4 address. AAAA: an IPv6 address. CNAME, MX and NS: a host name with no dot at
-  // the end. TXT: the text, with no quotation marks around it. SRV: "weight port target".
-  // CAA: 'flags tag "value"'.
+  // The value in the form of its type (docs/dns.md#record-types), for example an IPv4 address
+  // for A, or a host name with no dot at the end for CNAME.
   string value = 4;
-  // MX and SRV only.
+  // Only for the types with a priority, for example MX. For HTTPS and SVCB, it is the
+  // SvcPriority: 0 is the alias mode.
   int32 priority = 5;
 }
 
