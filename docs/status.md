@@ -579,6 +579,17 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/mesh/network.go`, `agent/internal/actions/network.go`, `agent/internal/actions/move.go`, `agent/internal/actions/sitemove.go`, `api/app/Services/Networks.php`, `api/app/Services/Mesh.php`, `api/app/Http/Controllers/Api/NetworkController.php`, `api/tests/Feature/NetworkScaleTest.php`
 
+- Stacks: a customer makes or changes the websites, the database servers and the network of a project in one step, from a stack file in JSON format (`schema/stack.schema.json`). The panel checks all of the file and the plan limits first, then makes the members in one transaction and sends the jobs after the commit. The value of an environment variable can refer to the network name and the port of a different member of the stack (`${shop-db.host}`, `${shop-db.port}`). A second apply changes or adds members by name, and removes only the members that the stack made, with `prune`. The panel keeps the file with no values of the variables. The page **Projects** (**New stack**), `cf stacks` and `/v1/stacks`. A team member with a list of websites cannot use stacks. Not done yet: databases and database users in a stack, YAML files and Docker Compose files. Not tested on a real server: the start order of the containers
+
+  Where:
+
+  - `api/app/Services/Stacks`
+  - `api/app/Http/Controllers/Api/StackController.php`
+  - `schema/stack.schema.json`
+  - `web/src/pages/StackForm.tsx`
+  - `cli/cmd/cf/stacks.go`
+  - `docs/stacks.md`
+
 - Plugins: programs outside the panel with their own token and only the scopes of a signed manifest, signed webhooks for the audit, job and named events, pages in a frame with a short page token, action buttons on websites, servers and customers, before hooks that can refuse a change, `cf-NAME` commands, and plugins that the panel runs from a signed image in a gVisor container. The page **Plugins**, `cf plugins` and `/v1/plugins`
 
   Where: `api/app/Http/Controllers/Api/PluginController.php`, `api/app/Services/Plugins`, `api/app/Services/Plugins/Hosting.php`, `api/app/Jobs/DeliverPluginEvent.php`, `web/src/pages/PluginsPage.tsx`, `web/src/pages/PluginFramePage.tsx`, `web/src/components/PluginActions.tsx`, `cli/cmd/cf/plugins.go`, [plugins.md](plugins.md)

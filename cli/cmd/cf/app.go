@@ -498,6 +498,13 @@ Usage:
   cf projects remove WEBSITE                           The website leaves its project. It keeps its own variables.
   cf projects add-database-server PROJECT ENVIRONMENT DATABASE_SERVER
   cf projects remove-database-server DATABASE_SERVER
+  cf stacks preview -f FILE --project NAME [--environment NAME] [--customer ID] [--prune]
+                                                       What an apply would add, change and remove. Changes nothing.
+                                                       FILE is a JSON stack file (docs/stacks.md). "-" reads the standard input.
+  cf stacks apply -f FILE --project NAME [--environment NAME] [--customer ID] [--prune]
+                                                       Makes and changes the members of the stack, then waits for the jobs.
+                                                       --prune removes the members that the stack made and that are not in the file.
+  cf stacks get PROJECT [--file-only]                  The stack file of the project, with no values, and the state of each member.
   cf notifications list [--state STATE] [--event EVENT] [--via email|channel] [--limit N | --all]
                                                        The emails and the channel messages that the panel sent.
                                                        STATE is queued, sent, failed or skipped.
@@ -870,6 +877,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.networks(ctx, sub, rest)
 	case "projects", "project":
 		return a.projects(ctx, sub, rest)
+	case "stacks", "stack":
+		return a.stacks(ctx, sub, rest)
 	case "notifications", "notification":
 		return a.notifications(ctx, sub, rest)
 	case "mail-server":
