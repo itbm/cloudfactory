@@ -100,6 +100,15 @@ class StorageOutcome
         if (! $bucket || $bucket->status === StorageBucket::REMOVING) {
             return;
         }
+        // A change of the CORS origins that failed: the bucket gets its old origins again, and
+        // it stays ready.
+        if (is_array($p['previousCorsOrigins'] ?? null)) {
+            if (! $succeeded) {
+                $bucket->update(['cors_origins' => array_values($p['previousCorsOrigins'])]);
+            }
+
+            return;
+        }
         $bucket->update(['status' => $succeeded ? StorageBucket::READY : StorageBucket::FAILED]);
     }
 

@@ -3,7 +3,10 @@ package caddy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -29,14 +32,22 @@ func TestStorageRouteSendsEachBucketToItsStorageInstance(t *testing.T) {
 		t.Errorf("first handler = %s", b)
 	}
 	routes := handle[1].(map[string]any)["routes"].([]any)
-	if len(routes) != 4 {
-		t.Fatalf("routes = %d, want 4", len(routes))
+	if len(routes) != 5 {
+		t.Fatalf("routes = %d, want 5", len(routes))
+	}
+	// The first route refuses the requests for a bucket with no signature.
+	b, _ = json.Marshal(routes[0])
+	body, _ := json.Marshal(storageNoSignature)
+	if want := `{"handle":[{"body":` + string(body) + `,"handler":"static_response","headers":{"Content-Type":["application/xml"]},"status_code":403}],` +
+		`"match":[{"not":[{"method":["OPTIONS","POST"]},{"header":{"Authorization":[]}},{"query":{"X-Amz-Signature":["*"]}},{"query":{"X-Amz-Credential":["*"]}},{"query":{"Signature":["*"]}},{"query":{"AWSAccessKeyId":["*"]}}],` +
+		`"path":["/acme-media","/acme-media/*","/photos","/photos/*"]}],"terminal":true}`; string(b) != want {
+		t.Errorf("first route:\n got %s\nwant %s", b, want)
 	}
 	for i, want := range []struct{ path, dial string }{
 		{`["/acme-media","/acme-media/*"]`, "169.254.77.1:18000"},
 		{`["/photos","/photos/*"]`, "169.254.77.1:18001"},
 	} {
-		b, _ := json.Marshal(routes[i])
+		b, _ := json.Marshal(routes[i+1])
 		s := string(b)
 		for _, part := range []string{`"path":` + want.path, `"dial":"` + want.dial + `"`, `"dial_timeout":"3s"`, `"terminal":true`} {
 			if !strings.Contains(s, part) {
@@ -44,14 +55,127 @@ func TestStorageRouteSendsEachBucketToItsStorageInstance(t *testing.T) {
 			}
 		}
 	}
-	b, _ = json.Marshal(routes[2])
+	b, _ = json.Marshal(routes[3])
 	if !strings.Contains(string(b), `"path":["/"]`) || !strings.Contains(string(b), `"body":"S3 endpoint\n"`) || !strings.Contains(string(b), `"status_code":200`) {
 		t.Errorf("page route = %s", b)
 	}
-	b, _ = json.Marshal(routes[3])
+	b, _ = json.Marshal(routes[4])
 	if strings.Contains(string(b), `"match"`) || !strings.Contains(string(b), `"status_code":404`) || !strings.Contains(string(b), "NoSuchBucket") {
 		t.Errorf("last route = %s", b)
 	}
+}
+
+// The route of the S3 endpoint refuses a request for a bucket with no signature. It sends a
+// request with a signature in the Authorization header or in the query, a preflight request
+// and a form upload to the storage instance. The test reads the matchers as Caddy does
+// (modules http.matchers.not, method, header, query and path).
+func TestStorageRouteRefusesRequestsWithNoSignature(t *testing.T) {
+	route := StorageRoute("storage", "s3.example.com", "S3 endpoint\n", []StorageBucket{{Name: "photos", Port: 18000}}, "169.254.77.1")
+	b, _ := json.Marshal(route["handle"].([]any)[1].(map[string]any)["routes"])
+	var routes []struct {
+		Match  []map[string]json.RawMessage `json:"match"`
+		Handle []map[string]any             `json:"handle"`
+	}
+	if err := json.Unmarshal(b, &routes); err != nil {
+		t.Fatal(err)
+	}
+	// answer gives the handler of the first route that matches a request.
+	answer := func(method, target string, header map[string]string) string {
+		r := httptest.NewRequest(method, "https://s3.example.com"+target, nil)
+		for k, v := range header {
+			r.Header.Set(k, v)
+		}
+		for _, route := range routes {
+			if len(route.Match) == 0 || matchSets(t, route.Match, r) {
+				h := route.Handle[0]
+				if h["handler"] == "static_response" {
+					return fmt.Sprintf("%v", h["status_code"])
+				}
+				return fmt.Sprint(h["handler"])
+			}
+		}
+		return "none"
+	}
+	for _, c := range []struct {
+		method, target string
+		header         map[string]string
+		want           string
+	}{
+		{"GET", "/photos/a.jpg", nil, "403"},
+		{"HEAD", "/photos/a.jpg", nil, "403"},
+		{"PUT", "/photos/a.jpg", nil, "403"},
+		{"DELETE", "/photos", nil, "403"},
+		{"GET", "/photos?list-type=2", nil, "403"},
+		{"GET", "/photos/a.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256", nil, "403"},
+		{"GET", "/photos/a.jpg", map[string]string{"Authorization": "AWS4-HMAC-SHA256 Credential=CF0123456789ABCDEFGH/20260101/us-east-1/s3/aws4_request"}, "reverse_proxy"},
+		{"GET", "/photos/a.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=CF0123456789ABCDEFGH%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Signature=00ff", nil, "reverse_proxy"},
+		{"PUT", "/photos/a.jpg?X-Amz-Signature=00ff", nil, "reverse_proxy"},
+		{"GET", "/photos/a.jpg?AWSAccessKeyId=CF0123456789ABCDEFGH&Signature=x&Expires=1", nil, "reverse_proxy"},
+		{"OPTIONS", "/photos/a.jpg", map[string]string{"Origin": "https://panel.example.com"}, "reverse_proxy"},
+		{"POST", "/photos", nil, "reverse_proxy"},
+		{"GET", "/", nil, "200"},
+		{"GET", "/other/a.jpg", nil, "404"},
+	} {
+		if got := answer(c.method, c.target, c.header); got != c.want {
+			t.Errorf("%s %s %v: %s, want %s", c.method, c.target, c.header, got, c.want)
+		}
+	}
+}
+
+// matchSets reads matcher sets as Caddy does: the sets are OR'ed, and the matchers of one set
+// are AND'ed. It knows only the matchers of the S3 endpoint.
+func matchSets(t *testing.T, sets []map[string]json.RawMessage, r *http.Request) bool {
+	t.Helper()
+	for _, set := range sets {
+		ok := true
+		for name, raw := range set {
+			switch name {
+			case "path":
+				var paths []string
+				_ = json.Unmarshal(raw, &paths)
+				ok = ok && slices.ContainsFunc(paths, func(p string) bool {
+					prefix, wild := strings.CutSuffix(p, "*")
+					return r.URL.Path == p || wild && strings.HasPrefix(r.URL.Path, prefix)
+				})
+			case "method":
+				var methods []string
+				_ = json.Unmarshal(raw, &methods)
+				ok = ok && slices.Contains(methods, r.Method)
+			case "header":
+				// An empty list: the field exists.
+				var fields map[string][]string
+				_ = json.Unmarshal(raw, &fields)
+				for field, values := range fields {
+					if values == nil || len(values) > 0 {
+						t.Fatalf("the test does not know the header matcher %s", raw)
+					}
+					_, exists := r.Header[http.CanonicalHeaderKey(field)]
+					ok = ok && exists
+				}
+			case "query":
+				// "*": the parameter exists, with any value.
+				var params map[string][]string
+				_ = json.Unmarshal(raw, &params)
+				for param, values := range params {
+					if !slices.Equal(values, []string{"*"}) {
+						t.Fatalf("the test does not know the query matcher %s", raw)
+					}
+					_, exists := r.URL.Query()[param]
+					ok = ok && exists
+				}
+			case "not":
+				var not []map[string]json.RawMessage
+				_ = json.Unmarshal(raw, &not)
+				ok = ok && !matchSets(t, not, r)
+			default:
+				t.Fatalf("the test does not know the matcher %s", name)
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
 }
 
 // A server with no buckets has the page and the S3 error only.

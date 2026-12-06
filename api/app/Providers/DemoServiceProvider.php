@@ -8,6 +8,7 @@ use App\Demo\DemoContainerRegistry;
 use App\Demo\DemoDomainPolicy;
 use App\Demo\DemoLookup;
 use App\Demo\DemoMailDns;
+use App\Demo\DemoStorageObjects;
 use App\Demo\DemoUptimeProbe;
 use App\Models\MeshTunnel;
 use App\Models\Server;
@@ -25,6 +26,7 @@ use App\Services\Notifications\MailTransport;
 use App\Services\Notifications\SmtpMailTransport;
 use App\Services\Plugins\Outbound;
 use App\Services\Registry\ContainerRegistry;
+use App\Services\Storage\StorageObjects;
 use App\Services\Uptime\Probe;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Console\Scheduling\Schedule;
@@ -65,6 +67,7 @@ class DemoServiceProvider extends ServiceProvider
         $this->app->bind(MailDns::class, fn () => self::enabled() ? new DemoMailDns : new MailDns);
         // The demonstration mode sends no request for the uptime checks.
         $this->app->bind(Probe::class, fn ($app) => self::enabled() ? new DemoUptimeProbe : new Probe($app->make(Outbound::class)));
+        $this->app->bind(StorageObjects::class, fn () => self::enabled() ? new DemoStorageObjects : new StorageObjects);
 
         // The sample plugin "Uptime monitor" is on the address of the demo API (127.0.0.1).
         $this->app->bind(Outbound::class, fn () => self::enabled() ? new class extends Outbound

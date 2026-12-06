@@ -17,6 +17,11 @@ import (
 // it cleans them, and the storage instance gets the path of the request. Each storage instance
 // has only the keys of its own customer, so a request that the route sends to the storage
 // instance of a different customer gets no access.
+//
+// The route refuses a request for a bucket that has no signature. This does not depend on the
+// access control of SeaweedFS, and it operates also before the job of a bucket sets its public
+// access block: no object is public. The route does not change the host or the path of a
+// request, because the signature covers them.
 
 // StorageBucket is a bucket and the port of its storage instance on the upstream address.
 type StorageBucket struct {
@@ -30,11 +35,53 @@ const storageNoBucket = `<?xml version="1.0" encoding="UTF-8"?>
 <Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist.</Message></Error>
 `
 
+// storageNoSignature is the answer for a request for a bucket with no signature, in the form
+// of an S3 error.
+const storageNoSignature = `<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>Access Denied. The request has no signature.</Message></Error>
+`
+
+// storageSignedQuery are the query parameters that show a presigned URL of Signature Version 4
+// or 2.
+var storageSignedQuery = []string{"X-Amz-Signature", "X-Amz-Credential", "Signature", "AWSAccessKeyId"}
+
+// storageUnsigned gives the route that refuses a request for one of the paths with no
+// signature: a request with no Authorization header and with no query parameter of a
+// presigned URL. A preflight request of a browser (OPTIONS) has no signature, and the form
+// of a browser upload (POST) has its signature in the body: SeaweedFS checks them.
+func storageUnsigned(paths []string) map[string]any {
+	signed := []any{
+		map[string]any{"method": []string{"OPTIONS", "POST"}},
+		map[string]any{"header": map[string]any{"Authorization": []string{}}},
+	}
+	for _, q := range storageSignedQuery {
+		signed = append(signed, map[string]any{"query": map[string]any{q: []string{"*"}}})
+	}
+	return map[string]any{
+		"match": []any{map[string]any{"path": paths, "not": signed}},
+		"handle": []any{map[string]any{
+			"handler":     "static_response",
+			"status_code": 403,
+			"headers":     map[string]any{"Content-Type": []string{"application/xml"}},
+			"body":        storageNoSignature,
+		}},
+		"terminal": true,
+	}
+}
+
 // StorageRoute gives the route of the S3 endpoint. The path "/" gives the page, for a browser.
 // The buckets are in the order of their names, so that the same buckets give the same route.
+// The first route refuses the requests for a bucket that have no signature.
 func StorageRoute(id, hostname, page string, buckets []StorageBucket, upstream string) map[string]any {
 	sorted := slices.SortedFunc(slices.Values(buckets), func(a, b StorageBucket) int { return cmp.Compare(a.Name, b.Name) })
-	routes := make([]any, 0, len(sorted)+2)
+	routes := make([]any, 0, len(sorted)+3)
+	if len(sorted) > 0 {
+		paths := make([]string, 0, 2*len(sorted))
+		for _, b := range sorted {
+			paths = append(paths, "/"+b.Name, "/"+b.Name+"/*")
+		}
+		routes = append(routes, storageUnsigned(paths))
+	}
 	for _, b := range sorted {
 		routes = append(routes, map[string]any{
 			"match": []any{map[string]any{"path": []string{"/" + b.Name, "/" + b.Name + "/*"}}},

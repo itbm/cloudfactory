@@ -191,7 +191,7 @@ enum AgentAction: string
             self::SetPanelCertificate => ['Change certificate method', 'Get TLS certificate'],
             self::SetRuntime => ['Check image signature', 'Start new container on a copy', 'Health check', 'Switch traffic', 'Stop old container'],
             self::SetSftp => ['Set SFTP access'],
-            self::SetStorageBucket => ['Start SeaweedFS', 'Create bucket', 'Configure edge proxy'],
+            self::SetStorageBucket => ['Start SeaweedFS', 'Create bucket', 'Configure bucket', 'Configure edge proxy'],
             self::SetStorageInstance => ['Start SeaweedFS'],
             self::SetStorageKeys => ['Start SeaweedFS', 'Write keys'],
             self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
