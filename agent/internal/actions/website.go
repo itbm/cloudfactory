@@ -1007,6 +1007,9 @@ func (d *Deps) DeleteWebsite(req *agentv1.DeleteWebsiteRequest) (jobs.Job, error
 			if err := d.removeLogForwarding(req.GetWebsiteId()); err != nil {
 				return err
 			}
+			if err := d.removeVisitorStats(req.GetWebsiteId()); err != nil {
+				return err
+			}
 			if d.AccessLogs != nil {
 				return d.AccessLogs.Remove(req.GetWebsiteId())
 			}

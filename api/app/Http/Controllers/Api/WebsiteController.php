@@ -549,6 +549,8 @@ class WebsiteController extends Controller
                 'unix_user' => self::unixUser($name),
                 'status' => WebsiteStatus::Starting,
                 'staging_of' => $source->id,
+                // The agent has no visitor statistics for the copy.
+                'visitor_stats' => false,
                 'managed_by_terraform' => false,
                 // The environment "staging" of the project of the website (docs/projects.md).
                 'project_environment_id' => Projects::environmentForStaging($source),

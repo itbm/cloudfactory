@@ -86,6 +86,7 @@ enum AgentAction: string
     case SetSftp = 'SetSftp';
     case SetStorageInstance = 'SetStorageInstance';
     case SetStorageServer = 'SetStorageServer';
+    case SetVisitorStats = 'SetVisitorStats';
     case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
@@ -180,6 +181,7 @@ enum AgentAction: string
             self::SetSftp => ['Set SFTP access'],
             self::SetStorageInstance => ['Start SeaweedFS'],
             self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
+            self::SetVisitorStats => ['Set visitor statistics'],
             self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],

@@ -1170,6 +1170,10 @@ website.
 The backups from before the move stay on the old server for the time of the backups of a
 deleted website. The panel can restore only a database from them.
 
+The visitor statistics of the website start again on the new server. The days from before
+the move stay on the old server, and the agent there deletes them with the old copy of the
+website. Refer to [visitor-statistics.md](visitor-statistics.md#the-limits).
+
 If the move fails, the website stays on the old server and operates there. The new server
 removes what it received. Look at the jobs of the two servers on **Jobs** for the cause,
 correct it, and move the website again.
@@ -1320,6 +1324,8 @@ cf dns records example.com
 
 - The panel makes the NS records of the zone. It also makes the A and AAAA records of each
   domain of a website of the customer that is in the zone.
+- The zone also gets the records of the DNS template of the brand, for example an MX record.
+  Refer to [dns.md](dns.md#zone-templates).
 - Copy the other records that the domain uses at its current DNS provider to the zone. Then
   set the name servers of the panel at the registrar of the domain. The page of the zone
   shows if the registrar has them. `cf dns check example.com` checks again.
