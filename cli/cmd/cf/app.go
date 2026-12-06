@@ -150,11 +150,15 @@ Usage:
   cf deploys connect WEBSITE --repository URL --branch BRANCH [--web-directory DIR]
                              [--trigger manual|webhook|schedule] [--check-minutes N]
                              [--build COMMAND]... [--no-build] [--migration COMMAND | --no-migration]
+                             [--github ACCOUNT | --no-github]
                                                        Also changes the settings. For a private repository, add the deploy key
                                                        that the command shows to the repository. The trigger schedule checks
                                                        the branch each N minutes (default 5). The migration command runs
                                                        before the switch. After a migration, the panel does not go back
                                                        when the health check fails: it sends an email.
+                                                       --github: deploy the repository OWNER/NAME of a GitHub account of the
+                                                       customer with the GitHub App. The website then needs no deploy key and
+                                                       no webhook. --no-github: deploy with a deploy key again. Give --repository.
   cf deploys secret set WEBSITE NAME [--from ACCOUNT:PATH#KEY]
                                                        An environment variable of the build commands. The value is read
                                                        from CF_SECRET or stdin. --from: the panel reads the value from a
@@ -165,6 +169,18 @@ Usage:
   cf deploys webhook WEBSITE                           Make a new webhook address and secret. The old ones stop at once.
   cf deploys activate WEBSITE RELEASE_ID               Go back to a release that is on the server.
   cf deploys disconnect WEBSITE
+  cf github app show                                   The GitHub App of the panel. Only an administrator.
+  cf github app create                                 Shows where to make the app. GitHub needs a browser for this step.
+  cf github app set [--private-key-file FILE] [--client-secret] [--webhook-secret]
+                                                       New keys of the app. The secrets are read from
+                                                       CF_GITHUB_CLIENT_SECRET, CF_GITHUB_WEBHOOK_SECRET or stdin.
+  cf github app remove                                 Forget the app. Then delete it on GitHub.
+  cf github accounts list [--customer ID]              The GitHub accounts that the customers connected.
+  cf github accounts connect [--customer ID]           Show the address that connects a GitHub account. Open it in
+                                                       the browser where you are signed in to the panel.
+  cf github accounts remove ACCOUNT                    Only an account that no website uses. ACCOUNT: login or ID.
+  cf github repositories ACCOUNT [--search TEXT]       The repositories that the app can read.
+  cf github branches ACCOUNT OWNER/NAME                The first 100 branches of a repository.
   cf security show WEBSITE                             The protection of the website in the edge proxy.
   cf security firewall WEBSITE [--mode off|detect|block] [--exclude RULE_ID]... [--include RULE_ID]... [--no-exclusions]
                                [--skip PATH]... [--no-skip]
@@ -820,6 +836,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.commands(ctx, sub, rest)
 	case "deploys", "deploy":
 		return a.deploys(ctx, sub, rest)
+	case "github":
+		return a.github(ctx, sub, rest)
 	case "security":
 		return a.security(ctx, sub, rest)
 	case "cache":

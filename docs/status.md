@@ -351,6 +351,21 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/Previews.php`, `api/app/Services/Deploys/PullRequest.php`, `api/app/Http/Controllers/Api/PreviewController.php`, `web/src/pages/website/PreviewsCard.tsx`, `cli/cmd/cf/previews.go`
 
+- The GitHub App: an administrator makes one GitHub App for the panel with the app manifest. A customer connects a GitHub account and selects a repository. The panel keeps a GitHub account only after it verified that the GitHub user who connected it controls the account: the user account itself, or admin access to each repository of the app on an organisation. Each deploy gets a token that can only read that repository, for one hour, and no deploy key. The webhook of the app starts the deploys and the previews. The panel shows the state of each deploy as a commit status and a GitHub deployment, and the address of each preview in one comment on the pull request. The app is optional. Not tested with a real GitHub App: the tests use fake answers of GitHub
+
+  Where:
+
+  - `api/app/Services/Git/`
+  - `api/app/Http/Controllers/Api/GitHubAppController.php`
+  - `api/app/Http/Controllers/Api/GitHubInstallationController.php`
+  - `api/app/Http/Controllers/Api/GitHubHookController.php`
+  - `api/app/Jobs/ReportCommitStatus.php`
+  - `api/app/Jobs/ReportPreviewComment.php`
+  - `agent/internal/actions/deploy.go`
+  - `web/src/features/GitHubApp.tsx`
+  - `cli/cmd/cf/github.go`
+  - [github-app.md](github-app.md)
+
 - Projects: a customer groups its websites and database servers in the environments of a project, for example `production`, `staging` and `preview`. The project and each environment have shared environment variables, encrypted in the panel. A website gets the variables of its project, then of its environment, then its own, with a maximum of 50 variables in total. A change starts a new container with no stop for each website whose variables change. A staging copy goes to the environment `staging`, and a preview to the environment `preview`. An account export puts the shared variables in the variables of each website. The page **Projects**, the card **Project** of a website, `cf projects`, `cf env --project` and `/v1/projects`. A team member with a list of websites cannot use projects. Not tested on a real server: nothing here needs a server except the new container, which is the existing job `SetRuntime`
 
   Where:
@@ -619,7 +634,9 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/LogSearch.tsx`
   - `web/src/features/useLiveLogs.ts`
 
-- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
+- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website. For a Git host other than GitHub with the GitHub App, the panel does not show the address of a preview on the pull request.
+
+- **GitHub App**: The app operates only with github.com, not with GitHub Enterprise Server. The panel needs a public HTTPS address, with a certificate that GitHub trusts, for the callbacks and the webhook of the app. After a rename of a repository, change the repository of the website. The panel sends commit statuses and GitHub deployments, but no check runs. Nobody has tested the app with a real GitHub account yet: the tests use fake answers of GitHub. Refer to [github-app.md](github-app.md#limits).
 
 - **WordPress**: WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
 

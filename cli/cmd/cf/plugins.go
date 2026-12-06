@@ -29,6 +29,7 @@ func init() {
 		"projects", "project",
 		"container-images", "container-image",
 		"exports", "export",
+		"github",
 		"maintenance",
 		"cache",
 		"panel-only",
