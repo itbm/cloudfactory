@@ -83,6 +83,10 @@ type Deps struct {
 	Gate gate.Gate
 	// Health requests the home page of a website port and gives the HTTP status.
 	Health func(ctx context.Context, port int, hostname string) (int, error)
+	// AppHealth requests the health path of an app on a website port and gives the HTTP
+	// status and the first 64 KiB of the answer (appinstall.go). Nil means a request through
+	// DialLocal. Tests replace it.
+	AppHealth func(ctx context.Context, port int, hostname, path string) (int, []byte, error)
 	// DNSPointsHere reports whether a domain resolves to this server.
 	DNSPointsHere func(ctx context.Context, domain string) bool
 	// Reboot reboots the host. Restart restarts the agent.
@@ -259,6 +263,10 @@ type Deps struct {
 	// ImportHTTP downloads the archive of an import from a URL. Nil means a client that
 	// connects only to public addresses (publicHTTP). Tests replace it.
 	ImportHTTP *http.Client
+	// AppHTTP downloads the archives of an app (appinstall.go). Nil means a client that
+	// connects only to public addresses (publicHTTP). The agent always uses its own rules for
+	// the redirects. Tests replace it.
+	AppHTTP *http.Client
 
 	// SavePlatform keeps the gVisor platform in the settings of the agent (ConfigureHost).
 	SavePlatform func(platform string) error

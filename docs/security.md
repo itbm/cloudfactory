@@ -808,6 +808,8 @@ The worker can read these files of the agent:
   agent.
 - The TLS key of the agent in `/var/lib/cloudfactory/pki/` (mode `0640`, group `cf-agent`).
 - The records of the jobs in `/var/lib/cloudfactory/jobs/`. The worker owns this directory.
+- The archives and the progress files of the app installs in `/var/lib/cloudfactory/apps/`.
+  The worker owns this directory (mode `0700`).
 
 A person who controls the worker cannot do these things:
 
@@ -886,6 +888,7 @@ each row of each table.
 | restic repository passwords, one for each server | Encrypted with `APP_KEY`. The panel sends a password only to its server. Only an administrator can show the passwords, and the audit log records each view. |
 | TOTP secret of a user | Encrypted with `APP_KEY`. A secret that is not set up yet is encrypted in the cache. |
 | Job data, which can hold database passwords for the agent | Encrypted with `APP_KEY`. The panel removes the passwords when the job is complete. |
+| The secrets of an app, and the passwords of an install until the panel sends the install job | Encrypted with `APP_KEY`. |
 | Sessions, if the panel keeps one | Encrypted with `APP_KEY` (`SESSION_ENCRYPT`). |
 | User passwords | Bcrypt hash. |
 | Sign-in and API tokens | SHA-256 hash. The panel shows a token one time only. |
@@ -1453,9 +1456,10 @@ What the boundary does not protect:
 
 ## Packs
 
-A pack adds a website runtime or a database engine ([packs.md](packs.md)). A pack is data:
-names, usual commands, a port, a data directory and images with digests. The panel and the
-agent never run a program that a manifest names.
+A pack adds a website runtime, a database engine or an app ([packs.md](packs.md)). A pack is
+data: names, usual commands, a port, a data directory, images with digests, and for an app,
+archives with hashes and commands. The panel and the agent never run a program of a manifest on
+the host. They run the commands of an app only in the containers of the website.
 
 - **Approval.** Only an administrator installs, updates or removes a pack, adds a trusted key
   or turns on the developer mode for packs. An install, an update and the developer mode need
@@ -1488,6 +1492,17 @@ agent never run a program that a manifest names.
   `/cf/manage` of the image, with `podman exec` in that container. It puts in the input only
   names and passwords that it checked. The password of the administrator of the engine is in
   a file that only root and the Unix user of the database server can read.
+- **Apps.** The agent takes the app from the pack that it checked. It refuses an install job
+  when the hash of the manifest is different. It downloads an archive only from a public
+  address with HTTPS, with no proxy, and checks the SHA-256 hash that the signature covers. The
+  worker keeps the archives in `/var/lib/cloudfactory/apps/`, which the website user cannot
+  open. The Unix user of the website unpacks the archives, in a unit with the limits of the
+  website. The unpack writes no more than the disk limit of the website, also on a server with
+  no disk quotas. The commands of the app run in a build container or in the container of the
+  website, with the isolation of each website. The passwords and the secrets of the install go
+  to the commands in a file of mode `0600`, not on a command line. The panel keeps them
+  encrypted, and removes the passwords from the job when the job ends. Refer to
+  [The app contract cf-app/1](packs.md#the-app-contract-cf-app1).
 - **Ports.** Each database pack gets its own block of host ports. The agent publishes a port
   only on the private address of the customer, and the host firewall lets only the websites
   of the customer connect to it.
@@ -1503,6 +1518,9 @@ Known limits:
 - The image of a database pack has all the data of its database servers. A publisher that you
   do not trust can read or change that data. Install only the database packs of publishers
   that you trust.
+- The commands of an app have the rights of the website. They can connect to the internet and
+  to the database servers of the customer, and can download code that the signature does not
+  cover. Install only the app packs of publishers that you trust.
 - A person who gets the private key of a publisher can sign a new version of its packs. Do
   not install a new version until the publisher has a new key. To stop trusting the old key,
   remove its packs, then remove the key.

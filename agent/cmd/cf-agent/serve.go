@@ -348,25 +348,33 @@ func prepareWorker(cfg config.Config, uid, gid int) error {
 			return err
 		}
 	}
-	if err := ownJobs(cfg.DataDir, uid, gid); err != nil {
+	return ownWorkerDirs(cfg.DataDir, uid, gid)
+}
+
+// ownWorkerDirs gives the worker the directories of the data directory that it writes.
+func ownWorkerDirs(dataDir string, uid, gid int) error {
+	if err := ownJobs(dataDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownLogs(cfg.DataDir, uid, gid); err != nil {
+	if err := ownLogs(dataDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownWorkerDir(cfg.DataDir, edgeHooksDir, uid, gid); err != nil {
+	if err := ownWorkerDir(dataDir, edgeHooksDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownWorkerDir(cfg.DataDir, logshipDir, uid, gid); err != nil {
+	if err := ownWorkerDir(dataDir, logshipDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownWorkerDir(cfg.DataDir, statsDir, uid, gid); err != nil {
+	if err := ownWorkerDir(dataDir, statsDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownWorkerDir(cfg.DataDir, geoipDir, uid, gid); err != nil {
+	if err := ownWorkerDir(dataDir, geoipDir, uid, gid); err != nil {
 		return err
 	}
-	return ownImports(cfg.DataDir, uid, gid)
+	if err := ownImports(dataDir, uid, gid); err != nil {
+		return err
+	}
+	return ownApps(dataDir, uid, gid)
 }
 
 // logsDir is the directory of the access logs of the websites in the data directory. Only the
@@ -394,6 +402,12 @@ func ownLogs(dataDir string, uid, gid int) error {
 // The worker reads the archives as streams: root never opens them.
 func ownImports(dataDir string, uid, gid int) error {
 	return ownWorkerDir(dataDir, "imports", uid, gid)
+}
+
+// ownApps gives the directory of the installs of apps to the worker (actions.AppsDir): the
+// downloaded archives and the progress of each install.
+func ownApps(dataDir string, uid, gid int) error {
+	return ownWorkerDir(dataDir, actions.AppsDir, uid, gid)
 }
 
 // ownWorkerDir makes the directory name in the data directory for the worker, or gives it to

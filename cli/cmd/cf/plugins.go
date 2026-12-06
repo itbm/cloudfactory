@@ -26,6 +26,7 @@ func init() {
 		"database-server", "db-servers", "databases", "database", "database-users", "database-user", "db-users", "dns", "networks",
 		"certificates", "certificate", "certs",
 		"network", "backups", "backup", "jobs", "job", "servers", "server", "mesh", "panel-certificate", "images", "image", "sftp",
+		"apps", "app",
 		"projects", "project",
 		"panel",
 		"container-images", "container-image",

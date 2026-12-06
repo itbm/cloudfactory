@@ -815,13 +815,17 @@ func (d *Deps) copyDatabases(ctx context.Context, req *agentv1.WebsiteRequest, v
 // a second container, checks it, sends traffic to it, and only then stops the old container.
 // If a check fails, the old container continues to serve the website (FR-1105).
 func (d *Deps) SetRuntime(req *agentv1.WebsiteRequest) (jobs.Job, error) {
-	return d.runtimeChange(req, nil)
+	return d.runtimeChange(req, nil, nil)
 }
 
 // runtimeChange gives the job of SetRuntime. When keep is not nil, a health check that fails
 // after the switch does not fail the job: the website keeps the new container, and keep gets
 // the error. A deploy with a database migration uses it (FR-1009).
-func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error)) (jobs.Job, error) {
+//
+// When ready is not nil, the step "Health check" uses it in place of waitSite to wait for the
+// new container on its port. The install of an app uses it: the app has its own health path
+// and time limit.
+func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error), ready func(ctx context.Context, port int) error) (jobs.Job, error) {
 	w := req.GetWebsite()
 	if err := CheckWebsite(w); err != nil {
 		return jobs.Job{}, err
@@ -901,6 +905,9 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error)) (job
 		{Name: "Health check", Do: func(ctx context.Context) error {
 			if old.Stopped {
 				return nil
+			}
+			if ready != nil {
+				return ready(ctx, newPort)
 			}
 			return d.waitSite(ctx, w, newPort, newSuffix)
 		}},
@@ -1057,6 +1064,11 @@ func (d *Deps) DeleteWebsite(req *agentv1.DeleteWebsiteRequest) (jobs.Job, error
 			}
 			if err := d.removeWebsiteUser(ctx, user); err != nil {
 				return err
+			}
+			// The archives and the progress of an install of an app that did not end. A file that
+			// the agent cannot remove does not stop the removal of the website.
+			if err := d.removeAppData(req.GetWebsiteId()); err != nil {
+				slog.Warn("remove the files of an install of an app", "website", req.GetWebsiteId(), "err", err)
 			}
 			if err := d.State.Delete(req.GetWebsiteId()); err != nil {
 				return err

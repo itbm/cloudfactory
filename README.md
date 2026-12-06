@@ -94,6 +94,7 @@ the script before you run it.
 - [Security model](docs/security.md)
 - [AI tools: the MCP server `cf mcp`](docs/mcp.md)
 - [Packs: runtimes from publishers](docs/packs.md)
+- [Apps: install an app from an app pack](docs/apps.md)
 - [PHP settings of a website](docs/php.md)
 - [Installation](docs/installation.md)
 - [Databases and PostgreSQL extensions](docs/databases.md)

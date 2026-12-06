@@ -10,6 +10,7 @@ import { Topbar } from "../components/Layout";
 import { UsagePanel, WebsiteAlertSummary } from "../components/UsageCharts";
 import { WebsiteMenu } from "../components/WebsiteMenu";
 import { Card, Empty, FormError, JobError, JobRow, Live, Meter, Status, Tabs, TerraformBadge, TerraformNotice } from "../components/ui";
+import { AppCard } from "../features/AppInstall";
 import { bytes, longDate, nextMonthUtc, percent, ratio, relativeTime } from "../lib/format";
 import { certificateUntil, DISK_LIMIT_NOT_APPLIED, jobActive, WEBSITE_KIND, WEBSITE_STATUS } from "../lib/labels";
 import { AccessTab, SshCard } from "./website/AccessTab";
@@ -263,6 +264,7 @@ function Overview({ website }: { website: Website }) {
       <WebsiteAlertSummary websiteId={website.id} />
       <div className="detail-grid">
         <div className="stack">
+          {website.app && <AppCard website={website} app={website.app} />}
           <RuntimeCard website={website} />
           <ResourcesCard website={website} />
         </div>

@@ -50,6 +50,7 @@
                     "theme": "astra"
                 },
                 "features": {
+                    "apps": 5,
                     "backupsPerDay": 2,
                     "container_images": true,
                     "dns": true,
