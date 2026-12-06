@@ -683,6 +683,9 @@ final class InputRules
     /** The largest number of users of one password-protected path. */
     public const MAX_PATH_USERS = 10;
 
+    /** The largest number of PHP workers of a website: the PHP-FPM processes or the FrankenPHP threads. */
+    public const MAX_PHP_WORKERS = 256;
+
     /** The largest number of password-protected paths of a website. */
     public const MAX_PROTECTED_PATHS = 20;
 

@@ -376,7 +376,8 @@ class DemoSeeder extends Seeder
 
     /**
      * DNS accounts at Cloudflare: one of the panel, and one of Acme Ltd. Acme Ltd has a zone at
-     * Cloudflare. A zone of Northwind Agency moved to Cloudflare and is in its handover time.
+     * Cloudflare, with the proxy of Cloudflare on for the domain itself. A zone of Northwind
+     * Agency moved to Cloudflare and is in its handover time.
      */
     private function dnsProviders(): void
     {
@@ -416,12 +417,12 @@ class DemoSeeder extends Seeder
             }
             $this->zones[$name] = $zone;
         }
-        $record = fn (string $zone, string $name, string $type, string $value, ?int $priority = null, int $ttl = 3600) => $this->zones[$zone]->records()->create(compact('name', 'type', 'value', 'priority', 'ttl'));
-        $record('acmeshop.example.com', '@', 'A', '198.51.100.40', null, 300);
-        $record('acmeshop.example.com', 'www', 'CNAME', 'acmeshop.example.com', null, 300);
+        $record = fn (string $zone, string $name, string $type, string $value, ?int $priority = null, int $ttl = 3600, ?bool $proxied = null) => $this->zones[$zone]->records()->create(compact('name', 'type', 'value', 'priority', 'ttl', 'proxied'));
+        $record('acmeshop.example.com', '@', 'A', '198.51.100.40', null, 300, true);
+        $record('acmeshop.example.com', 'www', 'CNAME', 'acmeshop.example.com', null, 300, false);
         $record('acmeshop.example.com', '@', 'MX', 'mx1.mail.example', 10);
         $record('acmeshop.example.com', '@', 'TXT', 'v=spf1 include:_spf.mail.example -all');
-        $record('northwind.example.org', '@', 'A', '198.51.100.90', null, 300);
+        $record('northwind.example.org', '@', 'A', '198.51.100.90', null, 300, false);
         $record('northwind.example.org', '@', 'TXT', 'v=spf1 -all');
     }
 

@@ -4,6 +4,7 @@
 import type { ThemeChoice } from "../lib/theme";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
+import type { SecretRef } from "./secrets";
 
 export type Role = "administrator" | "reseller" | "owner";
 
@@ -77,6 +78,10 @@ export interface Runtime {
   workerMode: boolean;
   extensions: string[];
   phpIni: Record<string, string>;
+  /** The number of PHP workers of the website. Null means the limit of the plan (php_workers). */
+  phpWorkers?: number | null;
+  /** The PHP worker limit of the plan of the website. Null for a website that is not PHP and for a background worker. */
+  phpWorkersLimit?: number | null;
   /** The previous image, kept so that the owner can go back in one action (FR-303). */
   previous?: { imageId: string; phpVersion?: PhpVersion; tag: string };
   /** The directory in /app that the web server serves. "." is /app. The default is "public". */
@@ -396,7 +401,8 @@ export interface RuntimeImage {
 
 export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
 
-export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining";
+/** "lost": an administrator recovered the server onto different servers (G04). Its agent cannot report again. */
+export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining" | "lost";
 
 export type HostUpdatePolicy = "security" | "all" | "manual";
 
@@ -485,6 +491,8 @@ export interface DnsRecord {
   ttl: number;
   /** Only a record of a type in DNS_PRIORITY_TYPES (lib/labels) has a priority. */
   priority?: number;
+  /** The proxy of the DNS provider, for example Cloudflare. Only for an A, AAAA or CNAME record of a zone at a provider with a proxy. */
+  proxied?: boolean;
   /** A record that the panel made: a name server of the zone, the address of a website, or a TXT record of the DNS validation of a certificate while the order runs. */
   managed?: "ns" | "website" | "acme";
 }
@@ -619,6 +627,8 @@ export interface DnsZoneProvider {
   name: string;
   /** The record types that the provider takes. The zone can have only records of these types. */
   types: DnsRecordType[];
+  /** True when the provider has a proxy for A, AAAA and CNAME records, for example Cloudflare. */
+  proxy: boolean;
   /** The last change at the provider. */
   state: "ok" | "pending" | "failed";
   error?: string;
@@ -641,6 +651,8 @@ export interface DnsProvider {
   /** True when the provider can sign the zones. */
   dnssec: boolean;
   types: DnsRecordType[];
+  /** True when the provider has a proxy for A, AAAA and CNAME records. */
+  proxy: boolean;
   credentials: { id: string; label: string; secret: boolean; optional: boolean; hint: string }[];
 }
 
@@ -659,6 +671,7 @@ export interface DnsAccount {
   account?: string;
   dnssec: boolean;
   types: DnsRecordType[];
+  proxy: boolean;
   /** The values of the fields that are not secret. A secret field is null. */
   credentials: Record<string, string | null>;
   /** The zones that use the account. */
@@ -1818,6 +1831,8 @@ export interface GitSource {
   deployQueued: boolean;
   /** The names of the secrets. The API does not give the values. */
   secrets: string[];
+  /** The secrets whose values are in a secret manager. */
+  secretReferences: SecretRef[];
 }
 
 export interface Release {

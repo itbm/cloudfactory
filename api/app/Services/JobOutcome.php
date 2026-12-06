@@ -161,6 +161,8 @@ class JobOutcome
             WebsiteRebuild::jobFinished($job);
             WebsiteRebuild::removalFailed($job);
             MailboxRestore::jobFinished($job, $state === JobState::Succeeded);
+            // G04: the next step of the recovery of a lost server.
+            ServerRecoveries::jobFinished($job);
             // A job of an import: the next parts of the import can start.
             if ($job->import_id !== null) {
                 app(Runner::class)->jobFinished($job, $state === JobState::Succeeded, $result);
@@ -418,9 +420,10 @@ class JobOutcome
                 'image_id' => $p['previousImageId'] ?? $website->image_id,
                 'image_tag' => $p['previousTag'] ?? $website->image_tag,
             ]),
-            // Batch 1, finding 4: an item that the agent did not make is not in the panel.
-            AgentAction::CreateDatabase => $this->removeNewDatabase($website, $p),
-            AgentAction::SetDatabaseUser => ($p['create'] ?? false) ? $website?->databaseUsers()->where(['engine' => $p['engine'] ?? '', 'name' => $p['name'] ?? ''])->delete() : null,
+            // Batch 1, finding 4: an item that the agent did not make is not in the panel. G04:
+            // a recovery keeps the item, and "Try again" makes it.
+            AgentAction::CreateDatabase => isset($p[ServerRecoveries::THEN]) ? null : $this->removeNewDatabase($website, $p),
+            AgentAction::SetDatabaseUser => ($p['create'] ?? false) && ! isset($p[ServerRecoveries::THEN]) ? $website?->databaseUsers()->where(['engine' => $p['engine'] ?? '', 'name' => $p['name'] ?? ''])->delete() : null,
             // The domain stays, so that the owner can see the error and check the DNS again.
             AgentAction::AddDomain => Domain::where('name', $p['domain'] ?? '')->update(['certificate_state' => 'failed']),
             // The power change did not complete. The website has its old state.
@@ -640,7 +643,7 @@ class JobOutcome
         }
         $changed = (array) ($sent['phpIni'] ?? []) != (array) $now['phpIni']
             || PhpIni::memoryChangesFile((array) $now['phpIni'], (int) ($sent['limits']['memoryBytes'] ?? 0), (int) ($now['limits']['memoryBytes'] ?? 0));
-        foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'documentRoot', 'command'] as $field) {
+        foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'phpWorkers', 'documentRoot', 'command'] as $field) {
             $changed = $changed || ($sent[$field] ?? null) != $now[$field];
         }
         if ($changed) {

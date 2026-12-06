@@ -179,6 +179,7 @@
                         "NS",
                         "DS"
                     ],
+                    "proxy": true,
                     "state": "ok",
                     "error": null,
                     "active": true,

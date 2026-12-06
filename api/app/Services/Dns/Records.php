@@ -27,9 +27,9 @@ class Records
      * that the panel keeps: lower case, "@" for the zone itself, no dot at the end of a host
      * name.
      *
-     * @param  array<string, mixed>  $input  "type", "name", "value", "ttl" and "priority".
+     * @param  array<string, mixed>  $input  "type", "name", "value", "ttl", "priority" and "proxied".
      * @param  DnsRecord|null  $editing  The record that the request changes. Its type stays.
-     * @return array{name: string, type: string, ttl: int, value: string, priority: ?int}
+     * @return array{name: string, type: string, ttl: int, value: string, priority: ?int, proxied: ?bool}
      *
      * @throws ValidationException
      */
@@ -46,8 +46,8 @@ class Records
      * the panel keeps. It does not compare the record with the other records of the zone, so
      * that the zone can be a zone that is not saved yet (for example the preview of an import).
      *
-     * @param  array<string, mixed>  $input  "type", "name", "value", "ttl" and "priority".
-     * @return array{name: string, type: string, ttl: int, value: string, priority: ?int}
+     * @param  array<string, mixed>  $input  "type", "name", "value", "ttl", "priority" and "proxied".
+     * @return array{name: string, type: string, ttl: int, value: string, priority: ?int, proxied: ?bool}
      *
      * @throws ValidationException
      */
@@ -82,8 +82,10 @@ class Records
         foreach ($provider !== null ? self::providerLimit($provider, $type, $priority, $value) : [] as $field => $message) {
             self::fail($field, $message);
         }
+        // The proxy of the provider, for example Cloudflare: only for A, AAAA and CNAME records.
+        $proxied = Proxy::check($zone, $type, isset($input['proxied']) ? (bool) $input['proxied'] : null, $editing);
 
-        return ['name' => $name, 'type' => $type, 'ttl' => $ttl, 'value' => $value, 'priority' => $priority];
+        return ['name' => $name, 'type' => $type, 'ttl' => $ttl, 'value' => $value, 'priority' => $priority, 'proxied' => $proxied];
     }
 
     /**

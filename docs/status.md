@@ -372,6 +372,19 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/projects.go`
   - `docs/projects.md`
 
+- Secret managers: an environment variable of a website, of a project or of an environment, and a build secret of a Git source, can get its value from HashiCorp Vault or OpenBao (KV version 2, with a token or an AppRole), Infisical (a machine identity) or Doppler (a service token or a service account). Each account belongs to one customer, and the panel keeps its credentials encrypted. The panel reads the values when it sends a job, checks them with the rules of a variable or of a build secret, and keeps no copy. A reference counts as one variable in the limit of 50. If a secret manager does not answer, the job fails before the agent gets it, and the old container or the live release continues. The panel connects only to a public address that it checked, with no redirects and a time limit. Only an administrator can set an address in a private network. A staging copy gets the references of its website, and a preview gets them with the setting of the previews. The card **Secret managers** (on **My account**, and on **Projects** for an administrator), the choice **From a secret manager** in the card **Environment variables** of a website, in the variables of the projects and in the card **Build secrets**, `cf secret-managers`, `cf env set --from` and `/v1/secret-accounts`. A new address of an account needs the credentials again. All reads of one job have 20 seconds together. A team member with a list of websites cannot change the accounts or the references, and cannot replace a reference with a value. Not tested on a real Vault, OpenBao, Infisical or Doppler: the tests use fake answers of their APIs
+
+  Where:
+
+  - `api/app/Services/Secrets`
+  - `api/app/Http/Controllers/Api/SecretAccountController.php`
+  - `api/app/Http/Controllers/Api/SecretRefController.php`
+  - `cli/cmd/cf/secretmanagers.go`
+  - `web/src/api/secrets.ts`
+  - `web/src/features/SecretReferences.tsx`
+  - `web/src/pages/SecretManagers.tsx`
+  - `docs/secret-managers.md`
+
 - DNS hosting: a customer makes zones and records, and the plan of the customer gives the number of its zones. Each server with the role `dns` has one Knot DNS container in gVisor
 
   Where:
@@ -419,6 +432,18 @@ one feature. In the list **Where**, put one path on each line.
   - `plugins/dns-route53/route53.mjs`
   - `plugins/dns-route53/plugin.json`
   - `web/src/pages/DnsPage.tsx`
+  - `docs/dns.md`
+
+- The proxy of Cloudflare: a switch for each A, AAAA and CNAME record of a zone at Cloudflare, in the web panel and with `cf dns add` and `cf dns set` (`--proxied` and `--no-proxied`). The panel is the source of the setting, and the Cloudflare plugin sends it with an automatic TTL. A move or an import from Cloudflare turns on the proxy of the records that Cloudflare proxies, also of the records of a website, but does not turn it off. When the public DNS uses the zone, the panel shows that a proxied domain of a website points to the server of the website, and gets a certificate with DNS validation for it. Refer to [dns.md](dns.md#the-proxy-of-cloudflare). Not tested on a real server: the proxy at Cloudflare (the tests of the plugin use a fake of the API) and the certificates of proxied domains from Let's Encrypt
+
+  Where:
+
+  - `api/app/Services/Dns/Proxy.php`
+  - `api/app/Http/Controllers/Api/DnsZoneController.php`
+  - `plugins/dns-cloudflare/cloudflare.mjs`
+  - `plugins/dns-cloudflare/plugin.json`
+  - `web/src/pages/DnsPage.tsx`
+  - `cli/cmd/cf/dns.go`
   - `docs/dns.md`
 
 - Adminer for MariaDB and PostgreSQL databases: **Open in Adminer** in the web panel and `cf databases adminer`. Each customer has one Adminer container in gVisor on the panel server, which connects only to the database servers of the customer. The panel signs the user in with a temporary database user for one database, and removes the user after 60 minutes
@@ -547,6 +572,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/WebsiteRebuild.php`
   - `web/src/features/RecentlyDeleted.tsx`
 
+- The recovery of a lost server onto different servers. The panel fences the server (its agent cannot report again, and its open jobs fail), then makes its database servers, websites, databases, database users with their password hashes, files, cron jobs, SFTP access, mail domains, mailboxes with new passwords, aliases and messages again from the newest backups in the repository of the lost server. A step that fails stops the recovery, and "Try again" runs only the jobs that failed. The card on the server page, `cf servers recover` and `/v1/servers/{id}/recovery`. Not tested on a real server: a restore on a new server from the repository of a different server
+
+  Where:
+
+  - `api/app/Services/ServerRecoveries.php`
+  - `api/app/Http/Controllers/Api/ServerRecoveryController.php`
+  - `web/src/features/ServerRecovery.tsx`
+  - `cli/cmd/cf/recovery.go`
+
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
   Where: `agent/internal/migrate`, `agent/internal/actions/imports.go`, `api/app/Services/Imports`, `api/app/Http/Controllers/Api/ImportController.php`, `web/src/pages/ImportsPage.tsx`, `cli/cmd/cf/imports.go`, [imports.md](imports.md)
@@ -589,6 +623,16 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/quadlet/phpini.go`
   - `web/src/pages/website/PhpIniCard.tsx`
   - `cli/cmd/cf/php.go`
+
+- PHP workers: the plan limit `php_workers` (default 10) gives the largest number of PHP requests that a website runs at the same time: the PHP-FPM processes of Apache, or the PHP threads of FrankenPHP. A website can set a smaller number on the **Runtime** tab, with the CLI (`cf runtime set --php-workers`) or with the API. A smaller limit of the plan reaches the websites at once. Not tested on a real server with gVisor. Refer to [php.md](php.md#php-workers)
+
+  Where:
+
+  - `api/app/Plans/Features/PhpWorkers.php`
+  - `agent/internal/quadlet/phpworkers.go`
+  - `images/apache-php-fpm/start.sh`
+  - `images/frankenphp/Caddyfile`
+  - `web/src/pages/website/PhpWorkersCard.tsx`
 
 - CI, image scans, signed multi-arch releases with SBOMs, and a daily rebuild (the schedule is off, refer to [releasing.md](releasing.md#daily-image-rebuild))
 
@@ -644,6 +688,6 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Tests on real servers**: The tests use fakes for the system commands. The Caddy routes have a test with a real edge container. Nobody has installed release 0.1 on a real Debian 13 or Ubuntu 26.04 server yet. Test these items on a real server: the Caddy admin socket in gVisor (`--runtime-flag=host-uds=create`), the route from the edge to a website through the private service address `169.254.77.1`, the MariaDB client host of a website container and the nftables rule between websites (all checked with Debian 13 packages in a container only, with cgroup v1 and no systemd), file owners with `--userns=keep-id` in gVisor, the shared image store with fuse-overlayfs under systemd and AppArmor, a restore with the PostgreSQL group roles, the firewall rules for the connections from the websites (checked with nftables in a network namespace only), the PostgreSQL container of the panel, the tunnels of the mesh with the WireGuard of the kernel (checked between network namespaces with `wireguard-go` only), the connection of a website to a database server on a different server by its network name (checked between network namespaces with `wireguard-go`, a gVisor container for the website and a test program in place of the database server), the connection of a website to a different website by its network name (checked the same way, with a test program in place of the website container), the move of a database server between two servers through the tunnel (checked with a pipe in place of the tunnel only), a reboot from the panel, `needrestart` after an update, backups to real object storage, the log file of a website container (`--log-opt path=` with the `k8s-file` driver in rootless Podman), the access log from the edge container in gVisor through pasta to `169.254.77.1:19514` (checked with Caddy 2.11.7 on the host only), a cron command and a command of **Run a command** with `podman exec` in gVisor (with the time limit of `timeout` in the container), the web terminal with `podman exec -it` in gVisor through the root helper (the PTY, `SIGHUP` to the shell when the connection closes, and the route of the edge proxy to the terminal relay with a WebSocket for 12 hours), and a deploy: the build container with `systemd-run --user`, a clone with the deploy key, and the switch to the new release.
 
-- **DNS: not complete**: The panel changes a DNSSEC key only when a user asks, not on a schedule. The panel does not take the record types PTR, SSHFP, NAPTR and LOC, or other SvcParams of HTTPS and SVCB records than the seven of RFC 9460 (for example `dohpath`). It does not take a list of ALPN IDs with a one-character ID before the last ID, because Knot DNS 3.3 cannot load it. DigitalOcean does not take DS, TLSA, HTTPS and SVCB records. Secondary DNS is only outbound: other DNS servers can copy the zones of the panel, but the panel does not copy a zone from a different server. Import a zone file to move a zone into the panel. The tests of the zone transfers, NOTIFY, the catalog zone and the change of the DNSSEC key use a real Knot DNS, but nobody has run the container `cf-dns` on a real server yet.
+- **DNS: not complete**: The panel changes a DNSSEC key only when a user asks, not on a schedule. The panel does not take the record types PTR, SSHFP, NAPTR and LOC, or other SvcParams of HTTPS and SVCB records than the seven of RFC 9460 (for example `dohpath`). It does not take a list of ALPN IDs with a one-character ID before the last ID, because Knot DNS 3.3 cannot load it. DigitalOcean does not take DS, TLSA, HTTPS and SVCB records. Only the Cloudflare plugin has a proxy. The panel does not change the settings of a zone at Cloudflare, for example the SSL/TLS encryption mode, and it does not try again when the certificate of a proxied domain fails. Secondary DNS is only outbound: other DNS servers can copy the zones of the panel, but the panel does not copy a zone from a different server. Import a zone file to move a zone into the panel. The tests of the zone transfers, NOTIFY, the catalog zone and the change of the DNSSEC key use a real Knot DNS, but nobody has run the container `cf-dns` on a real server yet.
 
 - **Migration, Terraform**: Account import from CyberPanel and Virtualmin, and Terraform, are in releases 0.2 to 1.0.

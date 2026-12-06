@@ -31,6 +31,8 @@ if (DemoServiceProvider::enabled()) {
         'verify' => ['account' => 'Demo account'],
         'records' => ['exists' => true, 'nameServers' => ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'], 'records' => [
             ['name' => '@', 'type' => 'TXT', 'ttl' => 300, 'value' => 'google-site-verification=demo'],
+            // The plugin gives 300 for the automatic TTL of a proxied record.
+            ['name' => 'shop', 'type' => 'CNAME', 'ttl' => 300, 'value' => 'shops.example.net', 'proxied' => true],
             ['name' => '@', 'type' => 'HTTPS', 'ttl' => 300, 'value' => '. alpn=h3,h2', 'priority' => 1],
             ['name' => 'office', 'type' => 'LOC', 'ttl' => 300, 'value' => '51 30 12.748 N 0 7 39.611 W 0.00m'],
         ]],
