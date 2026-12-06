@@ -11,8 +11,9 @@ const DS = ["2371 13 1 8B9C33F2DD3D4C1B6E1C5C3A9D0F2E7A4B5C6D7E", "2371 13 2 a1b
 
 /** A fake of the parts of the API of the PowerDNS Authoritative Server that the plugin uses. */
 class FakePowerDns {
-  constructor({ daemon = "authoritative" } = {}) {
+  constructor({ daemon = "authoritative", version = "4.9.2" } = {}) {
     this.daemon = daemon;
+    this.version = version;
     this.zones = new Map();
     this.requests = [];
     this.fetch = this.fetch.bind(this);
@@ -54,7 +55,7 @@ class FakePowerDns {
     if (!path.startsWith("/api/v1/servers/localhost")) return fail(404, "Not Found");
     const rest = path.slice("/api/v1/servers/localhost".length);
     let m;
-    if (rest === "") return ok({ type: "Server", id: "localhost", daemon_type: this.daemon, version: "4.9.2" });
+    if (rest === "") return ok({ type: "Server", id: "localhost", daemon_type: this.daemon, version: this.version });
     if (rest === "/zones" && method === "GET") {
       const want = u.searchParams.get("zone");
       return ok([...this.zones.values()].filter((z) => !want || z.name === want).map(({ rrsets, ...z }) => z));
@@ -122,6 +123,9 @@ test("verify checks the address, the key and the server", async () => {
   await assert.rejects(call(api, "verify", null, { apiKey: "bad" }), (e) => e instanceof ProviderError && e.status === 422 && /refused the API key/.test(e.message));
   await assert.rejects(call(api, "verify", null, { serverId: "other" }), /has no server "other"/);
   await assert.rejects(call(new FakePowerDns({ daemon: "recursor" }), "verify", null), /not the API of a PowerDNS Authoritative Server/);
+  // PowerDNS takes HTTPS and SVCB records from the version 4.4.
+  await assert.rejects(call(new FakePowerDns({ version: "4.3.1" }), "verify", null), (e) => e.status === 422 && /PowerDNS 4\.3\.1 does not take HTTPS and SVCB records\. The plugin needs PowerDNS Authoritative Server 4\.4 or later/.test(e.message));
+  for (const version of ["4.4.0", "5.0.1", "0.0.27.g1a2b3c4"]) assert.ok((await call(new FakePowerDns({ version }), "verify", null)).account);
   await assert.rejects(call(api, "verify", null, { apiKey: "" }), /Enter the API key/);
 });
 
@@ -311,6 +315,13 @@ test("a record set has the shortest TTL of its records, and names out of the zon
     { name: "www", type: "A", ttl: 300, value: "192.0.2.2", priority: null },
   ], [{ name: "www.example.com.", type: "A", ttl: 3600, records: [{ content: "192.0.2.1", disabled: false }, { content: "192.0.2.2", disabled: false }] }, { name: "example.org.", type: "A", ttl: 60, records: [] }]);
   assert.deepEqual(p.rrsets, [{ name: "www.example.com.", type: "A", ttl: 300, changetype: "REPLACE", records: [{ content: "192.0.2.1", disabled: false }, { content: "192.0.2.2", disabled: false }] }]);
+});
+
+test("plan keeps an HTTPS or SVCB record set with a parameter that the panel does not take", () => {
+  const doh = { name: "_dns.example.com.", type: "SVCB", ttl: 300, records: [{ content: '1 doh.example.net. alpn="h2" dohpath="/dns-query{?dns}"', disabled: false }] };
+  assert.deepEqual(plan("example.com", [], [doh]), { rrsets: [], changes: { added: 0, changed: 0, removed: 0 } });
+  const svcb = { name: "_dns", type: "SVCB", ttl: 300, value: "dns.example.net alpn=dot", priority: 1 };
+  assert.throws(() => plan("example.com", [svcb], [doh]), (e) => e instanceof ProviderError && e.status === 422 && /SVCB record set _dns in PowerDNS has a parameter that the panel does not take/.test(e.message));
 });
 
 test("the server refuses a request with no correct signature, and answers a signed request", async () => {

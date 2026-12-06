@@ -3,7 +3,8 @@
 //
 // The panel keeps the records. "sync" makes the records at Cloudflare the same as the records
 // of the panel, for the types that the panel manages. Records of other types stay, and so do
-// the NS records of the zone itself. A record that stays the same keeps its proxy setting.
+// the NS records of the zone itself and the HTTPS and SVCB records with a SvcParam that the
+// panel does not take. A record that stays the same keeps its proxy setting.
 
 /**
  * The record types that the plugin manages: the "types" of the provider in plugin.json. The plugin
@@ -112,6 +113,13 @@ const SVC_KEYS = ["mandatory", "alpn", "no-default-alpn", "port", "ipv4hint", "e
 
 /** The place of a SvcParam key in the order of the panel. A key that the panel does not have comes last. */
 const svcOrder = (key) => (SVC_KEYS.includes(key) ? SVC_KEYS.indexOf(key) : SVC_KEYS.length);
+
+/**
+ * True when an HTTPS or SVCB record in the form of the panel has a SvcParam key that the panel
+ * does not take, for example dohpath (RFC 9461). The panel cannot keep such a record, thus the
+ * plugin does not change it.
+ */
+export const otherParams = (r) => ["HTTPS", "SVCB"].includes(r.type) && r.value.split(" ").slice(1).some((p) => !SVC_KEYS.includes(p.split("=")[0]));
 
 /**
  * SvcParams in the form of the panel: no quotation marks, and the keys and the list of
@@ -237,7 +245,8 @@ const key = (r) => `${r.type} ${r.name} ${["TXT", "HTTPS", "SVCB"].includes(r.ty
  * comment. The other records of Cloudflare go.
  */
 export function plan(zone, desired, existing) {
-  const managed = existing.filter((r) => TYPES.includes(r.type) && !(r.type === "NS" && relative(zone, r.name) === "@"));
+  // An HTTPS or SVCB record with a SvcParam that the panel does not take stays.
+  const managed = existing.filter((r) => TYPES.includes(r.type) && !(r.type === "NS" && relative(zone, r.name) === "@") && !otherParams(toPanel(zone, r)));
   const have = new Map();
   for (const r of managed) {
     const k = key(toPanel(zone, r));

@@ -150,6 +150,13 @@ const SVC_KEYS = ["mandatory", "alpn", "no-default-alpn", "port", "ipv4hint", "e
 const svcOrder = (key) => (SVC_KEYS.includes(key) ? SVC_KEYS.indexOf(key) : SVC_KEYS.length);
 
 /**
+ * True when an HTTPS or SVCB record in the form of the panel has a SvcParam key that the panel
+ * does not take, for example dohpath (RFC 9461). The panel cannot keep such a record, thus the
+ * plugin does not change it.
+ */
+export const otherParams = (r) => ["HTTPS", "SVCB"].includes(r.type) && r.value.split(" ").slice(1).some((p) => !SVC_KEYS.includes(p.split("=")[0]));
+
+/**
  * SvcParams in the form of the panel: no quotation marks, and the keys and the list of
  * "mandatory" in the order of their numbers.
  */
@@ -265,6 +272,12 @@ export function plan(zone, desired, existing, defaultTtl = 3600) {
   for (const set of existing.filter((s) => TYPES.includes(s.type) && !reserved(s))) {
     const id = `${set.name}/${set.type}`;
     const target = want.get(id);
+    if (set.records.some((v) => otherParams(toPanel(zone, set, v.value)))) {
+      if (target) {
+        throw new ProviderError(`The ${set.type} record set ${set.name} at Hetzner has a parameter that the panel does not take, for example dohpath, and the panel does not change it. Remove it at Hetzner, or remove the ${set.type} records of ${set.name} in the panel.`, 422);
+      }
+      continue;
+    }
     if (!target) {
       deletes.push({ name: set.name, type: set.type, count: set.records.length });
       continue;

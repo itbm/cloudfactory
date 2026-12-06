@@ -246,6 +246,18 @@ test("remove removes the zone at Cloudflare, and a zone that is not there is not
   assert.deepEqual(await call(cf, "remove", { name: "example.com" }), {});
 });
 
+test("plan keeps an HTTPS or SVCB record with a parameter that the panel does not take", () => {
+  const doh = { id: "r1", type: "SVCB", name: "_dns.example.com", data: { priority: 1, target: "doh.example.net", value: 'alpn="h2" dohpath="/dns-query{?dns}"' }, ttl: 300, proxied: false };
+  const old = { id: "r2", type: "SVCB", name: "_dns.example.com", data: { priority: 2, target: "dns.example.net", value: 'alpn="dot"' }, ttl: 300, proxied: false };
+  assert.deepEqual(plan("example.com", [], [doh, old]), { deletes: [{ id: "r2" }], patches: [], posts: [] });
+  // A record of the panel with the same name and type does not change the record.
+  const svcb = { name: "_dns", type: "SVCB", ttl: 300, value: "dns.example.net alpn=dot port=853", priority: 2 };
+  const p = plan("example.com", [svcb], [doh, old]);
+  assert.deepEqual(p.deletes, []);
+  assert.deepEqual(p.posts, []);
+  assert.deepEqual(p.patches.map((x) => x.id), ["r2"]);
+});
+
 test("plan keeps a record that has the same value, and patches only its TTL", () => {
   const existing = [{ id: "r1", type: "A", name: "www.example.com", content: "192.0.2.1", ttl: 300, proxied: false }];
   assert.deepEqual(plan("example.com", [{ name: "www", type: "A", ttl: 3600, value: "192.0.2.1", priority: null }], existing), { deletes: [], patches: [{ id: "r1", ttl: 3600 }], posts: [] });

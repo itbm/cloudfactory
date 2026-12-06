@@ -371,6 +371,12 @@ class DnsProviderTest extends TestCase
         $this->postJson($path, ['type' => 'TLSA', 'name' => '_25._tcp.mail', 'value' => '3 1 0 '.str_repeat('ab', 1997)])->assertAccepted();
         $this->postJson($path, ['type' => 'TLSA', 'name' => '_443._tcp', 'value' => '3 1 0 '.str_repeat('ab', 1998)])
             ->assertUnprocessable()->assertJsonPath('errors.value.0', 'Cloudflare takes a value of at most 4000 characters. This value has 4002.');
+        // The limit is for the value in the form of a zone file: each quotation mark gets a
+        // backslash, and each part of 255 characters gets quotation marks. 1980 quotation marks
+        // become 3983 characters, and 2000 become 4023.
+        $this->postJson($path, ['type' => 'TXT', 'name' => 'quotes', 'value' => str_repeat('"', 1980)])->assertAccepted();
+        $this->postJson($path, ['type' => 'TXT', 'name' => 'quotes', 'value' => str_repeat('"', 2000)])
+            ->assertUnprocessable()->assertJsonPath('errors.value.0', 'Cloudflare takes a value of at most 4000 characters. In the form of a zone file, this value has 4023.');
 
         $this->postJson("/api/v1/dns-zones/{$onPanel}/move", ['accountId' => $account->id])->assertUnprocessable()
             ->assertJsonPath('errors.accountId.0', 'The SVCB record of _dns: Cloudflare takes a priority from 0 to 32767 for SVCB records. Change the record before you move the zone.');
