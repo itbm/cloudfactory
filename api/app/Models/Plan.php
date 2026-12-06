@@ -24,6 +24,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * - "features" are the switches and the limits of app/Plans/Features that the plan sets. Use
  *   allows() and limit(): they give the default value of a feature that the plan does not set.
  * - "server_group_id" is the server group of the new websites of the plan (App\Services\Placement).
+ * - "wordpress_defaults" are the plugins and the theme of each new WordPress site of the plan
+ *   (App\Plans\WordPressDefaults).
  */
 #[Fillable([
     'database_limits',
@@ -39,6 +41,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'php_extensions',
     'server_group_id',
     'websites',
+    'wordpress_defaults',
 ])]
 class Plan extends Model
 {
@@ -64,6 +67,7 @@ class Plan extends Model
             'mail_storage_bytes' => 'integer',
             'networks' => 'integer',
             'php_extensions' => 'array',
+            'wordpress_defaults' => 'array',
         ];
     }
 

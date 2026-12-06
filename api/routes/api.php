@@ -9,6 +9,8 @@ use App\Http\Controllers\Api\AccountExportController;
 use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\BackupDownloadController;
+use App\Http\Controllers\Api\BackupSettingsController;
 use App\Http\Controllers\Api\BrandController;
 use App\Http\Controllers\Api\CertificateController;
 use App\Http\Controllers\Api\CronJobController;
@@ -18,6 +20,8 @@ use App\Http\Controllers\Api\DatabaseEngineController;
 use App\Http\Controllers\Api\DatabaseServerController;
 use App\Http\Controllers\Api\DatabaseToolController;
 use App\Http\Controllers\Api\DatabaseUserController;
+use App\Http\Controllers\Api\DeletedMailboxController;
+use App\Http\Controllers\Api\DeletedWebsiteController;
 use App\Http\Controllers\Api\DeployController;
 use App\Http\Controllers\Api\DnsAccountController;
 use App\Http\Controllers\Api\DnsSecondaryController;
@@ -53,6 +57,7 @@ use App\Http\Controllers\Api\RolloutController;
 use App\Http\Controllers\Api\RuntimeController;
 use App\Http\Controllers\Api\SecurityController;
 use App\Http\Controllers\Api\ServerController;
+use App\Http\Controllers\Api\ServerRecoveryController;
 use App\Http\Controllers\Api\SetupController;
 use App\Http\Controllers\Api\SftpController;
 use App\Http\Controllers\Api\SsoController;
@@ -335,16 +340,28 @@ Route::prefix('v1')->group(function () {
             Route::get('exports/{id}', [AccountExportController::class, 'show']);
             Route::post('exports/{id}/download-link', [AccountExportController::class, 'downloadLink'])->middleware('throttle:30,1,post-exports-x-download-link');
             Route::delete('exports/{id}', [AccountExportController::class, 'destroy']);
+            // G18: the download of a backup is an export of one snapshot of a website.
+            Route::get('websites/{websiteId}/backup-downloads', [BackupDownloadController::class, 'index'])->middleware('scope:backups:read');
+            Route::post('websites/{websiteId}/snapshots/{snapshotId}/download', [BackupDownloadController::class, 'store'])->middleware(['scope:backups:read', 'throttle:10,1,post-backup-downloads']);
         });
 
         Route::middleware('scope:backups')->group(function () {
             Route::get('websites/{websiteId}/snapshots', [BackupController::class, 'index']);
             Route::post('websites/{websiteId}/snapshots', [BackupController::class, 'store'])->middleware('throttle:20,1,post-snapshots');
             Route::post('websites/{websiteId}/snapshots/{snapshotId}/restore', [BackupController::class, 'restore'])->middleware('throttle:20,1,post-restore');
+            // G18: the excluded paths of a website, and its scheduled backups on or off.
+            Route::get('websites/{websiteId}/backup-settings', [BackupSettingsController::class, 'show']);
+            Route::put('websites/{websiteId}/backup-settings', [BackupSettingsController::class, 'update'])->middleware('throttle:20,1,put-backup-settings');
             // The backups of a mailbox. A restore also needs the scope mail:write.
             Route::get('mail/mailboxes/{id}/backups', [MailBackupController::class, 'index']);
             Route::post('mail/mailboxes/{id}/backups', [MailBackupController::class, 'store'])->middleware('throttle:20,1,post-mailbox-backups');
             Route::post('mail/mailboxes/{id}/backups/{snapshotId}/restore', [MailBackupController::class, 'restore'])->middleware('throttle:20,1,post-mailbox-restore');
+            // G15: the deleted websites and mailboxes that a user can restore. A restore also
+            // needs the scopes of the website or of the mail.
+            Route::get('deleted-mailboxes', [DeletedMailboxController::class, 'index']);
+            Route::post('deleted-mailboxes/{id}/restore', [DeletedMailboxController::class, 'restore'])->middleware('throttle:20,1,post-deleted-mailbox-restore');
+            Route::get('deleted-websites', [DeletedWebsiteController::class, 'index']);
+            Route::post('deleted-websites/{id}/restore', [DeletedWebsiteController::class, 'restore'])->middleware('throttle:20,1,post-deleted-website-restore');
             Route::get('backup-policy', [BackupController::class, 'showPolicy']);
             Route::put('backup-policy', [BackupController::class, 'updatePolicy'])->middleware(['admin', 'scope:platform']);
             Route::get('backup-policy/repository-password', [BackupController::class, 'showRepositoryPassword'])->middleware(['admin', 'throttle:10,1,get-repository-password', 'scope:platform:write']);
@@ -365,6 +382,10 @@ Route::prefix('v1')->group(function () {
             Route::post('servers/{id}/reboot', [ServerController::class, 'reboot']);
             Route::post('servers/{id}/update-agent', [ServerController::class, 'updateAgent']);
             Route::post('servers/{id}/check-connection', [ServerController::class, 'checkConnection']);
+            // G04: recover a lost server onto different servers from the newest backups.
+            Route::get('servers/{id}/recovery', [ServerRecoveryController::class, 'show']);
+            Route::post('servers/{id}/recovery', [ServerRecoveryController::class, 'store'])->middleware('throttle:10,1,post-server-recovery');
+            Route::post('servers/{id}/recovery/retry', [ServerRecoveryController::class, 'retry'])->middleware('throttle:10,1,post-server-recovery-retry');
             // Turns on email for a server with the email role.
             Route::put('servers/{id}/mail', [ServerController::class, 'setMail']);
             // The spam filter and the outbound relay of the mail server of a server.

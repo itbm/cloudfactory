@@ -44,7 +44,7 @@ class CheckJobsAndServers extends Command
         // Audit finding R11: a job of an offline server waits. The panel sends it when the
         // server reports again (AgentController::report).
         $stale = (clone $open)->where('updated_at', '<', now()->subMinutes(10))
-            ->whereHas('server', fn ($q) => $q->where('state', '!=', 'offline'))
+            ->whereHas('server', fn ($q) => $q->whereNotIn('state', Server::DOWN))
             ->where(fn ($q) => $q->whereNull('resent_at')->orWhere('resent_at', '<', now()->subMinutes(10)))->get();
         foreach ($stale as $job) {
             // SendJobToAgent sends only a queued job. Audit finding R1: a job that completed

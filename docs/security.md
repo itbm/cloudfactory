@@ -142,7 +142,9 @@ The product specification, section 6.4, gives the requirements.
 - A preview does not get the environment variables and the build secrets of the website,
   unless the user turns on this setting. The code of a pull request can read them, so the
   hint in the panel tells the user to keep live credentials out of the previews. A preview
-  does not run the migration command.
+  does not run the migration command. A preview in the environment `preview` of a project gets
+  the shared variables of the project and of that environment, also when this setting is off
+  (refer to [projects.md](projects.md#staging-copies-and-previews)).
 - The domain of the previews must be in a verified domain of the customer, or in a DNS zone
   of the customer in the panel. A customer thus cannot take a name of a different customer
   with a preview.
@@ -207,6 +209,24 @@ The product specification, section 6.4, gives the requirements.
 - WordPress does not update itself: the panel writes `AUTOMATIC_UPDATER_DISABLED` to
   `wp-config.php`. The panel does each update with a restore point and a health check, in
   the maintenance window of the server or when a user starts it.
+- A sign-in link of WordPress works one time, for 5 minutes from when the agent writes it.
+  The link always uses `https`, and the host is the name or a verified domain of the
+  website. The panel does not keep the token of the link. The site keeps only the SHA-256
+  hash of the token, and the must-use plugin `cloudfactory-sign-in.php` removes it at the
+  first sign-in. The job of the link is not in
+  the history of WP-CLI commands. A user with access to the website can sign in as each user
+  of the site. This gives the user no new rights: the user can change the code of the site.
+- A new password of a WordPress user goes to WP-CLI on standard input. The API gives it one
+  time, and the panel removes it from the job when the job ends.
+- The debug mode never sets `WP_DEBUG_LOG` to `true`, because each visitor can read
+  `wp-content/debug.log`. It sets `WP_DEBUG_DISPLAY` and `WP_DEBUG_LOG` to `false` before
+  `WP_DEBUG`, so the visitors never see the errors.
+- The access list of wp-admin is a rule of the edge proxy, not of WordPress. Thus a plugin
+  with an error cannot open wp-admin. The rule also covers the paths after a PHP file, for
+  example `/wp-login.php/x`, because PHP runs the first PHP file in the path. Refer to
+  [wordpress.md](wordpress.md#access-to-wp-admin).
+- The sign-in limit and the password-protected paths also cover the paths after a PHP file
+  in the list, for example `/xmlrpc.php/x`.
 - A token needs the scope `websites:write` for WordPress, and also `databases:write` to
   install WordPress, because the install makes a database. For a suspended customer, the
   panel refuses each WordPress change.
@@ -595,7 +615,7 @@ not trust it:
   not available"). The proxy does not connect to the port of the stopped website, and the
   page shows no data of the server.
 - The edge proxy can protect a website with a firewall, IP address rules, password-protected
-  paths and a sign-in limit. Refer to
+  paths, a sign-in limit and an access list of wp-admin. Refer to
   [architecture.md](architecture.md#protection-of-a-website).
 - The API never gives the password hashes of the protected paths. The audit log records each
   change of the protection with the parts that changed, but not the addresses or the
@@ -621,6 +641,11 @@ not trust it:
   only (`__Host-`). The agent sends the browser only to a path on the same host after the
   sign-in. The panel keeps the key encrypted and never gives it in the API. A new key signs out
   all users. Refer to [edge.md](edge.md#panel-users-only).
+- The static copy of a WordPress site has no PHP. The edge proxy alone sets the header that
+  selects the copy, and gives an empty value to each other request, so a visitor cannot select
+  the copy or WordPress. The web servers of the images give no `.php` file from the copy. A
+  user of the panel opens WordPress with the access cookie of the panel-only mode. Refer to
+  [edge.md](edge.md#static-copy).
 
 ## Malware scan
 
@@ -828,6 +853,23 @@ each row of each table.
 | Database passwords | Not kept. The panel shows a new password one time only. |
 | SFTP | No passwords. SFTP accepts SSH keys only. The panel keeps the public keys. The SFTP container keeps its own host keys in `/var/lib/cloudfactory/sftp-host-keys` (mode `0700`). |
 
+The shared variables of a project and of its environments are encrypted with `APP_KEY`, as the
+environment variables of a website are. The API gives their names only, never the values. A job
+in the database does not have them: the panel adds the variables of the project, of the
+environment and of the website to the job when it sends the job to the agent. Each person with
+access to a website of the project can read the shared variables in its container, so a team
+member with a list of websites cannot use projects. Refer to [projects.md](projects.md).
+
+The credentials of a secret manager account are encrypted with `APP_KEY`. The API gives only
+the names of the credentials, never the values (`api/tests/Feature/SecretManagerTest.php`). The
+panel keeps no value of a variable that comes from a secret manager. It reads the value when
+it sends a job to the agent, so the value is not in the database, not in `agent_jobs.payload`,
+not in the log, not in the audit log and not in an account export. The panel connects only to
+a public address of a secret manager, with no redirects and a time limit. Only an
+administrator can set an address in a private network. A new address needs the credentials
+again, so the panel never sends the credentials that it keeps to a different host. Refer to
+[secret-managers.md](secret-managers.md#security).
+
 These secrets are files, not rows in the database. Each file has mode 0600 or is in a
 directory with mode 0700:
 
@@ -865,8 +907,8 @@ directory with mode 0700:
   - A link works one time only, for 60 minutes. A new link stops the earlier link. The panel
     sends one link in each minute for one user, and accepts 5 requests in each minute from one
     address.
-  - The panel keeps a copy of each email in **Sent emails**, and an administrator or the
-    reseller of the user can read it. The copy has a placeholder in the place of the link. The
+  - The panel keeps a copy of each email in **Sent notifications**, and an administrator or
+    the reseller of the user can read it. The copy has a placeholder in the place of the link. The
     queue has the link encrypted with `APP_KEY`. Thus nobody can send the email again: the
     user asks for a new link.
   - A new password signs out all sessions of the user, deletes the API tokens of the user, and
@@ -1098,8 +1140,9 @@ list. An empty list gives no website.
 Such a member:
 
 - Gets only the scopes of the websites, the databases, the backups and the tokens.
-- Uses only the routes of its own user (`me`, `auth`, `tokens`) and the routes of its websites
-  (`websites/{id}/...`). The API gives 404 for a different website.
+- Uses only the routes of its own user (`me`, `auth`, `tokens`), its personal notification
+  channels (`notification-channels`) and the routes of its websites (`websites/{id}/...`). The
+  API gives 404 for a different website. The member does not see the channels of the account.
 - Reads only these lists: the websites, the jobs, the uptime checks, the uptime incidents and
   the usage alerts of its websites, the runtime images, the database engines and the database
   servers.
@@ -1110,7 +1153,7 @@ Such a member:
 - Gets 403 for all other routes, also for the routes that a later change adds
   (`api/app/Http/Middleware/EnsureWebsiteList.php`). The rule applies to the API tokens of the
   member too.
-- Gets only the emails about its websites (`Notifier::usersOf`).
+- Gets only the emails and the channel messages about its websites (`Notifier::usersOf`).
 
 A change between all websites and a list deletes the sessions and the API tokens of the member,
 because the scopes change. A change of the websites in the list applies at the next request.
@@ -1246,6 +1289,53 @@ session and go back to your own session.
 - `cf logout` deletes the session in the panel, then removes the token from the computer.
 - `cf NAME` runs `cf-NAME` from the `PATH` only when `cf` has no command `NAME`, so a plugin
   cannot replace a command of `cf`. The program gets the token of your sign-in.
+
+## Chat and webhook channels
+
+Each user, each account and the panel can send the notifications to Slack, Microsoft Teams,
+Discord, Telegram or a webhook ([notification-channels.md](notification-channels.md)). Owners
+and resellers give the addresses, so the panel uses a strict outbound mode for each channel,
+also for a channel of the panel:
+
+- **Allowed hosts.** Slack accepts only `hooks.slack.com`, Teams only the Workflows hosts
+  (`*.logic.azure.com` and `*.api.powerplatform.com`), and Discord only its own hosts. The
+  panel makes the Telegram address on `api.telegram.org` from the bot token. A webhook needs a
+  public host name or a public IP address. The panel refuses names such as `localhost`,
+  `*.local` and `*.internal`. The address needs HTTPS and has no user name or password.
+- **Checked and pinned addresses.** The panel resolves the host one time for each message. It
+  refuses the message when one address is not public: private, loopback, link-local (with
+  `169.254.77.1` and the cloud metadata service), shared (100.64.0.0/10), unique local
+  (fc00::/7), multicast, reserved, or an IPv4 address in an IPv6 form. It connects only to the
+  checked address (`CURLOPT_RESOLVE`), so a DNS answer that changes has no effect.
+- **No redirects, short requests.** The panel uses HTTPS only, does not follow a redirect,
+  stops after 10 seconds and reads 16 KB of the answer at most.
+- **Secrets.** The URL, the bot token and the webhook secret are encrypted at rest
+  (`encrypted:array`). The API shows only a hint of the address, for example
+  `hooks.slack.com/…/a1B2`, and the webhook secret one time only. An error, the audit log and
+  the logs have the host name at most, never the path or the token.
+- **No DNS oracle.** An error about an address that is not public has the host name only, not
+  the address that the host resolves to. Thus an owner cannot find the addresses of the
+  internal hosts of the panel network.
+- **Events.** No channel gets `password.reset`. Only a personal channel gets the sign-in
+  events, because they are about the sign-in of one user. Only that user and the
+  administrators see a `signin.new_device` message, because it has the IP address of the
+  sign-in. A channel of an account gets only the events of the users of that account. A member
+  with a list of websites has only personal channels.
+- **No disguised links.** A customer sets some values of a message, for example the keyword of
+  an uptime check. Slack gets the text with `&`, `<` and `>` escaped. Discord gets the
+  Markdown characters escaped, except in an address. Teams gets a zero-width space between `]`
+  and `(`. Thus a value cannot make a link with a different text in a channel of the panel or
+  of a reseller.
+- **Signature.** A webhook has an HMAC-SHA256 signature with a secret of 40 random characters
+  and a time, as the webhooks of the plugins.
+- **Limits.** Each user, each account and the panel can have 10 channels. Each channel gets 20
+  messages of one event in one hour at most. A support session cannot change a personal
+  channel.
+- **Own queue.** The owner of a channel chooses the address, and an address can answer slowly.
+  The messages use the queue `notifications`. The queue worker takes a message from it only
+  when the queue `default` is empty, so the jobs to the agents and the emails do not wait for
+  a channel. After 5 failed messages in a row, the panel stops the messages to the channel
+  until a test message succeeds.
 
 ## Plugins
 

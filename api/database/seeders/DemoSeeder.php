@@ -376,7 +376,8 @@ class DemoSeeder extends Seeder
 
     /**
      * DNS accounts at Cloudflare: one of the panel, and one of Acme Ltd. Acme Ltd has a zone at
-     * Cloudflare. A zone of Northwind Agency moved to Cloudflare and is in its handover time.
+     * Cloudflare, with the proxy of Cloudflare on for the domain itself. A zone of Northwind
+     * Agency moved to Cloudflare and is in its handover time.
      */
     private function dnsProviders(): void
     {
@@ -406,7 +407,7 @@ class DemoSeeder extends Seeder
                     'serial' => $serial, 'state' => 'ok', 'nameServers' => $cloudflare, 'active' => ! $handover,
                     'dnssec' => ['state' => 'off', 'ds' => []], 'changes' => ['added' => 0, 'changed' => 1, 'removed' => 0],
                     'syncedAt' => now()->subHours(2)->toIso8601String(), 'triedAt' => now()->subHours(2)->toIso8601String(),
-                    'imported' => $handover ? null : ['added' => 4, 'existing' => 0, 'skipped' => [['line' => 7, 'text' => 'www 300 HTTPS 1 . alpn="h2"', 'code' => 'invalid', 'reason' => 'Select one of these types: A, AAAA, CNAME, MX, TXT, SRV, CAA, NS.']]],
+                    'imported' => $handover ? null : ['added' => 4, 'existing' => 0, 'skipped' => [['line' => 7, 'text' => 'office 300 LOC 51 30 12.748 N 0 7 39.611 W 0.00m', 'code' => 'invalid', 'reason' => 'Select one of these types: '.implode(', ', InputRules::DNS_RECORD_TYPES).'.']]],
                 ],
             ]);
             $zone->created_at = now()->subDays($days);
@@ -416,12 +417,12 @@ class DemoSeeder extends Seeder
             }
             $this->zones[$name] = $zone;
         }
-        $record = fn (string $zone, string $name, string $type, string $value, ?int $priority = null, int $ttl = 3600) => $this->zones[$zone]->records()->create(compact('name', 'type', 'value', 'priority', 'ttl'));
-        $record('acmeshop.example.com', '@', 'A', '198.51.100.40', null, 300);
-        $record('acmeshop.example.com', 'www', 'CNAME', 'acmeshop.example.com', null, 300);
+        $record = fn (string $zone, string $name, string $type, string $value, ?int $priority = null, int $ttl = 3600, ?bool $proxied = null) => $this->zones[$zone]->records()->create(compact('name', 'type', 'value', 'priority', 'ttl', 'proxied'));
+        $record('acmeshop.example.com', '@', 'A', '198.51.100.40', null, 300, true);
+        $record('acmeshop.example.com', 'www', 'CNAME', 'acmeshop.example.com', null, 300, false);
         $record('acmeshop.example.com', '@', 'MX', 'mx1.mail.example', 10);
         $record('acmeshop.example.com', '@', 'TXT', 'v=spf1 include:_spf.mail.example -all');
-        $record('northwind.example.org', '@', 'A', '198.51.100.90', null, 300);
+        $record('northwind.example.org', '@', 'A', '198.51.100.90', null, 300, false);
         $record('northwind.example.org', '@', 'TXT', 'v=spf1 -all');
     }
 
@@ -913,6 +914,8 @@ class DemoSeeder extends Seeder
         $record('acme.example.com', '@', 'TXT', 'v=spf1 include:_spf.mail.example -all');
         $record('acme.example.com', '_dmarc', 'TXT', 'v=DMARC1; p=quarantine; rua=mailto:dmarc@acme.example.com');
         $record('acme.example.com', '@', 'CAA', '0 issue "letsencrypt.org"');
+        $record('acme.example.com', '@', 'HTTPS', '. alpn=h3,h2', 1);
+        $record('acme.example.com', '_443._tcp', 'TLSA', '3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66');
         $record('acme.example.com', 'status', 'CNAME', 'acme.status.example', null, 300);
         $record('acme.example.com', '_sip._tcp', 'SRV', '5 5060 sip.voice.example', 10);
         $record('acme.example.com', 'vpn', 'A', '198.51.100.24');
@@ -1584,7 +1587,7 @@ class DemoSeeder extends Seeder
             ], [$twentyFive, $theme('astra', 'Astra', '4.11.13', '4.11.15')], ['minor', true, false], [
                 'last_update' => $update(50, '6.8.2', '6.8.3', ['akismet']), 'restore_point' => $restorePoint(50, '6.8.2'),
             ]],
-            ['shop.acme.example.com', 'acme-admin', '6.9', null, null, $woo, [$theme('storefront', 'Storefront', '4.6.1', null, 'active'), $twentyFive], ['minor', false, false], []],
+            ['shop.acme.example.com', 'acme-admin', '6.9', null, null, $woo, [$theme('storefront', 'Storefront', '4.6.1', null, 'active'), $theme('twentytwentyfive', 'Twenty Twenty-Five', '1.3')], ['minor', false, false], []],
             ['northwind.example.com', 'northwind', '6.9', null, null, [$plugin('akismet', 'Akismet Anti-spam: Spam Protection', '5.5'), $plugin('wp-mail-smtp', 'WP Mail SMTP', '4.6.0')], [$twentyFive], ['all', true, true], [
                 'last_update' => $update(26, '6.9', '6.9', ['wp-mail-smtp']), 'restore_point' => $restorePoint(26, '6.9'),
             ]],

@@ -88,6 +88,11 @@ A plan also has these limits:
 To see the switches and the limits that a plan can set, use `GET /v1/plan-features` or
 `cf plans features`. The customer sees the features of its plan on the **My account** page.
 
+## New WordPress sites
+
+A plan can install plugins and a theme from WordPress.org in each new WordPress site of the
+plan. Refer to [wordpress.md](wordpress.md#defaults-of-a-plan).
+
 ## Add a switch or a limit
 
 Refer to [development.md](development.md#plan-features).

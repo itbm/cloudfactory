@@ -246,9 +246,30 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/stalwart/autoresponder.go`
   - `web/src/pages/FilterRules.tsx`
 
+- Catch-all address and sender rules: the owner of a mail domain sets a catch-all address, which gets the mail for each address of the domain that does not exist. Sender rules refuse the mail from an address or a domain, or let it pass the spam filter, for all addresses of the domain or for one mailbox. On the Email page (the menu of a domain or of a mailbox), and with `cf mail catch-all` and `cf mail sender-rules`
+
+  Where:
+
+  - `agent/internal/stalwart/policy.go`
+  - `api/app/Services/MailPolicy.php`
+  - `web/src/pages/MailPolicy.tsx`
+  - `cli/cmd/cf/mailpolicy.go`
+
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
   Where: `api/app/Services/Uptime`, `api/app/Http/Controllers/Api/UptimeController.php`, `web/src/pages/website/UptimeTab.tsx`, `web/src/pages/UptimePage.tsx`, `cli/cmd/cf/uptime.go`
+
+- Chat and webhook channels for the notifications: Slack (incoming webhook), Microsoft Teams (a Workflows webhook with an Adaptive Card), Discord, Telegram (a bot) and a generic webhook with an HMAC-SHA256 signature. A channel belongs to one user, to one account or to the panel, and gets the same events as the email, also when the email is off. No channel gets `password.reset`, and only a personal channel gets the sign-in events. The panel sends one message for each channel and event key, and 20 messages of one event in one hour at most. Each message uses the strict outbound mode: HTTPS only, the allowed hosts of each type, public addresses that the panel checked and pinned, no redirects and 10 seconds at most. The messages have their own queue, after the jobs to the agents, and the panel stops the messages to a channel after 5 failures in a row. The card **Chat and webhooks** in **Settings > Notifications**, the column **Via** in the sent list, `cf notifications channels` and `/v1/notification-channels`. Not tested on a real server: delivery to real Slack, Teams, Discord, Telegram and webhook services, and the panel queue worker unit with the queue `notifications`
+
+  Where:
+
+  - `api/app/Services/Notifications/Channels`
+  - `api/app/Jobs/SendChannelNotification.php`
+  - `api/app/Http/Controllers/Api/NotificationChannelController.php`
+  - `api/routes/api/notification-channels.php`
+  - `web/src/features/NotificationChannels.tsx`
+  - `cli/cmd/cf/notificationchannels.go`
+  - `docs/notification-channels.md`
 
 - Log forwarding: the agent sends the requests (the access log of the edge proxy), the output and the errors of a website to syslog over TLS (RFC 5425), the push API of Grafana Loki or an HTTP NDJSON intake. Each forwarder has a queue of 10,000 entries or 4 MiB, all queues of a server have 64 MiB, batches have up to 500 entries, 1 MiB or 1 second, and the backoff is from 1 to 60 seconds. A full queue drops entries and counts them, and the edge proxy never waits. The agent connects only to public addresses, uses TLS only, no proxy and no redirects. The panel keeps the credentials encrypted and never shows them, and a change of the host needs the credentials again. The **Forwarding** card in the **Logs** tab shows the sent and dropped entries and the last error, and sends a test entry. A plan limit (`log_forwarders`, default 3, at most 10). `cf logs forwarders` and `/v1/websites/{id}/log-forwarders`. After a move or a change of the name of the website, the server gets the forwarders again. Not tested on a real server: the follow of real Podman k8s-file logs in gVisor, the rotation of the log file by Podman, and real Loki, syslog and HTTP intake services
 
@@ -314,6 +335,17 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/actions/wordpress_staging.go`
   - `web/src/pages/website/WordPressTab.tsx`
 
+- WordPress tools: install plugins and themes from WordPress.org or from the `https://` address of a ZIP file, activate, deactivate and delete them, with a check that WordPress loads after an activation and an undo when it does not. The users of the site, a new password for a user, one-time sign-in links to wp-admin for 5 minutes, the debug mode with no errors for the visitors, and an access list of IP addresses for wp-admin in the edge proxy. The plugins and the theme of a plan for each new WordPress site. The **WordPress** tab, `cf wordpress` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md). Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the install of the theme of a plan, the sign-in plugin and the access rule of wp-admin in the edge container. `TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image
+
+  Where:
+
+  - `api/app/Services/WordPressTools.php`
+  - `api/app/Http/Controllers/Api/WordPressToolsController.php`
+  - `agent/internal/actions/wordpress_tools.go`
+  - `agent/internal/caddy/security.go`
+  - `web/src/pages/website/WordPressTools.tsx`
+  - `cli/cmd/cf/wordpress_tools.go`
+
 - Protection of each website in the edge proxy: a firewall (Coraza with the OWASP Core Rule Set) in the mode off, detect or block, with rules that are off and paths with no firewall, the last firewall events, IP address allow and block lists, password-protected paths and a sign-in limit for each IP address. The **Security** tab of a website, `cf security` and `/v1/websites/{id}/security`. The change applies with no restart of the website. Not tested on a real server: the edge image with the two new Caddy modules in gVisor
 
   Where: `agent/internal/caddy/security.go`, `agent/internal/actions/security.go`, `api/app/Services/WebsiteSecurity.php`, `api/app/Http/Controllers/Api/SecurityController.php`, `web/src/pages/website/SecurityTab.tsx`, `cli/cmd/cf/security.go`, `images/edge/Containerfile`
@@ -329,6 +361,10 @@ one feature. In the list **Where**, put one path on each line.
 - Panel users only for each website in the edge proxy: only the users of the panel who can see the website can open it. The edge route asks the agent first, and the agent checks an HMAC access cookie of the website for 12 hours. A visitor with no cookie goes to the page `/websites/{id}/open` of the panel, which signs a one-time ticket for 60 seconds. The panel is not part of each request. **Sign out all users** makes a new key. The website has no page cache in this mode, and programs such as uptime checks get a redirect (302). The card **Panel users only** on the **Security** and **WordPress** tabs, `cf panel-only` and `/v1/websites/{id}/access`. The change applies with no restart of the website. Not tested on a real server: the check through the edge container in gVisor
 
   Where: `agent/internal/caddy/access.go`, `agent/internal/edgehooks/access.go`, `agent/internal/actions/access.go`, `api/app/Services/WebsiteAccess.php`, `api/app/Http/Controllers/Api/AccessController.php`, `web/src/pages/website/PanelOnlyCard.tsx`, `web/src/pages/OpenWebsitePage.tsx`, `cli/cmd/cf/panelonly.go`. Docs: [edge.md](edge.md#panel-users-only).
+
+- Static copy of a WordPress site: the plugin Staatic crawls the website in its container and writes HTML pages and files to `/app/static-copy`. When the copy is on, the edge proxy gives the copy to each visitor with no PHP and from the page cache, and the users of the panel open WordPress with the ticket and the access cookie of the panel-only mode. The edge proxy alone sets the header that selects the copy. The panel tells the user what the copy cannot do: the comments, forms and search of WordPress, and pages that are not the same for each visitor. The copy does not change with the content: the user publishes it again. The card **Static copy** on the **WordPress** tab, `cf static-copy` and `/v1/websites/{id}/static-copy`. Tested with Staatic 1.15.2, and the blocks of the web servers with real Caddy and Apache servers. Not tested on a real server: a crawl in a website container in gVisor
+
+  Where: `agent/internal/caddy/static.go`, `agent/internal/actions/static.go`, `images/frankenphp/Caddyfile`, `images/apache-php-fpm/apache.conf`, `api/app/Services/WebsiteStatic.php`, `api/app/Http/Controllers/Api/StaticCopyController.php`, `web/src/pages/website/StaticCopyCard.tsx`, `cli/cmd/cf/staticcopy.go`. Docs: [edge.md](edge.md#static-copy).
 
 - Malware scan of each website with ClamAV: a scan now and a weekly schedule, the infected files of the last scan with a delete action, the last 20 scans, and the email `malware.found`. The scan runs as the website user in a gVisor container with no network, with the website and the signatures read-only. The **Security** tab of a website, `cf security scan` and `/v1/websites/{id}/malware-scans`. The image workflow checks the scan image with a test signature. Not tested on a real server: freshclam as `cf-scan` and the scan container with `systemd-run --user` in gVisor
 
@@ -349,6 +385,29 @@ one feature. In the list **Where**, put one path on each line.
 - Previews of pull requests: a website for each pull request to the branch of a Git source. The webhook makes the preview when the pull request opens, deploys each new commit, and removes the preview when the pull request closes. It reads the events of GitHub, GitLab, Gitea, Forgejo, Gogs and Bitbucket Cloud, and ignores a pull request from a fork
 
   Where: `api/app/Services/Previews.php`, `api/app/Services/Deploys/PullRequest.php`, `api/app/Http/Controllers/Api/PreviewController.php`, `web/src/pages/website/PreviewsCard.tsx`, `cli/cmd/cf/previews.go`
+
+- Projects: a customer groups its websites and database servers in the environments of a project, for example `production`, `staging` and `preview`. The project and each environment have shared environment variables, encrypted in the panel. A website gets the variables of its project, then of its environment, then its own, with a maximum of 50 variables in total. A change starts a new container with no stop for each website whose variables change. A staging copy goes to the environment `staging`, and a preview to the environment `preview`. An account export puts the shared variables in the variables of each website. The page **Projects**, the card **Project** of a website, `cf projects`, `cf env --project` and `/v1/projects`. A team member with a list of websites cannot use projects. Not tested on a real server: nothing here needs a server except the new container, which is the existing job `SetRuntime`
+
+  Where:
+
+  - `api/app/Services/Projects`
+  - `api/app/Http/Controllers/Api/ProjectController.php`
+  - `web/src/pages/ProjectsPage.tsx`
+  - `cli/cmd/cf/projects.go`
+  - `docs/projects.md`
+
+- Secret managers: an environment variable of a website, of a project or of an environment, and a build secret of a Git source, can get its value from HashiCorp Vault or OpenBao (KV version 2, with a token or an AppRole), Infisical (a machine identity) or Doppler (a service token or a service account). Each account belongs to one customer, and the panel keeps its credentials encrypted. The panel reads the values when it sends a job, checks them with the rules of a variable or of a build secret, and keeps no copy. A reference counts as one variable in the limit of 50. If a secret manager does not answer, the job fails before the agent gets it, and the old container or the live release continues. The panel connects only to a public address that it checked, with no redirects and a time limit. Only an administrator can set an address in a private network. A staging copy gets the references of its website, and a preview gets them with the setting of the previews. The card **Secret managers** (on **My account**, and on **Projects** for an administrator), the choice **From a secret manager** in the card **Environment variables** of a website, in the variables of the projects and in the card **Build secrets**, `cf secret-managers`, `cf env set --from` and `/v1/secret-accounts`. A new address of an account needs the credentials again. All reads of one job have 20 seconds together. A team member with a list of websites cannot change the accounts or the references, and cannot replace a reference with a value. Not tested on a real Vault, OpenBao, Infisical or Doppler: the tests use fake answers of their APIs
+
+  Where:
+
+  - `api/app/Services/Secrets`
+  - `api/app/Http/Controllers/Api/SecretAccountController.php`
+  - `api/app/Http/Controllers/Api/SecretRefController.php`
+  - `cli/cmd/cf/secretmanagers.go`
+  - `web/src/api/secrets.ts`
+  - `web/src/features/SecretReferences.tsx`
+  - `web/src/pages/SecretManagers.tsx`
+  - `docs/secret-managers.md`
 
 - DNS hosting: a customer makes zones and records, and the plan of the customer gives the number of its zones. Each server with the role `dns` has one Knot DNS container in gVisor
 
@@ -384,6 +443,33 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/pages/DnsPage.tsx`
   - `cli/cmd/cf/dns.go`
 
+- DNS record types DS, TLSA, HTTPS and SVCB: the panel and the agent check the values with the same test cases, the DNS servers of the panel serve the records, and the DNS provider plugins send them to the providers that take them. A DS record needs NS records of the same name. The form of a record shows only the types of the DNS provider of the zone, and the panel refuses a value above the limits of the provider (for example a priority above 32767 at Amazon Route 53). Refer to [dns.md](dns.md#record-types). Not tested on a real server: the new types at Cloudflare, Amazon Route 53, PowerDNS and Hetzner (the tests of the plugins use fakes of the APIs)
+
+  Where:
+
+  - `schema/dns-record-vectors.json`
+  - `api/app/Services/Dns/ServiceBinding.php`
+  - `agent/internal/validate/svcb.go`
+  - `plugins/dns-cloudflare/cloudflare.mjs`
+  - `plugins/dns-hetzner/hetzner.mjs`
+  - `plugins/dns-powerdns/powerdns.mjs`
+  - `plugins/dns-route53/route53.mjs`
+  - `plugins/dns-route53/plugin.json`
+  - `web/src/pages/DnsPage.tsx`
+  - `docs/dns.md`
+
+- The proxy of Cloudflare: a switch for each A, AAAA and CNAME record of a zone at Cloudflare, in the web panel and with `cf dns add` and `cf dns set` (`--proxied` and `--no-proxied`). The panel is the source of the setting, and the Cloudflare plugin sends it with an automatic TTL. A move or an import from Cloudflare turns on the proxy of the records that Cloudflare proxies, also of the records of a website, but does not turn it off. When the public DNS uses the zone, the panel shows that a proxied domain of a website points to the server of the website, and gets a certificate with DNS validation for it. Refer to [dns.md](dns.md#the-proxy-of-cloudflare). Not tested on a real server: the proxy at Cloudflare (the tests of the plugin use a fake of the API) and the certificates of proxied domains from Let's Encrypt
+
+  Where:
+
+  - `api/app/Services/Dns/Proxy.php`
+  - `api/app/Http/Controllers/Api/DnsZoneController.php`
+  - `plugins/dns-cloudflare/cloudflare.mjs`
+  - `plugins/dns-cloudflare/plugin.json`
+  - `web/src/pages/DnsPage.tsx`
+  - `cli/cmd/cf/dns.go`
+  - `docs/dns.md`
+
 - Adminer for MariaDB and PostgreSQL databases: **Open in Adminer** in the web panel and `cf databases adminer`. Each customer has one Adminer container in gVisor on the panel server, which connects only to the database servers of the customer. The panel signs the user in with a temporary database user for one database, and removes the user after 60 minutes
 
   Where: `api/app/Services/DatabaseTools.php`, `api/app/Http/Controllers/Api/DatabaseToolController.php`, `images/adminer`, `web/src/features/DatabasesPanel.tsx`, `cli/cmd/cf/app.go`
@@ -415,6 +501,19 @@ one feature. In the list **Where**, put one path on each line.
 - Packs: signed manifests from publishers that add a website runtime, for example Go, with no new agent code. The stable contracts `cf-pack/1`, `cf-runtime/1` and `cf-php/1`, with test cases that the panel and the agent share. A `cf-php/1` pack adds versions of PHP to FrankenPHP or to Apache + PHP-FPM. Each release has two packs that the release key signs: PHP 8.3 and 8.2 for each PHP runtime, for websites that come from cPanel (FR-301). An administrator installs, updates and removes a pack on the page **Packs**, with `cf packs` and `/v1/packs`. The panel sends the packs to each web server and sends them again when a server reports different packs. Each server lets Podman pull an image of a pack only with the signature of the publisher. A database pack (`cf-pack/2`, `cf-database/1`) adds a database engine: the image has the program `/cf/manage`, and the agent runs it for the databases, the users, the sizes, the backups, the restores and the staging copies. Each database pack gets a block of 50 host ports, and each database server keeps the version of the engine that it got. The example database pack `plugins/packs/mysql` adds MySQL 8.4, with a contract test against a real MySQL server; the release does not publish it. Customers select the engine and its version for a new database server, with `cf database-servers create --version` and `GET /v1/database-engines`. Not done yet: a database server of a pack engine cannot move, has no Adminer and no access from anywhere, and cannot change its version. Not tested on a real server: the image policy of a pack with Podman and a real registry, and a database server of a pack engine in gVisor
 
   Where: `agent/internal/packs`, `agent/internal/actions/packs.go`, `api/app/Services/Packs`, `api/app/Http/Controllers/Api/PackController.php`, `web/src/pages/PacksPage.tsx`, `cli/cmd/cf/packs.go`, `agent/internal/actions/engine_pack.go`, `api/app/Services/DatabaseEngines.php`, `schema/pack-vectors.json`, `plugins/packs`, [packs.md](packs.md)
+
+- App packs: the stable contracts `cf-pack/3` and `cf-app/1` for an app that the panel installs in a new website, for example Joomla. An app pack has no images: it gives the runtimes and the database engines that the app can use, the archives with a SHA-256 hash, the build, start, setup, cron, backup and restore commands, the environment variables with placeholders, and the health check. The panel and the agent read app packs with the same rules and 248 shared test cases, also for null, escapes and levels of the JSON. An administrator installs an app pack as each other pack, and the review shows each address, each command and each variable. The panel refuses a `cf-pack/3` pack while a web server has an agent of an earlier release. The example app pack is `plugins/packs/example-app`, and the demo has a Joomla pack. Not done yet: the install of an app in a website, the app limit of a plan and the catalogue on the **Apps** page (refer to [The app contract cf-app/1](packs.md#the-app-contract-cf-app1))
+
+  Where:
+
+  - `agent/internal/packs/app.go`
+  - `agent/internal/packs/json.go`
+  - `api/app/Services/Packs/AppManifest.php`
+  - `web/src/components/AppPack.tsx`
+  - `web/src/pages/PacksPage.tsx`
+  - `schema/pack-vectors.json`
+  - `plugins/packs/example-app`
+  - [packs.md](packs.md#the-app-contract-cf-app1)
 
 - WooCommerce on install: for the application WooCommerce on the **New website** page, the panel installs WordPress and the WooCommerce plugin from WordPress.org. The install request has a list of up to 10 plugins (`wordpress.plugins`). A plugin that does not install does not stop the install: the site is ready and shows the error. Not tested on a real server: the download of a plugin from WordPress.org in a gVisor container
 
@@ -461,6 +560,24 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Http/Controllers/Api/BackupController.php` (`fullRestoreDatabases`)
   - `web/src/features/BackupsPanel.tsx`
 
+- More than one backup of a website each day (the plan limit `backupsPerDay`: 1 to 24), with a retention policy that keeps all backups of the last hours. Paths that the backups of a website leave out, for example a cache. An administrator or a reseller can turn off the scheduled backups of a website
+
+  Where:
+
+  - `agent/internal/actions/backup_schedule.go`
+  - `api/app/Plans/Features/BackupsPerDay.php`
+  - `api/app/Services/Backups/BackupSchedule.php`
+  - `web/src/features/BackupSettingsCard.tsx`
+
+- The download of a backup of a website: the panel makes an archive of a snapshot in the format of an account export, with the files, a dump of each MariaDB and PostgreSQL database, and the settings that the website has now. An administrator loads the archive into a panel with an import. Not tested on a real server: `restic dump` from a real backup storage (a dump from a local repository gives the tar form that the agent reads)
+
+  Where:
+
+  - `agent/internal/actions/backup_download.go`
+  - `agent/internal/sitearchive/fromtar.go`
+  - `api/app/Services/Backups/BackupDownloads.php`
+  - `web/src/features/BackupDownloads.tsx`
+
 - An encrypted backup of the panel each night, before an update and on request: the panel database, the settings, the certificates and the identity of the agent of the panel server. A recovery key that only root on the panel server can read encrypts the backups, and the panel does not have it. `cf-agent panel restore` puts a backup back on the same server or on a new server. Not tested on a real server: a restore on a new server
 
   Where:
@@ -469,6 +586,24 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/actions/panelrestore.go`
   - `api/app/Services/Backups/PanelBackups.php`
   - `web/src/features/PanelBackupsCard.tsx`
+
+- A last backup before the removal of a website or a mailbox, and the restore of a deleted website or mailbox while its backups stay. A deleted website comes back on its server with the same ID, its domains, databases, database users with their password hashes from the backup, files, cron jobs and SFTP access. A step that fails stops the restore, and "Try again" runs only the jobs that failed. A deleted mailbox comes back with its encryption keys and a new password, and gets the messages of its newest backup. An owner can restore only with the plan switch `self_restore`. Not tested on a real server: the password hashes of MariaDB, PostgreSQL and Valkey users in a real backup (the tests give the answers of the database clients)
+
+  Where:
+
+  - `agent/internal/actions/user_hashes.go`
+  - `api/app/Services/MailboxRestore.php`
+  - `api/app/Services/WebsiteRebuild.php`
+  - `web/src/features/RecentlyDeleted.tsx`
+
+- The recovery of a lost server onto different servers. The panel fences the server (its agent cannot report again, and its open jobs fail), then makes its database servers, websites, databases, database users with their password hashes, files, cron jobs, SFTP access, mail domains, mailboxes with new passwords, aliases and messages again from the newest backups in the repository of the lost server. A step that fails stops the recovery, and "Try again" runs only the jobs that failed. The card on the server page, `cf servers recover` and `/v1/servers/{id}/recovery`. Not tested on a real server: a restore on a new server from the repository of a different server
+
+  Where:
+
+  - `api/app/Services/ServerRecoveries.php`
+  - `api/app/Http/Controllers/Api/ServerRecoveryController.php`
+  - `web/src/features/ServerRecovery.tsx`
+  - `cli/cmd/cf/recovery.go`
 
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
@@ -513,6 +648,16 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/pages/website/PhpIniCard.tsx`
   - `cli/cmd/cf/php.go`
 
+- PHP workers: the plan limit `php_workers` (default 10) gives the largest number of PHP requests that a website runs at the same time: the PHP-FPM processes of Apache, or the PHP threads of FrankenPHP. A website can set a smaller number on the **Runtime** tab, with the CLI (`cf runtime set --php-workers`) or with the API. A smaller limit of the plan reaches the websites at once. Not tested on a real server with gVisor. Refer to [php.md](php.md#php-workers)
+
+  Where:
+
+  - `api/app/Plans/Features/PhpWorkers.php`
+  - `agent/internal/quadlet/phpworkers.go`
+  - `images/apache-php-fpm/start.sh`
+  - `images/frankenphp/Caddyfile`
+  - `web/src/pages/website/PhpWorkersCard.tsx`
+
 - CI, image scans, signed multi-arch releases with SBOMs, and a daily rebuild (the schedule is off, refer to [releasing.md](releasing.md#daily-image-rebuild))
 
   Where: `.github/workflows/`
@@ -523,7 +668,13 @@ one feature. In the list **Where**, put one path on each line.
 
 - **File manager**: The file manager reads files up to 2 MiB and writes files up to 5 MiB. Use SFTP or an archive for large files. It cannot make a `.tar.bz2` archive or extract a `.7z` or `.rar` archive, or an archive with a password. It cannot change the owner of a file.
 
-- **Logs**: The search covers the access log of the edge proxy for 30 days and the last 10 MB that the containers of a website wrote. The agent does not keep the log of the containers after Podman starts a new file. The search reads each file from its end, at most 16 MiB, with no index. The panel has no live view of new entries and no alerts from the logs.
+- **Logs**: The search covers the access log of the edge proxy for 30 days and the last 10 MB that the containers of a website wrote. The agent does not keep the log of the containers after Podman starts a new file. The search reads each file from its end, at most 16 MiB, with no index. The **Live** switch of the search shows new entries: every 3 seconds, the web panel sends the same search from the time of its newest entry, and keeps the newest 500 entries. The live view does not use a stream. It pauses when the page is not visible and when the user scrolls down. Not tested on a real server: the live view with a real agent. The panel has no alerts from the logs.
+
+  Where:
+
+  - `web/src/features/LiveLogControls.tsx`
+  - `web/src/features/LogSearch.tsx`
+  - `web/src/features/useLiveLogs.ts`
 
 - **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
 
@@ -551,6 +702,8 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Autoresponder**: A test with a Stalwart container showed that the mail server answers a message, and that the filter rules of the webmail move the same message to a folder. Nobody has received an answer on a real server yet. While the autoresponder is on, the filter rules of a mail program stop. They start again when the panel turns off the autoresponder, but only when the mailbox has one script that is not `vacation`. A full mailbox refuses the change of the filter rules of the webmail, so the panel does not turn on the autoresponder until the mailbox has space. The panel does not change the period of the vacation forwarding of the webmail (refer to [Filter rules and the autoresponder](architecture.md#filter-rules-and-the-autoresponder)).
 
+- **Catch-all address and sender rules**: Tests with a Stalwart 1.1.1 container sent mail through SMTP: the catch-all address got the mail for an address that does not exist, a block rule refused only its recipient, and an allow rule stopped the spam filter only when each recipient allowed the sender. Nobody has tested them on a real server yet. A block rule of a mailbox does not apply to the mail for its aliases or for the catch-all address, but an allow rule of a mailbox does. The delivery log of a different customer shows `@` and the domain in place of a catch-all address. A message with more than 10 recipients always goes through the spam filter. An allow rule trusts the envelope sender, and other mail servers can send a false one (refer to [Catch-all address and sender rules](architecture.md#catch-all-address-and-sender-rules)).
+
 - **Backups of the mailboxes**: Tests with a Stalwart container and a local restic repository made a backup, a second backup that added less than 1 KB, and a restore of the deleted messages and folders. Nobody has made a backup to real object storage yet. A backup has the folders and the messages only. It does not have the filter rules (Sieve scripts), the autoresponder, the files of the mailbox (for example the OpenPGP key file), the contacts or the calendars. A restore does not add a message that is larger than the upload limit of the mail server. The panel does not restore the backup of a removed mailbox: restore it with restic. Refer to [Backups of the mailboxes](architecture.md#backups-of-the-mailboxes).
 
 - **Webmail on a real server**: A test starts Bulwark, Stalwart and Caddy with Docker, and a browser signs in through the routes of the agent. The unit with Podman and gVisor, the firewall chain `webmail` and the connection from the webmail to the public address of its own server are not tested on a real server. The image installs the PGP plugin. In a browser test, the plugin gets the key from the files of the mailbox after one password prompt, and decrypts a message. A mailbox that had keys before this change gets the key file at its next change in the panel. A release of the image must also give the source of the plugin (GPL-3.0); the Containerfile names the commit.
@@ -559,6 +712,6 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Tests on real servers**: The tests use fakes for the system commands. The Caddy routes have a test with a real edge container. Nobody has installed release 0.1 on a real Debian 13 or Ubuntu 26.04 server yet. Test these items on a real server: the Caddy admin socket in gVisor (`--runtime-flag=host-uds=create`), the route from the edge to a website through the private service address `169.254.77.1`, the MariaDB client host of a website container and the nftables rule between websites (all checked with Debian 13 packages in a container only, with cgroup v1 and no systemd), file owners with `--userns=keep-id` in gVisor, the shared image store with fuse-overlayfs under systemd and AppArmor, a restore with the PostgreSQL group roles, the firewall rules for the connections from the websites (checked with nftables in a network namespace only), the PostgreSQL container of the panel, the tunnels of the mesh with the WireGuard of the kernel (checked between network namespaces with `wireguard-go` only), the connection of a website to a database server on a different server by its network name (checked between network namespaces with `wireguard-go`, a gVisor container for the website and a test program in place of the database server), the connection of a website to a different website by its network name (checked the same way, with a test program in place of the website container), the move of a database server between two servers through the tunnel (checked with a pipe in place of the tunnel only), a reboot from the panel, `needrestart` after an update, backups to real object storage, the log file of a website container (`--log-opt path=` with the `k8s-file` driver in rootless Podman), the access log from the edge container in gVisor through pasta to `169.254.77.1:19514` (checked with Caddy 2.11.7 on the host only), a cron command and a command of **Run a command** with `podman exec` in gVisor (with the time limit of `timeout` in the container), the web terminal with `podman exec -it` in gVisor through the root helper (the PTY, `SIGHUP` to the shell when the connection closes, and the route of the edge proxy to the terminal relay with a WebSocket for 12 hours), and a deploy: the build container with `systemd-run --user`, a clone with the deploy key, and the switch to the new release.
 
-- **DNS: not complete**: The panel changes a DNSSEC key only when a user asks, not on a schedule. Secondary DNS is only outbound: other DNS servers can copy the zones of the panel, but the panel does not copy a zone from a different server. Import a zone file to move a zone into the panel. The tests of the zone transfers, NOTIFY, the catalog zone and the change of the DNSSEC key use a real Knot DNS, but nobody has run the container `cf-dns` on a real server yet.
+- **DNS: not complete**: The panel changes a DNSSEC key only when a user asks, not on a schedule. The panel does not take the record types PTR, SSHFP, NAPTR and LOC, or other SvcParams of HTTPS and SVCB records than the seven of RFC 9460 (for example `dohpath`). It does not take a list of ALPN IDs with a one-character ID before the last ID, because Knot DNS 3.3 cannot load it. DigitalOcean does not take DS, TLSA, HTTPS and SVCB records. Only the Cloudflare plugin has a proxy. The panel does not change the settings of a zone at Cloudflare, for example the SSL/TLS encryption mode, and it does not try again when the certificate of a proxied domain fails. Secondary DNS is only outbound: other DNS servers can copy the zones of the panel, but the panel does not copy a zone from a different server. Import a zone file to move a zone into the panel. The tests of the zone transfers, NOTIFY, the catalog zone and the change of the DNSSEC key use a real Knot DNS, but nobody has run the container `cf-dns` on a real server yet.
 
 - **Migration, Terraform**: Account import from CyberPanel and Virtualmin, and Terraform, are in releases 0.2 to 1.0.
