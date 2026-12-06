@@ -15,8 +15,9 @@ use Illuminate\Http\Request;
 /**
  * The storage of a website (docs/storage.md#website-storage): a bucket and a key with a write
  * grant for it. The website gets the key in its environment variables while the key is active.
- * The routes have the access rules of the website and the scope websites, as the cron jobs of
- * the website have. The jobs of the bucket and of the key are jobs of the storage instance.
+ * The routes have the access rules of the website and the scope websites. A change also needs
+ * the scope storage, because it makes or removes a bucket and a key of the customer. The jobs
+ * of the bucket and of the key are jobs of the storage instance.
  */
 class WebsiteStorageController extends Controller
 {
@@ -61,9 +62,13 @@ class WebsiteStorageController extends Controller
         return response()->json(['jobs' => self::jobs($jobs)], 202);
     }
 
-    /** A website that the panel made, of a customer that is not suspended. */
+    /**
+     * A website that the panel made, of a customer that is not suspended. A member with a list
+     * of websites cannot change the buckets and the keys of the account (EnsureWebsiteList).
+     */
     private function changeable(Request $request, string $websiteId): Website
     {
+        abort_if((bool) $request->user()->limited_websites, 403, 'Your access is limited to some websites of the account, so you cannot change the storage of the account. Ask a manager of the account.');
         $website = $this->findWebsite($request, $websiteId);
         WebsiteController::refuseFailed($website);
         abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension before you change the storage of a website.');

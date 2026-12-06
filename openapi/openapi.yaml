@@ -1537,7 +1537,8 @@ paths:
 
         While the storage of the website is on (GET /v1/websites/{websiteId}/storage), the
         panel adds the storage variables when it sends a job. Then the names of the storage
-        variables are not available, and the 9 storage variables count in the limit of 50.
+        variables are not available for the variables of the website, and the 9 storage
+        variables count in the limit of 50.
       requestBody:
         required: true
         content:
@@ -1702,7 +1703,8 @@ paths:
         bucket. While the key is active, the panel adds the key to the environment variables of
         the website each time that it sends a job with the website. The values are not in the
         variables of the website, and the API never gives them. The routes of the storage of a
-        website need the websites scope.
+        website need the websites scope. POST and DELETE also need the scope storage:write,
+        because they make or remove a bucket and a key of the customer.
       responses:
         '200':
           description: The storage. `bucket` and `key` are null when the storage is off.
@@ -1734,9 +1736,12 @@ paths:
 
         The response is 422 for a static website (it gets no environment variables), when the
         storage is on, when the website has a variable with one of these names, when the
-        website has more than 41 variables (50 with the storage variables), for each reason of
-        POST /v1/storage-buckets and POST /v1/storage-keys, and when the panel could not make
-        the website.
+        variables of the project, of the environment and of the website, with the storage
+        variables, are more than 50, for each reason of POST /v1/storage-buckets and POST
+        /v1/storage-keys, and when the panel could not make the website. A storage variable
+        replaces a variable of the project or of the environment with the same name. The
+        response is 403 for a token with no scope storage:write, and for a team member with a
+        list of websites.
       requestBody:
         content:
           application/json:
@@ -1768,8 +1773,9 @@ paths:
         The key of the website has the status `removing`, and the agent removes it. The bucket
         and its objects stay, as a bucket of the customer: remove it on the Storage page. The
         panel sends `SetRuntime`, and the website starts again with no storage variables. When
-        the website goes, the panel turns off its storage in the same way. The response is 422
-        when the storage is off.
+        the website goes, also a preview, the panel turns off its storage in the same way. The
+        response is 422 when the storage is off. It is 403 for a token with no scope
+        storage:write, and for a team member with a list of websites.
       responses:
         '202':
           description: The jobs that remove the key and start the website again.
@@ -4774,7 +4780,9 @@ paths:
         `corsOrigins` replaces all CORS origins of the bucket. An empty list removes them. The
         origins of the web panel keep their access: the panel does not show them in the list.
         The job sets the origins in SeaweedFS. The bucket keeps the status `ready`. When the job
-        fails, the bucket gets its old origins again. The same origins give no job.
+        fails before the end of the step "Configure bucket", the bucket gets its old origins
+        again. When it fails in the step "Configure edge proxy", the bucket keeps the new
+        origins, because SeaweedFS has them. The same origins give no job.
 
 
         The response is 422 when the bucket does not have the status `ready`, when the panel
@@ -4887,7 +4895,9 @@ paths:
         their keys. A folder is a prefix of keys that ends with "/". `data` has the objects of
         the folder, and `prefixes` has the folders in it. A page has at most 1000 objects. For
         the next page, send `nextToken` as `token`. The panel sends the request to the S3
-        endpoint, with the key of the panel of the storage instance.
+        endpoint, with the key of the panel of the storage instance. The routes of the objects
+        and of the links do not remove the spaces at the start and at the end of a key, a
+        prefix or a token.
 
 
         The response is 422 when the bucket does not have the status `ready`, when the panel

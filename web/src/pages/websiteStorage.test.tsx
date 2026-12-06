@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { getState, signIn } from "../api/store";
 import type { StorageBucket, WebsiteStorage } from "../api/storage";
@@ -173,22 +173,29 @@ describe("the storage of a website", () => {
     expect((within(card()).getByRole("button", { name: "Turn on storage" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("gives a member with a list of websites a new bucket only, and no link to the Storage page", async () => {
+  it("gives a member with a list of websites no switch and no link to the Storage page", async () => {
     const api = await signedIn("owner");
     getState().session.user.limitedWebsites = true;
-    api.on("GET /storage-buckets", () => [403, { message: "This action is not in the websites of your list." }]);
     show("api.acme.example.com");
     await waitFor(() => expect(card().textContent).toContain("api-acme-example-com-k7q2"));
     expect(within(card()).queryByRole("link", { name: "Open the bucket on the Storage page" })).toBeNull();
+    expect(within(card()).queryByRole("button", { name: "Turn off storage" })).toBeNull();
+    expect(card().textContent).toContain("Only a member who can change the websites and the storage can turn the storage of a website on or off.");
     cleanup();
 
     show("shop.acme.example.com");
-    fireEvent.click(await within(card()).findByRole("button", { name: "Turn on storage" }));
-    const dialog = screen.getByRole("dialog", { name: "Turn on storage" });
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => url === "/api/v1/storage-buckets")).toBe(true));
-    await waitFor(() => expect(within(dialog).queryByRole("radio")).toBeNull());
+    await waitFor(() => expect(card().textContent).toContain("Only a member who can change the websites and the storage"));
+    expect(within(card()).queryByRole("button", { name: "Turn on storage" })).toBeNull();
     expect(changes(api)).toEqual([]);
-    expect(within(dialog).getByLabelText("Name of the new bucket")).toBeTruthy();
+  });
+
+  it("gives a member who can only read the storage no switch", async () => {
+    await signedIn("owner");
+    const user = getState().session.user;
+    user.scopes = user.scopes.filter((scope) => scope !== "storage:write");
+    show("shop.acme.example.com");
+    await waitFor(() => expect(card().textContent).toContain("Only a member who can change the websites and the storage"));
+    expect(within(card()).queryByRole("button", { name: "Turn on storage" })).toBeNull();
   });
 
   it("shows the error when the API refuses to show the storage", async () => {

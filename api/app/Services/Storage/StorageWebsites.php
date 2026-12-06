@@ -11,6 +11,7 @@ use App\Models\StorageInstance;
 use App\Models\StorageKey;
 use App\Models\Website;
 use App\Services\JobDispatcher;
+use App\Services\Projects\Variables;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +53,16 @@ class StorageWebsites
     public static function keyOf(Website $website): ?StorageKey
     {
         return StorageKey::with(['buckets', 'storageInstance.server'])->where('website_id', $website->id)->first();
+    }
+
+    /**
+     * The names of the storage variables of the website: none while its storage is off.
+     *
+     * @return list<string>
+     */
+    public static function namesFor(Website $website): array
+    {
+        return self::on($website) ? self::VARIABLES : [];
     }
 
     /** True when the website has a bucket or a key. */
@@ -154,6 +165,7 @@ class StorageWebsites
                 throw ValidationException::withMessages(['website' => 'The storage of this website is on.']);
             }
             self::checkUserVariables($website->variables(), 'website');
+            self::checkCount($website);
             $jobs = [];
             $created = $bucketId === null;
             if ($bucketId !== null) {
@@ -190,7 +202,10 @@ class StorageWebsites
         return self::unlink($website);
     }
 
-    /** The website goes (WebsiteController::destroy): its key goes, and its bucket stays. */
+    /**
+     * The website goes (WebsiteRemoval::start), also a preview: its key goes, and its bucket
+     * stays.
+     */
     public static function websiteRemoved(Website $website): void
     {
         if (self::on($website)) {
@@ -279,9 +294,21 @@ class StorageWebsites
     private static function unlink(Website $website): array
     {
         return DB::transaction(function () use ($website) {
-            StorageBucket::where('website_id', $website->id)->update(['website_id' => null]);
+            // The locks are in the order of the other changes: the customer, the storage
+            // instance, then the bucket and the key.
+            Customer::lockForLimits($website->customer_id);
+            $instanceIds = collect([
+                ...StorageBucket::where('website_id', $website->id)->pluck('storage_instance_id'),
+                ...StorageKey::where('website_id', $website->id)->pluck('storage_instance_id'),
+            ])->unique()->sort()->values();
+            foreach ($instanceIds as $id) {
+                StorageInstance::lockForUpdate()->find($id);
+            }
+            foreach (StorageBucket::where('website_id', $website->id)->lockForUpdate()->get() as $bucket) {
+                $bucket->update(['website_id' => null]);
+            }
             $jobs = [];
-            foreach (StorageKey::with('storageInstance')->where('website_id', $website->id)->get() as $key) {
+            foreach (StorageKey::with('storageInstance')->where('website_id', $website->id)->lockForUpdate()->get() as $key) {
                 $key->update(['website_id' => null]);
                 if (in_array($key->storageInstance->status, [StorageInstance::FAILED, StorageInstance::REMOVING], true) || $key->status === StorageKey::REMOVING) {
                     continue;
@@ -334,8 +361,10 @@ class StorageWebsites
     }
 
     /**
-     * Refuses user variables with the names of the storage variables, and more variables than
-     * the agent permits with the storage variables.
+     * Refuses variables of the website with the names of the storage variables. A variable of
+     * the project or of the environment with such a name stays: the storage variable replaces
+     * it (AgentClient). Variables::checkCount counts the storage variables while the storage is
+     * on.
      *
      * @param  array<string, string>  $variables
      *
@@ -348,9 +377,20 @@ class StorageWebsites
             $key = $field === 'variables' ? "variables.{$clash[0]}" : $field;
             throw ValidationException::withMessages([$key => 'The storage of the website sets '.implode(', ', $clash).'. Remove the variable of the website first, or turn off the storage.']);
         }
+    }
+
+    /**
+     * Refuses the storage for a website that would have more variables than the agent permits:
+     * the variables of its project, of its environment and of the website, with the storage
+     * variables.
+     *
+     * @throws ValidationException
+     */
+    private static function checkCount(Website $website): void
+    {
         $max = InputRules::MAX_ENVIRONMENT_VARIABLES;
-        if (count($variables) + count(self::VARIABLES) > $max) {
-            throw ValidationException::withMessages([$field => "A website can have {$max} environment variables, with the ".count(self::VARIABLES).' variables of the storage. Remove some variables first.']);
+        if (count(array_unique([...array_keys(Variables::forWebsite($website)), ...self::VARIABLES])) > $max) {
+            throw ValidationException::withMessages(['website' => "A website can have {$max} environment variables, with the variables of its project and the ".count(self::VARIABLES).' variables of the storage. Remove some variables first.']);
         }
     }
 }

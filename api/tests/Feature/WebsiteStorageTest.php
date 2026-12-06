@@ -5,9 +5,12 @@ namespace Tests\Feature;
 use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Enums\Role;
+use App\Enums\TeamRole;
 use App\Jobs\SendJobToAgent;
 use App\Models\AgentJob;
 use App\Models\Customer;
+use App\Models\Project;
+use App\Models\ProjectEnvironment;
 use App\Models\Server;
 use App\Models\StorageBucket;
 use App\Models\StorageInstance;
@@ -16,6 +19,7 @@ use App\Models\Website;
 use App\Services\AgentClient;
 use App\Services\JobOutcome;
 use App\Services\Storage\StorageWebsites;
+use App\Services\WebsiteRemoval;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -120,7 +124,7 @@ class WebsiteStorageTest extends TestCase
         for ($i = 0; $i < 41; $i++) {
             $many["V{$i}"] = 'x';
         }
-        $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => $many])->assertJsonValidationErrors(['variables' => 'with the 9 variables of the storage']);
+        $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => $many])->assertJsonValidationErrors(['variables' => 'would have 51 environment variables with the variables of its project and of its storage']);
         $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['APP_DEBUG' => 'false']])->assertAccepted();
 
         // The bucket and the key of the website stay until the storage of the website is off.
@@ -179,7 +183,7 @@ class WebsiteStorageTest extends TestCase
             $many["V{$i}"] = 'x';
         }
         $website->update(['environment' => $many]);
-        $this->postJson("/api/v1/websites/{$website->id}/storage")->assertJsonValidationErrors(['website' => 'with the 9 variables of the storage']);
+        $this->postJson("/api/v1/websites/{$website->id}/storage")->assertJsonValidationErrors(['website' => 'the 9 variables of the storage']);
         $website->update(['environment' => null]);
 
         // Only a bucket of the customer that no website uses.
@@ -199,9 +203,78 @@ class WebsiteStorageTest extends TestCase
         $this->actingWith($this->user(Role::Owner, $customer));
         $customer->plan->update(['features' => ['storage_buckets' => 1, 'storage_bytes' => 10 * self::GB]]);
         $this->postJson("/api/v1/websites/{$website->id}/storage")->assertJsonValidationErrors(['name' => 'allows 1 bucket']);
-        // A token with the websites scope turns on the storage. The storage scope is not enough.
-        $this->actingWith($this->user(Role::Owner, $customer), ['storage:write']);
-        $this->postJson("/api/v1/websites/{$website->id}/storage")->assertForbidden();
+    }
+
+    // A change makes or removes a bucket and a key of the customer. It needs the websites scope
+    // and the storage scope. A Collaborator changes the websites but only reads the storage.
+    public function test_a_change_needs_the_websites_scope_and_the_storage_scope(): void
+    {
+        $website = $this->site();
+        $customer = $website->customer;
+        $url = "/api/v1/websites/{$website->id}/storage";
+        $collaborator = TeamRole::Collaborator->scopes(Role::Owner);
+        $this->assertContains('websites:write', $collaborator);
+        $this->assertNotContains('storage:write', $collaborator);
+        foreach ([['storage:write'], ['websites:write', 'storage:read'], $collaborator] as $scopes) {
+            $this->actingWith($this->user(Role::Owner, $customer), $scopes);
+            $this->postJson($url, ['name' => 'shop-files'])->assertForbidden();
+            $this->deleteJson($url)->assertForbidden();
+            $this->app['auth']->forgetGuards();
+        }
+        $this->assertSame(0, StorageBucket::count() + StorageKey::count());
+        // The storage of the website is visible with the websites scope.
+        $this->actingWith($this->user(Role::Owner, $customer), $collaborator);
+        $this->getJson($url)->assertOk()->assertJsonPath('storage.bucket', null);
+        $this->app['auth']->forgetGuards();
+
+        // A member with a list of websites cannot change the buckets and the keys of the account.
+        $member = $this->user(Role::Owner, $customer);
+        $member->forceFill(['team_role' => TeamRole::Manager, 'limited_websites' => true])->save();
+        $member->websites()->sync([$website->id]);
+        $this->actingWith($member);
+        $this->getJson($url)->assertOk();
+        $this->postJson($url, ['name' => 'shop-files'])->assertForbidden()->assertJsonPath('message', fn (string $m) => str_contains($m, 'cannot change the storage of the account'));
+        $this->deleteJson($url)->assertForbidden();
+        $this->app['auth']->forgetGuards();
+
+        // With the two scopes, the user can follow the jobs of the storage instance.
+        $this->actingWith($this->user(Role::Owner, $customer), ['websites:write', 'storage:write']);
+        $jobs = $this->postJson($url, ['name' => 'shop-files'])->assertAccepted()->json('jobs');
+        foreach ($jobs as $job) {
+            $this->getJson("/api/v1/jobs/{$job['id']}")->assertOk();
+        }
+        $this->app['auth']->forgetGuards();
+        // A token with the websites scope only does not see them.
+        $this->actingWith($this->user(Role::Owner, $customer), ['websites:read']);
+        $this->getJson("/api/v1/jobs/{$jobs[0]['id']}")->assertNotFound();
+    }
+
+    // The variables of the project and of the environment of the website count in the limit
+    // with the storage variables. A storage variable replaces a shared variable with its name.
+    public function test_the_variables_of_the_project_count_with_the_storage_variables(): void
+    {
+        $website = $this->site();
+        $project = Project::forceCreate(['customer_id' => $website->customer_id, 'name' => 'Shop', 'environment' => ['AWS_REGION' => 'eu-west-1']]);
+        $names = fn (int $n) => array_fill_keys(array_map(fn (int $i) => "P{$i}", range(1, $n)), 'x');
+        $environment = ProjectEnvironment::forceCreate(['project_id' => $project->id, 'name' => 'production', 'environment' => $names(42)]);
+        $website->forceFill(['project_environment_id' => $environment->id])->save();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $url = "/api/v1/websites/{$website->id}/storage";
+
+        // 43 shared variables and 8 new names of the storage: 51.
+        $this->postJson($url)->assertJsonValidationErrors(['website' => 'with the variables of its project and the 9 variables of the storage']);
+        $environment->update(['environment' => $names(41)]);
+        $jobs = $this->postJson($url)->assertAccepted()->json('jobs');
+        $this->finish($jobs[3]['id']);
+        $runtime = AgentJob::where(['action' => AgentAction::SetRuntime->value, 'website_id' => $website->id])->sole();
+        Http::fake([self::AGENT.'*' => Http::response(['jobId' => $runtime->id])]);
+        (new SendJobToAgent($runtime->id))->handle(app(AgentClient::class));
+        Http::assertSent(fn (HttpRequest $r) => str_ends_with($r->url(), '/SetRuntime') && count((array) $r['website']['environment']) === 50
+            && ((array) $r['website']['environment'])['AWS_REGION'] === 'us-east-1');
+
+        // A new shared variable would give the website 51 variables.
+        $this->patchJson("/api/v1/projects/{$project->id}/environment", ['variables' => ['EXTRA' => 'x']])
+            ->assertJsonValidationErrors(['variables' => 'would have 51 environment variables with the variables of its project and of its storage']);
     }
 
     public function test_the_websites_lose_the_variables_when_their_storage_instance_goes(): void
@@ -218,6 +291,23 @@ class WebsiteStorageTest extends TestCase
         $this->assertNull(StorageInstance::find($instance->id));
         $this->assertSame(1, AgentJob::where(['action' => AgentAction::SetRuntime->value, 'website_id' => $website->id, 'title' => 'Remove storage variables'])->count());
         $this->assertSame([], StorageWebsites::variablesFor($website->fresh()));
+    }
+
+    // Each removal of a website starts in WebsiteRemoval, also the removal of a preview when its
+    // pull request closes. The key of the website goes there.
+    public function test_each_removal_path_removes_the_key_of_the_website(): void
+    {
+        $website = $this->site(null, 'pr-12.preview.acme.example');
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        foreach ($this->postJson("/api/v1/websites/{$website->id}/storage", ['name' => 'preview-files'])->assertAccepted()->json('jobs') as $job) {
+            $this->finish($job['id']);
+        }
+        $key = StorageKey::where('website_id', $website->id)->sole();
+        $this->assertSame('active', $key->status);
+
+        app(WebsiteRemoval::class)->start($website);
+        $this->assertSame([null, 'removing'], [$key->fresh()->website_id, $key->fresh()->status]);
+        $this->assertFalse(StorageWebsites::on($website));
     }
 
     public function test_a_removed_website_loses_its_key_and_its_bucket_stays(): void

@@ -393,8 +393,10 @@ The product specification, section 6.4, gives the requirements.
 - The agent sets the public access block in the step **Configure bucket** of the job of the
   bucket. This step comes before the step that gives the bucket its route in the edge proxy.
 - The edge proxy refuses each request for a bucket with no signature, with the status 403:
-  a request with no `Authorization` header and with no query parameter of a presigned link
-  (`X-Amz-Signature`, `X-Amz-Credential`, `Signature` or `AWSAccessKeyId`). `OPTIONS` and
+  a request with no `Authorization` header and with no query parameter that makes SeaweedFS
+  examine a presigned link (`X-Amz-Credential` or `AWSAccessKeyId`). SeaweedFS reads a request
+  with only `X-Amz-Signature` or `Signature` as a request with no signature, so the edge proxy
+  refuses it too. `OPTIONS` and
   `POST` go to SeaweedFS: a preflight request has no signature, and a form upload has its
   signature in the body. This check does not depend on the access control of SeaweedFS. The
   edge proxy does not examine the signature: SeaweedFS does. The edge proxy does not change
@@ -433,6 +435,12 @@ The product specification, section 6.4, gives the requirements.
   when it sends a job with the website, and only while the key of the website is active. The
   key of a website has a write grant for the bucket of the website only. The panel never shows
   its secret key. Refer to [storage.md](storage.md#website-storage).
+- A user who turns the storage of a website on or off needs write access to the websites and
+  to the storage (`websites:write` and `storage:write`). A user who can change a website can
+  read its environment variables, for example in the web terminal. Without the second scope, a
+  Collaborator could attach a bucket of the customer to a website and read a write key for it.
+  A team member with a list of websites cannot turn the storage on or off.
+- Each removal of a website removes the key of the website, also the removal of a preview.
 - The panel accepts a grant only for a bucket in the storage instance of the key.
 - The automatic creation of buckets is off (`-s3.autoCreateBucket=false`). An upload to a
   bucket that does not exist does not make the bucket. Only the panel makes buckets, so each

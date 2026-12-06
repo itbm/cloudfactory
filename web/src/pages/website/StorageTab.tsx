@@ -60,6 +60,10 @@ export function StorageTab({ website }: { website: Website }) {
   const plan = customer && storagePlan(state, customer);
   const noPlan = plan?.buckets === 0;
   const storagePage = canOpen(user.role, "/storage", user.scopes, user.limitedWebsites);
+  // A change makes or removes a bucket and a key of the customer, so it needs the storage scope
+  // too. A member with a list of websites cannot change the storage of the account.
+  const canChange = !user.limitedWebsites && user.scopes.includes("websites:write") && user.scopes.includes("storage:write");
+  const noChange = <p className="muted small" style={{ marginTop: 14 }}>Only a member who can change the websites and the storage can turn the storage of a website on or off.</p>;
 
   if (!s) {
     return (
@@ -85,9 +89,11 @@ export function StorageTab({ website }: { website: Website }) {
               {noPlan && plan && customer && (
                 <p className="text-danger small" style={{ marginTop: 10 }}>The {plan.plan.name} plan of {customer.name} does not include S3 storage.{user.role === "owner" ? " Ask your provider for a different plan." : ""}</p>
               )}
-              <div className="btn-group" style={{ marginTop: 14 }}>
-                <button type="button" className="btn btn-primary" disabled={noPlan} onClick={() => setTurningOn(true)}>Turn on storage</button>
-              </div>
+              {canChange ? (
+                <div className="btn-group" style={{ marginTop: 14 }}>
+                  <button type="button" className="btn btn-primary" disabled={noPlan} onClick={() => setTurningOn(true)}>Turn on storage</button>
+                </div>
+              ) : noChange}
             </>
           )}
         </div>
@@ -150,9 +156,11 @@ export function StorageTab({ website }: { website: Website }) {
         <p className="muted small" style={{ marginTop: 12 }}>
           While the key is active, the panel adds these environment variables each time that it starts the website. They are not in the variables on the Runtime tab, and the panel does not show the secret key. A variable of the website cannot have one of these names. In Laravel, set the variable <code>FILESYSTEM_DISK</code> to <code>s3</code> to keep the files in the bucket.
         </p>
-        <div className="btn-group" style={{ marginTop: 14 }}>
-          <button type="button" className="btn btn-danger" disabled={off.busy} onClick={() => setTurningOff(true)}>Turn off storage</button>
-        </div>
+        {canChange ? (
+          <div className="btn-group" style={{ marginTop: 14 }}>
+            <button type="button" className="btn btn-danger" disabled={off.busy} onClick={() => setTurningOff(true)}>Turn off storage</button>
+          </div>
+        ) : noChange}
       </div>
       {turningOff && (
         <Modal

@@ -43,7 +43,6 @@ use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Secrets\Secrets;
-use App\Services\Storage\StorageWebsites;
 use App\Services\WebsiteRemoval;
 use App\Services\WordPress;
 use App\Validation\Input;
@@ -331,7 +330,6 @@ class WebsiteController extends Controller
         app(Hooks::class)->check('website.removing', ['id' => $website->id, 'name' => $website->name, 'customerId' => $website->customer_id], $request->user());
         // The previews of the pull requests go with the website.
         app(Previews::class)->removeAll($website, $request);
-        StorageWebsites::websiteRemoved($website);
         // A website with a database on a different server gets a job for that server first
         // (WebsiteRemoval).
         $job = app(WebsiteRemoval::class)->start($website);

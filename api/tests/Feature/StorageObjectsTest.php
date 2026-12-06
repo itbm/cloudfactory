@@ -49,9 +49,9 @@ class StorageObjectsTest extends TestCase
         return StorageBucket::create($attributes + ['customer_id' => $customer->id, 'storage_instance_id' => $instance->id, 'name' => $name, 'status' => 'ready', 'cors_origins' => []]);
     }
 
-    private function finish(string $jobId, JobState $state = JobState::Succeeded): void
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, ?int $step = null): void
     {
-        app(JobOutcome::class)->finish(AgentJob::findOrFail($jobId), $state, $state === JobState::Failed ? 'failed' : null, []);
+        app(JobOutcome::class)->finish(AgentJob::findOrFail($jobId), $state, $state === JobState::Failed ? 'failed' : null, [], $step);
     }
 
     public function test_the_panel_lists_the_objects_with_its_own_signed_request(): void
@@ -104,6 +104,25 @@ class StorageObjectsTest extends TestCase
         Http::assertSent(fn (HttpRequest $r) => $r->method() === 'DELETE' && $r->url() === 'https://s3.host.example/acme-photos/photos/a%20b%2Bc.jpg'
             && str_starts_with($r->header('Authorization')[0], 'AWS4-HMAC-SHA256 '));
         $this->assertSame('Acme Ltd acme-photos/photos/a b+c.jpg', AuditEntry::where('action', 'Removed storage object')->sole()->target);
+    }
+
+    // An S3 key can start or end with a space. The panel does not trim the keys and the
+    // prefixes, so that it removes, signs and lists the object that the user selected.
+    public function test_the_keys_and_the_prefixes_keep_their_spaces(): void
+    {
+        $bucket = $this->bucket();
+        $this->actingWith($this->user(Role::Owner, $bucket->customer));
+        Http::fake(['https://s3.host.example/*' => Http::sequence()->push('', 204)->push(self::LIST, 200, ['Content-Type' => 'application/xml'])]);
+
+        $this->deleteJson("/api/v1/storage-buckets/{$bucket->id}/objects", ['key' => 'report.pdf '])->assertNoContent();
+        Http::assertSent(fn (HttpRequest $r) => $r->method() === 'DELETE' && $r->url() === 'https://s3.host.example/acme-photos/report.pdf%20');
+        $this->assertSame('Acme Ltd acme-photos/report.pdf ', AuditEntry::where('action', 'Removed storage object')->sole()->target);
+
+        $link = $this->postJson("/api/v1/storage-buckets/{$bucket->id}/links", ['key' => ' notes.txt', 'method' => 'put'])->assertCreated()->json('url');
+        $this->assertStringStartsWith('https://s3.host.example/acme-photos/%20notes.txt?', $link);
+
+        $this->getJson("/api/v1/storage-buckets/{$bucket->id}/objects?prefix=%20docs%2F")->assertOk();
+        Http::assertSent(fn (HttpRequest $r) => $r->method() === 'GET' && str_ends_with($r->url(), '&prefix=%20docs%2F'));
     }
 
     public function test_the_keys_of_objects_are_checked(): void
@@ -219,6 +238,15 @@ class StorageObjectsTest extends TestCase
         $change = $this->patchJson("/api/v1/storage-buckets/{$bucket->id}", ['corsOrigins' => ['*']])->assertOk();
         $this->finish($change->json('job.id'));
         $this->getJson("/api/v1/storage-buckets/{$bucket->id}")->assertJsonPath('corsOrigins', ['*'])->assertJsonPath('status', 'ready');
+        // A failure in "Configure bucket" (step 2) gives the old origins again. A failure in
+        // "Configure edge proxy" (step 3) keeps the new origins: SeaweedFS has them.
+        $change = $this->patchJson("/api/v1/storage-buckets/{$bucket->id}", ['corsOrigins' => ['https://a.example.com']])->assertOk();
+        $this->finish($change->json('job.id'), JobState::Failed, 2);
+        $this->assertSame(['*'], $bucket->fresh()->cors_origins);
+        $change = $this->patchJson("/api/v1/storage-buckets/{$bucket->id}", ['corsOrigins' => ['https://a.example.com']])->assertOk();
+        $this->finish($change->json('job.id'), JobState::Failed, 3);
+        $this->assertSame(['https://a.example.com'], $bucket->fresh()->cors_origins);
+        $this->assertSame('ready', $bucket->fresh()->status);
 
         // Only a ready bucket in a storage instance that operates.
         $bucket->update(['status' => 'failed']);

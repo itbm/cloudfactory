@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -38,8 +39,9 @@ func TestStorageRouteSendsEachBucketToItsStorageInstance(t *testing.T) {
 	// The first route refuses the requests for a bucket with no signature.
 	b, _ = json.Marshal(routes[0])
 	body, _ := json.Marshal(storageNoSignature)
+	pattern, _ := json.Marshal(storageSignedQuery)
 	if want := `{"handle":[{"body":` + string(body) + `,"handler":"static_response","headers":{"Content-Type":["application/xml"]},"status_code":403}],` +
-		`"match":[{"not":[{"method":["OPTIONS","POST"]},{"header":{"Authorization":[]}},{"query":{"X-Amz-Signature":["*"]}},{"query":{"X-Amz-Credential":["*"]}},{"query":{"Signature":["*"]}},{"query":{"AWSAccessKeyId":["*"]}}],` +
+		`"match":[{"not":[{"method":["OPTIONS","POST"]},{"header":{"Authorization":[]}},{"vars_regexp":{"{http.request.uri.query}":{"pattern":` + string(pattern) + `}}}],` +
 		`"path":["/acme-media","/acme-media/*","/photos","/photos/*"]}],"terminal":true}`; string(b) != want {
 		t.Errorf("first route:\n got %s\nwant %s", b, want)
 	}
@@ -68,7 +70,7 @@ func TestStorageRouteSendsEachBucketToItsStorageInstance(t *testing.T) {
 // The route of the S3 endpoint refuses a request for a bucket with no signature. It sends a
 // request with a signature in the Authorization header or in the query, a preflight request
 // and a form upload to the storage instance. The test reads the matchers as Caddy does
-// (modules http.matchers.not, method, header, query and path).
+// (modules http.matchers.not, method, header, vars_regexp and path).
 func TestStorageRouteRefusesRequestsWithNoSignature(t *testing.T) {
 	route := StorageRoute("storage", "s3.example.com", "S3 endpoint\n", []StorageBucket{{Name: "photos", Port: 18000}}, "169.254.77.1")
 	b, _ := json.Marshal(route["handle"].([]any)[1].(map[string]any)["routes"])
@@ -109,8 +111,19 @@ func TestStorageRouteRefusesRequestsWithNoSignature(t *testing.T) {
 		{"GET", "/photos/a.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256", nil, "403"},
 		{"GET", "/photos/a.jpg", map[string]string{"Authorization": "AWS4-HMAC-SHA256 Credential=CF0123456789ABCDEFGH/20260101/us-east-1/s3/aws4_request"}, "reverse_proxy"},
 		{"GET", "/photos/a.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=CF0123456789ABCDEFGH%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Signature=00ff", nil, "reverse_proxy"},
-		{"PUT", "/photos/a.jpg?X-Amz-Signature=00ff", nil, "reverse_proxy"},
+		{"GET", "/photos/a.jpg?X-Amz-SignedHeaders=content-type;host&X-Amz-Credential=CF0123456789ABCDEFGH%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Signature=00ff", nil, "reverse_proxy"},
 		{"GET", "/photos/a.jpg?AWSAccessKeyId=CF0123456789ABCDEFGH&Signature=x&Expires=1", nil, "reverse_proxy"},
+		{"GET", "/photos/a.jpg?X-Amz-Credential=", nil, "reverse_proxy"},
+		// SeaweedFS reads these requests as anonymous: they have no parameter that it checks, or
+		// the query parser of SeaweedFS ignores the parameter.
+		{"PUT", "/photos/a.jpg?X-Amz-Signature=00ff", nil, "403"},
+		{"GET", "/photos/a.jpg?Signature=00ff", nil, "403"},
+		{"GET", "/photos/a.jpg?X-Amz-Credential=%zz", nil, "403"},
+		{"GET", "/photos/a.jpg?x-amz-credential=CF0123456789ABCDEFGH", nil, "403"},
+		{"GET", "/photos/a.jpg?a=1;X-Amz-Credential=CF0123456789ABCDEFGH", nil, "403"},
+		{"GET", "/photos/a.jpg?X-Amz-Credential=a;b", nil, "403"},
+		{"GET", "/photos/a.jpg?NoX-Amz-Credential=CF0123456789ABCDEFGH", nil, "403"},
+		{"GET", "/photos/a.jpg", map[string]string{"Authorization": ""}, "reverse_proxy"},
 		{"OPTIONS", "/photos/a.jpg", map[string]string{"Origin": "https://panel.example.com"}, "reverse_proxy"},
 		{"POST", "/photos", nil, "reverse_proxy"},
 		{"GET", "/", nil, "200"},
@@ -152,16 +165,17 @@ func matchSets(t *testing.T, sets []map[string]json.RawMessage, r *http.Request)
 					_, exists := r.Header[http.CanonicalHeaderKey(field)]
 					ok = ok && exists
 				}
-			case "query":
-				// "*": the parameter exists, with any value.
-				var params map[string][]string
-				_ = json.Unmarshal(raw, &params)
-				for param, values := range params {
-					if !slices.Equal(values, []string{"*"}) {
-						t.Fatalf("the test does not know the query matcher %s", raw)
+			case "vars_regexp":
+				// Only the raw query, as the placeholder of Caddy gives it.
+				var vars map[string]struct {
+					Pattern string `json:"pattern"`
+				}
+				_ = json.Unmarshal(raw, &vars)
+				for key, v := range vars {
+					if key != "{http.request.uri.query}" {
+						t.Fatalf("the test does not know the vars_regexp matcher %s", raw)
 					}
-					_, exists := r.URL.Query()[param]
-					ok = ok && exists
+					ok = ok && regexp.MustCompile(v.Pattern).MatchString(r.URL.RawQuery)
 				}
 			case "not":
 				var not []map[string]json.RawMessage

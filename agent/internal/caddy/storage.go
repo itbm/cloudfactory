@@ -41,21 +41,26 @@ const storageNoSignature = `<?xml version="1.0" encoding="UTF-8"?>
 <Error><Code>AccessDenied</Code><Message>Access Denied. The request has no signature.</Message></Error>
 `
 
-// storageSignedQuery are the query parameters that show a presigned URL of Signature Version 4
-// or 2.
-var storageSignedQuery = []string{"X-Amz-Signature", "X-Amz-Credential", "Signature", "AWSAccessKeyId"}
+// storageSignedQuery matches the raw query of a presigned URL: a query with the parameter that
+// makes SeaweedFS check a presigned signature. That parameter is X-Amz-Credential for Signature
+// Version 4 and AWSAccessKeyId for Version 2. SeaweedFS reads a request with only
+// X-Amz-Signature or Signature as anonymous, so these do not count. The parameter must be
+// between "&" characters, and its value must have only valid escapes and no ";". Then the query
+// parser of SeaweedFS (Go net/url) also reads the parameter. The matcher reads the raw query,
+// because the query matcher of Caddy does not match a query with a raw ";": SeaweedFS accepts
+// such a query, for example "X-Amz-SignedHeaders=content-type;host".
+const storageSignedQuery = `(^|&)(X-Amz-Credential|AWSAccessKeyId)=([^&%;]|%[0-9A-Fa-f]{2})*(&|$)`
 
 // storageUnsigned gives the route that refuses a request for one of the paths with no
-// signature: a request with no Authorization header and with no query parameter of a
-// presigned URL. A preflight request of a browser (OPTIONS) has no signature, and the form
-// of a browser upload (POST) has its signature in the body: SeaweedFS checks them.
+// signature: a request with no Authorization header and with no query of a presigned URL. A
+// preflight request of a browser (OPTIONS) has no signature, and the form of a browser upload
+// (POST) has its signature in the body: SeaweedFS checks them. Each Authorization header, also
+// an empty one, makes SeaweedFS check the request: it never reads it as anonymous.
 func storageUnsigned(paths []string) map[string]any {
 	signed := []any{
 		map[string]any{"method": []string{"OPTIONS", "POST"}},
 		map[string]any{"header": map[string]any{"Authorization": []string{}}},
-	}
-	for _, q := range storageSignedQuery {
-		signed = append(signed, map[string]any{"query": map[string]any{q: []string{"*"}}})
+		map[string]any{"vars_regexp": map[string]any{"{http.request.uri.query}": map[string]any{"pattern": storageSignedQuery}}},
 	}
 	return map[string]any{
 		"match": []any{map[string]any{"path": paths, "not": signed}},

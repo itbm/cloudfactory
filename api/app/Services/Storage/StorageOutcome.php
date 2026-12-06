@@ -101,10 +101,11 @@ class StorageOutcome
         if (! $bucket || $bucket->status === StorageBucket::REMOVING) {
             return;
         }
-        // A change of the CORS origins that failed: the bucket gets its old origins again, and
-        // it stays ready.
+        // A change of the CORS origins that failed: the bucket stays ready. It gets its old
+        // origins again when the job failed before the end of "Configure bucket" (step 2). A
+        // failure in "Configure edge proxy" (step 3) comes after SeaweedFS got the new origins.
         if (is_array($p['previousCorsOrigins'] ?? null)) {
-            if (! $succeeded) {
+            if (! $succeeded && (int) $job->step <= 2) {
                 $bucket->update(['cors_origins' => array_values($p['previousCorsOrigins'])]);
             }
 

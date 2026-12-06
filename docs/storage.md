@@ -321,7 +321,10 @@ These rules apply to a change:
 - The bucket must have the status **Ready**, and its storage instance must operate.
 - The panel makes one change of a storage instance at a time. While a job of the storage
   instance runs or waits, the panel refuses the change. Wait until the job is complete.
-- If the job fails, the bucket gets its old origins again, and it keeps the status **Ready**.
+- If the job fails before the end of the step **Configure bucket**, the bucket gets its old
+  origins again. If the job fails in the step **Configure edge proxy**, the bucket keeps the
+  new origins, because SeaweedFS has them. In the two cases, the bucket keeps the status
+  **Ready**.
 - The audit log records each change.
 
 Each job of a bucket gives the agent the origins of the panel first, then the origins of the
@@ -540,7 +543,11 @@ no other settings.
 
 A website has a maximum of one bucket and one key. A bucket and a key have a maximum of one
 website. The routes of the storage of a website have the access rules of the website and the
-API scope `websites`, as the cron jobs of the website have.
+API scope `websites`. To turn the storage on or off, the user also needs write access to the
+storage (API scope `storage:write`), because the change makes or removes a bucket and a key of
+the customer. Thus the team roles Support, Collaborator and Viewer cannot turn the storage of a
+website on or off. A team member with a list of websites cannot turn it on or off, but can see
+the storage of a website of the list.
 
 ### Turn on the storage of a website
 
@@ -585,15 +592,17 @@ The panel does these steps:
 3. When the agent wrote the key, the key is **Active**. The panel then starts the job **Apply
    storage variables** for the website. The website starts again with the variables.
 
-The jobs of the bucket and of the key are jobs of the storage instance. Only **Apply storage
-variables** is a job of the website.
+The jobs of the bucket and of the key are jobs of the storage instance. A user who can read
+the storage (API scope `storage:read`) can see them. Only **Apply storage variables** is a job
+of the website.
 
 The panel refuses to turn on the storage in these cases:
 
 - The website is static. A static website has no environment variables.
 - The storage of the website is on.
 - A variable of the website has the name of a storage variable.
-- The variables of the website and the 9 storage variables are more than 50.
+- The variables of the project, of the environment and of the website, with the 9 storage
+  variables, are more than 50.
 - The website has the status **Failed**, or its customer is suspended.
 
 ### The variables
@@ -617,8 +626,12 @@ The panel refuses to turn on the storage in these cases:
   the exports, the previews and the staging copies do not have them. The API and the tab
   **Storage** give only their names.
 - The panel never shows the secret key of the key of a website.
-- While the storage is on, a variable of the website cannot have one of these names, and the
-  website can have 41 variables of its own.
+- While the storage is on, a variable of the website cannot have one of these names. A
+  variable of the project or of the environment of the website can have one of these names.
+  The storage variable then replaces it.
+- While the storage is on, the storage variables count in the 50 variables of the website, with
+  the variables of its project and of its environment. A change of the variables that gives the
+  website more than 50 variables gets the status 422.
 - A website with the status **Failed**, a website that moves, and a website of a suspended
   customer do not get **Apply storage variables**. They get the variables with their next job.
 
@@ -672,8 +685,9 @@ If the storage instance has the status **Failed** or **Removing**, the panel doe
 the key. The key stays as a key of the customer, with no website. Remove it on the page
 **Storage** later.
 
-When you remove a website, the panel removes the key of the website in the same way. The
-bucket stays.
+When a website goes, the panel removes the key of the website in the same way. This applies
+to each removal, also to the removal of a preview when its pull request closes. The bucket
+stays.
 
 On the page **Storage**, the row of the bucket shows the website. You cannot remove the bucket
 or the key of a website there, and you cannot change the grants of the key. Turn off the
@@ -733,6 +747,8 @@ These rules apply:
 - The key of an object has 1 to 1024 bytes of UTF-8. It has no control characters, and it does
   not start with `/`. It has no `//`, and no part `.` or `..`. The edge proxy cleans a path with
   these parts, and could send the request to a different bucket.
+- A key and a prefix can start or end with a space. The panel does not remove these spaces, so
+  that it uses the object that you selected.
 - The audit log records each removal and each link.
 - Anyone with a link can use it until it expires. A link with `put` lets anyone upload that
   object. The panel cannot cancel a link. Give a link the shortest time that operates.
@@ -1061,7 +1077,8 @@ These requests do not operate:
 
 > Not tested on a real server. A check with a real build of Caddy 2.11.7 and fake upstreams
 > examined the routes of the buckets. The route for the requests with no signature has a test
-> of its configuration only. Nobody has examined it with a real Caddy yet.
+> of its configuration only. Its matcher `vars_regexp` comes from the source of Caddy 2.11.7.
+> Nobody has examined it with a real Caddy yet.
 
 #### Requests with no signature
 
@@ -1069,8 +1086,15 @@ The first route refuses a request for a bucket when all these conditions are tru
 
 - The method is not `OPTIONS` or `POST`.
 - The request has no `Authorization` header.
-- The query has none of the parameters `X-Amz-Signature`, `X-Amz-Credential`, `Signature` and
-  `AWSAccessKeyId`.
+- The query has no parameter `X-Amz-Credential` (a presigned link of Signature Version 4) and
+  no parameter `AWSAccessKeyId` (Version 2).
+
+The route reads the raw query. A parameter counts when it is at the start of the query or after
+`&`, and its value has only valid escapes (`%` and two hexadecimal digits) and no `;`. SeaweedFS
+reads the same parameters to select a presigned link. A request with only `X-Amz-Signature` or
+`Signature` is not presigned for SeaweedFS: it is a request with no signature. A presigned link
+with a `;` in a different parameter, for example `X-Amz-SignedHeaders=content-type;host`, goes
+to SeaweedFS.
 
 The answer has the status 403 and the S3 error `AccessDenied`, with the message *Access Denied.
 The request has no signature.*

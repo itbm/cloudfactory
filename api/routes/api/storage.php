@@ -39,9 +39,10 @@ Route::middleware(['signed-in', 'scope:storage'])->group(function () {
 });
 
 // The storage of a website: a bucket and a key in its environment variables. The routes have the
-// websites scope and the access rules of the website, as its cron jobs have.
+// websites scope and the access rules of the website. A change makes or removes a bucket and a
+// key of the customer, so it also needs the storage scope.
 Route::middleware(['signed-in', 'scope:websites'])->group(function () {
     Route::get('websites/{websiteId}/storage', [WebsiteStorageController::class, 'show']);
-    Route::post('websites/{websiteId}/storage', [WebsiteStorageController::class, 'store'])->middleware('throttle:10,1,post-websites-x-storage');
-    Route::delete('websites/{websiteId}/storage', [WebsiteStorageController::class, 'destroy']);
+    Route::post('websites/{websiteId}/storage', [WebsiteStorageController::class, 'store'])->middleware(['scope:storage', 'throttle:10,1,post-websites-x-storage']);
+    Route::delete('websites/{websiteId}/storage', [WebsiteStorageController::class, 'destroy'])->middleware('scope:storage');
 });
