@@ -229,7 +229,7 @@ interface ApiWebsite {
   id: string; name: string; application: string; app?: Website["app"] | null; customerId: string; serverId: string; movingToServerId?: string | null; planId: string; unixUser: string; networkHost?: string | null; networkPort?: number | null; kind?: Website["kind"]; command?: string | null; installCommand?: string | null; environment?: string[]; status: Website["status"];
   project?: Website["project"];
   runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; phpWorkers?: number | null; phpWorkersLimit?: number | null; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; signatureVerified?: boolean };
-  sftp?: { enabled: boolean; host: string | null; port: number; username: string; authorizedKeys: string[] };
+  sftp?: { enabled: boolean; shell: boolean; host: string | null; port: number; username: string; authorizedKeys: string[] };
   maintenance?: boolean;
   limits: Limits; limitsNotApplied?: string[] | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number; bandwidthBlocked?: boolean;
   domains?: { name: string; kind: Website["domains"][number]["kind"]; dnsPointsHere: boolean; certificate: { state: Website["domains"][number]["certificate"]["state"]; expiresAt: string | null; source?: CertificateSource; certificateId?: string | null }; verified?: boolean; verification?: DomainVerification | null }[];

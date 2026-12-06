@@ -648,6 +648,29 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `images/sftp`, `agent/internal/actions/sftp.go`, `api/app/Http/Controllers/Api/SftpController.php`
 
+- The SSH shell: with the SFTP key, the owner of a website opens a shell, runs a command such as rsync, Git, Composer or WP-CLI, or uses SFTP, in the container of the website, as the website user. sshd in `cf-sftp` gives the members of the group `cf-shell` the relay `/cf-ssh`, which connects to a socket of the agent for each website user. The panel approves each session and keeps it with its command in the command log. A plan switch (off by default) and a setting of the website turn it on. Refer to [security.md](security.md#the-ssh-shell). Not tested on a real server:
+
+  - `connect()` from `cf-sftp` with `host-uds=open` to a socket on a read-only bind mount, the refusal of the sentry for a different website group, the UID and the GID of the peer from the gofer of gVisor (with 0, each session fails), and the seccomp filter of the gofer and AppArmor, which must permit `setreuid` and `connect`
+  - a socket that the agent binds again and a directory that the root helper makes again, through the mount with `dcache=0`, `ExecStartPre` at boot, and the sockets after a reboot and after a restart of the agent
+  - `Match Group` with the groups of `libnss-extrausers`, the forced command in the chroot with the login shell `/cf-ssh`, a PTY in `cf-sftp` with `restrict,pty` in gVisor (sshd gives the PTY to the website user with the capability `CHOWN`; it also needs `FOWNER` if the `devpts` of gVisor does not use the mount option `mode=620`, and `AUDIT_WRITE` if gVisor has the audit socket of the kernel), and `SIGWINCH` from the PTY of gVisor
+  - `podman exec -i` in gVisor: the end of stdin for rsync, `git-receive-pack` and `scp -t`, stderr apart from stdout, the exit codes, and binary data with `--detach-keys=`
+  - whether a process of `podman exec` leads its own process group in gVisor, so that the children of a session get `SIGHUP` and `SIGKILL`
+  - rsync in the two directions, `git clone` and `git push` over `ssh://…:2200`, `composer install`, `wp --ssh=`, `sftp`, `scp -O` and the `ControlMaster` of OpenSSH against the limit of 4 sessions, in the FrankenPHP and Apache images
+  - the memory of the host for each session (`runuser`, the Podman client and `conmon` in `cf-agent.service`) with 32 sessions, and `cf-sftp` with `MemoryMax=512M`
+
+  Where:
+
+  - `agent/cmd/cf-ssh`
+  - `agent/internal/actions/sitesession.go`
+  - `agent/internal/actions/ssh.go`
+  - `agent/internal/sshwire`
+  - `api/app/Http/Controllers/Agent/SshSessionController.php`
+  - `api/app/Plans/Features/SshShell.php`
+  - `api/app/Services/SessionAccess.php`
+  - `cli/cmd/cf/admin.go`
+  - `images/sftp`
+  - `web/src/pages/website/AccessTab.tsx`
+
 - Backups each night at the policy time, with retention and a weekly prune, in one repository with its own password for each server. Updates in the maintenance window. Checks for jobs and servers that stop answering
 
   Where: `api/app/Console/Commands/`
@@ -753,7 +776,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `images/node`, `images/python`, `agent/internal/actions/deploy.go`, `api/app/Http/Controllers/Api/RuntimeController.php`, `web/src/pages/website/RuntimeTab.tsx`
 
-- Images: FrankenPHP and Apache with PHP-FPM for PHP 8.4 and 8.5 (and PHP 8.2 and 8.3 in the packs of older PHP versions), Node.js and Python, the Caddy edge, the panel API and web, MariaDB, PostgreSQL, Valkey, SFTP and the mail server
+- Images: FrankenPHP and Apache with PHP-FPM for PHP 8.4 and 8.5 (and PHP 8.2 and 8.3 in the packs of older PHP versions), Node.js and Python, the Caddy edge, the panel API and web, MariaDB, PostgreSQL, Valkey, SFTP and the mail server. The FrankenPHP, Apache, Node.js and Python images have rsync and the SFTP server of OpenSSH for the SSH shell
 
   Where: `images/`
 
@@ -795,7 +818,7 @@ one feature. In the list **Where**, put one path on each line.
 
 ## Not complete
 
-- **Areas without an API**: The API of release 0.1 has no SSH shell and no system settings. The web panel has no pages for these areas. The web terminal and **Run a command** give a shell and commands in the container of a website. The CLI has no terminal.
+- **Areas without an API**: The API of release 0.1 has no system settings. The web panel has no page for this area. The web terminal, **Run a command** and the SSH shell give a shell and commands in the container of a website. The CLI has no terminal.
 
 - **File manager**: The file manager reads files up to 2 MiB and writes files up to 5 MiB. Use SFTP or an archive for large files. It cannot make a `.tar.bz2` archive or extract a `.7z` or `.rar` archive, or an archive with a password. It cannot change the owner of a file.
 

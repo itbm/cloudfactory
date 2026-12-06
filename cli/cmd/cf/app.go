@@ -95,7 +95,9 @@ Usage:
   cf secret-managers check ACCOUNT                     Sign in again with the account.
   cf secret-managers remove ACCOUNT                    Only an account that no reference uses.
   cf sftp get WEBSITE
-  cf sftp set WEBSITE [--on|--off] [--key-file FILE]... [--no-keys]
+  cf sftp set WEBSITE [--on|--off] [--shell|--no-shell] [--key-file FILE]... [--no-keys]
+                                                       --shell: a shell, commands such as rsync and Git, and SFTP run
+                                                       in the container of the website. The plan must include it.
   cf runtime revert WEBSITE
   cf files list WEBSITE [PATH]                         The file manager. A PATH starts at the directory of the website,
                                                        for example /public/index.php. Use SFTP for a file of more than 5 MB.
