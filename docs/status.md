@@ -290,7 +290,7 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/actions/wordpress_staging.go`
   - `web/src/pages/website/WordPressTab.tsx`
 
-- WordPress tools: install plugins and themes from WordPress.org or from the `https://` address of a ZIP file, activate, deactivate and delete them, with a check that WordPress loads after an activation and an undo when it does not. The users of the site, a new password for a user, one-time sign-in links to wp-admin for 5 minutes, the debug mode with no errors for the visitors, and an access list of IP addresses for wp-admin in the edge proxy. The **WordPress** tab, `cf wordpress` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md). Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the sign-in plugin and the access rule of wp-admin in the edge container
+- WordPress tools: install plugins and themes from WordPress.org or from the `https://` address of a ZIP file, activate, deactivate and delete them, with a check that WordPress loads after an activation and an undo when it does not. The users of the site, a new password for a user, one-time sign-in links to wp-admin for 5 minutes, the debug mode with no errors for the visitors, and an access list of IP addresses for wp-admin in the edge proxy. The **WordPress** tab, `cf wordpress` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md). Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the sign-in plugin and the access rule of wp-admin in the edge container. `TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image
 
   Where:
 

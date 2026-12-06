@@ -7,7 +7,8 @@ refer to [architecture.md](architecture.md#wordpress-sites). For the maintenance
 to [edge.md](edge.md#maintenance-mode).
 
 Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the sign-in
-plugin and the access rule of wp-admin in the edge container.
+plugin and the access rule of wp-admin in the edge container. The test
+`TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image.
 
 ## How a change runs
 
