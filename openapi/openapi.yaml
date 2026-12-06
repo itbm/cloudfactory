@@ -58,6 +58,12 @@ tags:
       DNS validation. Refer to docs/certificates.md. These routes need the websites scope.
   - name: Networks
     description: The private networks of the customers, like a VPC.
+  - name: Projects
+    description: >-
+      Projects of the customers: websites and database servers in environments, with shared
+      environment variables. Refer to docs/projects.md. These routes need the websites scope.
+      The route of the project of a database server needs the databases scope. A team member
+      with a list of websites cannot use them.
   - name: Backups
   - name: Exports
     description: >-
@@ -86,9 +92,10 @@ tags:
     description: Signed manifests that add a website runtime, for example Go. Only an administrator. Refer to docs/packs.md.
   - name: Notifications
     description: >-
-      Email notifications. Each user chooses the events that give an email. An administrator sets
-      the SMTP server and the templates of the panel. A reseller can set its own SMTP server and
-      templates for the emails to its customers. These routes need the notifications scope.
+      Email notifications, and chat and webhook channels. Each user chooses the events that give an
+      email. An administrator sets the SMTP server and the templates of the panel. A reseller can
+      set its own SMTP server and templates for the emails to its customers. These routes need the
+      notifications scope.
   - name: Agent
     description: Only the agent on a server uses these routes. They use the agent token, not a user token.
 
@@ -1475,14 +1482,21 @@ paths:
       summary: Set or remove environment variables of a website
       description: >-
         Sets each variable with a value, and removes each variable with the value null. Each
-        website, of each runtime, has at most 50 variables. The names PORT, HOST, HOME, PATH, PWD
-        and the names that start with CF_ are not available. The panel keeps the values
-        encrypted, and the API never gives them: `environment` of the website has the names
+        website, of each runtime, has at most 50 variables. The 50 variables include the shared
+        variables that the website gets from its project and its environment (`project.variables`
+        of the website). A variable of the website replaces a shared variable with the same name,
+        so it does not add to the total. The response is 422 when the total is more than 50. It
+        is also 422 (field `variables`) for a preview that gets the variables of its website
+        (the setting `copyEnvironment` of the previews, docs/projects.md). The names PORT, HOST,
+        HOME, PATH, PWD and the names that start with CF_ are not available. The panel keeps the
+        values encrypted, and the API never gives them: `environment` of the website has the names
         only. The agent writes the variables to a file that only the Unix user of the website can
-        read, and starts a new container with them, with no stop (a job `SetRuntime`). The build
-        commands of a deploy and the install command also get them. If the health check of the
-        new container fails, the old container continues with the old values, and the website
-        gets the new values at its next start.
+        read, and starts a new container with them, with no stop (a job `SetRuntime`). When the
+        container gets the same variables, there is no job: for example, when you remove a
+        variable of the website that has the value of a shared variable with the same name. The
+        build commands of a deploy and the install command also get them. If the health check of
+        the new container fails, the old container continues with the old values, and the
+        website gets the new values at its next start.
       requestBody:
         required: true
         content:
@@ -1498,8 +1512,52 @@ paths:
                   example: { NODE_ENV: production, OLD_KEY: null }
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
-        '200': { description: Nothing changed. `job` is null. }
+        '200': { description: The variables of the container did not change. The panel keeps a change of the variables of the website. `job` is null. }
         '409': { description: The customer of the website is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/project:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    put:
+      tags: [Projects]
+      summary: Put a website in an environment of a project, or take it out
+      description: >-
+        Refer to docs/projects.md. The environment must be in a project of the customer of the
+        website. With `environmentId` null, the website leaves its project. The website keeps its
+        own variables. It gets the shared variables of the project, then the variables of the
+        environment, then its own variables. A later value replaces an earlier value with the
+        same name.
+
+
+        When the variables of the website change, the agent starts a new container with them,
+        with no stop (a job `SetRuntime`). The previews of the website move with it: each preview
+        goes to the environment that the website gives it (docs/projects.md), and each preview
+        whose variables change gets a job `SetRuntime` too. `job` is the job of the website
+        only. The response is 422 (field `environmentId`) when the environment is not in a
+        project of the same customer, when the website or one of its previews would have more
+        than 50 variables, and when the website is a preview: a preview goes to the environment
+        that its website gives it. It is 422 (field `website`) for a website that the panel
+        could not make: use "Try again" first. It is 409 when the website or one of its
+        previews moves to a different server, and when the customer is suspended and the
+        variables of the website or of a preview change. A team member with a list of websites
+        gets 403: the website would get the shared variables, and the member could read them in
+        its container.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [environmentId]
+              properties:
+                environmentId: { type: [string, 'null'], description: An environment of a project of the customer. Null takes the website out of its project. }
+      responses:
+        '202': { $ref: '#/components/responses/WebsiteJob' }
+        '200': { description: The variables of the website did not change. `job` is null. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The website or one of its previews moves to a different server, or the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/files:
@@ -1934,7 +1992,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '200': { description: Nothing changed. `job` is null. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '409': { description: 'The visitors get the static copy of the website, the customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker).' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/access/sign-out:
@@ -1966,7 +2024,8 @@ paths:
       tags: [Websites]
       summary: Open a website for panel users only
       description: >-
-        Gives the address that signs the user in to the website: the path
+        Also for WordPress behind the static copy of the website (`/static-copy`). Gives the
+        address that signs the user in to the website: the path
         `/.cloudfactory/sign-in` on a domain of the website, with a one-time ticket for 60
         seconds. Send the browser there at once. The agent sets the access cookie and sends the
         browser to the path of `to`. An address on a host that is not a domain of the website
@@ -2144,6 +2203,87 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/EdgePageHtml' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/websites/{websiteId}/static-copy:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the static copy of a WordPress site
+      description: >-
+        The static copy of the website, whether the website has a WordPress site that is ready,
+        and whether only panel users can open the website.
+      responses:
+        '200':
+          description: The static copy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  staticCopy: { $ref: '#/components/schemas/WebsiteStaticCopy' }
+                  wordpress: { type: boolean, description: True when the website has a WordPress site that is ready. }
+                  panelOnly: { type: boolean, description: True when only panel users can open the website. The visitors then do not get the copy. }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change who gets the static copy
+      description: >-
+        With `serving` true, the edge proxy gives the static copy to each visitor, with no PHP
+        and from the page cache. A user of the panel opens WordPress from the panel with a
+        one-time ticket (`/access/ticket`), and gets the access cookie for 12 hours. The agent
+        changes only the route of the website in the edge proxy (a job `SetWebsiteEdge`), and
+        empties the page cache. The container does not restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serving]
+              properties:
+                serving: { type: boolean }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  staticCopy: { $ref: '#/components/schemas/WebsiteStaticCopy' }
+                  wordpress: { type: boolean }
+                  panelOnly: { type: boolean }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'For serving true, there is no copy yet, only panel users can open the website, or the website has no WordPress site that is ready. For each change, the customer is suspended, the panel could not make the website, or the website has no domains.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/static-copy/publish:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Publish the static copy of a WordPress site
+      description: >-
+        Makes the static copy again (a job `PublishStaticCopy`). The agent installs and activates
+        the plugin Staatic when necessary, crawls the website in its container, writes the copy to
+        `/app/static-copy`, and empties the page cache. The links of the copy go to
+        `destinationUrl`. A crawl can take up to 60 minutes. The copy does not change when the
+        content of WordPress changes, so publish it again after each change.
+      responses:
+        '202':
+          description: The job makes the copy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The website does not run, the website has no WordPress site that is ready, the customer is suspended, the panel could not make the website, or the website has no domains.' }
+        '429': { description: Too many publications. Try again after one minute. }
 
   /v1/websites/{websiteId}/malware-scans:
     parameters:
@@ -3175,7 +3315,20 @@ paths:
                 enabled: { type: boolean }
                 domain: { type: [string, 'null'], example: preview.example.com, description: Required when enabled is true. }
                 limit: { type: integer, minimum: 1, maximum: 10, default: 3, description: The largest number of previews at the same time. }
-                copyEnvironment: { type: boolean, default: false, description: True gives the environment variables and the build secrets of the website to each preview. }
+                copyEnvironment:
+                  type: boolean
+                  default: false
+                  description: >-
+                    True gives the environment variables and the build secrets of the website to
+                    each preview. A change applies to the existing previews at once. With false, a
+                    preview has none of the variables and the build secrets of the website, and it
+                    leaves the environment of the website in its project. Each preview whose
+                    variables change gets a new container with no stop (a job `SetRuntime`). When
+                    the previews go off in the same request, the previews follow the change but
+                    get no new container: the panel removes them. A preview never goes to the
+                    environment of the website in place of the environment `preview` of the
+                    project. The response is 422 (field `copyEnvironment`) when a preview would
+                    have more than 50 variables. Refer to docs/projects.md.
       responses:
         '200':
           description: The settings and the previews.
@@ -3183,7 +3336,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Previews' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended. }
+        '409': { description: The customer of the website is suspended, or a preview moves to a different server. }
         '422': { $ref: '#/components/responses/Invalid' }
     post:
       tags: [Previews]
@@ -3815,6 +3968,38 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/database-servers/{id}/project:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Projects]
+      summary: Put a database server in an environment of a project, or take it out
+      description: >-
+        Refer to docs/projects.md. The environment must be in a project of the customer of the
+        database server. With `environmentId` null, the database server leaves its project. The
+        project only groups the database server with the websites of the environment: the
+        connections of the networks do not change, and there is no job. This route needs the
+        databases scope. The response is 422 (field `environmentId`) when the environment is not
+        in a project of the same customer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [environmentId]
+              properties:
+                environmentId: { type: [string, 'null'], description: An environment of a project of the customer. Null takes the database server out of its project. }
+      responses:
+        '200':
+          description: The database server.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatabaseServer' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/storage-instances:
     get:
       tags: [Storage]
@@ -4043,6 +4228,260 @@ paths:
       responses:
         '204': { description: The network is removed. }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/projects:
+    get:
+      tags: [Projects]
+      summary: List projects
+      description: >-
+        The projects of the customers that you can see, by name. A project groups websites and
+        database servers of one customer in environments, for example "production", "staging"
+        and "preview". The project and each environment have shared environment variables.
+        Refer to docs/projects.md. The API gives the names of the shared variables, never the
+        values.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The projects.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Project' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Projects]
+      summary: Create a project
+      description: >-
+        The name must be unique for the customer. With no `environments`, the project has the
+        environment "production". A project has at most 20 environments. The response is 422
+        (field `customerId`) when you do not control the customer, and when the customer does
+        not exist.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60, description: One line of text. }
+                description: { type: [string, 'null'], maxLength: 200 }
+                customerId: { type: [string, 'null'], description: Default is the customer of the user. }
+                environments:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  uniqueItems: true
+                  default: [production]
+                  items: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+      responses:
+        '201':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/projects/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Projects]
+      summary: Get a project
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Projects]
+      summary: Change the name or the description of a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60, description: One line of text. Unique for the customer. }
+                description: { type: [string, 'null'], maxLength: 200, description: Null or an empty text removes the description. }
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Projects]
+      summary: Remove a project
+      description: >-
+        Removes the project, its environments and their shared variables. The websites and the
+        database servers stay. They are then in no project, and keep their own variables. Each
+        website that loses shared variables gets a new container with no stop (a job
+        `SetRuntime`). The previews of the websites follow them (docs/projects.md). The response
+        is 409 when such a website moves to a different server, and when the customer is
+        suspended and the variables of a website change. A website that the panel could not make
+        does not count.
+      responses:
+        '202':
+          description: The project is removed. `jobs` has one job `SetRuntime` for each website whose variables change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectRemoval' }
+        '200':
+          description: The project is removed. The variables of no website change, so `jobs` is empty.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectRemoval' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website of the project moves to a different server, or the customer is suspended. }
+
+  /v1/projects/{id}/environment:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Projects]
+      summary: Set or remove the shared variables of a project
+      description: >-
+        Sets each variable with a value, and removes each variable with the value null. The
+        names and the values have the rules of the variables of a website. Each website of the
+        project gets these variables, then the variables of its environment, then its own
+        variables. A later value replaces an earlier value with the same name.
+
+
+        Each website whose variables change gets a new container with no stop (a job
+        `SetRuntime` with the title "Apply project variables"). A website that the panel could not
+        make gets no job: it gets the variables when the panel makes it again. The response is
+        422 when a website would have more than 50 variables. It is 409 when a website whose
+        variables change moves to a different server, and when the customer is suspended and the
+        variables of a website change. A website that the panel could not make does not count.
+        The panel keeps the values encrypted, and the API never gives them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectVariables' }
+      responses:
+        '202': { $ref: '#/components/responses/ProjectJobs' }
+        '200': { $ref: '#/components/responses/ProjectJobs' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/projects/{id}/environments:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Projects]
+      summary: Add an environment to a project
+      description: >-
+        The name must be unique in the project. A project has at most 20 environments. A staging
+        copy of a website of the project goes to the environment "staging", and a preview goes to
+        the environment "preview", when the project has it. A new environment "preview" gets the
+        previews of the websites of the project at once (docs/projects.md). Each preview whose
+        variables change gets a new container with no stop (a job `SetRuntime`). These jobs are
+        not in the response. The response is 409 when a preview moves to a different server, and
+        when the customer is suspended and the variables of a preview change. It is 422 (field
+        `name`) when a preview would have more than 50 variables.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+      responses:
+        '201':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A preview moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/project-environments/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Projects]
+      summary: Rename an environment of a project
+      description: >-
+        The name must be unique in the project. The websites keep their variables. When the new
+        name or the old name is "preview", the previews of the websites of the project go to the
+        environment that their websites now give them (docs/projects.md). Each preview whose
+        variables change gets a new container with no stop (a job `SetRuntime`). These jobs are
+        not in the response. The response is 409 when a preview moves to a different server, and
+        when the customer is suspended and the variables of a preview change. It is 422 (field
+        `name`) when a preview would have more than 50 variables.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A preview moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Projects]
+      summary: Remove an environment of a project
+      description: >-
+        Removes the environment and its shared variables. Its websites and database servers stay.
+        They are then in no project, and keep their own variables. Each website that loses shared
+        variables gets a new container with no stop (a job `SetRuntime`). The previews of the
+        websites follow them (docs/projects.md). A project has at least one environment: the
+        response is 422 (field `environment`) for the last environment. Remove the project
+        instead. The response is 409 when a website of the environment moves to a different
+        server, and when the customer is suspended and the variables of a website change. A
+        website that the panel could not make does not count.
+      responses:
+        '202': { $ref: '#/components/responses/ProjectJobs' }
+        '200': { $ref: '#/components/responses/ProjectJobs' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website of the environment moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/project-environments/{id}/environment:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Projects]
+      summary: Set or remove the shared variables of an environment
+      description: >-
+        As for the shared variables of a project. The variables of the environment replace the
+        variables of the project with the same name. Only the websites of this environment get
+        a new container.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectVariables' }
+      responses:
+        '202': { $ref: '#/components/responses/ProjectJobs' }
+        '200': { $ref: '#/components/responses/ProjectJobs' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website moves to a different server, or the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/certificates:
@@ -4956,6 +5395,45 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/mail/domains/{id}/catch-all:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Email]
+      summary: Set the catch-all address of a mail domain
+      description: >-
+        The catch-all address gets the mail for each address of the domain that does not
+        exist. Without it, the mail server refuses that mail. The catch-all address also gets
+        more spam. It must be an active mailbox or an active alias of the same domain. A
+        forwarder cannot be the catch-all address, because it would send spam to other mail
+        servers. `localPart: null` turns off the catch-all address. A mailbox or an alias that
+        is the catch-all address cannot be removed.
+
+
+        The domain must be active, with no other change in progress. The job sends all of the
+        policy of the domain to the mail server. The same address again also starts a job: it
+        sends the policy again, for example after a job that failed. When the job fails at the
+        first step, the panel puts back the catch-all address from before the change. After the
+        first step, the mail server has the new address, and the panel keeps it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [localPart]
+              properties:
+                localPart: { type: [string, 'null'], maxLength: 64, example: info, description: The local part of the address. Null turns off the catch-all address. }
+      responses:
+        '202':
+          description: The job sets the catch-all address on the mail server.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailDomainPolicyChange' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/mail/domains/{id}/check:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -5027,6 +5505,94 @@ paths:
                 properties:
                   mailDomain: { $ref: '#/components/schemas/MailDomain' }
                   job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/mail/domains/{id}/sender-rules:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Email]
+      summary: List the sender rules of a mail domain
+      description: >-
+        The rules of the domain come first, then the rules of each mailbox by its address. The
+        rules of one address are in the order of the sender.
+      responses:
+        '200':
+          description: The sender rules of the domain and of its mailboxes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/MailSenderRule' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Email]
+      summary: Add sender rules to a mail domain
+      description: >-
+        Adds one rule for each sender, with the same action. A sender is a mail address, or an
+        @ sign and a domain for all addresses of that domain, in lower-case letters. `block`:
+        the mail server refuses the mail of the sender. `allow`: the spam filter does not check
+        the mail of the sender. Other mail servers can send a false sender address, so add an
+        allow rule only for a sender that you trust.
+
+
+        A block rule with `mailboxId` is for the address of that mailbox, also with a tag (for
+        example `info+tag@`), but not for its aliases or the catch-all address. An allow rule
+        with `mailboxId` also applies to the mail that goes to the mailbox through an alias or
+        the catch-all address. A rule with no mailbox is for all addresses of the domain. A rule of a mailbox comes before a rule of
+        the domain. For one mailbox or the domain, a rule for the address of the sender comes
+        before a rule for the domain of the sender. An allow rule applies only when each
+        recipient of the message allows the sender, for at most 10 recipients.
+
+
+        A mail domain has at most 500 rules, and a request has at most 100 senders. A mailbox
+        or the domain has one rule for each sender: remove a rule before you add a different
+        rule for the same sender. The address and the sender have at most 254 characters
+        together. The domain must be active, with no other change in progress. When the job
+        fails, the panel removes the new rules.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [senders, action]
+              properties:
+                senders:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, maxLength: 254 }
+                  example: ['news@shop.example', '@spam.example']
+                action: { type: string, enum: [block, allow] }
+                mailboxId: { type: [string, 'null'], description: A mailbox of the domain. Null for all addresses of the domain. }
+      responses:
+        '202':
+          description: The job sets the sender rules on the mail server.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  senderRules: { type: array, items: { $ref: '#/components/schemas/MailSenderRule' } }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/mail/sender-rules/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      tags: [Email]
+      summary: Remove a sender rule
+      description: >-
+        The domain must be active, with no other change in progress. When the job fails, the
+        panel puts back the rule. A suspended customer can remove a rule.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
@@ -5143,9 +5709,14 @@ paths:
     delete:
       tags: [Email]
       summary: Remove a mailbox and its messages
+      description: >-
+        The aliases of the mailbox go with it. The response is 422 when the mailbox, or one of
+        its aliases, is the catch-all address of its domain, and when the mailbox has sender
+        rules and a change of the sender rules of its domain is in progress.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/mail/mailboxes/{id}/private-key:
     parameters:
@@ -5301,8 +5872,53 @@ paths:
     delete:
       tags: [Email]
       summary: Remove an alias or a forwarder
+      description: The response is 422 when the alias is the catch-all address of its domain.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/backup-settings:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Backups]
+      summary: Show the backup settings of a website
+      responses:
+        '200':
+          description: The settings, and the times of the scheduled backups of the plan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupSettings' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Backups]
+      summary: Change the backup settings of a website
+      description: >-
+        Sets the paths that the backups of the website leave out, and turns the scheduled
+        backups of the website on or off. Only an administrator or a reseller can turn the
+        scheduled backups on or off. With the scheduled backups off, a user can still make a
+        backup.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                excludes:
+                  type: array
+                  maxItems: 20
+                  uniqueItems: true
+                  items: { type: string, maxLength: 4096, description: 'A path in the website, as the path of a restore of one file (the input rule "restorePath"). Not "/".' }
+      responses:
+        '200':
+          description: The new settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupSettings' }
+        '403': { description: Only an administrator or a reseller can turn the scheduled backups on or off. }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
@@ -5337,6 +5953,60 @@ paths:
         `databases`), in the repository of that server.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
+
+  /v1/websites/{websiteId}/backup-downloads:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Backups]
+      summary: List the downloads of the backups of a website
+      description: >-
+        G18. The downloads that the panel prepared from the snapshots of the website, the newest
+        first. The token needs the scopes exports:read and backups:read.
+      responses:
+        '200':
+          description: The downloads.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/AccountExport' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/websites/{websiteId}/snapshots/{snapshotId}/download:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: snapshotId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Backups]
+      summary: Prepare the download of a snapshot
+      description: >-
+        G18. The panel prepares an archive of the snapshot in the format of an account export
+        (`cf-export/1`), with only this website. The agent of the server of the snapshot sends
+        the files and a dump of each MariaDB and PostgreSQL database from the snapshot. The
+        description has the settings that the website has now. When the state is `ready`, get
+        the archive with /v1/exports/{id}/download-link. To load the archive into a panel, use
+        an import. A second request for the same snapshot gives the download that is in
+        progress or ready. The panel keeps the newest 3 downloads of each website, for 7 days.
+        The token needs the scopes exports:write and backups:read. A plugin, and a team member
+        with a list of websites, cannot download a backup.
+      responses:
+        '202':
+          description: The download is in progress or ready.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountExport' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: >-
+            The snapshot has no files and no SQL database, its server does not exist now, no
+            backup target is set, or the disk of the panel does not have sufficient free space.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
 
   /v1/websites/{websiteId}/snapshots/{snapshotId}/restore:
     parameters:
@@ -5505,7 +6175,7 @@ paths:
                 required: [url, fileName, sizeBytes, expiresAt]
                 properties:
                   url: { type: string, description: 'A path on the panel, for example "/api/v1/export-downloads/{id}?expires=...&signature=...".' }
-                  fileName: { type: string, description: 'For example "acme-ltd-export-20261122-2103.tar".' }
+                  fileName: { type: string, description: 'For example "acme-ltd-export-20261122-2103.tar", or "shop-example-com-backup-20261129-0300.tar" for the download of a backup.' }
                   sizeBytes: { type: integer }
                   expiresAt: { type: string, format: date-time }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -7846,18 +8516,147 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/NotificationPreference' } }
         '422': { $ref: '#/components/responses/Invalid' }
+  /v1/notification-channels:
+    get:
+      tags: [Notifications]
+      summary: List the chat and webhook channels
+      description: >-
+        The personal channels of the user, the channels of the account of the user (with the
+        scope notifications:read), and for administrators the channels of the panel. A member
+        with a list of websites has only personal channels. A channel gets the same events as
+        the email (docs/notification-channels.md). The API never shows the address or the token
+        of a channel: "target" is a hint only. "scopes" gives the scopes in which the user can
+        add a channel, with the events of each scope.
+      responses:
+        '200':
+          description: The channels, the oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/NotificationChannel' } }
+                  scopes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        scope: { $ref: '#/components/schemas/NotificationChannelScope' }
+                        events:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              event: { $ref: '#/components/schemas/NotificationEvent' }
+                              label: { type: string }
+                              description: { type: string }
+                  limit: { type: integer, description: The largest number of channels of one user, one account or the panel. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Notifications]
+      summary: Add a chat or webhook channel
+      description: >-
+        A personal channel needs the scope notifications:write or tokens:write. An account or
+        panel channel needs notifications:write. Slack, Teams and Discord need an address of
+        their own host. A webhook needs an HTTPS address with a public host. Each owner has 10
+        channels at most. The answer of a webhook has the signing secret, one time only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/NotificationChannelInput' }
+                - type: object
+                  required: [scope, type, name, events]
+                  properties:
+                    scope: { $ref: '#/components/schemas/NotificationChannelScope' }
+                    type: { $ref: '#/components/schemas/NotificationChannelType' }
+      responses:
+        '201':
+          description: The channel. A webhook also has "secret".
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/NotificationChannel' }
+                  - { type: object, properties: { secret: { type: string, description: Webhooks only. The panel shows it one time only. } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+  /v1/notification-channels/{id}:
+    patch:
+      tags: [Notifications]
+      summary: Change a chat or webhook channel
+      description: >-
+        Give only the fields to change. A new address or token removes the last error.
+        "newSecret" makes a new signing secret for a webhook: the answer has it, one time only.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/NotificationChannelInput' }
+                - { type: object, properties: { newSecret: { type: boolean } } }
+      responses:
+        '200':
+          description: The channel. With newSecret, it also has "secret".
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/NotificationChannel' }
+                  - { type: object, properties: { secret: { type: string } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Notifications]
+      summary: Remove a chat or webhook channel
+      description: The panel also removes the records of the messages to the channel.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/notification-channels/{id}/test:
+    post:
+      tags: [Notifications]
+      summary: Send a test message to a channel
+      description: >-
+        The panel sends the message at once, with the same rules as an event: it connects only to
+        public addresses that it checked, and does not follow a redirect. The channel keeps the
+        time or the error. 10 requests in a minute at most.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: The channel accepted the message.
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean, const: true } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: The channel did not accept the message. "message" is the error, with no address and no token.
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean, const: false }, message: { type: string } } }
   /v1/notifications:
     get:
       tags: [Notifications]
-      summary: List the emails that the panel sent
+      summary: List the emails and the channel messages that the panel sent
       description: >-
         An administrator sees all emails. A reseller sees the emails to its users and to the
         users of its customers. A customer sees the emails to the users of its account. A sign-in
         email has the IP address of the person who signed in, so only that user and the
-        administrators see it.
+        administrators see it. The messages to chat and webhook channels have the same rules:
+        the customer of a personal channel is the customer of its user, and only the
+        administrators see the messages to a panel channel.
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [queued, sent, failed, skipped] } }
         - { name: event, in: query, schema: { $ref: '#/components/schemas/NotificationEvent' } }
+        - { name: via, in: query, description: Only the emails, or only the messages to channels., schema: { type: string, enum: [email, channel] } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
       responses:
@@ -7906,7 +8705,7 @@ paths:
               schema: { $ref: '#/components/schemas/NotificationDelivery' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The email is not failed or skipped, or no SMTP server is set.' }
+        '409': { description: 'The email is not failed or skipped, no SMTP server is set, or the delivery is a message to a channel. Send a test message to the channel instead.' }
   /v1/mail-server:
     get:
       tags: [Notifications]
@@ -9095,6 +9894,17 @@ components:
             type: object
             properties:
               jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+    ProjectJobs:
+      description: >-
+        The project, and one job `SetRuntime` for each website whose variables change. The status
+        is 202 when there are jobs, and 200 when `jobs` is empty.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              project: { $ref: '#/components/schemas/Project' }
+              jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
     WebsiteJob:
       description: The panel recorded the change. The job is in the queue.
       content:
@@ -9257,6 +10067,64 @@ components:
       type: object
       properties:
         developerMode: { type: boolean }
+    PackApp:
+      type: object
+      description: >-
+        The app of an app pack (cf-pack/3, cf-app/1), with the defaults of the contract. The panel
+        installs the app in a new website with a built-in runtime. Refer to docs/packs.md.
+      properties:
+        contract: { type: string, enum: [cf-app/1] }
+        version: { type: string, description: 'The version of the app, for example 6.2.1.' }
+        runtimes:
+          type: array
+          description: The runtimes that the app can use. The first is the default.
+          items:
+            type: object
+            properties:
+              runtime: { type: string, enum: [frankenphp, apache-php-fpm, node, python] }
+              versions: { type: array, items: { type: string }, description: The versions of the runtime that the app can use. }
+        databases:
+          type: array
+          description: >-
+            The database engines that the customer can select. The first is the default. [{engine:
+            none}] when the app has no database.
+          items:
+            type: object
+            properties:
+              engine: { type: string, description: 'mariadb, postgresql, none or the name of a database pack.' }
+              environment: { type: object, additionalProperties: { type: string }, description: The environment variables that the website gets with this engine. }
+        fields: { type: array, items: { type: string, enum: [title, adminUser, adminEmail, locale, timezone] }, description: The values that the panel asks the customer for. }
+        secrets: { type: array, items: { type: string }, description: 'The names of more secrets. Each one gives the placeholder {secret.NAME}.' }
+        minMemory: { type: [string, 'null'], description: The smallest memory limit of the website in MiB. }
+        minDisk: { type: [string, 'null'], description: The smallest disk limit of the website in MiB. }
+        documentRoot: { type: [string, 'null'], description: 'The document root of a PHP app, for example public. Null for Node.js and Python.' }
+        phpExtensions: { type: array, items: { type: string } }
+        archives:
+          type: array
+          items:
+            type: object
+            properties:
+              url: { type: string }
+              sha256: { type: string }
+              path: { type: string, description: 'The directory in /app. "." is /app.' }
+              strip: { type: string, description: The number of directories that the agent removes from the start of each name. }
+        build: { type: array, items: { type: string }, description: The commands that the agent runs in a build container before the start. }
+        start: { type: [string, 'null'], description: The start command of a Node.js or Python website. Null for PHP. }
+        environment: { type: object, additionalProperties: { type: string }, description: 'The environment variables of the website. A value can have placeholders, for example {url}.' }
+        setup: { type: array, items: { type: string }, description: The commands that the agent runs in the container of the website after the start. }
+        cron:
+          type: array
+          items:
+            type: object
+            properties:
+              schedule: { type: string }
+              command: { type: string }
+        backup: { type: array, items: { type: string }, description: The commands that the agent runs in the container of the website before each backup of the files. }
+        restore: { type: array, items: { type: string }, description: The commands that the agent runs in the container of the website after each restore of the files. }
+        adminPath: { type: string }
+        health: { type: string }
+        healthContains: { type: [string, 'null'], description: A text that the answer of the health check must contain. }
+        startTimeout: { type: string, description: 'The longest wait in seconds for the health check after a start: 30 to 900. The default is 300.' }
     PackRef:
       type: object
       description: The pack of an image.
@@ -9294,8 +10162,9 @@ components:
         description: { type: [string, 'null'] }
         signed: { type: boolean }
         signedBy: { oneOf: [{ $ref: '#/components/schemas/PackSigner' }, { type: 'null' }] }
-        kind: { type: string, enum: [runtime, database] }
+        kind: { type: string, enum: [runtime, database, app] }
         runtime: { $ref: '#/components/schemas/PackRuntime' }
+        app: { oneOf: [{ $ref: '#/components/schemas/PackApp' }, { type: 'null' }], description: The app of an app pack. Null for the other kinds. }
         database:
           oneOf:
             - type: 'null'
@@ -9310,7 +10179,7 @@ components:
                 databaseServers: { type: integer, description: The number of database servers of the engine. }
         images:
           type: array
-          description: The images of the pack, the latest version first. For a database pack, the images of the manifest.
+          description: The images of the pack, the latest version first. For a database pack, the images of the manifest. An app pack has no images.
           items:
             type: object
             properties:
@@ -9344,8 +10213,8 @@ components:
           type: object
           description: The manifest, with only the keys of the contract.
           properties:
-            contract: { type: string, enum: [cf-pack/1, cf-pack/2] }
-            kind: { type: string, enum: [runtime, database] }
+            contract: { type: string, enum: [cf-pack/1, cf-pack/2, cf-pack/3] }
+            kind: { type: string, enum: [runtime, database, app] }
             slug: { type: string }
             name: { type: string }
             version: { type: string }
@@ -9359,6 +10228,7 @@ components:
                 contract: { type: string, enum: [cf-database/1] }
                 port: { type: integer }
                 dataDir: { type: string }
+            app: { oneOf: [{ $ref: '#/components/schemas/PackApp' }, { type: 'null' }], description: The app of an app pack. Null for the other kinds. }
             images:
               type: array
               items:
@@ -9831,6 +10701,22 @@ components:
           type: array
           items: { type: string }
           description: The names of the environment variables of the website. The API never gives the values.
+        project:
+          type: [object, 'null']
+          description: >-
+            The project and the environment of the website (docs/projects.md). Null when the
+            website is in no project.
+          properties:
+            id: { type: string }
+            name: { type: string }
+            environmentId: { type: string }
+            environmentName: { type: string }
+            variables:
+              type: array
+              items: { type: string }
+              description: >-
+                The names of the variables that the website gets from the project and the
+                environment. A variable in `environment` replaces a variable with the same name.
         status: { $ref: '#/components/schemas/WebsiteStatus' }
         maintenance: { type: boolean, description: True when the edge proxy gives the maintenance page to the visitors. }
         runtime:
@@ -10301,6 +11187,14 @@ components:
         enabled: true
         ttlSeconds: 600
         exclude: [/members/]
+    WebsiteStaticCopy:
+      type: object
+      description: The static copy of a WordPress site (docs/edge.md#static-copy).
+      properties:
+        serving: { type: boolean, description: True when the edge proxy gives the copy to the visitors. }
+        publishedAt: { type: [string, 'null'], format: date-time, description: The end of the last publication. Null when there is no copy. }
+        files: { type: [integer, 'null'], description: The number of files of the copy. }
+        destinationUrl: { type: string, format: uri, description: 'The address of the copy: the primary domain with https. The links of the copy go to it.' }
     WebsiteMaintenance:
       type: object
       description: The maintenance mode of a website in the edge proxy.
@@ -11028,6 +11922,14 @@ components:
         id: { type: string }
         customerId: { type: string }
         customerName: { type: [string, 'null'] }
+        backup:
+          type: [object, 'null']
+          description: 'G18: the snapshot of the download of a backup. Null for an export of the account.'
+          properties:
+            websiteId: { type: string }
+            websiteName: { type: [string, 'null'] }
+            snapshotId: { type: string }
+            createdAt: { type: [string, 'null'], format: date-time, description: The time of the snapshot. }
         state:
           type: string
           enum: [running, ready, failed]
@@ -11055,6 +11957,14 @@ components:
         createdAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
         expiresAt: { type: [string, 'null'], format: date-time, description: The panel removes the export at this time. }
+    BackupSettings:
+      type: object
+      required: [enabled, excludes, backupsPerDay, times]
+      properties:
+        enabled: { type: boolean, description: False when the panel makes no scheduled backups of the website. }
+        excludes: { type: array, items: { type: string }, description: The paths in the website that the backups leave out. }
+        backupsPerDay: { type: integer, readOnly: true, description: The number of scheduled backups each day (the plan limit backupsPerDay). }
+        times: { type: array, readOnly: true, items: { type: string }, description: 'The times of the scheduled backups, in UTC, for example ["03:00", "15:00"].' }
     BackupPolicy:
       type: object
       required: [daily, weekly, monthly, time, target]
@@ -11062,7 +11972,8 @@ components:
         daily: { type: integer, minimum: 0, maximum: 365 }
         weekly: { type: integer, minimum: 0, maximum: 520 }
         monthly: { type: integer, minimum: 0, maximum: 240 }
-        time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. }
+        hourly: { type: integer, minimum: 0, maximum: 168, description: 'The hours in which the panel keeps each scheduled backup of a website with more than one backup each day. An earlier backup follows the daily, weekly and monthly policy. Leave out to keep the value. The default is 24.' }
+        time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. A plan with more than one backup each day also has a backup at each interval after this time. }
         manual: { type: integer, readOnly: true, description: The number of manual backups that the panel keeps for each website and each mailbox. The operator sets it with CF_MANUAL_BACKUPS. }
         target:
           type: string
@@ -11530,7 +12441,7 @@ components:
         createdAt: { type: string, format: date-time }
     MailDomain:
       type: object
-      required: [id, name, customerId, serverId, status, records, dnsReady]
+      required: [id, name, customerId, serverId, status, records, dnsReady, catchAll]
       properties:
         id: { type: string }
         name: { type: string }
@@ -11554,6 +12465,29 @@ components:
         dnsCheckedAt: { type: [string, 'null'], format: date-time }
         mailboxes: { type: integer }
         aliases: { type: integer, description: The number of aliases and forwarders. }
+        catchAll:
+          type: [string, 'null']
+          example: info
+          description: >-
+            The local part of the mailbox or the alias that gets the mail for each address of
+            the domain that does not exist. Null: the mail server refuses that mail.
+        createdAt: { type: string, format: date-time }
+    MailDomainPolicyChange:
+      type: object
+      required: [mailDomain, job]
+      properties:
+        mailDomain: { $ref: '#/components/schemas/MailDomain' }
+        job: { $ref: '#/components/schemas/Job' }
+    MailSenderRule:
+      type: object
+      required: [id, mailDomainId, mailboxId, address, sender, action]
+      properties:
+        id: { type: string }
+        mailDomainId: { type: string }
+        mailboxId: { type: [string, 'null'], description: Null for a rule of all addresses of the domain. }
+        address: { type: string, example: '@acme.example.com', description: The address of the mailbox, or an @ sign and the domain for a rule of the domain. }
+        sender: { type: string, example: '@spam.example', description: A mail address, or an @ sign and a domain for all addresses of that domain. }
+        action: { type: string, enum: [block, allow], description: '`block`: the mail server refuses the mail of the sender. `allow`: the spam filter does not check the mail of the sender.' }
         createdAt: { type: string, format: date-time }
     MailStatus:
       type: string
@@ -11700,6 +12634,14 @@ components:
             diskSizeBytes: { type: integer, description: The size of the disk of the database server. 0 when the server does not apply a disk limit. }
         databases: { type: integer, description: The number of databases in the database server. }
         maxDatabases: { type: integer, description: The number of databases that the plan of the database server allows. }
+        project:
+          type: [object, 'null']
+          description: The project and the environment of the database server (docs/projects.md). Null when the database server is in no project.
+          properties:
+            id: { type: string }
+            name: { type: string }
+            environmentId: { type: string }
+            environmentName: { type: string }
         createdAt: { type: string, format: date-time }
     DatabaseUser:
       type: object
@@ -11850,6 +12792,84 @@ components:
         websiteIds: { type: array, items: { type: string } }
         databaseServerIds: { type: array, items: { type: string } }
         createdAt: { type: [string, 'null'], format: date-time }
+    Project:
+      type: object
+      description: >-
+        A project of a customer (docs/projects.md). It groups websites and database servers in
+        environments. A website gets the shared variables of the project, then the variables of
+        its environment, then its own variables. A later value replaces an earlier value with the
+        same name. The API gives the names of the variables, never the values.
+      required: [id, customerId, name, description, environment, environments]
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        name: { type: string, maxLength: 60 }
+        description: { type: string, maxLength: 200, description: An empty text when the project has no description. }
+        environment:
+          type: array
+          items: { type: string }
+          description: The names of the shared variables of the project.
+        environments:
+          type: array
+          items: { $ref: '#/components/schemas/ProjectEnvironment' }
+          description: The environments, in the order that the customer made them.
+        createdAt: { type: [string, 'null'], format: date-time }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    ProjectEnvironment:
+      type: object
+      required: [id, name, environment, websites, databaseServers]
+      properties:
+        id: { type: string }
+        name: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+        environment:
+          type: array
+          items: { type: string }
+          description: The names of the shared variables of the environment. They replace the variables of the project with the same name.
+        websites:
+          type: array
+          description: The websites of the environment, by name.
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              kind: { $ref: '#/components/schemas/WebsiteKind' }
+              status: { $ref: '#/components/schemas/WebsiteStatus' }
+        databaseServers:
+          type: array
+          description: The database servers of the environment, by name.
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              engine: { $ref: '#/components/schemas/Engine' }
+              status: { type: string }
+    ProjectEnvironmentName:
+      type: string
+      pattern: '^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$'
+      description: >-
+        1 to 40 lower-case letters, digits and hyphens. It starts with a letter, and ends with a
+        letter or a digit. The names "staging" and "preview" get the staging copies and the
+        previews of the websites of the project.
+      example: production
+    ProjectRemoval:
+      type: object
+      description: The answer to the removal of a project.
+      properties:
+        jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+    ProjectVariables:
+      type: object
+      required: [variables]
+      properties:
+        variables:
+          type: object
+          maxProperties: 50
+          description: >-
+            A value sets the variable, and null removes it. The names and the values have the
+            rules of the variables of a website.
+          additionalProperties: { type: [string, 'null'], maxLength: 4096 }
+          example: { APP_ENV: staging, OLD_KEY: null }
     Plan:
       allOf:
         - { $ref: '#/components/schemas/PlanInput' }
@@ -11881,6 +12901,45 @@ components:
         sentBy: { type: string, enum: [panel, reseller], description: The SMTP server that sends the email. }
         createdAt: { type: string, format: date-time }
         sentAt: { type: [string, 'null'], format: date-time }
+        channel:
+          description: The chat or webhook channel of the message. Null for an email. "recipient" is then the name of the channel.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              properties:
+                id: { type: string }
+                type: { $ref: '#/components/schemas/NotificationChannelType' }
+                name: { type: string }
+    NotificationChannelScope:
+      type: string
+      enum: [personal, account, panel]
+      description: '"personal": the user only. "account": the account of an owner or a reseller. "panel": the administrators.'
+    NotificationChannelType:
+      type: string
+      enum: [slack, teams, discord, telegram, webhook]
+    NotificationChannel:
+      type: object
+      properties:
+        id: { type: string }
+        scope: { $ref: '#/components/schemas/NotificationChannelScope' }
+        type: { $ref: '#/components/schemas/NotificationChannelType' }
+        name: { type: string }
+        events: { type: array, items: { $ref: '#/components/schemas/NotificationEvent' } }
+        enabled: { type: boolean }
+        target: { type: string, description: 'A hint of the target, for example "hooks.slack.com/…/a1B2" or "chat -100123…89". Never the token or the full address.' }
+        lastError: { type: [string, 'null'], description: 'The error of the last message that failed. It has no address, no token and no IP address. After 5 failed messages in a row, the panel stops the messages to the channel and the error says so. A test message that succeeds, or a new address or token, starts them again.' }
+        lastSentAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        canEdit: { type: boolean, description: True when the user can change, test and remove the channel. }
+    NotificationChannelInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+        events: { type: array, minItems: 1, items: { $ref: '#/components/schemas/NotificationEvent' }, description: 'The events of the scope only. No channel gets password.reset. Only a personal channel gets signin.new_device and signin.support.' }
+        enabled: { type: boolean, default: true }
+        url: { type: string, maxLength: 2048, description: 'Slack, Teams, Discord and webhook. Slack: https://hooks.slack.com/services/…. Teams: a Workflows address on *.logic.azure.com or *.api.powerplatform.com. Discord: https://discord.com/api/webhooks/…. Webhook: an HTTPS address with a public host.' }
+        botToken: { type: string, maxLength: 100, description: Telegram only. The token from BotFather. }
+        chatId: { type: string, maxLength: 40, description: 'Telegram only. A chat ID, for example -1001234567890, or @channelname.' }
     MailServer:
       type: object
       properties:

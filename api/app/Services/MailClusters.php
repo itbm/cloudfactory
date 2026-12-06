@@ -26,8 +26,13 @@ class MailClusters
 {
     /** The mail actions that each member of a cluster can do: the members share their data. */
     private const SHARED = [
-        AgentAction::SetMailDomain, AgentAction::DeleteMailDomain, AgentAction::SetMailbox,
-        AgentAction::DeleteMailbox, AgentAction::SetMailAlias, AgentAction::DeleteMailAlias,
+        AgentAction::SetMailDomain,
+        AgentAction::SetMailDomainPolicy,
+        AgentAction::DeleteMailDomain,
+        AgentAction::SetMailbox,
+        AgentAction::DeleteMailbox,
+        AgentAction::SetMailAlias,
+        AgentAction::DeleteMailAlias,
     ];
 
     public function __construct(private JobDispatcher $jobs) {}
