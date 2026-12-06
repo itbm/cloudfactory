@@ -560,6 +560,10 @@ message SetMailSettingsRequest {
   double reject_score = 4;
   // Not set: the mail server sends each message to the mail server of the recipient (port 25).
   MailRelay relay = 5;
+  // True: ClamAV examines each message from the internet, and the mail server refuses a
+  // message with malware. While the scanner does not operate, the mail server asks the
+  // senders to send again later.
+  bool virus_scan = 6;
 }
 
 // A mail server that sends the outgoing mail for this mail server, for example the SMTP
@@ -981,6 +985,8 @@ message SetSftpRequest {
   reserved "password", "remove_password";
   // The public SSH keys, one OpenSSH key in each item.
   repeated string authorized_keys = 7;
+  // The SSH shell for the website user. It has effect only when enabled is true.
+  bool shell = 8;
 }
 
 // Changes the settings of the host. The agent writes the units of all containers again and
@@ -1231,6 +1237,7 @@ message ReceiveWebsiteRequest {
   // The SFTP access of the website, as for SetSftp.
   bool sftp_enabled = 7;
   repeated string sftp_keys = 8;
+  bool sftp_shell = 11;
   // The cron jobs of the website, as for SetCronJobs.
   repeated CronJob cron_jobs = 9;
   // True when the website has a bandwidth block (SetBandwidthBlock). The edge proxy of this

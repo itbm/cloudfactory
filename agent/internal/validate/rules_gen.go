@@ -1096,6 +1096,18 @@ var ruleStorageBucket = rule{
 // The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status.
 func StorageBucket(s string) error { return ruleStorageBucket.check(s) }
 
+var ruleStorageCorsOrigin = rule{
+	what:      "CORS origin of a bucket",
+	pattern:   regexp.MustCompile(`^(\*|https?://(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?)$`),
+	maxLength: 253,
+	echo:      true,
+}
+
+// StorageCorsOrigin checks a value with the rule "storageCorsOrigin" of schema/input-rules.json.
+//
+// An origin that can send requests to an S3 bucket from a browser (CORS), for example "https://shop.example.com" or "http://localhost:3000". "https://*.example.com" agrees with all the subdomains of example.com, and "*" agrees with all origins. An origin has no path.
+func StorageCorsOrigin(s string) error { return ruleStorageCorsOrigin.check(s) }
+
 var ruleStorageSecretKey = rule{
 	what:    "secret key of a storage key",
 	pattern: regexp.MustCompile(`^[A-Za-z0-9]{40}$`),
@@ -1105,6 +1117,17 @@ var ruleStorageSecretKey = rule{
 //
 // The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits.
 func StorageSecretKey(s string) error { return ruleStorageSecretKey.check(s) }
+
+var ruleTerminalType = rule{
+	what:    "terminal type",
+	pattern: regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`),
+	echo:    true,
+}
+
+// TerminalType checks a value with the rule "terminalType" of schema/input-rules.json.
+//
+// The terminal type (TERM) of an SSH session with a terminal, for example "xterm-256color". The agent uses "xterm-256color" for a type that does not agree.
+func TerminalType(s string) error { return ruleTerminalType.check(s) }
 
 var ruleTimeZone = rule{
 	what:    "time zone",
@@ -1345,7 +1368,9 @@ func init() {
 	rules["sshPrivateKey"] = &ruleSSHPrivateKey
 	rules["storageAccessKey"] = &ruleStorageAccessKey
 	rules["storageBucket"] = &ruleStorageBucket
+	rules["storageCorsOrigin"] = &ruleStorageCorsOrigin
 	rules["storageSecretKey"] = &ruleStorageSecretKey
+	rules["terminalType"] = &ruleTerminalType
 	rules["timeZone"] = &ruleTimeZone
 	rules["tsigName"] = &ruleTSIGName
 	rules["tsigSecret"] = &ruleTSIGSecret
@@ -1563,6 +1588,12 @@ const MaxSignInLimit = 600
 
 // MaxSignInPaths: The largest number of sign-in paths of a website.
 const MaxSignInPaths = 20
+
+// MaxSshCommandChars: The longest command of an SSH session, in characters. The agent refuses a longer command, so that the command log does not cut a command.
+const MaxSshCommandChars = 8000
+
+// MaxStorageCorsOrigins: The largest number of CORS origins of one S3 bucket.
+const MaxStorageCorsOrigins = 20
 
 // MaxStorageKeyGrants: The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets).
 const MaxStorageKeyGrants = 1000

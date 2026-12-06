@@ -1046,9 +1046,12 @@ export function removePreview(websiteId: string, number: number): Promise<{ job:
 
 /**
  * Spec section 10: the SFTP access of a website. The owner signs in as the Unix
- * user of the website with an SSH key. SFTP accepts no passwords.
+ * user of the website with an SSH key. SFTP accepts no passwords. With the SSH shell, the same
+ * keys also open a shell or run a command in the container of the website. With no shell in
+ * the change, the website keeps its shell. When SFTP goes on and the plan or the image no longer
+ * permits the shell, the API turns off the shell.
  */
-export function setSftp(websiteId: string, change: { enabled: boolean; authorizedKeys: string[] }): Promise<{ job: Promise<Job> }> {
+export function setSftp(websiteId: string, change: { enabled: boolean; shell?: boolean; authorizedKeys: string[] }): Promise<{ job: Promise<Job> }> {
   const keys = change.authorizedKeys.map((k) => k.trim().replace(/\s+/g, " ")).filter(Boolean);
   const bad = keys.findIndex((k) => !SSH_KEY.test(k));
   if (bad >= 0) return Promise.reject(new ApiError("This is not an SSH public key.", { key: "Paste a public key that starts with ssh-ed25519, ssh-rsa or ecdsa-sha2." }));

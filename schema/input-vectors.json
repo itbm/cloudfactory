@@ -1673,9 +1673,17 @@
       "valid": ["acme-photos", "abc", "a1b", "123", "photos-2026", "status-files", "my-healthz", {"repeat": [["a", 63]]}],
       "invalid": ["", "ab", "Acme", "acme.photos", "acme_photos", "-acme", "acme-", "acme photos", "acme/photos", "acme*", "xn--acme", "sthree-acme", "acme-s3alias", "acme--ol-s3", "acme--x-s3", "acme--table-s3", "filemeta", "healthz", "readyz", "status", "acme\n", {"repeat": [["a", 64]]}]
     },
+    "storageCorsOrigin": {
+      "valid": ["*", "https://shop.example.com", "http://localhost:3000", "https://*.example.com", "https://example.com:8443", "http://127.0.0.1:8080"],
+      "invalid": ["", "example.com", "https://example.com/", "https://Example.com", "ftp://example.com", "https://*", "https://a.*.example.com", "*.example.com", "https://exa mple.com", "https://-example.com", "https://example.com:123456", "https://example.com\n", "https://example.com/path"]
+    },
     "storageSecretKey": {
       "valid": ["wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY12", {"repeat": [["A", 40]]}],
       "invalid": ["", {"repeat": [["A", 39]]}, {"repeat": [["A", 41]]}, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY1\n"]
+    },
+    "terminalType": {
+      "valid": ["xterm-256color", "xterm", "vt100", "screen.xterm-256color", "rxvt-unicode+256", "tmux_x", "9term", {"repeat": [["a", 64]]}],
+      "invalid": ["", "-xterm", ".xterm", "xterm 256", "xterm/256color", "xterm\n", "xterm\u0000", "xterm\u001b[0m", "xterm;id", "../xterm", "caf\u00e9", {"repeat": [["a", 65]]}]
     },
     "timeZone": {
       "valid": ["UTC", "Europe/London", "America/Argentina/Buenos_Aires", "Asia/Kolkata", "America/Port-au-Prince"],
