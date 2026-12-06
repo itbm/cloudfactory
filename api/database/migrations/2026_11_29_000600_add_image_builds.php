@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Schema;
  *   "build_context" are paths in the repository. "container_port" is the HTTP port of the
  *   image that the build makes.
  * - "built_image" of a release is the image that its deploy built: its ID and its HTTP port.
- * - "built_image" of a website is the release whose image the website runs, and the HTTP port
- *   of that image. Null when the website runs its own image (image_id).
+ *
+ * The column of the websites is in add_image_builds_to_websites.
  */
 return new class extends Migration
 {
@@ -29,14 +29,10 @@ return new class extends Migration
         Schema::table('releases', function (Blueprint $table) {
             $table->json('built_image')->nullable();
         });
-        Schema::table('websites', function (Blueprint $table) {
-            $table->json('built_image')->nullable();
-        });
     }
 
     public function down(): void
     {
-        Schema::table('websites', fn (Blueprint $table) => $table->dropColumn('built_image'));
         Schema::table('releases', fn (Blueprint $table) => $table->dropColumn('built_image'));
         Schema::table('git_sources', fn (Blueprint $table) => $table->dropColumn(['build_mode', 'dockerfile', 'build_context', 'container_port']));
     }

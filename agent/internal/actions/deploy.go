@@ -200,6 +200,11 @@ func (d *Deps) buildWith(ctx context.Context, limit time.Duration, image string,
 		// (images/node/cf-app, images/python/cf-app), as in the container of the website.
 		argv = append(argv, "--env=CF_APP_DIR="+workdir, "--entrypoint=/usr/local/bin/cf-app")
 	}
+	if quadlet.IsCustom(w.GetRuntime()) && image == u.Image {
+		// The ENTRYPOINT of a custom image or of a built image possibly starts the web server
+		// and ignores its arguments. The script runs with sh only.
+		argv = append(argv, "--entrypoint=")
+	}
 	if u.DatabaseAddress != "" {
 		// A build command, for example a database migration, can connect to the database
 		// servers of the customer, as the website can.

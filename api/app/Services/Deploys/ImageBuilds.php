@@ -48,6 +48,17 @@ final class ImageBuilds
         return self::canBuild($website) && PlanFeatures::allows($website, 'container_images');
     }
 
+    /**
+     * True when a deploy or a go back of the website is in progress, and the website builds its
+     * image or runs a built image. A different job of the website then waits behind that job in
+     * the queue, and it has the image of before that job. Thus the panel does not change the
+     * runtime of the website until the job is complete.
+     */
+    public static function busy(Website $website): bool
+    {
+        return ($website->built_image !== null || ($website->gitSource?->buildsImage() ?? false)) && Deploys::busy($website);
+    }
+
     /** Refuses a build for a website that cannot build its image, or whose plan does not include it. */
     public static function refuse(Website $website): void
     {

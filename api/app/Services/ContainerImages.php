@@ -11,6 +11,7 @@ use App\Models\Image;
 use App\Models\User;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
+use App\Services\Deploys\ImageBuilds;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -164,7 +165,9 @@ final class ContainerImages
             if (self::sameVersion($current, $new) || $website->built_image !== null) {
                 continue;
             }
-            if ($website->status === WebsiteStatus::Moving) {
+            // A website that moves, or that builds its image now, keeps its version. The job of
+            // the update would wait behind the job of the move or of the deploy.
+            if ($website->status === WebsiteStatus::Moving || ImageBuilds::busy($website)) {
                 $website->update(['image_pin' => $current]);
 
                 continue;

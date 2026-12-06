@@ -31,10 +31,16 @@ import (
 //
 // Buildah runs as root in the user namespace of the website user. That user is not root on the
 // host: it is the website user. The build container has only the capabilities that Buildah
-// needs for the files of the image, and only in the user namespace and in the sandbox. The
-// storage of Buildah is in the root file system of the container. gVisor keeps that file system
-// in a file of the website user, so the disk limit of the website applies, and the file goes
-// when the container stops.
+// needs for the files of the image, and only in the user namespace and in the sandbox.
+//
+// The storage of Buildah is in the root file system of the build container. gVisor keeps the
+// changes of that file system in a file (the "filestore" of the overlay of runsc). The agent
+// puts that file in the directory of the website (--runtime-flag=overlay2=root:dir=...), not in
+// the home directory of the user, so the disk limit of the website applies to the build: the
+// user quota, or the disk image of the website (sitedisk.go). The file has no name, so the
+// website and SFTP cannot open it, and it goes when the container stops. The OCI archive is
+// smaller than the storage of Buildah, so the disk limit also limits the archive and the image
+// in the storage of the user.
 //
 // The image of a release stays in the storage of the website user while the release stays on
 // the server, so that the website can go back to the release with its image. A move to a
@@ -51,6 +57,11 @@ const (
 
 	// builtImageArchive is the OCI archive that Buildah writes, in buildFiles.
 	builtImageArchive = "image.tar"
+	// builtImageIdle is the longest time with no data while the image part of a move arrives.
+	// "podman save" writes the full archive to a temporary directory before it sends a byte.
+	builtImageIdle = 30 * time.Minute
+	// maxBuiltImage is the largest image part of a move for a website with no disk limit.
+	maxBuiltImage = 64 << 30
 	// builderSource is the release in the build container. It is read-only.
 	builderSource = "/src"
 	// builderOut is the directory of the OCI archive in the build container.
@@ -233,9 +244,11 @@ func (d *Deps) buildImage(ctx context.Context, w *agentv1.Website, releaseID str
 	}
 	argv = append(argv, "--", "podman")
 	argv = append(argv, strings.Fields(u.Gvisor.GlobalArgs())...)
-	// The root file system is not read-only: it has the storage of Buildah. The image has
-	// no volume for the storage (--image-volume=ignore), so the storage stays in the sandbox.
-	argv = append(argv, "run", "--rm", "--pull=never", "--network=pasta", "--image-volume=ignore", "--cap-drop=all",
+	// The root file system is not read-only: it has the storage of Buildah. gVisor keeps its
+	// changes in a file in the directory of the website, on the disk of the website. The image
+	// has no volume for the storage (--image-volume=ignore), so the storage stays in the
+	// sandbox.
+	argv = append(argv, "--runtime-flag=overlay2=root:dir="+u.SiteDir, "run", "--rm", "--pull=never", "--network=pasta", "--image-volume=ignore", "--cap-drop=all",
 		"--cap-add="+strings.Join(builderCapabilities, ","), "--security-opt=no-new-privileges", "--tmpfs=/tmp", "--env=HOME=/tmp",
 		"--volume="+filepath.Join(u.SiteDir, ReleasesDir, releaseID)+":"+builderSource+":ro,Z", "--volume="+out+":"+builderOut+":Z",
 		"--workdir="+builderSource, d.BuilderImage, "sh", "-c", buildScript, "sh",
@@ -245,7 +258,7 @@ func (d *Deps) buildImage(ctx context.Context, w *agentv1.Website, releaseID str
 	if _, err := d.asUser(runCtx, user, "", argv...); err != nil {
 		return "", commandError("the image build failed", err)
 	}
-	if _, err := d.Host.Podman(ctx, user, "load", "--quiet", "--signature-policy="+d.containerImagePolicy(), "--input="+filepath.Join(out, builtImageArchive)); err != nil {
+	if _, err := d.Host.Podman(ctx, user, append(d.loadArgs(), "--input="+filepath.Join(out, builtImageArchive))...); err != nil {
 		return "", fmt.Errorf("load the image of the build: %w", err)
 	}
 	id, err := d.Host.Podman(ctx, user, "image", "inspect", "--format", "{{.Id}}", ref)
@@ -278,11 +291,18 @@ func (d *Deps) podmanArgv(unixUser string, args ...string) ([]string, error) {
 	return append([]string{"runuser", "-u", unixUser, "--", "env", "XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(uid), "podman"}, args...), nil
 }
 
-// loadArgs are the Podman arguments that load an OCI archive from the standard input, with the
-// signature policy of the images of the customers. The policy of the server refuses the
-// archive.
+// loadArgs are the Podman arguments that load an OCI archive, with the signature policy of the
+// images of the customers. The policy of the server refuses the archive. The user gets a full
+// copy of the image, with no layer of the shared store (ownStorage), so a later save can read
+// all the layers. With no more arguments, the archive comes from the standard input.
 func (d *Deps) loadArgs() []string {
-	return []string{"load", "--quiet", "--signature-policy=" + d.containerImagePolicy()}
+	return ownStorage(d.Images != nil, "load", "--quiet", "--signature-policy="+d.containerImagePolicy())
+}
+
+// saveArgs are the Podman arguments that write a built image to the standard output as an OCI
+// archive. The image is in the storage of the user only (loadArgs).
+func (d *Deps) saveArgs(ref string) []string {
+	return ownStorage(d.Images != nil, "save", "--format", "oci-archive", ref)
 }
 
 // copyBuiltImage gives the built image of a website to its staging copy (FR-205). The source
@@ -299,7 +319,7 @@ func (d *Deps) copyBuiltImage(ctx context.Context, fromID, fromUser string, w *a
 	if src == nil || src.UnixUser != fromUser || src.Website.GetImage() != ref {
 		return fmt.Errorf("the source website does not run the image %s", ref)
 	}
-	save, err := d.podmanArgv(fromUser, "save", "--format", "oci-archive", ref)
+	save, err := d.podmanArgv(fromUser, d.saveArgs(ref)...)
 	if err != nil {
 		return err
 	}
@@ -324,7 +344,7 @@ func (d *Deps) writeBuiltImage(ctx context.Context, w io.Writer, in siteTransfer
 	if site == nil || site.UnixUser != in.User || !isBuiltImage(site.Website.GetImage()) {
 		return nil
 	}
-	save, err := d.podmanArgv(in.User, "save", "--format", "oci-archive", site.Website.GetImage())
+	save, err := d.podmanArgv(in.User, d.saveArgs(site.Website.GetImage())...)
 	if err != nil {
 		return err
 	}
@@ -334,27 +354,82 @@ func (d *Deps) writeBuiltImage(ctx context.Context, w io.Writer, in siteTransfer
 	return nil
 }
 
+// builtImageLimit is the largest image part of a move of a website: the disk limit of the
+// website. The storage of the build is on the disk of the website, so a built image is not
+// larger than the disk limit.
+func builtImageLimit(w *agentv1.Website) int64 {
+	if b := w.GetLimits().GetDiskBytes(); b > 0 {
+		return b
+	}
+	return maxBuiltImage
+}
+
 // readBuiltImage loads the built image of a website that moves to this server, as the website
-// user. An empty part is a website with no built image.
-func (d *Deps) readBuiltImage(ctx context.Context, r io.Reader, user string) error {
+// user. want is the built image that the website runs, from the job that records the website
+// on this server, or "" for a website with no built image. The part of a website with no built
+// image must be empty, and a part that is larger than the limit stops the move.
+func (d *Deps) readBuiltImage(ctx context.Context, r io.Reader, user, want string, limit int64) error {
 	first := make([]byte, 1)
 	n, err := io.ReadFull(r, first)
 	if errors.Is(err, io.EOF) {
+		if want != "" {
+			return fmt.Errorf("the old server did not send the image %s of the website", want)
+		}
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("receive the image of the website: %w", err)
 	}
+	if want == "" {
+		return errors.New("the old server sent an image for a website that runs no built image")
+	}
 	load, err := d.podmanArgv(user, d.loadArgs()...)
 	if err != nil {
 		return err
 	}
-	if err := d.Run.Stream(ctx, io.MultiReader(bytes.NewReader(first[:n]), r), nil, load[0], load[1:]...); err != nil {
+	part := &limitedPart{r: io.MultiReader(bytes.NewReader(first[:n]), r), left: limit}
+	if err := d.Run.Stream(ctx, part, nil, load[0], load[1:]...); err != nil {
+		if part.over {
+			return errTooLargeImage
+		}
 		return fmt.Errorf("load the image of the website: %w", err)
 	}
 	// Podman stops at the end of the archive. The part must also have its last frame.
-	if _, err := io.Copy(io.Discard, r); err != nil {
+	if _, err := io.Copy(io.Discard, part); err != nil {
+		if part.over {
+			return errTooLargeImage
+		}
 		return fmt.Errorf("receive the image of the website: %w", err)
 	}
+	if _, err := d.Host.Podman(ctx, user, "image", "exists", want); err != nil {
+		return fmt.Errorf("the image part of the move does not have the image %s", want)
+	}
 	return nil
+}
+
+var errTooLargeImage = errors.New("the image of the website is larger than the disk limit of the website")
+
+// limitedPart reads at most left bytes from r. A read after the limit is an error, so the
+// command that reads the part stops.
+type limitedPart struct {
+	r    io.Reader
+	left int64
+	over bool
+}
+
+func (p *limitedPart) Read(b []byte) (int, error) {
+	if p.left <= 0 {
+		// The part can end exactly at the limit.
+		if n, err := p.r.Read(make([]byte, 1)); n == 0 {
+			return 0, err
+		}
+		p.over = true
+		return 0, errTooLargeImage
+	}
+	if int64(len(b)) > p.left {
+		b = b[:p.left]
+	}
+	n, err := p.r.Read(b)
+	p.left -= int64(n)
+	return n, err
 }

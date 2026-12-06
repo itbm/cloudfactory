@@ -536,6 +536,9 @@ class JobOutcome
             'moving_to_server_id' => null,
         ]);
         $website->load('server');
+        // The move sends only the image that the website runs (docs/container-images.md). The
+        // other releases with a built image cannot go live on the new server.
+        $website->releases()->where('live', false)->where('state', Release::READY)->whereNotNull('built_image')->update(['state' => Release::REMOVED]);
         if (array_key_exists('dnsPointsHere', $result)) {
             $website->domains()->where('name', $website->name)->update(['dns_points_here' => (bool) $result['dnsPointsHere']]);
         }

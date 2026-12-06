@@ -386,7 +386,7 @@ func (d *Deps) receiveSite(ctx context.Context, in siteTransferIn) error {
 		return err
 	}
 	err = d.acceptTransfer(ctx, own, peer, in.Timeout, "the website "+in.User, marker, in.Token, func(conn net.Conn) (bool, error) {
-		return d.receiveSiteFrom(ctx, conn, in)
+		return d.receiveSiteFrom(ctx, conn, in, site.Website)
 	})
 	if err == nil {
 		slog.Info("received a website", "website", in.WebsiteID, "from", peer)
@@ -394,9 +394,10 @@ func (d *Deps) receiveSite(ctx context.Context, in siteTransferIn) error {
 	return err
 }
 
-// receiveSiteFrom reads the token and the parts of a website from one connection. ok is
-// false when the connection does not have the token of the move.
-func (d *Deps) receiveSiteFrom(ctx context.Context, conn net.Conn, in siteTransferIn) (ok bool, err error) {
+// receiveSiteFrom reads the token and the parts of a website from one connection. w is the
+// website as the job that records it on this server gives it. ok is false when the connection
+// does not have the token of the move.
+func (d *Deps) receiveSiteFrom(ctx context.Context, conn net.Conn, in siteTransferIn, w *agentv1.Website) (ok bool, err error) {
 	idle := &idleReader{conn: conn, timeout: 30 * time.Second}
 	r := bufio.NewReaderSize(idle, 1<<20)
 	if !readHello(r, siteHello, in.Token) {
@@ -404,11 +405,13 @@ func (d *Deps) receiveSiteFrom(ctx context.Context, conn net.Conn, in siteTransf
 	}
 	// The files can take hours. A connection that sends nothing for transferIdle ends.
 	idle.timeout = transferIdle
-	return true, d.writeSiteParts(ctx, r, in.User)
+	return true, d.writeSiteParts(ctx, r, in.User, w, func() { idle.timeout = builtImageIdle })
 }
 
-// writeSiteParts writes the parts of a website from r, as the website user.
-func (d *Deps) writeSiteParts(ctx context.Context, r io.Reader, user string) error {
+// writeSiteParts writes the parts of a website from r, as the website user. w is the website
+// as the job that records it on this server gives it. imagePart runs before the image part,
+// which can have a long time with no data (builtImageIdle).
+func (d *Deps) writeSiteParts(ctx context.Context, r io.Reader, user string, w *agentv1.Website, imagePart func()) error {
 	app := d.Host.AppDir(user)
 	// The directory is empty before the files arrive, also after a move that stopped. The
 	// website user removes the files.
@@ -439,7 +442,12 @@ func (d *Deps) writeSiteParts(ctx context.Context, r io.Reader, user string) err
 			return fmt.Errorf("write the known SSH hosts of the website: %w", err)
 		}
 	}
-	if err := d.readBuiltImage(ctx, &frameReader{r: r}, user); err != nil {
+	want := ""
+	if isBuiltImage(w.GetImage()) {
+		want = w.GetImage()
+	}
+	imagePart()
+	if err := d.readBuiltImage(ctx, &frameReader{r: r}, user, want, builtImageLimit(w)); err != nil {
 		return err
 	}
 	// The old server removes its copy after this answer, so the files are on the disk first.

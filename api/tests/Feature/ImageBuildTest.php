@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Enums\Role;
+use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Api\WebsiteController;
 use App\Models\AgentJob;
 use App\Models\Image;
@@ -14,6 +15,7 @@ use App\Services\ContainerImages;
 use App\Services\Deploys\Deploys;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
+use App\Services\RolloutEngine;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -224,6 +226,101 @@ class ImageBuildTest extends TestCase
         $this->assertNull($website->fresh()->built_image);
         $this->finish($job, JobState::Failed, [], 'the website did not start');
         $this->assertSame(['release' => $first, 'containerPort' => 3000], $website->fresh()->built_image);
+    }
+
+    public function test_an_empty_port_is_the_port_of_the_image_that_the_website_has_now(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->assertSame(8000, $this->connect($website, ['containerPort' => 8000])['containerPort']);
+        // A different setting keeps the port.
+        $this->assertSame(8000, $this->connect($website, ['trigger' => 'webhook'])['containerPort']);
+        // The image of the website has a different port now.
+        $website->image->update(['container_port' => 5000]);
+        $this->assertSame(5000, $this->connect($website, ['containerPort' => null])['containerPort']);
+    }
+
+    public function test_a_change_of_the_runtime_waits_for_a_deploy_that_builds_the_image(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->connect($website);
+        $this->deploy($website, self::BUILT_1);
+        $other = Image::create(['name' => 'Shop 2', 'family' => 'custom', 'reference' => 'ghcr.io/acme/shop2', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 3000, 'custom' => true, 'customer_id' => $website->customer_id, 'signature_verified' => false]);
+
+        $answer = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json();
+        // The job of the change would wait behind the deploy, with the image of the first release.
+        $this->putJson("/api/v1/websites/{$website->id}/runtime", ['imageId' => $other->id])->assertConflict();
+        $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['APP_ENV' => 'production']])->assertConflict();
+        // An update of the own image keeps the version that the website has.
+        $image = $website->image;
+        $old = ContainerImages::version($image);
+        $website->update(['built_image' => null]);
+        $image->update(['digest' => 'sha256:'.str_repeat('2', 64)]);
+        $this->assertSame([], ContainerImages::roll($image->fresh(), $old, app(JobDispatcher::class)));
+        $this->assertSame(self::DIGEST, $website->fresh()->image_pin['digest']);
+
+        $this->finish(AgentJob::findOrFail($answer['job']['id']), JobState::Succeeded, ['commit' => str_repeat('b', 40), 'imageId' => self::BUILT_2]);
+        $this->assertSame($answer['release']['id'], $website->fresh()->built_image['release']);
+        $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['APP_ENV' => 'production']])->assertAccepted();
+
+        // A deploy with the build commands of a website that runs its own image does not stop a change.
+        $this->connect($website, ['buildMode' => 'commands']);
+        $this->deploy($website, null);
+        $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted();
+        $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['APP_ENV' => 'staging']])->assertAccepted();
+    }
+
+    public function test_an_image_rollout_skips_the_websites_that_run_or_build_their_own_image(): void
+    {
+        // A custom image of an administrator, with a new tag.
+        $customer = $this->customer($this->plan(['features' => ['container_images' => true]]));
+        $image = $this->image(['name' => 'Storefront', 'family' => 'custom', 'php_version' => null, 'reference' => 'registry.example/acme/storefront', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 8080, 'custom' => true, 'available_tag' => '2.0', 'available_digest' => 'sha256:'.str_repeat('3', 64)]);
+        $server = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        [$built, $plain, $building] = array_map(fn ($name) => $this->website($customer, $server, $image, $name), ['built.example', 'plain.example', 'building.example']);
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->connect($built);
+        $this->deploy($built, self::BUILT_1);
+        $this->connect($building);
+        $this->postJson("/api/v1/websites/{$building->id}/deploy/releases")->assertAccepted();
+
+        $rollout = app(RolloutEngine::class)->start($image->fresh());
+        $this->assertEqualsCanonicalizing([$plain->id, $building->id], $rollout->website_ids);
+        foreach (range(1, 4) as $stage) {
+            foreach (AgentJob::where('rollout_id', $rollout->id)->where('state', 'queued')->get() as $job) {
+                app(JobOutcome::class)->finish($job, JobState::Succeeded);
+            }
+        }
+        // Only the website that runs the image got the new tag.
+        $this->assertSame([$plain->id], AgentJob::where('rollout_id', $rollout->id)->pluck('website_id')->all());
+        $this->assertSame('done', $rollout->fresh()->state->value);
+        // The website that builds its image keeps the old tag. The website that runs a built
+        // image gets the new tag when it runs its own image again.
+        $this->assertSame([null, null, '1.0'], [$built->fresh()->image_tag, $plain->fresh()->image_tag, $building->fresh()->image_tag]);
+    }
+
+    public function test_a_move_keeps_only_the_built_image_that_the_website_runs(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->connect($website);
+        [$first] = $this->deploy($website, self::BUILT_1);
+        $this->connect($website, ['buildMode' => 'commands']);
+        [$own] = $this->deploy($website, null);
+        $this->connect($website, ['buildMode' => 'dockerfile']);
+        [$live] = $this->deploy($website, self::BUILT_2);
+
+        $new = $this->server(['name' => 'web-2', 'certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('cd', 32)]);
+        $website->update(['status' => WebsiteStatus::Moving, 'moving_to_server_id' => $new->id]);
+        $job = app(JobDispatcher::class)->dispatch($new, AgentAction::ReceiveWebsite, ['website' => JobDispatcher::websitePayload($website->fresh())['website'], 'stopped' => false], 'Receive', $website);
+        $this->finish($job, JobState::Succeeded);
+
+        $this->assertSame($new->id, $website->fresh()->server_id);
+        $states = Release::whereIn('id', [$first, $own, $live])->pluck('state', 'id');
+        $this->assertSame([Release::REMOVED, Release::READY, Release::READY], [$states[$first], $states[$own], $states[$live]]);
+        $this->postJson("/api/v1/websites/{$website->id}/deploy/releases/{$first}/activate")->assertStatus(422);
     }
 
     public function test_a_copy_of_the_website_runs_its_own_image_until_a_deploy_builds_one(): void

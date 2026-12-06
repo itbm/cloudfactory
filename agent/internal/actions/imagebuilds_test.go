@@ -13,6 +13,10 @@ import (
 // (sharedDeps), so the builder is that image.
 const testBuilder = sharedRef
 
+// ownStorageOpt is the storage option of a website user that does not use the shared store
+// (ownStorage).
+const ownStorageOpt = "--storage-opt overlay.mount_program=/usr/bin/fuse-overlayfs "
+
 // builtID is the ID that "podman image inspect" gives for a built image in the tests.
 const builtID = "5f2c0b8e9a7d6c4b3a291807f6e5d4c3b2a19087f6e5d4c3b2a19087f6e5d4c3"
 
@@ -88,6 +92,9 @@ func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
 	}
 	for _, want := range []string{
 		"-p CPUQuota=100% -p MemoryMax=1073741824 -p MemorySwapMax=0 -p TasksMax=100 -- podman --runtime=/usr/local/bin/runsc",
+		// gVisor keeps the changes of the root file system in a file on the disk of the
+		// website, not in the home directory.
+		" --runtime-flag=ignore-cgroups --runtime-flag=overlay2=root:dir=" + app + " run ",
 		"run --rm --pull=never --network=pasta --image-volume=ignore --cap-drop=all --cap-add=CHOWN,DAC_OVERRIDE,FOWNER,FSETID,SETFCAP,SETGID,SETUID,SYS_CHROOT --security-opt=no-new-privileges --tmpfs=/tmp --env=HOME=/tmp",
 		"--volume=" + app + "/releases/" + releaseID + ":/src:ro,Z --volume=" + home + "/.cf-build:/out:Z --workdir=/src " + testBuilder + " sh -c set -e\nexec 1>&2\nbuildah bud",
 		" sh /src/docker/web.Dockerfile /src localhost/cf-build:" + releaseID,
@@ -101,7 +108,8 @@ func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
 	if strings.Contains(build, "--userns") || strings.Contains(build, "--read-only") || strings.Contains(build, "--volume="+app+":") {
 		t.Errorf("build = %s", build)
 	}
-	if !f.Called(userPodman + "load --quiet --signature-policy=" + DefaultContainerImagePolicy + " --input=" + home + "/.cf-build/image.tar") {
+	// The user gets a full copy of the image, with no layer of the shared store.
+	if !f.Called(userPodman + ownStorageOpt + "load --quiet --signature-policy=" + DefaultContainerImagePolicy + " --input=" + home + "/.cf-build/image.tar") {
 		t.Errorf("no load: %v", f.Calls)
 	}
 	if !f.Called(asSite + "rm -rf -- " + home + "/.cf-build") {
@@ -149,7 +157,7 @@ func TestAFailedImageBuildKeepsTheReleaseThatTheWebsiteHas(t *testing.T) {
 	if site.Suffix != "" || site.Website.GetImage() != "ghcr.io/acme/shop:1.4" {
 		t.Errorf("the website changed: %+v", site)
 	}
-	if f.Called(userPodman+"load") || !f.Called(userPodman+"rmi --ignore localhost/cf-build:"+releaseID) || !f.Called(asSite+"rm -rf -- "+d.Host.AppDir("acme_x7k2")+"/releases/"+releaseID) {
+	if f.Called(userPodman+ownStorageOpt+"load") || !f.Called(userPodman+"rmi --ignore localhost/cf-build:"+releaseID) || !f.Called(asSite+"rm -rf -- "+d.Host.AppDir("acme_x7k2")+"/releases/"+releaseID) {
 		t.Errorf("calls = %v", f.Calls)
 	}
 }
@@ -289,7 +297,7 @@ func TestAStagingCopyGetsTheBuiltImageOfTheSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The source user saves the image, and the user of the copy loads it.
-	want := userPodman + "save --format oci-archive localhost/cf-build:" + oldID + " | runuser -u bravo_a1b2 -- env XDG_RUNTIME_DIR=/run/user/20001 podman load --quiet --signature-policy=" + DefaultContainerImagePolicy
+	want := userPodman + ownStorageOpt + "save --format oci-archive localhost/cf-build:" + oldID + " | runuser -u bravo_a1b2 -- env XDG_RUNTIME_DIR=/run/user/20001 podman " + ownStorageOpt + "load --quiet --signature-policy=" + DefaultContainerImagePolicy
 	if !f.Called(want) || !f.Called("runuser -u bravo_a1b2 -- env XDG_RUNTIME_DIR=/run/user/20001 podman image exists localhost/cf-build:"+oldID) {
 		t.Errorf("calls = %v", f.Calls)
 	}
@@ -332,5 +340,78 @@ func TestAWebsiteMoveCarriesItsBuiltImage(t *testing.T) {
 	sent, ok, received = transfer(t, from, to)
 	if sent == nil || !ok || received == nil {
 		t.Errorf("send: %v, receive: %v %v", sent, ok, received)
+	}
+}
+
+// The new server loads an image part only for a website that runs a built image, and only up
+// to the disk limit of the website.
+func TestAWebsiteMoveRefusesAnImagePartThatTheWebsiteDoesNotHave(t *testing.T) {
+	image := strings.Repeat("oci archive ", 200_000)
+	sender := func(t *testing.T) (*Deps, *Deps, *execx.Fake) {
+		from, to, fromRun, toRun := sitePair(t)
+		if _, err := from.State.Reserve(&Site{ID: websiteID, UnixUser: "acme_x7k2", Website: builtWebsite(releaseID)}); err != nil {
+			t.Fatal(err)
+		}
+		fromRun.Rules = append(fromRun.Rules, execx.Rule{Prefix: userPodman + "save --format oci-archive localhost/cf-build:" + releaseID, Output: image})
+		return from, to, toRun
+	}
+	load := userPodman + "load --quiet --signature-policy=" + DefaultContainerImagePolicy
+
+	// The website on the new server runs no built image.
+	from, to, toRun := sender(t)
+	_, ok, received := transferAs(t, from, to, containerWebsite(nil))
+	if !ok || received == nil || !strings.Contains(received.Error(), "runs no built image") || toRun.Called(load) {
+		t.Errorf("receive: %v %v, calls %q", ok, received, toRun.Calls)
+	}
+
+	// The image is larger than the disk limit of the website.
+	from, to, _ = sender(t)
+	small := builtWebsite(releaseID)
+	small.Limits.DiskBytes = int64(len(image) - 1)
+	_, ok, received = transferAs(t, from, to, small)
+	if !ok || !errors.Is(received, errTooLargeImage) {
+		t.Errorf("receive: %v %v", ok, received)
+	}
+	// An image of exactly the disk limit arrives.
+	from, to, _ = sender(t)
+	small.Limits.DiskBytes = int64(len(image))
+	if _, ok, received = transferAs(t, from, to, small); !ok || received != nil {
+		t.Errorf("receive: %v %v", ok, received)
+	}
+
+	// The archive does not have the image of the website.
+	from, to, toRun = sender(t)
+	toRun.Rules = append(toRun.Rules, execx.Rule{Prefix: userPodman + "image exists localhost/cf-build:" + releaseID, Err: errors.New("exit status 1")})
+	if _, ok, received = transfer(t, from, to); !ok || received == nil || !strings.Contains(received.Error(), "does not have the image") {
+		t.Errorf("receive: %v %v", ok, received)
+	}
+
+	// The old server sends no image for a website that runs a built image.
+	from, to, _, _ = sitePair(t)
+	if _, ok, received = transferAs(t, from, to, builtWebsite(releaseID)); !ok || received == nil || !strings.Contains(received.Error(), "did not send the image") {
+		t.Errorf("receive: %v %v", ok, received)
+	}
+}
+
+// The migration command runs with sh in the built image, not with the ENTRYPOINT of the image.
+func TestTheMigrationOfABuiltImageRunsWithNoEntrypoint(t *testing.T) {
+	d, f := buildDeps(t)
+	req := buildRequest()
+	req.MigrationCommand = "cd /srv/app && php artisan migrate --force"
+	job, err := d.Deploy(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runSteps(t, job, nil); err != nil {
+		t.Fatal(err)
+	}
+	var migrate string
+	for _, c := range f.Calls {
+		if strings.HasPrefix(c, buildStart) && strings.Contains(c, "php artisan migrate") {
+			migrate = c
+		}
+	}
+	if !strings.Contains(migrate, " --entrypoint= ") || !strings.Contains(migrate, "--workdir=/app/releases/"+releaseID+" ") || !strings.Contains(migrate, " localhost/cf-build:"+releaseID+" sh -c set -e") {
+		t.Errorf("migrate = %s", migrate)
 	}
 }

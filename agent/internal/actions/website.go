@@ -156,20 +156,25 @@ func (d *Deps) pullImage(ctx context.Context, w *agentv1.Website) error {
 
 // userPull gives the Podman arguments for a pull by a website user: a custom image, or an
 // image with no digest.
+func userPull(sharedStore bool, ref string) []string {
+	return ownStorage(sharedStore, "pull", "--quiet", ref)
+}
+
+// ownStorage gives the Podman arguments of a website user that puts a full copy of an image in
+// the storage of the user: a pull, or a load of an OCI archive (imagebuilds.go).
 //
 // With a shared image store, the storage settings of a website user have the shared stores.
 // Podman finds a layer of the new image there, for example the empty layer that most images
 // have, and copies it. The copy fails, because the user cannot read all files of a layer that
 // root pulled ("tar-split.gz: permission denied"). A storage option on the command line
-// replaces all storage options of the settings file. Thus this pull does not use the shared
+// replaces all storage options of the settings file. Thus the command does not use the shared
 // stores, and the user gets a full copy of the image. The option is the mount program of the
 // settings file (images.Store).
-func userPull(sharedStore bool, ref string) []string {
-	args := []string{"pull", "--quiet", ref}
-	if sharedStore {
-		args = append([]string{"--storage-opt", "overlay.mount_program=" + images.FuseOverlayfs}, args...)
+func ownStorage(sharedStore bool, args ...string) []string {
+	if !sharedStore {
+		return args
 	}
-	return args
+	return append([]string{"--storage-opt", "overlay.mount_program=" + images.FuseOverlayfs}, args...)
 }
 
 // removeOldImage removes the previous image of a website from the storage of the website user,

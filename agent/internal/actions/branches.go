@@ -95,6 +95,13 @@ func (d *Deps) checkBranch(ctx context.Context, c *agentv1.BranchCheck) (string,
 	if user != site.UnixUser {
 		return "", errors.New("the Unix user of the website is not correct")
 	}
+	// Git runs in the builder image for a website of the runtime "custom" (imagebuilds.go).
+	// The pull of the builder after an upgrade of the agent is not a part of the time limit of
+	// the check.
+	image, err := d.gitImage(ctx, w)
+	if err != nil {
+		return "", err
+	}
 	ctx, cancel := context.WithTimeout(ctx, branchCheckLimit+15*time.Second)
 	defer cancel()
 	options := []string{"--env=GIT_TERMINAL_PROMPT=0"}
@@ -116,11 +123,6 @@ func (d *Deps) checkBranch(ctx context.Context, c *agentv1.BranchCheck) (string,
 			return "", err
 		}
 		options = append(options, ssh...)
-	}
-	// Git runs in the builder image for a website of the runtime "custom" (imagebuilds.go).
-	image, err := d.gitImage(ctx, w)
-	if err != nil {
-		return "", err
 	}
 	out, err := d.buildWith(ctx, branchCheckLimit, image, w, "/tmp", options, lsRemoteScript, c.GetBranch(), c.GetRepository())
 	if err != nil {

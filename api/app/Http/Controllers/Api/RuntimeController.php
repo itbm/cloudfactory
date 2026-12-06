@@ -12,6 +12,7 @@ use App\Models\Image;
 use App\Models\Website;
 use App\Services\Audit;
 use App\Services\ContainerImages;
+use App\Services\Deploys\ImageBuilds;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
 use App\Validation\InputRules;
@@ -37,6 +38,7 @@ class RuntimeController extends Controller
         $website = $this->findWebsite($request, $websiteId);
         // Adversarial review, finding X1-04: a new runtime starts the container.
         $this->refuseSuspended($website->customer);
+        self::refuseImageBuild($website);
         $data = $request->validate([
             'imageId' => ['sometimes', 'exists:images,id'],
             'workerMode' => ['sometimes', 'boolean'],
@@ -222,6 +224,7 @@ class RuntimeController extends Controller
     public function environment(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->changeable($request, $websiteId);
+        self::refuseImageBuild($website);
         $data = $request->validate([
             'variables' => ['present', 'array', 'max:'.InputRules::MAX_ENVIRONMENT_VARIABLES],
             'variables.*' => ['nullable', 'string', Input::rule('envValue')],
@@ -258,6 +261,15 @@ class RuntimeController extends Controller
     private static function install(JobDispatcher $jobs, Website $website, array $payload, string $title): AgentJob
     {
         return $jobs->dispatch($website->server, AgentAction::InstallDependencies, $payload + ['command' => $website->install_command], $title, $website);
+    }
+
+    /**
+     * The job of a change waits behind a deploy that builds an image, with the image of before
+     * the deploy. The deploy would then not be the image that the website runs (ImageBuilds).
+     */
+    private static function refuseImageBuild(Website $website): void
+    {
+        abort_if(ImageBuilds::busy($website), 409, 'A deploy is in progress. Wait until it is complete.');
     }
 
     /** A website that can change: the panel made it, and its customer is not suspended. */

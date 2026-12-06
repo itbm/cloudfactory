@@ -11,6 +11,7 @@ use App\Models\Release;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\Deploys\Deploys;
 use App\Services\Deploys\ImageBuilds;
 use App\Services\Deploys\PullRequest;
@@ -80,12 +81,15 @@ class DeployController extends Controller
             'buildMode' => ['sometimes', Rule::in(GitSource::BUILD_MODES)],
             'dockerfile' => ['sometimes', 'string', Input::rule('dockerfilePath')],
             'buildContext' => ['sometimes', 'string', Input::rule('buildContext')],
-            // The HTTP port of the image that the build makes.
-            'containerPort' => ['sometimes', 'integer', 'min:1', 'max:65535'],
+            // The HTTP port of the image that the build makes. null is the port of the image that
+            // the website has now.
+            'containerPort' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:65535'],
         ]);
         $source = $website->gitSource;
+        $imagePort = (int) ContainerImages::pinned($website, 'containerPort', $website->image->container_port) ?: ImageBuilds::DEFAULT_PORT;
+        $port = array_key_exists('containerPort', $data) ? (int) ($data['containerPort'] ?? $imagePort) : ($source?->container_port ?? $imagePort);
         $buildMode = $data['buildMode'] ?? $source?->build_mode ?? GitSource::BUILD_COMMANDS;
-        if ($buildMode === GitSource::BUILD_DOCKERFILE && ($source?->build_mode !== $buildMode || $this->changesBuild($data, $source))) {
+        if ($buildMode === GitSource::BUILD_DOCKERFILE && ($source?->build_mode !== $buildMode || $this->changesBuild($data, $source, $port))) {
             ImageBuilds::refuse($website);
         }
         // A Node.js or Python application is usually at the top of its repository.
@@ -107,7 +111,7 @@ class DeployController extends Controller
             'dockerfile' => $data['dockerfile'] ?? $source?->dockerfile ?? 'Dockerfile',
             'build_context' => $data['buildContext'] ?? $source?->build_context ?? '.',
             // The port of the own image of the website is a good first value.
-            'container_port' => (int) ($data['containerPort'] ?? $source?->container_port ?? ($website->image->container_port ?: ImageBuilds::DEFAULT_PORT)),
+            'container_port' => $port,
         ];
         // A new branch, repository or trigger gets a new check soon. The result of the last
         // check is not about the new settings.
@@ -202,11 +206,11 @@ class DeployController extends Controller
      *
      * @param  array<string, mixed>  $data
      */
-    private function changesBuild(array $data, ?GitSource $source): bool
+    private function changesBuild(array $data, ?GitSource $source, int $port): bool
     {
         return isset($data['dockerfile']) && $data['dockerfile'] !== $source?->dockerfile
             || isset($data['buildContext']) && $data['buildContext'] !== $source?->build_context
-            || isset($data['containerPort']) && (int) $data['containerPort'] !== $source?->container_port;
+            || $port !== $source?->container_port;
     }
 
     /** Starts a deploy of the branch. */

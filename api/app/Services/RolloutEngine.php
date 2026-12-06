@@ -8,9 +8,11 @@ use App\Enums\RolloutState;
 use App\Enums\WebsiteStatus;
 use App\Exceptions\StateChangeNotAllowed;
 use App\Models\AgentJob;
+use App\Models\GitSource;
 use App\Models\Image;
 use App\Models\Rollout;
 use App\Models\Website;
+use App\Services\Deploys\ImageBuilds;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -27,8 +29,11 @@ class RolloutEngine
         // Batch 1, finding 5: a stopped website gets the new image too. The agent writes its unit
         // and does not start it. A website that the panel could not make has no container to
         // update: it gets the new tag when the panel makes it again.
+        // A website that runs an image that a deploy built from a Dockerfile does not run this
+        // image. It gets the new tag when it runs its own image again (ImageBuilds).
         $ids = Website::where('image_id', $image->id)
             ->where('status', '!=', WebsiteStatus::Failed->value)
+            ->whereNull('built_image')
             ->orderBy('created_at')
             ->pluck('id')
             ->all();
@@ -182,7 +187,7 @@ class RolloutEngine
             // shows what its container runs. A website that the panel could not make has no
             // container, so it follows the image.
             Website::where('image_id', $rollout->image_id)->whereNull('image_tag')->whereNotIn('id', $rollout->updated_ids)
-                ->where('status', '!=', WebsiteStatus::Failed->value)
+                ->where('status', '!=', WebsiteStatus::Failed->value)->whereNull('built_image')
                 ->update(['image_tag' => $rollout->from_tag]);
 
             return;
@@ -195,7 +200,7 @@ class RolloutEngine
     {
         // Batch 1, finding 5: websites made during the rollout are part of the later stages.
         $new = Website::where('image_id', $rollout->image_id)->whereNotIn('id', $rollout->website_ids)
-            ->where('status', '!=', WebsiteStatus::Failed->value)
+            ->where('status', '!=', WebsiteStatus::Failed->value)->whereNull('built_image')
             ->where(fn ($q) => $q->whereNull('image_tag')->orWhere('image_tag', $rollout->from_tag))
             ->orderBy('created_at')->pluck('id')->all();
         if ($new) {
@@ -205,9 +210,16 @@ class RolloutEngine
         $target = $rollout->stageTarget($rollout->stage);
         $handled = [...$rollout->updated_ids, ...array_column($rollout->rolled_back, 'websiteId')];
         // A website that moves to a different server gets the new image in a later stage. At
-        // the end of the rollout, a website that still moves keeps the old tag.
-        $moving = Website::whereIn('id', $rollout->website_ids)->where('status', WebsiteStatus::Moving->value)->pluck('id')->all();
-        $next = array_slice(array_values(array_diff($rollout->website_ids, $handled, $moving)), 0, max(0, $target - $done));
+        // the end of the rollout, a website that still moves keeps the old tag. A website that
+        // runs a built image, or that builds its image now, is the same: the job of the update
+        // would put back the image of before the deploy (ImageBuilds).
+        $waiting = Website::whereIn('id', $rollout->website_ids)
+            ->where(fn ($q) => $q->where('status', WebsiteStatus::Moving->value)->orWhereNotNull('built_image')
+                ->orWhereHas('gitSource', fn ($s) => $s->where('build_mode', GitSource::BUILD_DOCKERFILE)))
+            ->get()
+            ->filter(fn (Website $w) => $w->status === WebsiteStatus::Moving || ImageBuilds::busy($w) || $w->built_image !== null)
+            ->modelKeys();
+        $next = array_slice(array_values(array_diff($rollout->website_ids, $handled, $waiting)), 0, max(0, $target - $done));
 
         if ($next === []) {
             $this->advance($rollout);
