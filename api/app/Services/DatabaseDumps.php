@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\AgentAction;
+use App\Http\Resources\JobResource;
 use App\Models\AgentJob;
 use App\Models\Database;
 use App\Models\DatabaseDump;
@@ -39,7 +40,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  *
  * The panel keeps the files in the directory of the account exports, with the same reserve of
  * free disk space and the same number of days. An upload has the size limit of the upload of
- * an account import.
+ * an account import. A database has one import that did not start, for one day at most.
  */
 class DatabaseDumps
 {
@@ -131,9 +132,16 @@ class DatabaseDumps
         DatabaseServers::refuseMoving($database->databaseServer, 'database');
         // The check with "Replace": the user selects "Replace" or "Add" at the start.
         self::refuseNoSpace($database, $sizeBytes, true);
-        self::refuseLowSpace($sizeBytes, 'sizeBytes');
+        self::refuseLowSpace($sizeBytes, 'sizeBytes', $database);
 
         return DB::transaction(function () use ($database, $user, $fileName, $sizeBytes) {
+            // One open import for each database, so that uploads that do not end cannot fill
+            // the disk of the panel. A new import removes the import of the database that did
+            // not start, and its file.
+            Database::whereKey($database->id)->lockForUpdate()->first();
+            DatabaseDump::where(['database_id' => $database->id, 'direction' => DatabaseDump::IMPORT])
+                ->whereIn('status', [DatabaseDump::UPLOADING, DatabaseDump::UPLOADED])
+                ->lockForUpdate()->get()->each(fn (DatabaseDump $d) => self::remove($d));
             $dump = DatabaseDump::create([
                 'database_id' => $database->id,
                 'direction' => DatabaseDump::IMPORT,
@@ -141,7 +149,8 @@ class DatabaseDumps
                 'file_name' => $fileName,
                 'size_bytes' => $sizeBytes,
                 'created_by' => $user?->id,
-                'expires_at' => now()->addDays(self::days()),
+                // The file of an import that does not start goes after a day (expire).
+                'expires_at' => now()->addDay(),
             ]);
             $dump->update(['path' => self::DIRECTORY."/{$dump->id}/dump"]);
             self::prune($database, $dump);
@@ -167,9 +176,11 @@ class DatabaseDumps
         return DB::transaction(function () use ($database, $dump, $replace, $website) {
             $row = DatabaseDump::lockForUpdate()->findOrFail($dump->id);
             if ($row->status !== DatabaseDump::UPLOADED) {
-                throw new HttpException(409, $row->status === DatabaseDump::UPLOADING
-                    ? 'The panel does not have all of the file. Send the rest of the file, then start the import.'
-                    : 'This import started already.');
+                throw new HttpException(409, match ($row->status) {
+                    DatabaseDump::UPLOADING => 'The panel does not have all of the file. Send the rest of the file, then start the import.',
+                    DatabaseDump::EXPIRED => 'The import did not start in one day, so the panel removed the file. Send the file again.',
+                    default => 'This import started already.',
+                });
             }
             $server = $database->databaseServer;
             $job = $this->jobs->dispatch($server->server, AgentAction::ImportDatabase, [
@@ -266,7 +277,9 @@ class DatabaseDumps
             return;
         }
         if (! $succeeded) {
-            self::fail($dump, $error ?: 'The server gave no reason.');
+            // Audit finding S9: the record keeps the error for the users who are not
+            // administrators. An administrator sees the full error of the job (present).
+            self::fail($dump, ($error ?? '') !== '' ? (string) JobResource::publicError($job) : 'The server gave no reason.');
 
             return;
         }
@@ -390,14 +403,18 @@ class DatabaseDumps
     }
 
     /**
-     * Refuses a new dump when the disk of the panel has less free space than the reserve and
-     * the file.
+     * Refuses a new dump when the disk of the panel has less free space than the reserve, the
+     * file, and the parts that the panel still waits for: the parts of the imports that are
+     * not complete. The new import of $replaces removes the open import of that database.
      *
      * @throws ValidationException
      */
-    private static function refuseLowSpace(int $bytes, string $field): void
+    private static function refuseLowSpace(int $bytes, string $field, ?Database $replaces = null): void
     {
-        if (AccountExports::freeBytes() < $bytes + AccountExports::reserveBytes()) {
+        $expected = (int) DatabaseDump::where('status', DatabaseDump::UPLOADING)
+            ->when($replaces, fn ($q) => $q->where('database_id', '!=', $replaces->id))
+            ->sum(DB::raw('size_bytes - received_bytes'));
+        if (AccountExports::freeBytes() - $expected < $bytes + AccountExports::reserveBytes()) {
             throw ValidationException::withMessages([$field => 'The panel does not have enough free disk space for the dump now. Speak to your provider.']);
         }
     }

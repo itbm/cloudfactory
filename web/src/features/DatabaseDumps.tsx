@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { canImport, downloadDump, dumpActive, exportDatabase, importDump, removeDump, useDumps, type DatabaseDump, type DumpStatus } from "../api/database-dumps";
+import { canImport, downloadDump, dumpActive, exportDatabase, importDump, readDumps, removeDump, useDumps, type DatabaseDump, type DumpStatus } from "../api/database-dumps";
 import { useAction, useStore } from "../api/hooks";
 import { ApiError } from "../api/store";
 import type { Database, Tone } from "../api/types";
@@ -41,8 +41,12 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
   const exporting = useAction(async () => {
     setDone(null);
     try {
-      await exportDatabase(database, () => dumps.reload());
-      setDone("The export is ready. Download it in the list below.");
+      let id = "";
+      await exportDatabase(database, (d) => { id = d.id; dumps.reload(); });
+      // The job can succeed when the panel did not get all of the file: the dump then failed.
+      const dump = (await readDumps(database)).find((d) => d.id === id);
+      if (dump?.status !== "ready") throw new ApiError(dump?.error ?? "The export failed.");
+      if (!closed.current) setDone("The export is ready. Download it in the list below.");
     } finally {
       if (!closed.current) dumps.reload();
     }
@@ -102,7 +106,7 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
         {imports ? (
           <>
             <FormError error={importing.error} shown={["fileName", "sizeBytes", "replace"]} />
-            <Field label="Dump file" hint="SQL, or SQL with gzip, bzip2 or zstd. A PostgreSQL database also takes the custom format of pg_dump. The dump must not make or select a database." error={err.fileName ?? err.sizeBytes}>
+            <Field label="Dump file" hint={`SQL, or SQL with gzip, bzip2 or zstd. ${database.engine === "postgresql" ? "A PostgreSQL database also takes the custom format of pg_dump. The import leaves out the owners and the privileges of the dump. " : ""}The dump must not make or select a database.`} error={err.fileName ?? err.sizeBytes}>
               {(p) => <input {...p} type="file" accept=".sql,.gz,.bz2,.zst,.dump" disabled={busy} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
             </Field>
             <fieldset className="radio-cards" style={{ marginTop: 14 }}>
@@ -119,7 +123,7 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
             {err.replace && <p className="text-danger small" role="alert" style={{ marginTop: 6 }}>{err.replace}</p>}
             {mode === "replace" && (
               <div className="alert alert-warning" style={{ marginTop: 12 }}>
-                <p><strong>All the data of {database.name} goes before the import.</strong> You cannot undo this. If you are not sure, make a backup or an export first.</p>
+                <p><strong>All the data of {database.name} goes before the import.</strong> You cannot undo this. If the import fails, the data does not come back. If you are not sure, make a backup or an export first.</p>
               </div>
             )}
             {mode === "add" && (
@@ -181,7 +185,7 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
             </table>
           </TableWrap>
         )}
-        <p className="muted small" style={{ marginTop: 8 }}>The panel keeps the files of the last 3 dumps for 7 days. Remove removes the file, not the data of the database.</p>
+        <p className="muted small" style={{ marginTop: 8 }}>The panel keeps the files of the last 3 dumps for 7 days. It removes the file of an import when the import ends, or after 1 day when the import does not start. Remove removes the file, not the data of the database.</p>
       </section>
     </Modal>
   );

@@ -216,7 +216,7 @@ With the API, do these steps:
    minutes (`CF_EXPORT_LINK_MINUTES`).
 
 A download with a `Range` header continues a download that stopped. While an export of a
-database operates, a second export gets the status 409.
+database operates, a second export gets the status 422.
 
 A dump has all the data of the database. Thus the download link needs the scope
 `databases:write`, as Adminer does. A team member with the role **Viewer** sees the list of
@@ -232,10 +232,23 @@ The dump must not select or make a database. The import removes the statements `
 `CREATE DATABASE` and `CREATE SCHEMA` of a MariaDB dump. A PostgreSQL dump must not have psql
 commands, for example `\connect`. Make the PostgreSQL dump with `pg_dump` and no `--create`.
 
+The role of the database owns all the objects of the import. Thus the import removes these
+statements of a plain PostgreSQL dump, as `pg_restore --no-owner --no-privileges` does:
+
+- `ALTER ... OWNER TO`
+- `GRANT` and `REVOKE`
+- `ALTER DEFAULT PRIVILEGES`
+- `SET SESSION AUTHORIZATION` and `RESET SESSION AUTHORIZATION`
+
+The import removes only the statements that start a line and end on the same line, as
+`pg_dump` writes them. A statement in the body of a function stays. If a different tool made
+the dump, make the dump again with `pg_dump --no-owner --no-privileges`.
+
 Select one of these options for the data of the database:
 
 - **Replace**: the agent removes all the data of the database, and then loads the dump. You
-  cannot undo this. Make a backup or an export first.
+  cannot undo this. If the load fails, the data does not come back. Make a backup or an
+  export first.
 - **Add**: the agent loads the dump into the database, and keeps the data of the database.
 
 To import a dump, do these steps:
@@ -292,10 +305,15 @@ The client of each format is different:
   `system` and `source`. The agent removes the `DEFINER` clauses.
 - PostgreSQL, plain SQL: `psql` in restricted mode (`\restrict` with a random key). psql
   refuses all the psql commands of the dump, for example `\!` and `\connect`. The agent
-  removes the `\restrict` and `\unrestrict` lines of a dump of `pg_dump` 18. The load is one
-  transaction: if a statement fails, the database does not change.
+  removes the `\restrict` and `\unrestrict` lines of a dump of `pg_dump`, and the statements
+  of the owners and the privileges. The load is one transaction: if a statement fails, the
+  load changes nothing.
 - PostgreSQL, custom format: `pg_restore` with `--no-owner`, `--no-privileges` and
-  `--single-transaction`. If a statement fails, the database does not change.
+  `--single-transaction`. If a statement fails, the load changes nothing.
+
+With **Replace**, the agent removes the data before the load. If the load fails, the old data
+does not come back. A PostgreSQL database is then empty. A MariaDB database has the statements
+before the statement that failed.
 
 A MariaDB load is not one transaction. If a statement fails, the import stops, and the
 statements before it stay. With **Add**, a `DROP TABLE` statement of the dump removes the
@@ -310,6 +328,10 @@ table of the database with the same name.
 - The panel refuses an import for a suspended customer.
 - The panel needs free disk space for the file. It keeps 2 GiB free
   (`CF_EXPORT_RESERVE_BYTES`). With less free space, a part gets the status 507.
+- The panel refuses a new import or export when its free disk space is less than the file,
+  the reserve and the parts of all the uploads that are not complete.
+- A database has one import that did not start. A new import of the database removes that
+  import and its file.
 - The panel does not import a dump into the database of a database pack. The operation
   `restore` of a pack operates as the administrator of the engine, and it always replaces the
   database. Load the dump with the tools of the engine.
@@ -319,8 +341,9 @@ table of the database with the same name.
 The panel keeps the files in the directory of the account exports (`CF_EXPORT_PATH`), in
 `database-dumps/`. These rules apply:
 
-- The panel keeps the file of an export for 7 days (`CF_EXPORT_DAYS`). A dump file that waits
-  for its import also stops after 7 days.
+- The panel keeps the file of an export for 7 days (`CF_EXPORT_DAYS`).
+- The panel keeps the file of an import that did not start for 1 day. Then the import has the
+  status **Expired**. Send the file again.
 - The panel keeps the files of the last 3 dumps of each database (`CF_EXPORT_KEEP`). A new
   dump removes the older dumps.
 - The panel removes the file of an import when the job of the import ends. After a failed

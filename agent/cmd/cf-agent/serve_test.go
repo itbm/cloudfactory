@@ -86,6 +86,24 @@ func TestTheWorkerOwnsTheAccessLogs(t *testing.T) {
 	}
 }
 
+// The worker owns the directory of the dump files of the database imports, so that it can
+// download a dump file (review of the database dumps, round 1).
+func TestTheWorkerOwnsTheDumpFilesOfTheImports(t *testing.T) {
+	uid, gid := workerID()
+	data := t.TempDir()
+	if err := ownDumps(data, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+	dumps := (&actions.Deps{DataDir: data}).DumpsDir()
+	if fi, err := os.Stat(dumps); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 || owner(t, dumps) != uid {
+		t.Errorf("%s: %v, owner %d", dumps, err, owner(t, dumps))
+	}
+	// Again: no change.
+	if err := ownDumps(data, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // After the first start, the worker can write in the directory of the records. Root then
 // changes only a file of root with one name, and never the target of a link.
 func TestRootDoesNotFollowTheLinksOfTheWorker(t *testing.T) {

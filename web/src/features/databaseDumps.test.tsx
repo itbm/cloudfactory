@@ -80,6 +80,26 @@ describe("the dumps of a database", () => {
     expect(sent().map((c) => `${c.method} ${c.path}`)).toEqual([`POST ${base()}/dumps`]);
   });
 
+  it("shows the error of an export that the panel failed after its job", async () => {
+    const running: DatabaseDump = { ...sample()[0], id: "dump-new", status: "running", sizeBytes: null, expiresAt: null, jobId: "job-1" };
+    let list = sample();
+    api.on(`GET ${base()}/dumps`, () => ({ data: list }));
+    api.on(`POST ${base()}/dumps`, () => {
+      list = [running, ...list];
+      return [202, { dump: running, job: apiJob({ action: "ExportDatabase", state: "running", steps: ["Send the dump"], step: 0, finishedAt: null }) }];
+    });
+    api.on("GET /jobs/job-1", () => {
+      list = [{ ...running, status: "failed", error: "The panel did not get all of the dump from the server." }, ...list.slice(1)];
+      return { data: apiJob({ action: "ExportDatabase", steps: ["Send the dump"], step: 1 }) };
+    });
+    const dialog = open();
+    await waitFor(() => expect(dumpRows(dialog)).toHaveLength(1));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Export now" }));
+    await waitFor(() => expect(within(dialog).getAllByRole("alert")[0].textContent).toContain("The panel did not get all of the dump from the server."), { timeout: 4000 });
+    expect(dialog.textContent).not.toContain("The export is ready.");
+    await waitFor(() => expect(dumpRows(dialog)[0].textContent).toContain("Failed"));
+  });
+
   it("imports a file in parts after the user selects Replace or Add", async () => {
     const file = new File(["CREATE TABLE t (id int);\n"], "shop.sql");
     const made: DatabaseDump = { ...sample()[0], id: "imp-1", direction: "import", status: "uploading", fileName: "shop.sql", sizeBytes: file.size, receivedBytes: 0, expiresAt: null };
@@ -97,6 +117,7 @@ describe("the dumps of a database", () => {
     // "Replace" shows a warning.
     fireEvent.click(within(dialog).getByRole("radio", { name: /Replace/ }));
     expect(dialog.textContent).toContain(`All the data of ${shop().name} goes before the import.`);
+    expect(dialog.textContent).toContain("If the import fails, the data does not come back.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace the data" }));
     await waitFor(() => expect(within(dialog).getAllByRole("status")[0].textContent).toBe(`The dump replaced the data of ${shop().name}.`));
     expect(sent().map((c) => `${c.method} ${c.path}`)).toEqual([`POST ${base()}/imports`, `PUT ${base()}/imports/imp-1/parts?offset=0`, `POST ${base()}/imports/imp-1/start`]);

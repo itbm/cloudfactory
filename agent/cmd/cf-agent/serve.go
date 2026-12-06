@@ -354,6 +354,9 @@ func prepareWorker(cfg config.Config, uid, gid int) error {
 	if err := ownWorkerDir(cfg.DataDir, edgeHooksDir, uid, gid); err != nil {
 		return err
 	}
+	if err := ownDumps(cfg.DataDir, uid, gid); err != nil {
+		return err
+	}
 	return ownImports(cfg.DataDir, uid, gid)
 }
 
@@ -364,6 +367,12 @@ const logsDir = "logs"
 // ownLogs gives the directory of the access logs to the worker.
 func ownLogs(dataDir string, uid, gid int) error {
 	return ownWorkerDir(dataDir, logsDir, uid, gid)
+}
+
+// ownDumps gives the directory of the dump files of the database imports to the worker
+// (actions.DumpsDir). The worker downloads the files and reads them as streams.
+func ownDumps(dataDir string, uid, gid int) error {
+	return ownWorkerDir(dataDir, "database-dumps", uid, gid)
 }
 
 // ownImports gives the directory of the import archives to the worker (actions.ImportsDir).

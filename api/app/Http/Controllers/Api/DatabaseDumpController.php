@@ -36,7 +36,7 @@ class DatabaseDumpController extends Controller
     public function index(Request $request, string $websiteId, string $databaseId): JsonResponse
     {
         [, $database] = $this->find($request, $websiteId, $databaseId);
-        $dumps = DatabaseDump::with('creator')->where('database_id', $database->id)->latest()->orderByDesc('id')->limit(20)->get();
+        $dumps = DatabaseDump::with(['creator', 'job'])->where('database_id', $database->id)->latest()->orderByDesc('id')->limit(20)->get();
 
         return response()->json(['data' => self::presentAll($request, $dumps)]);
     }
@@ -187,11 +187,11 @@ class DatabaseDumpController extends Controller
         // Audit finding S9: a customer does not see the name of the staff member who made a dump.
         $hidden = Audit::hiddenActors($dumps->map(fn (DatabaseDump $d) => (object) ['id' => $d->id, 'user_id' => $d->created_by]), $request->user()->visibleCustomerIds());
 
-        return $dumps->map(fn (DatabaseDump $d) => self::present($d, $hidden[$d->id] ?? null))->values()->all();
+        return $dumps->map(fn (DatabaseDump $d) => self::present($request, $d, $hidden[$d->id] ?? null))->values()->all();
     }
 
     /** @return array<string, mixed> */
-    public static function present(DatabaseDump $d, ?string $hiddenActor = null): array
+    private static function present(Request $request, DatabaseDump $d, ?string $hiddenActor = null): array
     {
         return [
             'id' => $d->id,
@@ -205,7 +205,9 @@ class DatabaseDumpController extends Controller
             // Import only: true for "Replace", false for "Add", null before the start.
             'replace' => $d->replace,
             'jobId' => $d->job_id,
-            'error' => $d->error,
+            // Audit finding S9: the record has the error for a user who is not an administrator
+            // (DatabaseDumps::jobFinished). An administrator sees the full error of the job.
+            'error' => $d->status === DatabaseDump::FAILED && $d->job?->error !== null ? JobResource::errorFor($request, $d->job) : $d->error,
             'createdBy' => $hiddenActor ?? $d->creator?->name,
             'createdAt' => $d->created_at?->toIso8601String(),
             // The panel removes the file at this time.

@@ -345,6 +345,85 @@ func TestPgPlainDumpRemovesOnlyTheRestrictCommands(t *testing.T) {
 	}
 }
 
+// A dump of pg_dump with owners and privileges loads as the role of the database: the import
+// removes the statements of the owners and the privileges, as pg_restore --no-owner
+// --no-privileges does. The same text in the body of a function or in the data of a COPY
+// statement stays.
+func TestPgPlainDumpRemovesTheOwnersAndThePrivileges(t *testing.T) {
+	in := strings.Join([]string{
+		"SET SESSION AUTHORIZATION alice;",
+		"CREATE TABLE public.orders (id integer, note text DEFAULT 'GRANT $$');",
+		"ALTER TABLE public.orders OWNER TO alice;",
+		"ALTER FUNCTION public.f(a integer) OWNER TO alice;\r",
+		"GRANT SELECT ON TABLE public.orders TO bob;",
+		"REVOKE ALL ON SCHEMA public FROM PUBLIC;",
+		"ALTER DEFAULT PRIVILEGES FOR ROLE alice IN SCHEMA public GRANT SELECT ON TABLES TO bob;",
+		"RESET SESSION AUTHORIZATION;",
+		"CREATE FUNCTION public.setup() RETURNS void",
+		"    LANGUAGE sql",
+		"    AS $_$",
+		"GRANT SELECT ON public.orders TO reporting;",
+		"ALTER TABLE public.orders OWNER TO alice;",
+		"$_$;",
+		"CREATE FUNCTION public.g() RETURNS text LANGUAGE sql AS $$SELECT 'x'$$;",
+		"COPY public.orders (id, note) FROM stdin;",
+		"1\tGRANT ALL ON x TO y;",
+		"\\.",
+		"  GRANT SELECT ON TABLE public.orders TO carol;",
+		"GRANT SELECT ON TABLE public.orders",
+		"    TO carol;",
+		"ALTER TABLE public.orders ADD COLUMN owner text;",
+		"GRANT SELECT ON TABLE public.orders TO dave;",
+	}, "\n") + "\n"
+	out, err := io.ReadAll(pgPlainDump(strings.NewReader(in), "db:rw", "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\\restrict k\nSET ROLE \"db:rw\";\n" + strings.Join([]string{
+		"CREATE TABLE public.orders (id integer, note text DEFAULT 'GRANT $$');",
+		"CREATE FUNCTION public.setup() RETURNS void",
+		"    LANGUAGE sql",
+		"    AS $_$",
+		"GRANT SELECT ON public.orders TO reporting;",
+		"ALTER TABLE public.orders OWNER TO alice;",
+		"$_$;",
+		"CREATE FUNCTION public.g() RETURNS text LANGUAGE sql AS $$SELECT 'x'$$;",
+		"COPY public.orders (id, note) FROM stdin;",
+		"1\tGRANT ALL ON x TO y;",
+		"\\.",
+		// Not a statement of pg_dump: psql refuses it, and the load stops.
+		"  GRANT SELECT ON TABLE public.orders TO carol;",
+		"GRANT SELECT ON TABLE public.orders",
+		"    TO carol;",
+		"ALTER TABLE public.orders ADD COLUMN owner text;",
+	}, "\n") + "\n"
+	if string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestPgDollarQuote(t *testing.T) {
+	for _, c := range []struct{ line, open, want string }{
+		{"    AS $$", "", "$$"},
+		{"    AS $_$", "", "$_$"},
+		{"AS $body$ BEGIN", "", "$body$"},
+		{"SELECT 1$$;", "$$", ""},
+		{"SELECT 1$$ still open", "$_$", "$_$"},
+		{"$_$;", "$_$", ""},
+		{"AS $$SELECT 1$$;", "", ""},
+		{"SELECT $1, $2 FROM t;", "", ""},
+		{"CREATE TABLE a$b$c (id int);", "", ""},
+		{"SELECT '$$' AS x;", "", ""},
+		{`SELECT "a$$b" FROM t;`, "", ""},
+		{"SELECT 1; -- $$", "", ""},
+		{"SELECT 'it''s', $q$", "", "$q$"},
+	} {
+		if got := pgDollarQuote([]byte(c.line), c.open); got != c.want {
+			t.Errorf("pgDollarQuote(%q, %q) = %q, want %q", c.line, c.open, got, c.want)
+		}
+	}
+}
+
 // The export of a database of a pack is the output of the operation "dump" of the image, with
 // gzip. The first line of stdin names the database.
 func TestExportDatabaseOfAPackEngine(t *testing.T) {

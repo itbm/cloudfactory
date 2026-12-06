@@ -3628,10 +3628,15 @@ paths:
         has the limit of an account import (50 GiB by default).
 
 
+        A database has one import that did not start: a new import removes it and its file.
+        The panel removes the file of an import that does not start in one day, and the import
+        then has the status "expired".
+
+
         The response is 422 for a Valkey database or a database of a pack, when the dump is
         larger than the free disk space of the database server (with the data of the database
-        removed), and when the panel does not have enough free disk space. It is 409 for a
-        suspended customer.
+        removed), and when the panel does not have enough free disk space for the file and the
+        other uploads that are not complete. It is 409 for a suspended customer.
       requestBody:
         required: true
         content:
@@ -3718,8 +3723,8 @@ paths:
 
 
         The response is 409 when the panel does not have all of the file, when the import
-        started already, and for a suspended customer. It is 422 when the dump is larger than
-        the free disk space of the database server.
+        started already or expired, and for a suspended customer. It is 422 when the dump is
+        larger than the free disk space of the database server.
       requestBody:
         required: true
         content:
@@ -11921,7 +11926,7 @@ components:
         receivedBytes: { type: integer, description: The bytes of the file that the panel has. }
         replace: { type: [boolean, 'null'], description: 'Import only: true for "Replace", false for "Add". Null before the start.' }
         jobId: { type: [string, 'null'] }
-        error: { type: [string, 'null'] }
+        error: { type: [string, 'null'], description: The reason of a failed dump. Only an administrator sees the internal details of the server. }
         createdBy: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: [string, 'null'], format: date-time }

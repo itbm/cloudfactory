@@ -15,6 +15,7 @@ use App\Models\Pack;
 use App\Models\Server;
 use App\Models\Website;
 use App\Services\DatabaseDumps;
+use App\Services\Exports\AccountExports;
 use App\Services\JobOutcome;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -61,9 +62,10 @@ class DatabaseDumpTest extends TestCase
         return "/api/v1/websites/{$database->website_id}/databases/{$database->id}{$rest}";
     }
 
-    private function finish(string $jobId, JobState $state = JobState::Succeeded, array $result = []): void
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, array $result = [], ?string $error = null): void
     {
-        app(JobOutcome::class)->finish(AgentJob::findOrFail($jobId), $state, $state === JobState::Failed ? 'mariadb: ERROR 1050 (42S01) at line 3: Table \'orders\' already exists' : null, $result);
+        $error ??= $state === JobState::Failed ? 'mariadb: ERROR 1050 (42S01) at line 3: Table \'orders\' already exists' : null;
+        app(JobOutcome::class)->finish(AgentJob::findOrFail($jobId), $state, $error, $result);
     }
 
     /** A piece of an export from the agent of a server. */
@@ -229,6 +231,28 @@ class DatabaseDumpTest extends TestCase
         $this->assertNull(DatabaseDump::findOrFail($id)->path);
     }
 
+    /** Audit finding S9: a customer does not see the internal details of the server in an error. */
+    public function test_a_customer_does_not_see_the_internal_error_of_the_server(): void
+    {
+        $postgres = $this->website->databases()->create(['engine' => 'postgresql', 'name' => $this->website->unix_user.'_app', 'database_server_id' => $this->databaseServerOf($this->website, 'postgresql')->id]);
+        $id = $this->uploaded($postgres, 'SELECT 1;');
+        $jobId = $this->postJson($this->url($postgres, "/imports/{$id}/start"), ['replace' => true])->assertAccepted()->json('job.id');
+        $job = AgentJob::findOrFail($jobId);
+        app(JobOutcome::class)->progress($job, 1);
+        $internal = 'runuser -u '.$this->website->unix_user.' -- env XDG_RUNTIME_DIR=/run/user/1001 podman exec -i --env-file /run/cloudfactory/secrets/abc cf-postgresql-x psql --host=127.0.0.1 --username=cfrestore_0a1b: exit status 3: ERROR: syntax error';
+        $this->finish($jobId, JobState::Failed, error: $internal);
+
+        $public = 'The step "Load dump" failed on the server. Your provider can see the details.';
+        $this->assertSame($public, DatabaseDump::findOrFail($id)->error);
+        $this->getJson($this->url($postgres, '/dumps'))->assertOk()->assertJsonPath('data.0.status', DatabaseDump::FAILED)->assertJsonPath('data.0.error', $public);
+        // An administrator sees the full error of the job.
+        $this->actingWith($this->user(Role::Administrator));
+        $this->getJson($this->url($postgres, '/dumps'))->assertOk()->assertJsonPath('data.0.error', $internal);
+        // The job is gone: the record keeps the error for all users.
+        AgentJob::whereKey($jobId)->delete();
+        $this->getJson($this->url($postgres, '/dumps'))->assertOk()->assertJsonPath('data.0.error', $public);
+    }
+
     public function test_valkey_and_pack_engines(): void
     {
         $valkey = $this->website->databases()->create(['engine' => 'valkey', 'name' => 'cache', 'number' => 0, 'database_server_id' => $this->databaseServerOf($this->website, 'valkey')->id]);
@@ -335,6 +359,47 @@ class DatabaseDumpTest extends TestCase
         $this->assertSame(DatabaseDump::FAILED, $stuck->fresh()->status);
         // An expired dump has no download.
         $this->getJson($this->url($this->shop, "/dumps/{$ids[3]}/download-link"))->assertConflict();
+    }
+
+    /** Uploads that do not end cannot fill the disk of the panel. */
+    public function test_a_database_has_one_open_import_for_one_day(): void
+    {
+        // A new import removes the import of the database that did not start, and its file.
+        $first = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'one.sql', 'sizeBytes' => 10])->assertCreated()->json('dump.id');
+        $this->part($this->shop, $first, 0, 'abc')->assertOk();
+        $uploaded = $this->uploaded($this->shop, 'xyz');
+        $this->assertFalse(DatabaseDump::whereKey($first)->exists());
+        $this->assertDirectoryDoesNotExist($this->dir."/database-dumps/{$first}");
+        $this->part($this->shop, $first, 3, 'def')->assertNotFound();
+        $second = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'two.sql', 'sizeBytes' => 10])->assertCreated()->json('dump.id');
+        $this->assertFalse(DatabaseDump::whereKey($uploaded)->exists());
+        $this->assertSame([$second], DatabaseDump::where('database_id', $this->shop->id)->pluck('id')->all());
+        // An import that runs stays.
+        $running = $this->uploaded($this->shop, 'abc');
+        $this->postJson($this->url($this->shop, "/imports/{$running}/start"), ['replace' => true])->assertAccepted();
+        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'three.sql', 'sizeBytes' => 10])->assertCreated();
+        $this->assertSame(DatabaseDump::RUNNING, DatabaseDump::findOrFail($running)->status);
+
+        // The panel waits for the parts of the open imports of all databases: a new import of
+        // a different database that does not fit with them is refused.
+        $open = DatabaseDump::where(['database_id' => $this->shop->id, 'status' => DatabaseDump::UPLOADING])->sole();
+        $open->update(['size_bytes' => AccountExports::freeBytes()]);
+        $blog = Database::create(['website_id' => $this->website->id, 'engine' => 'mariadb', 'name' => $this->website->unix_user.'_blog', 'database_server_id' => $this->shop->database_server_id]);
+        $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 1])->assertUnprocessable()
+            ->assertJsonPath('errors.sizeBytes.0', 'The panel does not have enough free disk space for the dump now. Speak to your provider.');
+        $this->postJson($this->url($blog, '/dumps'))->assertUnprocessable()->assertJsonValidationErrors('database');
+        // The new import of the same database removes the open import.
+        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'four.sql', 'sizeBytes' => 1])->assertCreated();
+        $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 1])->assertCreated();
+
+        // An import that does not start in one day expires.
+        $late = $this->uploaded($blog, 'abc');
+        $this->assertEqualsWithDelta(now()->addDay()->getTimestamp(), DatabaseDump::findOrFail($late)->expires_at->getTimestamp(), 5);
+        $this->travel(25)->hours();
+        $this->artisan('cloudfactory:expire-database-dumps')->assertSuccessful();
+        $this->assertSame([DatabaseDump::EXPIRED, null], [DatabaseDump::findOrFail($late)->status, DatabaseDump::findOrFail($late)->path]);
+        $this->postJson($this->url($blog, "/imports/{$late}/start"), ['replace' => true])->assertConflict()
+            ->assertJsonPath('message', 'The import did not start in one day, so the panel removed the file. Send the file again.');
     }
 
     public function test_a_user_removes_a_dump(): void

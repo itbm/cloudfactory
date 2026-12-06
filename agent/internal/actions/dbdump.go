@@ -39,8 +39,9 @@ import (
 //   - MariaDB: "mariadb --sandbox", which refuses the client commands. The import removes the
 //     statements that select or make a database (importDump) and the DEFINER clauses.
 //   - PostgreSQL, plain SQL: psql in restricted mode ("\restrict" with a random key), which
-//     refuses all meta-commands of the dump, for example "\!" and "\connect". The load is one
-//     transaction, so a failed load changes nothing.
+//     refuses all meta-commands of the dump, for example "\!" and "\connect". The import removes
+//     the statements that set owners and privileges, as pg_restore --no-owner --no-privileges
+//     does (pgPlainDump). The load is one transaction, so a failed load changes nothing.
 //   - PostgreSQL, custom format of pg_dump: pg_restore, in one transaction.
 
 // DumpUploader sends the file of a database export to the panel. It reads r to the end, and
@@ -298,7 +299,16 @@ func pgImportRestore(restore []string, add bool) []string {
 // --role does.
 //
 // A dump of pg_dump 18 has its own "\restrict" and "\unrestrict" lines, which psql refuses in
-// restricted mode. The import removes them. A line in the data of a COPY statement stays.
+// restricted mode. The import removes them.
+//
+// A dump of pg_dump with no --no-owner and --no-privileges sets the owner and the privileges
+// of each object for the roles of its server. The role of the database cannot use those
+// roles, so the first such statement stops the load. The import removes these statements, as
+// pg_restore --no-owner --no-privileges does: then the role of the database owns all objects
+// (review of the database dumps, round 1).
+//
+// A line in the data of a COPY statement or in a string with dollar quotes, for example the
+// body of a function, stays.
 func pgPlainDump(dump io.Reader, role, key string) io.Reader {
 	pr, pw := io.Pipe()
 	go func() {
@@ -306,7 +316,7 @@ func pgPlainDump(dump io.Reader, role, key string) io.Reader {
 			return
 		}
 		br := bufio.NewReaderSize(dump, 64<<10)
-		lineStart, copying := true, false
+		lineStart, copying, quote := true, false, ""
 		for {
 			part, err := br.ReadSlice('\n')
 			if len(part) > 0 {
@@ -314,13 +324,16 @@ func pgPlainDump(dump io.Reader, role, key string) io.Reader {
 				whole := lineStart && (part[len(part)-1] == '\n' || errors.Is(err, io.EOF))
 				line := bytes.TrimRight(part, "\r\n")
 				switch {
-				case !lineStart:
 				case copying:
-					copying = !bytes.Equal(line, []byte(`\.`))
+					copying = !lineStart || !bytes.Equal(line, []byte(`\.`))
+				case !lineStart || quote != "":
 				case whole && pgCopyFromStdin(line):
 					copying = true
-				case whole && pgRestrictLine(line):
+				case whole && (pgRestrictLine(line) || pgOwnerLine(line)):
 					part = nil
+				}
+				if !copying && len(part) > 0 {
+					quote = pgDollarQuote(line, quote)
 				}
 				lineStart = len(part) == 0 || part[len(part)-1] == '\n'
 				if _, werr := pw.Write(part); werr != nil {
@@ -344,6 +357,69 @@ func pgCopyFromStdin(line []byte) bool {
 	upper := bytes.ToUpper(line)
 	return bytes.HasPrefix(upper, []byte("COPY ")) && bytes.HasSuffix(upper, []byte(" FROM STDIN;"))
 }
+
+// pgOwnerLine reports whether a line of a dump is a statement of pg_dump that sets an owner or
+// privileges: the statements that pg_restore --no-owner --no-privileges leaves out. pg_dump
+// writes each of them on one line, at the start of the line.
+func pgOwnerLine(line []byte) bool {
+	s := string(line)
+	if !strings.HasSuffix(s, ";") {
+		return false
+	}
+	for _, p := range []string{"GRANT ", "REVOKE ", "ALTER DEFAULT PRIVILEGES ", "SET SESSION AUTHORIZATION ", "RESET SESSION AUTHORIZATION;"} {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return strings.HasPrefix(s, "ALTER ") && strings.Contains(s, " OWNER TO ")
+}
+
+// pgDollarQuote gives the tag of the string with dollar quotes (for example "$$" or "$_$")
+// that is open at the end of a line of a dump. open is the tag at the start of the line, and
+// "" is no string. The function knows strings in single quotes, quoted names and comments on
+// one line only: pg_dump writes a string on many lines with dollar quotes or in the data of a
+// COPY statement.
+func pgDollarQuote(line []byte, open string) string {
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if open != "" {
+			if c == '$' && bytes.HasPrefix(line[i:], []byte(open)) {
+				i += len(open) - 1
+				open = ""
+			}
+			continue
+		}
+		switch {
+		case c == '\'' || c == '"':
+			end := bytes.IndexByte(line[i+1:], c)
+			if end < 0 {
+				return ""
+			}
+			i += end + 1
+		case c == '-' && i+1 < len(line) && line[i+1] == '-':
+			return ""
+		case c == '$' && (i == 0 || !pgNameByte(line[i-1])):
+			// A tag is "$", a name or nothing, and "$". "$1" is a parameter. A "$" in a
+			// name, for example "a$b$", starts no tag.
+			j := i + 1
+			for j < len(line) && line[j] != '$' && pgNameByte(line[j]) && (j > i+1 || !isDigit(line[j])) {
+				j++
+			}
+			if j < len(line) && line[j] == '$' {
+				open = string(line[i : j+1])
+				i = j
+			}
+		}
+	}
+	return open
+}
+
+// pgNameByte reports whether c can be in a name of PostgreSQL that has no quotes.
+func pgNameByte(c byte) bool {
+	return c == '_' || c == '$' || c >= 0x80 || isDigit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 // pgRestrictLine reports whether a line of a dump is a "\restrict" or "\unrestrict" command.
 func pgRestrictLine(line []byte) bool {

@@ -2685,8 +2685,8 @@ A user exports one database as a dump file, or imports a dump file into one data
 - The browser and the CLI send the file of an import to the panel in parts of 4 MiB
   (`App\Services\Imports\PartUpload`, as for the archive of an account import). Then an
   `ImportDatabase` job with the ID of the dump downloads the file
-  (`GET /api/agent/v1/database-dumps/{id}/file`) to the directory of the worker, and loads it as
-  the temporary user of a restore.
+  (`GET /api/agent/v1/database-dumps/{id}/file`) to `/var/lib/cloudfactory/database-dumps`, and
+  loads it as the temporary user of a restore. The worker owns this directory (mode `0700`).
 - The scheduler runs `cloudfactory:expire-database-dumps` each hour. It removes the files that
   expired, and fails a dump with no job after a day.
 
