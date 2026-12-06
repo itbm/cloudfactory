@@ -57,8 +57,15 @@ Usage:
                                                        Node.js or Python website again with no stop.
   cf runtime ini-settings                              The php.ini settings that --ini accepts, with their values.
   cf env list WEBSITE                                  The names of the environment variables. The panel does not show values.
+                                                       A name from the project of the website shows the project and the environment.
   cf env set WEBSITE NAME                              The value is read from CF_VALUE or stdin. The website starts again with no stop.
   cf env unset WEBSITE NAME...
+  cf env list --project PROJECT [--environment ENVIRONMENT]
+                                                       The shared variables of a project or of an environment of the project.
+  cf env set --project PROJECT [--environment ENVIRONMENT] NAME
+                                                       The value is read from CF_VALUE or stdin. Each website that gets a different
+                                                       value starts again with no stop.
+  cf env unset --project PROJECT [--environment ENVIRONMENT] NAME...
   cf sftp get WEBSITE
   cf sftp set WEBSITE [--on|--off] [--key-file FILE]... [--no-keys]
   cf runtime revert WEBSITE
@@ -175,6 +182,13 @@ Usage:
   cf panel-only off WEBSITE                            All visitors can open the website again.
   cf panel-only open WEBSITE [PATH]                    An address that signs you in to the website, for 60 seconds.
   cf panel-only sign-out WEBSITE                       Sign out all users of the website. They open it from the panel again.
+  cf static-copy show WEBSITE                          The static copy of the WordPress site, and who gets it.
+  cf static-copy publish WEBSITE                       Make the static copy again with Staatic. Do this after each change.
+  cf static-copy on WEBSITE                            The visitors get the static copy, with no PHP. No comments, forms
+                                                       or search of WordPress. Panel users open WordPress from the panel.
+  cf static-copy off WEBSITE                           The visitors get WordPress again.
+  cf static-copy open WEBSITE [PATH]                   An address that opens WordPress behind the copy, for 60 seconds.
+                                                       The default path is /wp-admin/.
   cf previews list WEBSITE                             The settings and the preview websites of the pull requests.
   cf previews set WEBSITE [--on | --off] [--domain DOMAIN] [--limit N] [--copy-environment | --no-copy-environment]
                                                        Each preview is a website pr-NUMBER.DOMAIN. Use a sub-domain of a
@@ -340,6 +354,19 @@ Usage:
   cf networks remove NETWORK [--website WEBSITE]... [--database-server DATABASE_SERVER]...
   cf networks rename NETWORK NAME
   cf networks delete NETWORK                           The members stay. The network "default" cannot be removed.
+  cf projects list [--customer ID]                     The projects. A project groups websites and database servers in environments.
+  cf projects get PROJECT                              The environments, their members and the names of the shared variables.
+  cf projects create NAME [--description TEXT] [--customer ID] [--environments production,staging]
+                                                       With no --environments, the project has the environment "production".
+  cf projects set PROJECT [--name NAME] [--description TEXT]
+  cf projects delete PROJECT                           The websites and the database servers stay, in no project.
+  cf projects environment-add PROJECT NAME
+  cf projects environment-rename PROJECT ENVIRONMENT NEW_NAME
+  cf projects environment-delete PROJECT ENVIRONMENT   Its websites and database servers stay, in no project.
+  cf projects add PROJECT ENVIRONMENT WEBSITE          The website gets the shared variables and starts again with no stop.
+  cf projects remove WEBSITE                           The website leaves its project. It keeps its own variables.
+  cf projects add-database-server PROJECT ENVIRONMENT DATABASE_SERVER
+  cf projects remove-database-server DATABASE_SERVER
   cf notifications list [--state STATE] [--event EVENT] [--limit N | --all]
                                                        The emails that the panel sent. STATE is queued, sent, failed or skipped.
   cf notifications get ID                              The text of one email.
@@ -356,10 +383,12 @@ Usage:
   cf backups restore WEBSITE SNAPSHOT [--scope website|database|file] [--item ITEM] [--remove-new-files] [--no-databases]
                        A full website includes its databases. --no-databases restores the files only.
                        --remove-new-files is for a full website. It deletes the files that are not in the backup.
+  cf backups settings WEBSITE [--exclude PATH]... [--no-excludes] [--on|--off]
+                       The paths that the backups leave out, and the scheduled backups on or off.
   cf backups panel [list|create]   The encrypted backups of the panel. "sudo cf-agent panel restore" restores one.
   cf backups policy
   cf backups policy password   Show the restic repository and its password for each server. Keep a copy in a safe place.
-  cf backups policy set [--daily N] [--weekly N] [--monthly N] [--time HH:MM] [--target REPOSITORY]
+  cf backups policy set [--daily N] [--weekly N] [--monthly N] [--hourly HOURS] [--time HH:MM] [--target REPOSITORY]
                         [--credentials-from-env] [--ssh-key FILE --known-hosts FILE] [--remove-credentials]
                        The credentials come from AWS_ACCESS_KEY_ID, B2_ACCOUNT_ID and the other restic variables.
                        An SFTP server needs --ssh-key and --known-hosts (the output of ssh-keyscan).
@@ -496,6 +525,7 @@ Usage:
 
 A WEBSITE is a name (for example acme.example) or an ID. A SERVER is a name (for example web-1) or an ID. A DATABASE or USER is a name, with or without
 the prefix of the website (for example shop or u1a2b3c_shop), or an ID. A DATABASE_SERVER is a name (for example mariadb-1) or an ID.
+A PROJECT is a name (for example Shop) or an ID. An ENVIRONMENT is the name of an environment of the project (for example production).
 Add --json to see the answer of the API. A change waits for its job; add --no-wait to return at once.
 The settings CF_PANEL and CF_TOKEN replace the saved panel and token.
 The panel address must start with https://. An address with http:// is accepted only for this computer (localhost).
@@ -680,6 +710,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.containerImages(ctx, sub, rest)
 	case "networks", "network":
 		return a.networks(ctx, sub, rest)
+	case "projects", "project":
+		return a.projects(ctx, sub, rest)
 	case "notifications", "notification":
 		return a.notifications(ctx, sub, rest)
 	case "mail-server":
@@ -745,6 +777,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.maintenance(ctx, sub, rest)
 	case "panel-only":
 		return a.panelOnly(ctx, sub, rest)
+	case "static-copy":
+		return a.staticCopy(ctx, sub, rest)
 	case "previews", "preview":
 		return a.previews(ctx, sub, rest)
 	case "plugins", "plugin":
@@ -1707,6 +1741,8 @@ func (a *app) backups(ctx context.Context, sub string, args []string) error {
 		return a.list(ctx, "/websites/"+w.ID+"/snapshots", nil, []string{"createdAt", "kind", "sizeBytes", "id"})
 	case "create", "now":
 		return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/snapshots", nil)
+	case "settings":
+		return a.backupSettings(ctx, w.ID, args[1:])
 	case "restore":
 		if err := need(args, 2, "a website and a snapshot ID"); err != nil {
 			return err

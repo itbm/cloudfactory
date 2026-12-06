@@ -7,6 +7,7 @@ use App\Models\DnsZone;
 use App\Models\Import;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
+use App\Models\Project;
 use App\Models\UptimeCheck;
 use App\Models\User;
 use App\Models\Website;
@@ -74,6 +75,7 @@ class Fixtures
         '/plugin-pages',
         '/plugin-settings',
         '/plugins',
+        '/projects',
         '/rollouts',
         '/runtime-images',
         '/server-groups',
@@ -98,6 +100,7 @@ class Fixtures
      */
     public const WEBSITE_PATHS = [
         '/websites/{id}/access',
+        '/websites/{id}/backup-settings',
         '/websites/{id}/cache',
         '/websites/{id}/commands',
         '/websites/{id}/cron-jobs',
@@ -114,6 +117,7 @@ class Fixtures
         '/websites/{id}/security',
         '/websites/{id}/security/events',
         '/websites/{id}/snapshots',
+        '/websites/{id}/static-copy',
         '/websites/{id}/terminal-sessions',
         '/websites/{id}/uptime-checks',
         '/websites/{id}/wordpress',
@@ -130,6 +134,7 @@ class Fixtures
         '/certificates/{id}' => Certificate::class,
         '/dns-zones/{id}' => DnsZone::class,
         '/mail/domains/{id}/logs?limit=50' => MailDomain::class,
+        '/projects/{id}' => Project::class,
     ];
 
     /**

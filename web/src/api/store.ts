@@ -220,7 +220,7 @@ export function retryLoad(): Promise<void> {
 }
 
 /** Loads the state after a change. A load that started before the change does not count. */
-async function reload(): Promise<void> {
+export async function reload(): Promise<void> {
   await loading;
   return refresh();
 }
