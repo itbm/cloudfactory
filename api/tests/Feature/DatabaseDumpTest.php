@@ -90,7 +90,7 @@ class DatabaseDumpTest extends TestCase
     /** An uploaded import of the content. */
     private function uploaded(Database $database, string $content): string
     {
-        $id = $this->postJson($this->url($database, '/imports'), ['fileName' => 'shop.sql.gz', 'sizeBytes' => strlen($content)])->assertCreated()->json('dump.id');
+        $id = $this->postJson($this->url($database, '/imports'), ['fileName' => 'shop.sql.gz', 'sizeBytes' => strlen($content), 'replace' => true])->assertCreated()->json('dump.id');
         $this->part($database, $id, 0, $content)->assertOk()->assertJsonPath('status', DatabaseDump::UPLOADED);
 
         return $id;
@@ -173,7 +173,7 @@ class DatabaseDumpTest extends TestCase
     public function test_an_import_comes_in_parts_and_loads_as_a_user_of_the_database(): void
     {
         $this->shop->update(['extensions' => []]);
-        $id = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'shop.sql.gz', 'sizeBytes' => 10])->assertCreated()
+        $id = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'shop.sql.gz', 'sizeBytes' => 10, 'replace' => true])->assertCreated()
             ->assertJsonPath('dump.status', DatabaseDump::UPLOADING)->assertJsonPath('dump.direction', DatabaseDump::IMPORT)->assertJsonPath('dump.sizeBytes', 10)->json('dump.id');
         // The import does not start before the panel has all of the file.
         $this->postJson($this->url($this->shop, "/imports/{$id}/start"), ['replace' => true])->assertConflict();
@@ -259,7 +259,7 @@ class DatabaseDumpTest extends TestCase
     {
         $valkey = $this->website->databases()->create(['engine' => 'valkey', 'name' => 'cache', 'number' => 0, 'database_server_id' => $this->databaseServerOf($this->website, 'valkey')->id]);
         $this->postJson($this->url($valkey, '/dumps'))->assertUnprocessable()->assertJsonValidationErrors('database');
-        $this->postJson($this->url($valkey, '/imports'), ['fileName' => 'cache.rdb', 'sizeBytes' => 10])->assertUnprocessable()->assertJsonValidationErrors('database');
+        $this->postJson($this->url($valkey, '/imports'), ['fileName' => 'cache.rdb', 'sizeBytes' => 10, 'replace' => true])->assertUnprocessable()->assertJsonValidationErrors('database');
 
         // A pack has the operation "dump": an export works. Its restore replaces the data as the
         // administrator of the engine, so the panel does not import a dump into it.
@@ -271,7 +271,7 @@ class DatabaseDumpTest extends TestCase
         $response = $this->postJson($this->url($mysql, '/dumps'))->assertAccepted();
         $this->assertSame('mysql', AgentJob::findOrFail($response->json('job.id'))->payload['engine']);
         $this->assertStringEndsWith('.dump.gz', $response->json('dump.fileName'));
-        $this->postJson($this->url($mysql, '/imports'), ['fileName' => 'crm.sql', 'sizeBytes' => 10])->assertUnprocessable()
+        $this->postJson($this->url($mysql, '/imports'), ['fileName' => 'crm.sql', 'sizeBytes' => 10, 'replace' => true])->assertUnprocessable()
             ->assertJsonPath('errors.database.0', 'The panel cannot import a dump into a MySQL database. Only MariaDB and PostgreSQL databases have imports. Load the dump with the tools of MySQL.');
     }
 
@@ -279,21 +279,27 @@ class DatabaseDumpTest extends TestCase
     {
         // The database server has 5 GiB, with 4.5 GiB used. The database has 300 MiB.
         $this->shop->databaseServer->update(['usage' => ['memoryBytes' => 0, 'diskBytes' => (int) (4.5 * 1024 ** 3), 'diskSizeBytes' => 0]]);
-        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'big.sql', 'sizeBytes' => 900 * 1024 ** 2])->assertUnprocessable()
+        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'big.sql', 'sizeBytes' => 900 * 1024 ** 2, 'replace' => true])->assertUnprocessable()
             ->assertJsonPath('errors.sizeBytes.0', 'The dump has 900 MiB. The database server mariadb-1 has 812 MiB of free disk space when the data of the database goes. Make the dump smaller, or give the database server a plan with more disk space.');
-        // 700 MiB fits with "Replace" only.
+        // 700 MiB fits with "Replace" only. The panel refuses "Add" before the upload.
+        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'big.sql', 'sizeBytes' => 700 * 1024 ** 2])->assertUnprocessable()
+            ->assertJsonPath('errors.replace.0', 'Select "Replace" or "Add".');
+        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'big.sql', 'sizeBytes' => 700 * 1024 ** 2, 'replace' => false])->assertUnprocessable()
+            ->assertJsonPath('errors.sizeBytes.0', 'The dump has 700 MiB. The database server mariadb-1 has 512 MiB of free disk space. Select "Replace" to remove the data of the database first, make the dump smaller, or give the database server a plan with more disk space.');
+        $this->assertSame(0, DatabaseDump::count());
+        // The start checks again, with the choice of the start.
         $id = $this->uploadedSize($this->shop, 700 * 1024 ** 2);
         $this->postJson($this->url($this->shop, "/imports/{$id}/start"), ['replace' => false])->assertUnprocessable()->assertJsonValidationErrors('replace');
         $this->postJson($this->url($this->shop, "/imports/{$id}/start"), ['replace' => true])->assertAccepted();
         // The size limit of an upload.
         config(['cloudfactory.imports.max_bytes' => 1024]);
-        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'big.sql', 'sizeBytes' => 2048])->assertUnprocessable()->assertJsonValidationErrors('sizeBytes');
+        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'big.sql', 'sizeBytes' => 2048, 'replace' => true])->assertUnprocessable()->assertJsonValidationErrors('sizeBytes');
     }
 
     /** An import that the panel has all of, with no file: the test changes the record. */
     private function uploadedSize(Database $database, int $size): string
     {
-        $id = $this->postJson($this->url($database, '/imports'), ['fileName' => 'shop.sql', 'sizeBytes' => $size])->assertCreated()->json('dump.id');
+        $id = $this->postJson($this->url($database, '/imports'), ['fileName' => 'shop.sql', 'sizeBytes' => $size, 'replace' => true])->assertCreated()->json('dump.id');
         DatabaseDump::whereKey($id)->update(['received_bytes' => $size, 'status' => DatabaseDump::UPLOADED]);
 
         return $id;
@@ -323,7 +329,7 @@ class DatabaseDumpTest extends TestCase
         // administrator tries.
         $this->actingWith($this->user(Role::Administrator));
         $this->customer->update(['suspended' => true]);
-        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'shop.sql', 'sizeBytes' => 1])->assertConflict();
+        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'shop.sql', 'sizeBytes' => 1, 'replace' => true])->assertConflict();
         $this->postJson($this->url($this->shop, "/imports/{$id}/start"), ['replace' => true])->assertConflict();
     }
 
@@ -367,19 +373,19 @@ class DatabaseDumpTest extends TestCase
     public function test_a_database_has_one_open_import_for_one_day(): void
     {
         // A new import removes the import of the database that did not start, and its file.
-        $first = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'one.sql', 'sizeBytes' => 10])->assertCreated()->json('dump.id');
+        $first = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'one.sql', 'sizeBytes' => 10, 'replace' => true])->assertCreated()->json('dump.id');
         $this->part($this->shop, $first, 0, 'abc')->assertOk();
         $uploaded = $this->uploaded($this->shop, 'xyz');
         $this->assertFalse(DatabaseDump::whereKey($first)->exists());
         $this->assertDirectoryDoesNotExist($this->dir."/database-dumps/{$first}");
         $this->part($this->shop, $first, 3, 'def')->assertNotFound();
-        $second = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'two.sql', 'sizeBytes' => 10])->assertCreated()->json('dump.id');
+        $second = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'two.sql', 'sizeBytes' => 10, 'replace' => true])->assertCreated()->json('dump.id');
         $this->assertFalse(DatabaseDump::whereKey($uploaded)->exists());
         $this->assertSame([$second], DatabaseDump::where('database_id', $this->shop->id)->pluck('id')->all());
         // An import that runs stays.
         $running = $this->uploaded($this->shop, 'abc');
         $this->postJson($this->url($this->shop, "/imports/{$running}/start"), ['replace' => true])->assertAccepted();
-        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'three.sql', 'sizeBytes' => 10])->assertCreated();
+        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'three.sql', 'sizeBytes' => 10, 'replace' => true])->assertCreated();
         $this->assertSame(DatabaseDump::RUNNING, DatabaseDump::findOrFail($running)->status);
 
         // The panel waits for the parts of the open imports of all databases: a new import of
@@ -387,12 +393,12 @@ class DatabaseDumpTest extends TestCase
         $open = DatabaseDump::where(['database_id' => $this->shop->id, 'status' => DatabaseDump::UPLOADING])->sole();
         $open->update(['size_bytes' => AccountExports::freeBytes()]);
         $blog = Database::create(['website_id' => $this->website->id, 'engine' => 'mariadb', 'name' => $this->website->unix_user.'_blog', 'database_server_id' => $this->shop->database_server_id]);
-        $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 1])->assertUnprocessable()
+        $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 1, 'replace' => true])->assertUnprocessable()
             ->assertJsonPath('errors.sizeBytes.0', 'The panel does not have enough free disk space for the dump now. Speak to your provider.');
         $this->postJson($this->url($blog, '/dumps'))->assertUnprocessable()->assertJsonValidationErrors('database');
         // The new import of the same database removes the open import.
-        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'four.sql', 'sizeBytes' => 1])->assertCreated();
-        $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 1])->assertCreated();
+        $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'four.sql', 'sizeBytes' => 1, 'replace' => true])->assertCreated();
+        $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 1, 'replace' => true])->assertCreated();
 
         // An import that does not start in one day after its last part expires.
         $late = $this->uploaded($blog, 'abc');
@@ -407,7 +413,7 @@ class DatabaseDumpTest extends TestCase
     /** A slow upload of a large file can take more than one day. */
     public function test_each_part_keeps_an_open_import_for_one_more_day(): void
     {
-        $id = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'big.sql', 'sizeBytes' => 9])->assertCreated()->json('dump.id');
+        $id = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'big.sql', 'sizeBytes' => 9, 'replace' => true])->assertCreated()->json('dump.id');
         $this->part($this->shop, $id, 0, 'abc')->assertOk();
         $this->travel(12)->hours();
         $this->part($this->shop, $id, 3, 'def')->assertOk();
@@ -423,7 +429,7 @@ class DatabaseDumpTest extends TestCase
 
         // A part with a wrong offset does not keep the import.
         $blog = Database::create(['website_id' => $this->website->id, 'engine' => 'mariadb', 'name' => $this->website->unix_user.'_blog', 'database_server_id' => $this->shop->database_server_id]);
-        $other = $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 9])->assertCreated()->json('dump.id');
+        $other = $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 9, 'replace' => true])->assertCreated()->json('dump.id');
         $this->part($blog, $other, 0, 'abc')->assertOk();
         $this->travel(23)->hours();
         $this->part($blog, $other, 0, 'abc')->assertConflict();

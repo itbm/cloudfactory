@@ -4,7 +4,7 @@
 
 import * as live from "./live";
 import { ApiError } from "./store";
-import { CHUNK_BYTES, uploadParts } from "./uploads";
+import { uploadParts } from "./uploads";
 
 export type ImportStatus = "uploading" | "fetching" | "ready" | "starting" | "running" | "done" | "failed";
 export type ImportItemState = "waiting" | "running" | "done" | "failed" | "skipped";
@@ -76,8 +76,6 @@ export interface ImportSelection {
   dnsZones: string[];
   rewriteWordPress: boolean;
 }
-
-export { CHUNK_BYTES };
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {

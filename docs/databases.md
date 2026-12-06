@@ -245,8 +245,10 @@ statements of a plain PostgreSQL dump, as `pg_restore --no-owner --no-privileges
 - `SET SESSION AUTHORIZATION` and `RESET SESSION AUTHORIZATION`
 
 The import removes only the statements that start a line and end on the same line, as
-`pg_dump` writes them. A statement in the body of a function stays. If a different tool made
-the dump, make the dump again with `pg_dump --no-owner --no-privileges`.
+`pg_dump` writes them. The import does not remove a line in a string, in a quoted name or in a
+comment that starts on a line before. For example, a line in the body of a function or in the
+text of `COMMENT ON` stays. If a different tool made the dump, make the dump again with
+`pg_dump --no-owner --no-privileges`.
 
 The superuser owns the extensions `postgis` and `vector` (refer to
 [How the agent makes the extensions](#how-the-agent-makes-the-extensions)). The role of the
@@ -292,8 +294,10 @@ With no `--replace`, the command adds the dump to the database.
 
 With the API, do these steps:
 
-1. Send `POST /v1/websites/{websiteId}/databases/{databaseId}/imports` with `fileName` and
-   `sizeBytes`. The answer has the status 201 and the dump.
+1. Send `POST /v1/websites/{websiteId}/databases/{databaseId}/imports` with `fileName`,
+   `sizeBytes` and `replace`. The answer has the status 201 and the dump. If the dump is
+   larger than the free disk space of the database server with this choice, the answer has
+   the status 422, and you do not send the file.
 2. Send each part with
    `PUT /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/parts?offset=N`. The
    body is the bytes of the part, at most 4 MiB, with the type `application/octet-stream`.
@@ -301,7 +305,7 @@ With the API, do these steps:
    has the status 409 and `receivedBytes`. Continue from `receivedBytes`.
 3. Send `POST /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/start` with
    `{"replace": true}` or `{"replace": false}`. The answer has the status 202, the dump and
-   the job.
+   the job. The panel examines the free disk space again with this choice.
 
 ### How the agent loads a dump
 
@@ -315,7 +319,10 @@ With the API, do these steps:
    `vector`.
 5. The database client in the container of the database server loads the dump as the
    temporary user.
-6. The agent removes the temporary user and the file.
+6. The agent removes the temporary user and the file. For PostgreSQL, the agent first stops
+   the sign-in of the role and removes its password. Then the role `<database>:rw` gets the
+   objects of the role, and the agent removes the role. Thus SQL in the dump cannot keep the
+   role.
 
 The client of each format is different:
 
@@ -343,7 +350,8 @@ table of the database with the same name.
 - The panel refuses a dump that is larger than the free disk space of the database server. The
   free disk space is the disk size of the database server, less the data in it. With
   **Replace**, the free disk space also has the data of the database. The panel does the check
-  when it makes the import (as for **Replace**) and when the import starts.
+  with the choice **Replace** or **Add** when it makes the import, before the upload. It does
+  the check again when the import starts.
 - The panel refuses an import for a suspended customer.
 - The panel needs free disk space for the file. It keeps 2 GiB free
   (`CF_EXPORT_RESERVE_BYTES`). With less free space, a part gets the status 507.

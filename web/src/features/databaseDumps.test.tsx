@@ -121,7 +121,7 @@ describe("the dumps of a database", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace the data" }));
     await waitFor(() => expect(within(dialog).getAllByRole("status")[0].textContent).toBe(`The dump replaced the data of ${shop().name}.`));
     expect(sent().map((c) => `${c.method} ${c.path}`)).toEqual([`POST ${base()}/imports`, `PUT ${base()}/imports/imp-1/parts?offset=0`, `POST ${base()}/imports/imp-1/start`]);
-    expect(sent()[0].body).toEqual({ fileName: "shop.sql", sizeBytes: file.size });
+    expect(sent()[0].body).toEqual({ fileName: "shop.sql", sizeBytes: file.size, replace: true });
     expect(sent()[2].body).toEqual({ replace: true });
   });
 
@@ -148,5 +148,8 @@ describe("the dumps of a database", () => {
     fireEvent.click(within(dialog).getByRole("radio", { name: /Add/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Upload and import" }));
     await waitFor(() => expect(dialog.textContent).toContain("The database server mariadb-1 has 1 GB of free disk space."));
+    // The panel checks the choice "Add" before the upload.
+    expect(sent().map((c) => `${c.method} ${c.path}`)).toEqual([`POST ${base()}/imports`]);
+    expect(sent()[0].body).toEqual({ fileName: "big.sql", sizeBytes: 1, replace: false });
   });
 });

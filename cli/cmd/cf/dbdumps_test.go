@@ -130,7 +130,7 @@ func TestDatabasesImportSendsTheFileInPartsAndStarts(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	want := []string{
-		`POST /imports {"fileName":"shop.sql","sizeBytes":` + strconv.FormatInt(size, 10) + `}`,
+		`POST /imports {"fileName":"shop.sql","replace":true,"sizeBytes":` + strconv.FormatInt(size, 10) + `}`,
 		"PUT offset=0 bytes=" + strconv.Itoa(importChunk),
 		// The panel had the first part: the command continues from its offset.
 		"PUT offset=" + strconv.Itoa(importChunk) + " bytes=" + strconv.Itoa(importChunk),
@@ -144,7 +144,8 @@ func TestDatabasesImportSendsTheFileInPartsAndStarts(t *testing.T) {
 		t.Errorf("output:\n%s", out)
 	}
 
-	// With no --replace, the start asks for "Add".
+	// With no --replace, the import and the start ask for "Add". The panel checks the free
+	// space with this choice before the upload.
 	srv2, calls2 := dumpsPanel(t, 10)
 	defer srv2.Close()
 	a, out = testApp(srv2)
@@ -153,9 +154,10 @@ func TestDatabasesImportSendsTheFileInPartsAndStarts(t *testing.T) {
 	if err := a.dispatch(context.Background(), []string{"databases", "import", "shop.example", "prod", small}); err != nil {
 		t.Fatal(err)
 	}
-	var start map[string]any
-	last := (*calls2)[len(*calls2)-1]
-	if json.Unmarshal([]byte(strings.TrimPrefix(last, "POST /start ")), &start) != nil || start["replace"] != false {
+	var made, start map[string]any
+	first, last := (*calls2)[0], (*calls2)[len(*calls2)-1]
+	if json.Unmarshal([]byte(strings.TrimPrefix(first, "POST /imports ")), &made) != nil || made["replace"] != false ||
+		json.Unmarshal([]byte(strings.TrimPrefix(last, "POST /start ")), &start) != nil || start["replace"] != false {
 		t.Errorf("calls:\n%s", strings.Join(*calls2, "\n"))
 	}
 	if !strings.Contains(out.String(), "The panel added the dump to the database u1a2_prod.") {

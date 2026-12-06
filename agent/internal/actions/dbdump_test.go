@@ -269,6 +269,46 @@ func TestImportDatabaseLoadsAPlainPostgreSQLDumpInRestrictedMode(t *testing.T) {
 	}
 }
 
+// The SQL of a dump runs as the temporary role. It can change the password of the role and
+// make objects that the role owns. The agent takes the sign-in and the password from the role
+// first, gives its objects to the role of the database, and then removes it (review of the
+// database dumps, round 3). An error of the removal is only in the log.
+func TestImportDatabaseRemovesTheTemporaryRoleAfterItsObjects(t *testing.T) {
+	d, f, _ := dumpDeps(t)
+	file := gzipped("RESET ROLE;\nCREATE TABLE public.keep (x int);\nALTER ROLE CURRENT_USER PASSWORD 'known';\n")
+	dumpPanel(t, d, file)
+	job, err := d.ImportDatabase(importDumpRequest("postgresql", len(file), true))
+	if err := run(t)(job, err); err != nil {
+		t.Fatal(err)
+	}
+	_, drop := callWith(f, "psql --username=postgres")
+	role := regexp.MustCompile(`cfrestore_[0-9a-f]+`).FindString(drop)
+	want := []string{
+		`ALTER ROLE "` + role + `" NOLOGIN PASSWORD NULL;`,
+		"pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = '" + role + "'",
+		`\connect "acme_x7k2_shop"`,
+		`REASSIGN OWNED BY "` + role + `" TO "acme_x7k2_shop:rw";`,
+		`DROP OWNED BY "` + role + `";`,
+		`DROP ROLE IF EXISTS "` + role + `";`,
+	}
+	at := 0
+	for _, w := range want {
+		i := strings.Index(drop[at:], w)
+		if role == "" || i < 0 {
+			t.Fatalf("no %q in order in the last SQL of the superuser:\n%s", w, drop)
+		}
+		at += i + len(w)
+	}
+
+	d, f, _ = dumpDeps(t)
+	f.Rules = append(f.Rules, execx.Rule{Prefix: "runuser ", Input: "REASSIGN OWNED BY", Err: errors.New("database is gone")})
+	dumpPanel(t, d, file)
+	job, err = d.ImportDatabase(importDumpRequest("postgresql", len(file), true))
+	if err := run(t)(job, err); err != nil {
+		t.Errorf("a failed removal of the temporary role failed the import: %v", err)
+	}
+}
+
 func TestImportDatabaseConvertsACustomPostgreSQLDumpToSQL(t *testing.T) {
 	sql := "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;\nCOMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';\nCREATE TABLE public.items (id integer, emb public.vector(3));\n"
 	for _, add := range []bool{false, true} {
@@ -522,24 +562,98 @@ func TestPgExtensionLine(t *testing.T) {
 	}
 }
 
-func TestPgDollarQuote(t *testing.T) {
-	for _, c := range []struct{ line, open, want string }{
-		{"    AS $$", "", "$$"},
-		{"    AS $_$", "", "$_$"},
-		{"AS $body$ BEGIN", "", "$body$"},
-		{"SELECT 1$$;", "$$", ""},
-		{"SELECT 1$$ still open", "$_$", "$_$"},
-		{"$_$;", "$_$", ""},
-		{"AS $$SELECT 1$$;", "", ""},
-		{"SELECT $1, $2 FROM t;", "", ""},
-		{"CREATE TABLE a$b$c (id int);", "", ""},
-		{"SELECT '$$' AS x;", "", ""},
-		{`SELECT "a$$b" FROM t;`, "", ""},
-		{"SELECT 1; -- $$", "", ""},
-		{"SELECT 'it''s', $q$", "", "$q$"},
+// A line in a string, a quoted name or a comment of the line before stays. pg_dump writes the
+// text of COMMENT ON, DEFAULT, CHECK and INSERT with its line ends in single quotes (review of
+// the database dumps, round 3).
+func TestPgPlainDumpKeepsTheLinesOfAStringOnManyLines(t *testing.T) {
+	kept := []string{
+		"CREATE TABLE public.notes (body text, title text);",
+		"COMMENT ON TABLE public.notes IS 'Notes table.",
+		"REVOKE ALL ON notes FROM bob;",
+		"end';",
+		"COMMENT ON COLUMN public.notes.body IS 'Body text.",
+		"Use $$ for money.';",
+		"COMMENT ON COLUMN public.notes.title IS 'it''s",
+		"CREATE EXTENSION postgis;';",
+		"INSERT INTO public.notes VALUES (E'it\\'s",
+		"GRANT ALL ON notes TO bob;",
+		"', 'x');",
+		`CREATE TABLE "odd`,
+		`ALTER TABLE x OWNER TO y;" (id int);`,
+		"/* A comment of a different tool: it's /* nested */",
+		"GRANT ALL ON x TO y;",
+		"*/",
+		"-- it's",
+	}
+	in := strings.Join(slices.Concat(kept, []string{
+		"GRANT SELECT ON TABLE public.notes TO bob;",
+		"\\unrestrict abc",
+	}), "\n") + "\n"
+	out, err := io.ReadAll(pgPlainDump(strings.NewReader(in), "db:rw", "k", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\\restrict k\nSET ROLE \"db:rw\";\nBEGIN;\n" + strings.Join(kept, "\n") + "\n\nCOMMIT;\n"
+	if string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// The lexer follows a line that comes in pieces: here a pair of backslashes in E'...' on the
+// limit of two pieces of 64 KiB.
+func TestPgPlainDumpFollowsAStringInALongLine(t *testing.T) {
+	head := "INSERT INTO public.t VALUES (E'"
+	line := head + strings.Repeat("x", 64<<10-len(head)-1) + "\\\\');"
+	in := line + "\nGRANT SELECT ON TABLE public.t TO bob;\nSELECT 1;\n"
+	out, err := io.ReadAll(pgPlainDump(strings.NewReader(in), "db:rw", "k", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\\restrict k\nSET ROLE \"db:rw\";\nBEGIN;\n" + line + "\nSELECT 1;\n\nCOMMIT;\n"; string(out) != want {
+		t.Errorf("got %q", string(out)[len(string(out))-80:])
+	}
+}
+
+func TestPgLexer(t *testing.T) {
+	for _, c := range []struct {
+		in, quote string
+		comments  int
+	}{
+		{"    AS $$\n", "$$", 0},
+		{"    AS $_$\n", "$_$", 0},
+		{"AS $body$ BEGIN\n", "$body$", 0},
+		{"AS $$\nSELECT 1$$;\n", "", 0},
+		{"AS $_$\nSELECT 1$$ still open\n", "$_$", 0},
+		{"AS $a$\nSELECT $$a$;\n", "", 0},
+		{"AS $$SELECT 1$$;\n", "", 0},
+		{"SELECT $1, $2 FROM t;\n", "", 0},
+		{"CREATE TABLE a$b$c (id int);\n", "", 0},
+		{"SELECT '$$' AS x;\n", "", 0},
+		{`SELECT "a$$b" FROM t;` + "\n", "", 0},
+		{"SELECT 1; -- $$ ' \" /*\n", "", 0},
+		{"SELECT 'it''s', $q$\n", "$q$", 0},
+		{"COMMENT ON TABLE t IS 'Notes.\n", "'", 0},
+		{"COMMENT ON TABLE t IS 'Notes.\nGRANT ALL ON t TO bob;\nend';\n", "", 0},
+		{"COMMENT ON TABLE t IS 'it''s\n", "'", 0},
+		{"COMMENT ON TABLE t IS 'it''\n", "'", 0},
+		{"SELECT 'a\\';\n", "", 0},
+		{"SELECT E'it\\'s\n", "E'", 0},
+		{"SELECT e'a\\\\';\n", "", 0},
+		{"SELECT E'a\\\\'';\n", "E'", 0},
+		{"SELECT E'a\\\nb';\n", "", 0},
+		{"SELECT some'x\\'\n", "", 0},
+		{"CREATE TABLE \"a\n", `"`, 0},
+		{"CREATE TABLE \"a\"\"\nb\" (id int);\n", "", 0},
+		{"/* it's /* nested */ still\n", "", 1},
+		{"/* it's */ SELECT 'x\n", "'", 0},
+		{"/*/ SELECT 1; */\n", "", 0},
+		{"/* a */* b\n", "", 0},
+		{"-- it's\nSELECT 1;\n", "", 0},
 	} {
-		if got := pgDollarQuote([]byte(c.line), c.open); got != c.want {
-			t.Errorf("pgDollarQuote(%q, %q) = %q, want %q", c.line, c.open, got, c.want)
+		var l pgLexer
+		l.scan([]byte(c.in))
+		if l.quote != c.quote || l.comments != c.comments {
+			t.Errorf("%q: quote %q, comments %d, want %q, %d", c.in, l.quote, l.comments, c.quote, c.comments)
 		}
 	}
 }

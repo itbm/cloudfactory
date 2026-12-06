@@ -160,7 +160,7 @@ func (a *app) databaseImport(ctx context.Context, websiteID string, args []strin
 		return err
 	}
 	var made dumpAnswer
-	if err := a.api.Do(ctx, http.MethodPost, base+"/imports", nil, map[string]any{"fileName": filepath.Base(file), "sizeBytes": st.Size()}, &made); err != nil {
+	if err := a.api.Do(ctx, http.MethodPost, base+"/imports", nil, map[string]any{"fileName": filepath.Base(file), "sizeBytes": st.Size(), "replace": *replace}, &made); err != nil {
 		return err
 	}
 	id := cell(made.Dump["id"])

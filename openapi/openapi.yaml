@@ -3634,19 +3634,21 @@ paths:
 
 
         The response is 422 for a Valkey database or a database of a pack, when the dump is
-        larger than the free disk space of the database server (with the data of the database
-        removed), and when the panel does not have enough free disk space for the file and the
-        other uploads that are not complete. It is 409 for a suspended customer.
+        larger than the free disk space of the database server (with `replace`, the space of
+        the data of the database counts as free), and when the panel does not have enough free
+        disk space for the file and the other uploads that are not complete. It is 409 for a
+        suspended customer.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [fileName, sizeBytes]
+              required: [fileName, sizeBytes, replace]
               properties:
                 fileName: { type: string, maxLength: 255, example: shop.sql.gz }
                 sizeBytes: { type: integer, minimum: 1 }
+                replace: { type: boolean, description: 'The choice that the start will have: true for "Replace", false for "Add". The panel checks the free disk space of the database server with it before the upload.' }
       responses:
         '201':
           description: The import waits for the file.

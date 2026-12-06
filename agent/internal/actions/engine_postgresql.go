@@ -210,10 +210,17 @@ func pgDumpArgs(name, format string, exclude []string) []string {
 
 func (pgDriver) dumpFilter() func(io.Reader) io.Reader { return nil }
 
+// restoreAccount gives a temporary role with the role of the database. The SQL of an imported
+// dump runs as this role: it can leave the role of the database, change the password of the
+// temporary role and make objects that the temporary role owns. Then DROP ROLE fails, and the
+// role stays with a password that the dump chose (review of the database dumps, round 3). So
+// drop first takes the sign-in and the password from the role and closes its sessions. Then
+// the role of the database gets the objects of the role, and DROP ROLE removes it.
 func (pgDriver) restoreAccount(name, pass string) (user, create, drop, passwordEnv string) {
 	user = "cfrestore_" + randomHex(8)
 	create = fmt.Sprintf("CREATE ROLE \"%[1]s\" LOGIN PASSWORD '%[2]s';\nGRANT \"%[3]s\" TO \"%[1]s\";\n", user, pass, pgRole(name, "readwrite"))
-	drop = fmt.Sprintf("DROP ROLE IF EXISTS \"%s\";\n", user)
+	drop = fmt.Sprintf("ALTER ROLE \"%s\" NOLOGIN PASSWORD NULL;\n", user) + pgCloseSQL(user) + pgDisownSQL(user, name) +
+		fmt.Sprintf("DROP ROLE IF EXISTS \"%s\";\n", user)
 	return user, create, drop, "PGPASSWORD"
 }
 

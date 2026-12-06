@@ -31,8 +31,8 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  *     users download the file with a short link until it expires.
  *
  * Import:
- *  1. A user gives the name and the size of a dump file, and sends the file in parts
- *     (PartUpload).
+ *  1. A user gives the name and the size of a dump file and selects "Replace" or "Add". Then
+ *     the user sends the file in parts (PartUpload).
  *  2. The user starts the import with "Replace" or "Add". The panel sends ImportDatabase with
  *     the ID of the dump. The agent downloads the file from
  *     GET /api/agent/v1/database-dumps/{id}/file, and loads it as a user of the database.
@@ -122,17 +122,18 @@ class DatabaseDumps
     }
 
     /**
-     * Makes the record of an import. The client then sends the file in parts.
+     * Makes the record of an import. The client then sends the file in parts. $replace is the
+     * choice of the user, "Replace" or "Add": a dump that does not fit is refused before the
+     * upload. The start checks the free space again, with the choice of the start.
      *
      * @throws ValidationException
      */
-    public static function createImport(Database $database, ?User $user, string $fileName, int $sizeBytes): DatabaseDump
+    public static function createImport(Database $database, ?User $user, string $fileName, int $sizeBytes, bool $replace): DatabaseDump
     {
         $database->loadMissing('databaseServer');
         self::refuseEngine($database, DatabaseDump::IMPORT);
         DatabaseServers::refuseMoving($database->databaseServer, 'database');
-        // The check with "Replace": the user selects "Replace" or "Add" at the start.
-        self::refuseNoSpace($database, $sizeBytes, true);
+        self::refuseNoSpace($database, $sizeBytes, $replace);
         self::refuseLowSpace($sizeBytes, 'sizeBytes', $database);
 
         return DB::transaction(function () use ($database, $user, $fileName, $sizeBytes) {

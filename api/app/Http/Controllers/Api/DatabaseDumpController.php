@@ -111,10 +111,12 @@ class DatabaseDumpController extends Controller
         $data = $request->validate([
             'fileName' => ['required', 'string', 'max:255', 'regex:/^[^\/\\\\\x00-\x1f]+$/'],
             'sizeBytes' => ['required', 'integer', 'min:1', 'max:'.DatabaseDumps::maxBytes()],
+            'replace' => ['required', 'boolean'],
         ], [
             'sizeBytes.max' => 'The dump is larger than the limit of the panel ('.round(DatabaseDumps::maxBytes() / 1024 ** 3, 1).' GiB).',
+            'replace.required' => 'Select "Replace" or "Add".',
         ]);
-        $dump = DatabaseDumps::createImport($database, $request->user(), $data['fileName'], (int) $data['sizeBytes']);
+        $dump = DatabaseDumps::createImport($database, $request->user(), $data['fileName'], (int) $data['sizeBytes'], (bool) $data['replace']);
         Audit::record($request, 'Started database import', "{$website->name} {$database->name} ({$dump->file_name})", $website->customer_id);
         $dump->load('creator');
 

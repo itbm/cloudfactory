@@ -358,8 +358,9 @@ func (e *readError) Read(p []byte) (int, error) {
 // The dump goes into one transaction. COMMIT comes only after the last line of a complete
 // dump: when the input fails, psql gets no COMMIT, and the load changes nothing.
 //
-// A line in the data of a COPY statement or in a string with dollar quotes, for example the
-// body of a function, stays.
+// A line in the data of a COPY statement, or in a string, a quoted name or a comment of the line
+// before (pgLexer), stays: for example a line of the body of a function or of the text of a
+// COMMENT ON statement.
 func pgPlainDump(dump io.Reader, role, key string, made []string) *io.PipeReader {
 	owned := []string{"plpgsql"}
 	var tables []string
@@ -375,29 +376,38 @@ func pgPlainDump(dump io.Reader, role, key string, made []string) *io.PipeReader
 			return
 		}
 		br := bufio.NewReaderSize(dump, 64<<10)
-		lineStart, copying, skip, quote := true, false, false, ""
+		lineStart, copying, skip := true, false, false
+		var lex pgLexer
 		for {
 			part, err := br.ReadSlice('\n')
 			if len(part) > 0 {
 				ends := part[len(part)-1] == '\n'
-				// The last line of the dump can have no line end.
-				whole := lineStart && (ends || errors.Is(err, io.EOF))
 				line := bytes.TrimRight(part, "\r\n")
+				// after is the lexer at the end of the part. A statement of pg_dump on one line
+				// starts and ends with no open string, quoted name or comment. The last line of
+				// the dump can have no line end.
+				after := lex
+				if !copying {
+					after.scan(part)
+				}
+				single := lineStart && (ends || errors.Is(err, io.EOF)) && !lex.open() && !after.open()
 				switch {
 				case copying:
 					copying = !lineStart || !bytes.Equal(line, []byte(`\.`))
 					if skip {
 						part, skip = nil, copying
 					}
-				case !lineStart || quote != "":
-				case whole && pgCopyFromStdin(line):
+				case !single:
+					lex = after
+				case pgCopyFromStdin(line):
 					copying = true
 					if slices.Contains(tables, pgCopyTable(line)) {
 						part, skip = nil, true
 					}
-				case whole && (pgRestrictLine(line) || pgOwnerLine(line)):
+				case pgRestrictLine(line) || pgOwnerLine(line):
 					part = nil
-				case whole:
+				default:
+					lex = after
 					verb, ext := pgExtensionLine(line)
 					switch {
 					case slices.Contains(owned, ext):
@@ -406,9 +416,6 @@ func pgPlainDump(dump io.Reader, role, key string, made []string) *io.PipeReader
 						pw.CloseWithError(fmt.Errorf("the dump makes the extension %[1]s, and the database does not have it. Turn on %[1]s for the database, then import the dump again", ext))
 						return
 					}
-				}
-				if !copying && len(part) > 0 {
-					quote = pgDollarQuote(line, quote)
 				}
 				lineStart = ends
 				if len(part) > 0 {
@@ -503,44 +510,123 @@ func pgOwnerLine(line []byte) bool {
 	return strings.HasPrefix(s, "ALTER ") && strings.Contains(s, " OWNER TO ")
 }
 
-// pgDollarQuote gives the tag of the string with dollar quotes (for example "$$" or "$_$")
-// that is open at the end of a line of a dump. open is the tag at the start of the line, and
-// "" is no string. The function knows strings in single quotes, quoted names and comments on
-// one line only: pg_dump writes a string on many lines with dollar quotes or in the data of a
-// COPY statement.
-func pgDollarQuote(line []byte, open string) string {
-	for i := 0; i < len(line); i++ {
-		c := line[i]
-		if open != "" {
-			if c == '$' && bytes.HasPrefix(line[i:], []byte(open)) {
-				i += len(open) - 1
-				open = ""
-			}
-			continue
-		}
-		switch {
-		case c == '\'' || c == '"':
-			end := bytes.IndexByte(line[i+1:], c)
-			if end < 0 {
-				return ""
-			}
-			i += end + 1
-		case c == '-' && i+1 < len(line) && line[i+1] == '-':
-			return ""
-		case c == '$' && (i == 0 || !pgNameByte(line[i-1])):
-			// A tag is "$", a name or nothing, and "$". "$1" is a parameter. A "$" in a
-			// name, for example "a$b$", starts no tag.
-			j := i + 1
-			for j < len(line) && line[j] != '$' && pgNameByte(line[j]) && (j > i+1 || !isDigit(line[j])) {
-				j++
-			}
-			if j < len(line) && line[j] == '$' {
-				open = string(line[i : j+1])
-				i = j
-			}
+// pgLexer follows the strings, the quoted names and the comments of a dump, byte by byte, as
+// psql does. Then pgPlainDump knows when a line starts in a string, a quoted name or a comment
+// of the line before. pg_dump writes a string on many lines: the body of a function with
+// dollar quotes, and the text of COMMENT ON, DEFAULT, CHECK and INSERT in single quotes
+// (review of the database dumps, round 3). The lexer also follows a line that comes in pieces.
+//
+// The lexer expects standard_conforming_strings on, as pg_dump sets it: in '...', only a
+// doubled quote is a quote in the string. In E'...', a backslash escapes the next byte. pg_dump
+// doubles each quote also with the setting off, so the result is the same for its dumps.
+type pgLexer struct {
+	// quote is "'" (a string), "E'" (a string with backslash escapes), `"` (a quoted name), the
+	// tag of a string with dollar quotes (for example "$$" or "$_$"), or "" (none).
+	quote string
+	// comments is the depth of the comments "/* */", which nest in PostgreSQL. line is true
+	// in a comment "--" until the end of the line.
+	comments int
+	line     bool
+	// closed is the quote of a string or a name that the last byte closed. A quote that
+	// follows it is a doubled quote: the string or the name continues.
+	closed string
+	// escape is true after a backslash in E'...': the next byte is in the string.
+	escape bool
+	// tag is the start of a dollar tag ("$" and a name). matched is the number of bytes of the
+	// tag in quote that the last bytes have, in a string with dollar quotes.
+	tag     string
+	matched int
+	// prev and prev2 are the last two bytes. A token of two bytes ("/*" or "*/") clears prev,
+	// so that its last byte starts no other token.
+	prev, prev2 byte
+}
+
+// pgMaxTag is the length of the longest dollar tag that the lexer knows. A longer "$name" is
+// not a tag.
+const pgMaxTag = 256
+
+// open reports whether a string, a quoted name or a comment "/* */" is open.
+func (l *pgLexer) open() bool { return l.quote != "" || l.comments > 0 }
+
+// scan reads the bytes of a dump, with the line ends.
+func (l *pgLexer) scan(p []byte) {
+	for _, c := range p {
+		l.next(c)
+	}
+}
+
+func (l *pgLexer) next(c byte) {
+	prev, prev2 := l.prev, l.prev2
+	l.prev2, l.prev = prev, c
+	if l.closed != "" {
+		closed := l.closed
+		l.closed = ""
+		if c == closed[len(closed)-1] {
+			l.quote = closed
+			return
 		}
 	}
-	return open
+	if l.tag != "" {
+		switch {
+		case c == '$':
+			l.quote, l.tag = l.tag+"$", ""
+			return
+		case pgNameByte(c) && (len(l.tag) > 1 || !isDigit(c)) && len(l.tag) < pgMaxTag:
+			l.tag += string(c)
+			return
+		}
+		// Not a tag: the byte has its usual meaning.
+		l.tag = ""
+	}
+	switch {
+	case l.line:
+		l.line = c != '\n' && c != '\r'
+	case l.comments > 0:
+		switch {
+		case prev == '/' && c == '*':
+			l.comments++
+			l.prev = 0
+		case prev == '*' && c == '/':
+			l.comments--
+			l.prev = 0
+		}
+	case l.escape:
+		l.escape = false
+	case l.quote == "E'" && c == '\\':
+		l.escape = true
+	case l.quote == "'" || l.quote == "E'" || l.quote == `"`:
+		if c == l.quote[len(l.quote)-1] {
+			l.closed, l.quote = l.quote, ""
+		}
+	case l.quote != "":
+		switch {
+		case c == l.quote[l.matched]:
+			l.matched++
+		case c == '$':
+			l.matched = 1
+		default:
+			l.matched = 0
+		}
+		if l.matched == len(l.quote) {
+			l.quote, l.matched = "", 0
+		}
+	case c == '\'':
+		l.quote = "'"
+		if (prev == 'E' || prev == 'e') && !pgNameByte(prev2) {
+			l.quote = "E'"
+		}
+	case c == '"':
+		l.quote = `"`
+	case prev == '-' && c == '-':
+		l.line = true
+	case prev == '/' && c == '*':
+		l.comments = 1
+		l.prev = 0
+	case c == '$' && !pgNameByte(prev):
+		// A tag is "$", a name or nothing, and "$". "$1" is a parameter. A "$" in a name, for
+		// example "a$b$", starts no tag.
+		l.tag = "$"
+	}
 }
 
 // pgNameByte reports whether c can be in a name of PostgreSQL that has no quotes.

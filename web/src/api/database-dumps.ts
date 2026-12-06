@@ -109,7 +109,8 @@ export interface DumpImport {
  * then the import starts. The promise resolves when the job of the import ends.
  */
 export async function importDump(database: Database, { file, replace, onProgress, onCreated, onStarted, stopped = () => false }: DumpImport): Promise<void> {
-  const made = await call(() => live.request<{ dump: DatabaseDump }>("POST", `${base(database)}/imports`, { fileName: file.name, sizeBytes: file.size }));
+  // The panel refuses a dump that does not fit with this choice before the upload.
+  const made = await call(() => live.request<{ dump: DatabaseDump }>("POST", `${base(database)}/imports`, { fileName: file.name, sizeBytes: file.size, replace }));
   onCreated?.(made.dump);
   onProgress(0);
   await uploadParts(`${base(database)}/imports/${q(made.dump.id)}/parts`, file, 0, onProgress, stopped);

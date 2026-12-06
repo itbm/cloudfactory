@@ -146,10 +146,16 @@ func mariaRequire(access string) string {
 //
 // It also removes the users of restores that did not end, for example because the agent
 // stopped. A restore that runs now has a session, and keeps its user (adversarial review,
-// finding G3-09).
+// finding G3-09). The SQL of an imported dump can make objects that such a user owns, and DROP
+// ROLE then fails. The user then stays with no sign-in and no password, and the server starts
+// (review of the database dumps, round 3).
 const pgHarden = "REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;\n" + `DO $$DECLARE r name; BEGIN
   FOR r IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'cfrestore\_%' AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = rolname) LOOP
-    EXECUTE format('DROP ROLE IF EXISTS %I', r);
+    EXECUTE format('ALTER ROLE %I NOLOGIN PASSWORD NULL', r);
+    BEGIN
+      EXECUTE format('DROP ROLE IF EXISTS %I', r);
+    EXCEPTION WHEN dependent_objects_still_exist THEN NULL;
+    END;
   END LOOP;
 END$$;
 `
@@ -1594,7 +1600,12 @@ func (d *Deps) loadDump(ctx context.Context, s dbServer, name string, extensions
 	if _, err := d.sql(ctx, s, create); err != nil {
 		return err
 	}
-	defer d.sql(context.WithoutCancel(ctx), s, drop)
+	defer func() {
+		// The load is complete or failed already. The error is only in the log.
+		if _, err := d.sql(context.WithoutCancel(ctx), s, drop); err != nil {
+			slog.Error("remove the temporary user of a restore", "database", name, "user", tmpUser, "err", err)
+		}
+	}()
 
 	envFile, err := d.secretFile(ctx, s, passwordEnv+"="+pass+"\n")
 	if err != nil {
