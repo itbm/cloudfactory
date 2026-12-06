@@ -1332,6 +1332,10 @@
         "$2y$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234\n"
       ]
     },
+    "mailSender": {
+      "valid": ["news@example.com", "@example.com", "first.last+tag@mail.example.co.uk", "@b.example"],
+      "invalid": ["", "@", "news", "news@example", "@example", "News@example.com", "@Example.com", "a..b@example.com", "@a..example.com", "@127.0.0.1", "*@example.com", "@@example.com", "news@example.com\n", "a b@example.com"]
+    },
     "packDataDir": {
       "valid": ["/var/lib/mysql", "/data", "/var/lib/postgresql/data", "/srv/db-1", "/opt/engine_2.0/data"],
       "invalid": ["", "/", "var/lib/mysql", "/var/lib/mysql/", "/var/../etc", "/var/./lib", "/var//lib", "/Var/lib", "/var/lib mysql", "/var/lib:z", "/data\n", "/.hidden"]

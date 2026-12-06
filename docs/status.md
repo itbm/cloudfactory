@@ -246,9 +246,30 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/stalwart/autoresponder.go`
   - `web/src/pages/FilterRules.tsx`
 
+- Catch-all address and sender rules: the owner of a mail domain sets a catch-all address, which gets the mail for each address of the domain that does not exist. Sender rules refuse the mail from an address or a domain, or let it pass the spam filter, for all addresses of the domain or for one mailbox. On the Email page (the menu of a domain or of a mailbox), and with `cf mail catch-all` and `cf mail sender-rules`
+
+  Where:
+
+  - `agent/internal/stalwart/policy.go`
+  - `api/app/Services/MailPolicy.php`
+  - `web/src/pages/MailPolicy.tsx`
+  - `cli/cmd/cf/mailpolicy.go`
+
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
   Where: `api/app/Services/Uptime`, `api/app/Http/Controllers/Api/UptimeController.php`, `web/src/pages/website/UptimeTab.tsx`, `web/src/pages/UptimePage.tsx`, `cli/cmd/cf/uptime.go`
+
+- Chat and webhook channels for the notifications: Slack (incoming webhook), Microsoft Teams (a Workflows webhook with an Adaptive Card), Discord, Telegram (a bot) and a generic webhook with an HMAC-SHA256 signature. A channel belongs to one user, to one account or to the panel, and gets the same events as the email, also when the email is off. No channel gets `password.reset`, and only a personal channel gets the sign-in events. The panel sends one message for each channel and event key, and 20 messages of one event in one hour at most. Each message uses the strict outbound mode: HTTPS only, the allowed hosts of each type, public addresses that the panel checked and pinned, no redirects and 10 seconds at most. The messages have their own queue, after the jobs to the agents, and the panel stops the messages to a channel after 5 failures in a row. The card **Chat and webhooks** in **Settings > Notifications**, the column **Via** in the sent list, `cf notifications channels` and `/v1/notification-channels`. Not tested on a real server: delivery to real Slack, Teams, Discord, Telegram and webhook services, and the panel queue worker unit with the queue `notifications`
+
+  Where:
+
+  - `api/app/Services/Notifications/Channels`
+  - `api/app/Jobs/SendChannelNotification.php`
+  - `api/app/Http/Controllers/Api/NotificationChannelController.php`
+  - `api/routes/api/notification-channels.php`
+  - `web/src/features/NotificationChannels.tsx`
+  - `cli/cmd/cf/notificationchannels.go`
+  - `docs/notification-channels.md`
 
 - File manager, logs, cron jobs and deploys from Git for each website, in the API, the agent, the web panel and the CLI. The file manager makes and extracts archives (zip, tar, tar.gz and tar.bz2) as jobs, and changes permissions, also for a full directory. The agent does all of this work as the Unix user of the website, and the root helper has no new operation for it
 
@@ -602,6 +623,8 @@ one feature. In the list **Where**, put one path on each line.
 - **Delivery log on a real server**: The tests use the lines of a real Stalwart 1.1.1 and a journal file. Nobody has read the journal of a real mail container with Podman and gVisor yet. Test that the journal has the lines of `cf-mail.service` with the user `cf-mail`. The spam filter, the milters and the hooks write some refusals with no sender and no recipients: the agent takes them from the earlier lines of the same SMTP connection, so a refusal can show no recipient when those lines are more than 500 lines before it. Entries of a mail server with much traffic can need several pages ("Load older entries"). The owner of a forwarder sees the delivery to a destination only when the destination is in a domain of the owner, and the owner of a mailbox does not see the replies of its autoresponder.
 
 - **Autoresponder**: A test with a Stalwart container showed that the mail server answers a message, and that the filter rules of the webmail move the same message to a folder. Nobody has received an answer on a real server yet. While the autoresponder is on, the filter rules of a mail program stop. They start again when the panel turns off the autoresponder, but only when the mailbox has one script that is not `vacation`. A full mailbox refuses the change of the filter rules of the webmail, so the panel does not turn on the autoresponder until the mailbox has space. The panel does not change the period of the vacation forwarding of the webmail (refer to [Filter rules and the autoresponder](architecture.md#filter-rules-and-the-autoresponder)).
+
+- **Catch-all address and sender rules**: Tests with a Stalwart 1.1.1 container sent mail through SMTP: the catch-all address got the mail for an address that does not exist, a block rule refused only its recipient, and an allow rule stopped the spam filter only when each recipient allowed the sender. Nobody has tested them on a real server yet. A block rule of a mailbox does not apply to the mail for its aliases or for the catch-all address, but an allow rule of a mailbox does. The delivery log of a different customer shows `@` and the domain in place of a catch-all address. A message with more than 10 recipients always goes through the spam filter. An allow rule trusts the envelope sender, and other mail servers can send a false one (refer to [Catch-all address and sender rules](architecture.md#catch-all-address-and-sender-rules)).
 
 - **Backups of the mailboxes**: Tests with a Stalwart container and a local restic repository made a backup, a second backup that added less than 1 KB, and a restore of the deleted messages and folders. Nobody has made a backup to real object storage yet. A backup has the folders and the messages only. It does not have the filter rules (Sieve scripts), the autoresponder, the files of the mailbox (for example the OpenPGP key file), the contacts or the calendars. A restore does not add a message that is larger than the upload limit of the mail server. The panel does not restore the backup of a removed mailbox: restore it with restic. Refer to [Backups of the mailboxes](architecture.md#backups-of-the-mailboxes).
 

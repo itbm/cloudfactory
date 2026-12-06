@@ -876,8 +876,8 @@ directory with mode 0700:
   - A link works one time only, for 60 minutes. A new link stops the earlier link. The panel
     sends one link in each minute for one user, and accepts 5 requests in each minute from one
     address.
-  - The panel keeps a copy of each email in **Sent emails**, and an administrator or the
-    reseller of the user can read it. The copy has a placeholder in the place of the link. The
+  - The panel keeps a copy of each email in **Sent notifications**, and an administrator or
+    the reseller of the user can read it. The copy has a placeholder in the place of the link. The
     queue has the link encrypted with `APP_KEY`. Thus nobody can send the email again: the
     user asks for a new link.
   - A new password signs out all sessions of the user, deletes the API tokens of the user, and
@@ -1109,8 +1109,9 @@ list. An empty list gives no website.
 Such a member:
 
 - Gets only the scopes of the websites, the databases, the backups and the tokens.
-- Uses only the routes of its own user (`me`, `auth`, `tokens`) and the routes of its websites
-  (`websites/{id}/...`). The API gives 404 for a different website.
+- Uses only the routes of its own user (`me`, `auth`, `tokens`), its personal notification
+  channels (`notification-channels`) and the routes of its websites (`websites/{id}/...`). The
+  API gives 404 for a different website. The member does not see the channels of the account.
 - Reads only these lists: the websites, the jobs, the uptime checks, the uptime incidents and
   the usage alerts of its websites, the runtime images, the database engines and the database
   servers.
@@ -1121,7 +1122,7 @@ Such a member:
 - Gets 403 for all other routes, also for the routes that a later change adds
   (`api/app/Http/Middleware/EnsureWebsiteList.php`). The rule applies to the API tokens of the
   member too.
-- Gets only the emails about its websites (`Notifier::usersOf`).
+- Gets only the emails and the channel messages about its websites (`Notifier::usersOf`).
 
 A change between all websites and a list deletes the sessions and the API tokens of the member,
 because the scopes change. A change of the websites in the list applies at the next request.
@@ -1257,6 +1258,53 @@ session and go back to your own session.
 - `cf logout` deletes the session in the panel, then removes the token from the computer.
 - `cf NAME` runs `cf-NAME` from the `PATH` only when `cf` has no command `NAME`, so a plugin
   cannot replace a command of `cf`. The program gets the token of your sign-in.
+
+## Chat and webhook channels
+
+Each user, each account and the panel can send the notifications to Slack, Microsoft Teams,
+Discord, Telegram or a webhook ([notification-channels.md](notification-channels.md)). Owners
+and resellers give the addresses, so the panel uses a strict outbound mode for each channel,
+also for a channel of the panel:
+
+- **Allowed hosts.** Slack accepts only `hooks.slack.com`, Teams only the Workflows hosts
+  (`*.logic.azure.com` and `*.api.powerplatform.com`), and Discord only its own hosts. The
+  panel makes the Telegram address on `api.telegram.org` from the bot token. A webhook needs a
+  public host name or a public IP address. The panel refuses names such as `localhost`,
+  `*.local` and `*.internal`. The address needs HTTPS and has no user name or password.
+- **Checked and pinned addresses.** The panel resolves the host one time for each message. It
+  refuses the message when one address is not public: private, loopback, link-local (with
+  `169.254.77.1` and the cloud metadata service), shared (100.64.0.0/10), unique local
+  (fc00::/7), multicast, reserved, or an IPv4 address in an IPv6 form. It connects only to the
+  checked address (`CURLOPT_RESOLVE`), so a DNS answer that changes has no effect.
+- **No redirects, short requests.** The panel uses HTTPS only, does not follow a redirect,
+  stops after 10 seconds and reads 16 KB of the answer at most.
+- **Secrets.** The URL, the bot token and the webhook secret are encrypted at rest
+  (`encrypted:array`). The API shows only a hint of the address, for example
+  `hooks.slack.com/…/a1B2`, and the webhook secret one time only. An error, the audit log and
+  the logs have the host name at most, never the path or the token.
+- **No DNS oracle.** An error about an address that is not public has the host name only, not
+  the address that the host resolves to. Thus an owner cannot find the addresses of the
+  internal hosts of the panel network.
+- **Events.** No channel gets `password.reset`. Only a personal channel gets the sign-in
+  events, because they are about the sign-in of one user. Only that user and the
+  administrators see a `signin.new_device` message, because it has the IP address of the
+  sign-in. A channel of an account gets only the events of the users of that account. A member
+  with a list of websites has only personal channels.
+- **No disguised links.** A customer sets some values of a message, for example the keyword of
+  an uptime check. Slack gets the text with `&`, `<` and `>` escaped. Discord gets the
+  Markdown characters escaped, except in an address. Teams gets a zero-width space between `]`
+  and `(`. Thus a value cannot make a link with a different text in a channel of the panel or
+  of a reseller.
+- **Signature.** A webhook has an HMAC-SHA256 signature with a secret of 40 random characters
+  and a time, as the webhooks of the plugins.
+- **Limits.** Each user, each account and the panel can have 10 channels. Each channel gets 20
+  messages of one event in one hour at most. A support session cannot change a personal
+  channel.
+- **Own queue.** The owner of a channel chooses the address, and an address can answer slowly.
+  The messages use the queue `notifications`. The queue worker takes a message from it only
+  when the queue `default` is empty, so the jobs to the agents and the emails do not wait for
+  a channel. After 5 failed messages in a row, the panel stops the messages to the channel
+  until a test message succeeds.
 
 ## Plugins
 
