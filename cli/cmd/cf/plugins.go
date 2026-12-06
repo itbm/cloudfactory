@@ -29,6 +29,8 @@ func init() {
 		"container-images", "container-image",
 		"exports", "export",
 		"maintenance",
+		"cache",
+		"panel-only",
 		"server-groups", "server-group",
 		"storage",
 		"customers", "customer", "users", "user", "plans", "plan", "audit", "account", "rollouts", "rollout", "tokens", "token",
