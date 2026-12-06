@@ -22,6 +22,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/gate"
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/hostupdate"
+	"github.com/itbm/cloudfactory/agent/internal/logship"
 	"github.com/itbm/cloudfactory/agent/internal/mesh"
 	"github.com/itbm/cloudfactory/agent/internal/packs"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
@@ -258,6 +259,9 @@ type Deps struct {
 	// AccessLogs keeps the access log of the edge proxy for each website. The worker writes
 	// it. nil means no access logs.
 	AccessLogs *sitelogs.Store
+	// LogShip sends the logs of the websites to the log forwarders of their customers. nil
+	// means no log forwarding.
+	LogShip *logship.Manager
 	// TerminalPanel is the part of the client of the panel for the web terminal. Nil means
 	// that the agent cannot open a terminal.
 	TerminalPanel TerminalPanel

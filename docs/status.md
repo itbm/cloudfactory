@@ -271,6 +271,18 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/notificationchannels.go`
   - `docs/notification-channels.md`
 
+- Log forwarding: the agent sends the requests (the access log of the edge proxy), the output and the errors of a website to syslog over TLS (RFC 5425), the push API of Grafana Loki or an HTTP NDJSON intake. Each forwarder has a queue of 10,000 entries or 4 MiB, all queues of a server have 64 MiB, batches have up to 500 entries, 1 MiB or 1 second, and the backoff is from 1 to 60 seconds. A full queue drops entries and counts them, and the edge proxy never waits. The agent connects only to public addresses, uses TLS only, no proxy and no redirects. The panel keeps the credentials encrypted and never shows them, and a change of the host needs the credentials again. The **Forwarding** card in the **Logs** tab shows the sent and dropped entries and the last error, and sends a test entry. A plan limit (`log_forwarders`, default 3, at most 10). `cf logs forwarders` and `/v1/websites/{id}/log-forwarders`. After a move or a change of the name of the website, the server gets the forwarders again. Not tested on a real server: the follow of real Podman k8s-file logs in gVisor, the rotation of the log file by Podman, and real Loki, syslog and HTTP intake services
+
+  Where:
+
+  - `agent/internal/logship`
+  - `agent/internal/sitelogs/follow.go`
+  - `api/app/Http/Controllers/Api/LogForwarderController.php`
+  - `api/app/Services/LogForwarding.php`
+  - `cli/cmd/cf/logforwarders.go`
+  - `docs/log-forwarding.md`
+  - `web/src/features/LogForwarders.tsx`
+
 - File manager, logs, cron jobs and deploys from Git for each website, in the API, the agent, the web panel and the CLI. The file manager makes and extracts archives (zip, tar, tar.gz and tar.bz2) as jobs, and changes permissions, also for a full directory. The agent does all of this work as the Unix user of the website, and the root helper has no new operation for it
 
   Where: `api/app/Http/Controllers/Api/FileController.php`, `LogController.php`, `CronJobController.php`, `DeployController.php`, `agent/internal/actions/files.go`, `cron.go`, `deploy.go`, `agent/internal/sitefiles`, `web/src/features/FileManager.tsx`, `web/src/pages/website/`, `cli/cmd/cf/sitetools.go`

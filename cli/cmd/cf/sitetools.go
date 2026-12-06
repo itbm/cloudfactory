@@ -280,6 +280,9 @@ func (a *app) archiveJob(ctx context.Context, path string, body map[string]any, 
 
 // logs searches the logs of a website: "cf logs WEBSITE".
 func (a *app) logs(ctx context.Context, website string, args []string) error {
+	if logForwardersCommand(website) {
+		return a.logForwarders(ctx, args)
+	}
 	w, err := a.api.FindWebsite(ctx, website)
 	if err != nil {
 		return err

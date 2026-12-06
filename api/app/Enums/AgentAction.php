@@ -67,6 +67,7 @@ enum AgentAction: string
     case SetDnsSecondaries = 'SetDnsSecondaries';
     case SetDnsZones = 'SetDnsZones';
     case SetLimits = 'SetLimits';
+    case SetLogForwarding = 'SetLogForwarding';
     case SetMailAlias = 'SetMailAlias';
     case SetMailDomain = 'SetMailDomain';
     case SetMailDomainPolicy = 'SetMailDomainPolicy';
@@ -155,6 +156,7 @@ enum AgentAction: string
             self::SetDnsSecondaries => ['Start DNS server', 'Set secondary DNS servers'],
             self::SetDnsZones => ['Start DNS server', 'Write zones', 'Load zones'],
             self::SetLimits => ['Update cgroup limits'],
+            self::SetLogForwarding => ['Save the log forwarders'],
             self::SetMailAlias => ['Set address'],
             self::SetMailDomain => ['Add domain', 'Make DKIM keys'],
             self::SetMailDomainPolicy => ['Set catch-all address', 'Set sender rules'],

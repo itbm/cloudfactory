@@ -189,6 +189,27 @@ final class InputRules
     /** The value "next" of a search in the logs, which the agent makes. The search then gives the older entries. */
     public const LOG_CURSOR = '/^(?=[\\s\\S]{0,512}\\z)(?:^[A-Za-z0-9_-]+$)/D';
 
+    /** The name of the HTTP header with the credential of an HTTP log intake, for example "Authorization". It is an HTTP token. The headers that HTTP itself uses are not available. */
+    public const LOG_FORWARD_HEADER = '/^(?=[\\s\\S]{0,64}\\z)(?![\\s\\S]*?(?:^(?i:host|connection|content-(length|type|encoding)|transfer-encoding|te|trailer|upgrade|expect|keep-alive|proxy-.*)$))(?:^[A-Za-z0-9!#$%&\'*+.^_`|~-]+$)/D';
+
+    /** The address of an HTTP log intake. The agent sends the entries to it as NDJSON with POST. It uses HTTPS. It has no user name and no password: the credential is in a header. The host is a DNS name or a public IP address (the agent and the panel check the address). */
+    public const LOG_FORWARD_HTTP_URL = '/^(?=[\\s\\S]{0,500}\\z)(?![\\s\\S]*?(?:\\/\\.\\.?(\\/|\\?|$)))(?:^https:\\/\\/(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(\\/[A-Za-z0-9._~!$&\'()*+,;=:@%-]*)*(\\?([A-Za-z0-9._~!$&\'()*+,;=:@%-]|[\\/?])*)?$)/D';
+
+    /** The address of the push API of Grafana Loki. It uses HTTPS, and its path ends with "/loki/api/v1/push". It has no user name and no password. The host is a DNS name or a public IP address (the agent and the panel check the address). */
+    public const LOG_FORWARD_LOKI_URL = '/^(?=[\\s\\S]{0,500}\\z)(?![\\s\\S]*?(?:\\/\\.\\.?\\/))(?:^https:\\/\\/(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(\\/[A-Za-z0-9._~!$&\'()*+,;=:@%-]+)*\\/loki\\/api\\/v1\\/push$)/D';
+
+    /** A password, a token or the value of a header of a log forwarder. It has only printable ASCII characters, on one line. */
+    public const LOG_FORWARD_SECRET = '/^(?=[\\s\\S]{0,4096}\\z)(?:^[\\x20-\\x7e]+$)/D';
+
+    /** The address of a syslog server that receives syslog over TLS (RFC 5425): "syslog+tls://host:port". The port is necessary. The host is a DNS name or a public IP address (the agent and the panel check the address). */
+    public const LOG_FORWARD_SYSLOG_URL = '/^(?=[\\s\\S]{0,300}\\z)(?:^syslog\\+tls:\\/\\/(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\]):([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$)/D';
+
+    /** The tenant of a Loki server (the header X-Scope-OrgID). A Loki server with more than one tenant needs it. */
+    public const LOG_FORWARD_TENANT = '/^(?=[\\s\\S]{0,150}\\z)(?:^[A-Za-z0-9!._*\'()|-]+$)/D';
+
+    /** The user name of HTTP basic authentication of a Loki server, for example the number of the user of Grafana Cloud. It has printable ASCII characters, with no space and no colon. */
+    public const LOG_FORWARD_USER = '/^(?=[\\s\\S]{0,200}\\z)(?:^[!-9;-~]+$)/D';
+
     /** The words of a search in the logs of a website. It is on one line and has no control characters. A word that starts with "-" must not be in an entry, and words in double quotation marks are one word. */
     public const LOG_SEARCH = '/^(?=[\\s\\S]{0,200}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
 
@@ -279,6 +300,9 @@ final class InputRules
     /** An agent version, for example "0.1.0". */
     public const VERSION = '/^(?=[\\s\\S]{0,32}\\z)(?:^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$)/D';
 
+    /** The name of a website: its first domain, or the short name of a website with no domain, for example a background worker. */
+    public const WEBSITE_NAME = '/^(?=[\\s\\S]{0,253}\\z)(?:^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$)/D';
+
     /** The language of a WordPress site, as a WordPress locale, for example en_GB or de_DE_formal. */
     public const WORDPRESS_LOCALE = '/^(?=[\\s\\S]{0,20}\\z)(?:^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]+)?$)/D';
 
@@ -356,6 +380,13 @@ final class InputRules
         'ipv4' => self::IPV4,
         'ipv6' => self::IPV6,
         'logCursor' => self::LOG_CURSOR,
+        'logForwardHeader' => self::LOG_FORWARD_HEADER,
+        'logForwardHttpUrl' => self::LOG_FORWARD_HTTP_URL,
+        'logForwardLokiUrl' => self::LOG_FORWARD_LOKI_URL,
+        'logForwardSecret' => self::LOG_FORWARD_SECRET,
+        'logForwardSyslogUrl' => self::LOG_FORWARD_SYSLOG_URL,
+        'logForwardTenant' => self::LOG_FORWARD_TENANT,
+        'logForwardUser' => self::LOG_FORWARD_USER,
         'logSearch' => self::LOG_SEARCH,
         'mailAddress' => self::MAIL_ADDRESS,
         'mailLocalPart' => self::MAIL_LOCAL_PART,
@@ -386,6 +417,7 @@ final class InputRules
         'tsigSecret' => self::TSIG_SECRET,
         'unixUser' => self::UNIX_USER,
         'version' => self::VERSION,
+        'websiteName' => self::WEBSITE_NAME,
         'wordpressLocale' => self::WORDPRESS_LOCALE,
         'wordpressSlug' => self::WORDPRESS_SLUG,
         'wordpressTitle' => self::WORDPRESS_TITLE,
@@ -455,6 +487,13 @@ final class InputRules
         'ipv4' => 'Enter an IPv4 address, for example 203.0.113.10.',
         'ipv6' => 'Enter an IPv6 address in lower-case letters, for example 2001:db8::10.',
         'logCursor' => 'Use the value next of an earlier search.',
+        'logForwardHeader' => 'Enter a header name of up to 64 letters, digits and the signs ! # $ % & \' * + . ^ _ ` | ~ -, for example Authorization. Host, Content-Type and the other headers of HTTP are not available.',
+        'logForwardHttpUrl' => 'Enter an HTTPS address with no user name or password, for example https://api.axiom.co/v1/datasets/web/ingest.',
+        'logForwardLokiUrl' => 'Enter an HTTPS address that ends with /loki/api/v1/push, for example https://logs-prod-012.grafana.net/loki/api/v1/push.',
+        'logForwardSecret' => 'Enter 1 to 4096 characters on one line: letters, digits, spaces and the signs of a US keyboard.',
+        'logForwardSyslogUrl' => 'Enter an address such as syslog+tls://logs.example.com:6514. The agent uses TLS only, and the port is necessary.',
+        'logForwardTenant' => 'Enter up to 150 letters, digits and the signs ! . _ * \' ( ) | -.',
+        'logForwardUser' => 'Enter up to 200 letters, digits and signs, with no space and no colon.',
         'logSearch' => 'Enter at most 200 characters on one line.',
         'mailAddress' => 'Enter a mail address in lower-case letters, for example sales@example.com.',
         'mailLocalPart' => 'Use 1 to 64 lower-case letters, digits, dots, hyphens and underscores. Start and end with a letter or a digit.',
@@ -485,6 +524,7 @@ final class InputRules
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',
         'unixUser' => 'Use a name such as acme_x7k2: a letter, at most 15 letters or digits, an underscore, and 4 letters or digits.',
         'version' => 'Enter a version, for example 0.1.0.',
+        'websiteName' => 'Enter the name of the website.',
         'wordpressLocale' => 'Enter a WordPress locale, for example en_GB.',
         'wordpressSlug' => 'Enter the name of a plugin or a theme, for example akismet.',
         'wordpressTitle' => 'Enter a title of 1 to 100 characters on one line.',
@@ -656,6 +696,9 @@ final class InputRules
 
     /** The largest number of status codes or of methods in a search in the logs. */
     public const MAX_LOG_FILTERS = 10;
+
+    /** The largest number of log forwarders of a website. */
+    public const MAX_LOG_FORWARDERS = 10;
 
     /** The shortest time in seconds that the page cache keeps a page of a website. */
     public const MIN_LOW_CACHE_TTL = 60;
