@@ -2558,9 +2558,10 @@ the two servers at the same time.
 - While the website moves, the panel refuses each change of the website with HTTP status
   409. A suspension, a rollout and the nightly backup wait for the end of the move. A change
   of the plan goes to the new server at the end of the move.
-- The state of the new server has no bandwidth block. At the end of the move, the panel sends
-  the block to the new server when the website is blocked (refer to
-  [plans.md](plans.md#bandwidth-block)).
+- The new server gets the bandwidth block with the website (`bandwidth_blocked` in
+  `ReceiveWebsite`), so a blocked website is not open on it. The block can end while the
+  website moves. At the end of the move, the panel sends the current state of the block to the
+  new server (refer to [plans.md](plans.md#bandwidth-block)).
 - The panel does not start a move while a job of the website or of its staging copy is not
   complete, or while an import of the customer runs on the old server.
 - The backups of the files from before the move are in the repository of the old server. The

@@ -459,6 +459,8 @@ class WebsiteController extends Controller
             'sftpEnabled' => (bool) $website->sftp_enabled,
             'sftpKeys' => $website->sftp_keys ?? [],
             'cronJobs' => $website->cronJobs()->get()->map(fn (CronJob $c) => CronJobController::payload($c))->all(),
+            // A blocked website stays blocked on the new server from its first route.
+            'bandwidthBlocked' => (bool) $website->bandwidth_blocked,
         ], "Receive website {$website->name} from {$from->name}", $website);
         $send = $this->jobs->dispatch($from, AgentAction::SendWebsite, [
             'websiteId' => $website->id,

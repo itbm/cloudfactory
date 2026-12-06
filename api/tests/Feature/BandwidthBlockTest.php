@@ -387,7 +387,10 @@ class BandwidthBlockTest extends TestCase
         $this->actingWith($this->admin);
 
         $this->postJson("/api/v1/websites/{$this->site->id}/move", ['serverId' => $new->id])->assertAccepted();
-        app(JobOutcome::class)->finish(AgentJob::where('action', AgentAction::ReceiveWebsite->value)->sole(), JobState::Succeeded, null, []);
+        // The new server blocks the website from its first route.
+        $receive = AgentJob::where('action', AgentAction::ReceiveWebsite->value)->sole();
+        $this->assertTrue($receive->payload['bandwidthBlocked']);
+        app(JobOutcome::class)->finish($receive, JobState::Succeeded, null, []);
 
         $this->assertSame($new->id, $this->site->fresh()->server_id);
         $job = $this->blockJobs()->last();
@@ -433,6 +436,9 @@ class BandwidthBlockTest extends TestCase
         $this->assertFalse($this->site->fresh()->bandwidth_blocked);
         $this->assertSame('shop.example: A new month started.', AuditEntry::where('action', 'Unblocked website traffic')->sole()->target);
         $this->assertStringContainsString('ended. A new month started.', NotificationDelivery::where('event', 'website.bandwidth_unblocked')->where('recipient', $this->owner->email)->sole()->body);
+        // The new server got the block at the start of the move, so it gets the end of the block.
+        $job = $this->blockJobs()->last();
+        $this->assertSame([$new->id, false], [$job->server_id, $job->payload['blocked']]);
     }
 
     public function test_a_new_month_during_a_failed_move_ends_the_block_with_its_reason(): void

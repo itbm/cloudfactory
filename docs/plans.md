@@ -130,8 +130,9 @@ These rules apply to the block:
 - The agent keeps the block with the website in its state. The block stays after a change of
   the domains, of the protection or of the power state, after a runtime change, and after a
   restart of the agent or of the server.
-- When the website moves to a different server, the new server gets the block at the end of
-  the move.
+- When the website moves to a different server, the new server gets the block with the
+  website. The first route of the website on the new server is the bandwidth page. At the end
+  of the move, the panel sends the current state of the block to the new server.
 
 The block ends in these cases:
 

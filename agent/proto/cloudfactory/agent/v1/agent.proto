@@ -1108,6 +1108,9 @@ message ReceiveWebsiteRequest {
   repeated string sftp_keys = 8;
   // The cron jobs of the website, as for SetCronJobs.
   repeated CronJob cron_jobs = 9;
+  // True when the website has a bandwidth block (SetBandwidthBlock). The edge proxy of this
+  // server blocks the website from the first route.
+  bool bandwidth_blocked = 10;
 }
 
 message HostRequest {

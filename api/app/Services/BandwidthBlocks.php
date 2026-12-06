@@ -120,17 +120,20 @@ final class BandwidthBlocks
     }
 
     /**
-     * The website operates on a different server now. The new server has no block, so it gets
-     * the block again when the website is blocked.
+     * The website operates on a different server now. The new server got the state of the block
+     * at the start of the move ($received, in ReceiveWebsite), so that a blocked website is never
+     * open on it. The state can change while the website moves, for example at the start of a
+     * new month. The new server gets the current state when the website is blocked, with the page
+     * of the brand, and when the block ended while the website moved.
      */
-    public function moved(Website $website, ?Carbon $now = null): ?AgentJob
+    public function moved(Website $website, bool $received = false, ?Carbon $now = null): ?AgentJob
     {
         $blocked = self::exceeded($website, $now);
         if ($blocked !== (bool) $website->bandwidth_blocked) {
             $this->change($website, $blocked, $now);
         }
 
-        return $blocked ? $this->send($website, true) : null;
+        return $blocked || $received ? $this->send($website, $blocked) : null;
     }
 
     private function send(Website $website, bool $blocked): AgentJob

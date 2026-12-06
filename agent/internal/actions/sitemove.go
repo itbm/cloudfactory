@@ -222,7 +222,7 @@ func (d *Deps) ReceiveWebsite(req *agentv1.ReceiveWebsiteRequest) (jobs.Job, err
 			return d.pullImage(ctx, w)
 		}},
 		{Name: "Start container in gVisor", Do: func(ctx context.Context) error {
-			site := &Site{ID: w.GetId(), UnixUser: user, Website: w, Stopped: stopped}
+			site := &Site{ID: w.GetId(), UnixUser: user, Website: w, Stopped: stopped, BandwidthBlocked: req.GetBandwidthBlocked()}
 			var err error
 			if port, err = d.State.Reserve(site); err != nil {
 				return err
@@ -242,7 +242,7 @@ func (d *Deps) ReceiveWebsite(req *agentv1.ReceiveWebsiteRequest) (jobs.Job, err
 			if err := d.Edge.EnsureBase(ctx); err != nil {
 				return err
 			}
-			return d.Edge.Apply(ctx, d.edgeSite(&Site{ID: w.GetId(), Port: port, Stopped: stopped}, w))
+			return d.Edge.Apply(ctx, d.edgeSite(&Site{ID: w.GetId(), Port: port, Stopped: stopped, BandwidthBlocked: req.GetBandwidthBlocked()}, w))
 		}},
 		{Name: "Set SFTP access and cron jobs", Do: func(ctx context.Context) error {
 			if err := d.setSftpKeys(ctx, user, req.GetSftpEnabled(), req.GetSftpKeys()); err != nil {
