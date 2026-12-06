@@ -74,11 +74,17 @@ notes() {
 }
 
 # The settings of quadlet.DatabaseUnit: the user 999, a read-only root file system, no
-# capabilities, a tmpfs on /tmp and the data directory of the pack. The smallest plan gives a
-# database server 512 MB of memory.
+# capabilities, a tmpfs on /tmp and the data directory of the pack. The agent sets the memory
+# limit of the plan on the systemd service, outside the gVisor sandbox, so mongod sees the
+# memory of the host. Thus the container has no memory limit either.
 start() {
 	"$engine" run -d --name "$name" --user 999:999 --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges \
-		--memory 512m -v "$volume:/data/db" -p "127.0.0.1:$port:27017" -e "CF_SUPERUSER_PASSWORD=$superuser" "$image" >/dev/null
+		-v "$volume:/data/db" -p "127.0.0.1:$port:27017" -e "CF_SUPERUSER_PASSWORD=$superuser" "$image" >/dev/null
+}
+
+# cache MESSAGE: the different cache sizes in the log lines of mongod with the message.
+cache() {
+	"$engine" logs "$name" 2>&1 | grep -F "\"msg\":\"$1\"" | grep -o 'cache_size=[0-9]*[A-Z]*' | sort -u
 }
 
 wait_ready() {
@@ -96,6 +102,12 @@ start
 # server listens on port 27017, the answer is false.
 wait_ready
 echo "ok: ready"
+
+# The caches have the sizes of mongod.conf, not sizes from the memory of the host. The
+# smallest plan gives a database server 512 MB of memory.
+[ "$(cache 'Opening WiredTiger')" = cache_size=256M ] || fail "the WiredTiger cache is not 256 MB: $(cache 'Opening WiredTiger')"
+[ "$(cache 'Opening spill WiredTiger')" = cache_size=100M ] || fail "the spill WiredTiger cache is not 100 MB: $(cache 'Opening spill WiredTiger')"
+echo "ok: cache sizes"
 
 describe=$(manage describe) || fail "describe"
 printf '%s\n' "$describe" | grep -q '"contract":"cf-database/1"' || fail "describe: $describe"
@@ -123,6 +135,23 @@ if notes root "$superuser" shop_a1b2_app admin >/dev/null; then
 	fail "the administrator can connect on the published port"
 fi
 echo "ok: set-user readwrite"
+
+# A new password replaces the password. The user has only SCRAM-SHA-256 credentials, as after
+# createUser. Then the first password comes back.
+password2=Website$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
+expect set-user "{\"user\":\"shop_a1b2_app\",\"password\":\"$password2\",\"databases\":[{\"name\":\"shop_a1b2_app\",\"access\":\"readwrite\"}]}" '{}'
+if notes shop_a1b2_app "$password" shop_a1b2_app >/dev/null; then
+	fail "the old password works after a password change"
+fi
+[ "$(notes shop_a1b2_app "$password2" shop_a1b2_app)" = '{"_id":1,"body":"first"}' ] || fail "the new password does not work"
+# Only the administrator can read the users, on 127.0.0.1 in the container.
+users=$("$engine" exec "$name" mongoexport --quiet --collection=system.users --query='{"_id":"shop_a1b2_app.shop_a1b2_app"}' \
+	--uri="mongodb://root:$superuser@127.0.0.1:27017/admin?authSource=admin" 2>/dev/null) || fail "the administrator cannot read the users"
+printf '%s\n' "$users" | grep -q '"SCRAM-SHA-256"' || fail "the user has no SCRAM-SHA-256 credentials: $users"
+printf '%s\n' "$users" | grep -q '"SCRAM-SHA-1"' && fail "the user has SCRAM-SHA-1 credentials after a password change"
+expect set-user "{\"user\":\"shop_a1b2_app\",\"password\":\"$password\",\"databases\":[{\"name\":\"shop_a1b2_app\",\"access\":\"readwrite\"}]}" '{}'
+[ "$(notes shop_a1b2_app "$password" shop_a1b2_app | wc -l)" -eq 1 ] || fail "the first password does not come back"
+echo "ok: set-user password"
 
 # No password keeps the password. The list replaces the databases of the user.
 expect set-user '{"user":"shop_a1b2_app","databases":[{"name":"shop_a1b2_app","access":"readonly"},{"name":"shop_a1b2_logs","access":"readwrite"}]}' '{}'

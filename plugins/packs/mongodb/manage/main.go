@@ -71,6 +71,11 @@ var system = map[string]bool{"admin": true, "config": true, "local": true}
 // the website and "_", so the panel never sends these names.
 var reserved = map[string]bool{"admin": true, "config": true, "local": true, superuser: true}
 
+// mechanisms are the authentication mechanisms of the users that the program makes, and of a
+// user that gets a new password. The program does not use SCRAM-SHA-1: its credential comes
+// from an MD5 digest of the password.
+var mechanisms = bson.A{"SCRAM-SHA-256"}
+
 // The codes of the errors of the server that the program expects.
 const (
 	codeUserNotFound = 11
@@ -574,7 +579,9 @@ func (m *manager) dropDatabase(ctx context.Context, s session, stdout io.Writer,
 
 // setUser makes the user when it is not there, and sets its roles to exactly the list. No
 // password keeps the password of the user. The user is in the database with its own name: an
-// application authenticates against that database (authSource).
+// application authenticates against that database (authSource). With a password and no
+// mechanisms, updateUser makes credentials for each mechanism of the server, also SCRAM-SHA-1.
+// Thus each command with a password gives the mechanisms.
 func (m *manager) setUser(ctx context.Context, s session, stdout io.Writer, req userRequest, roles []role) error {
 	var info struct {
 		Users []bson.Raw `bson:"users"`
@@ -589,9 +596,10 @@ func (m *manager) setUser(ctx context.Context, s session, stdout io.Writer, req 
 		return fmt.Errorf("the user %s does not exist; give a password to make it", req.User)
 	case !exists:
 		cmd = bson.D{{Key: "createUser", Value: req.User}, {Key: "pwd", Value: req.Password}, {Key: "roles", Value: roles},
-			{Key: "mechanisms", Value: bson.A{"SCRAM-SHA-256"}}}
+			{Key: "mechanisms", Value: mechanisms}}
 	case req.Password != "":
-		cmd = bson.D{{Key: "updateUser", Value: req.User}, {Key: "pwd", Value: req.Password}, {Key: "roles", Value: roles}}
+		cmd = bson.D{{Key: "updateUser", Value: req.User}, {Key: "pwd", Value: req.Password}, {Key: "roles", Value: roles},
+			{Key: "mechanisms", Value: mechanisms}}
 	default:
 		cmd = bson.D{{Key: "updateUser", Value: req.User}, {Key: "roles", Value: roles}}
 	}
@@ -702,7 +710,7 @@ func (m *manager) setup(ctx context.Context, stdout io.Writer) error {
 		}
 	}
 	err = s.command(ctx, "admin", bson.D{{Key: "createUser", Value: superuser}, {Key: "pwd", Value: m.password},
-		{Key: "roles", Value: []role{{"root", "admin"}}}, {Key: "mechanisms", Value: bson.A{"SCRAM-SHA-256"}}}, nil)
+		{Key: "roles", Value: []role{{"root", "admin"}}}, {Key: "mechanisms", Value: mechanisms}}, nil)
 	if err != nil && !hasCode(err, codeUnauthorized) {
 		return err
 	}

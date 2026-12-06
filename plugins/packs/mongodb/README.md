@@ -98,9 +98,9 @@ The access levels of the contract are built-in roles of MongoDB on one database:
 | `readonly` | `read` | Read the documents, the collections and the indexes. |
 | `readwrite` | `readWrite` | Also add, change and remove documents, collections and indexes. |
 
-The users authenticate with SCRAM-SHA-256. MongoDB keeps a role after `dropDatabase`. Thus
-`drop-database` removes the roles of the users on the database first. Then a new database with
-the same name gives no access to them. The users stay.
+The users authenticate only with SCRAM-SHA-256, also after a password change. MongoDB keeps a
+role after `dropDatabase`. Thus `drop-database` removes the roles of the users on the database
+first. Then a new database with the same name gives no access to them. The users stay.
 
 ### Dumps
 
@@ -125,8 +125,15 @@ change streams cannot use this pack.
 
 ### Memory and disk
 
-- The smallest plan gives a database server 512 MB of memory. `mongod` sets the cache of
-  WiredTiger from the memory limit of the container: 256 MB with 512 MB.
+- The smallest plan gives a database server 512 MB of memory. The agent sets this limit on
+  the systemd service, outside the gVisor sandbox. Thus `mongod` does not see the limit: it
+  sees the memory of the host. With no setting, `mongod` sets its caches from that memory, and
+  the caches can go past the limit of the plan.
+- `mongod.conf` sets the cache of WiredTiger to 256 MB (`cacheSizeGB: 0.25`, the smallest
+  value), and the cache of the spill instance of WiredTiger to 100 MB. A database server with
+  more memory keeps these caches.
+- `test.sh` starts the container with no memory limit, as the agent does. It checks the cache
+  sizes in the log of `mongod`.
 - The journal of WiredTiger uses about 200 MB of the data directory, also on an empty server.
   The data directory has the disk limit of the database server.
 - `mongod.conf` turns off the diagnostic data of MongoDB (FTDC). It can use 250 MB of the
@@ -201,4 +208,6 @@ servers only on the servers that loaded the pack. Refer to
   new database server with that version. Then move the data with `mongodump` and
   `mongorestore`.
 - The panel does not import a dump into a database of a pack.
+- The panel does not show the `authSource` of a user. Tell your customers that a user with a
+  name that is not the name of the database needs `?authSource=USER` in the address.
 - This example has no replica set and no sharding.

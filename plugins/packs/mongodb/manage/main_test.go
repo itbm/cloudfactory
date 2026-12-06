@@ -251,11 +251,12 @@ func TestSetUser(t *testing.T) {
 	if got := f.calls[1]; got != `27017 admin shop_a1b2_ro: {"updateUser":"shop_a1b2_ro","roles":[]}` {
 		t.Errorf("call = %q", got)
 	}
+	// A new password gives only SCRAM-SHA-256 credentials, as createUser does.
 	f.calls = nil
 	if _, err := manage("set-user", `{"user":"shop_a1b2_ro","password":"Zyxwvutsrq9876543210","databases":[{"name":"shop_a1b2_app","access":"readonly"}]}`+"\n"); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.calls[1]; got != `27017 admin shop_a1b2_ro: {"updateUser":"shop_a1b2_ro","pwd":"Zyxwvutsrq9876543210","roles":[{"role":"read","db":"shop_a1b2_app"}]}` {
+	if got := f.calls[1]; got != `27017 admin shop_a1b2_ro: {"updateUser":"shop_a1b2_ro","pwd":"Zyxwvutsrq9876543210","roles":[{"role":"read","db":"shop_a1b2_app"}],"mechanisms":["SCRAM-SHA-256"]}` {
 		t.Errorf("call = %q", got)
 	}
 
