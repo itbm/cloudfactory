@@ -313,7 +313,7 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		}
 		fs := flag.NewFlagSet("add", flag.ContinueOnError)
 		ttl := fs.Int("ttl", 0, "the TTL in seconds. The default is 3600.")
-		priority := fs.Int("priority", -1, "the priority of an MX or SRV record. The default is 10.")
+		priority := fs.Int("priority", -1, "the priority of an MX, SRV, HTTPS or SVCB record")
 		if err := fs.Parse(rest[3:]); err != nil {
 			return err
 		}
@@ -333,7 +333,7 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		name := fs.String("name", "", "a new name")
 		value := fs.String("value", "", "a new value")
 		ttl := fs.Int("ttl", 0, "the TTL in seconds")
-		priority := fs.Int("priority", -1, "the priority of an MX or SRV record")
+		priority := fs.Int("priority", -1, "the priority of an MX, SRV, HTTPS or SVCB record")
 		if err := fs.Parse(rest[1:]); err != nil {
 			return err
 		}

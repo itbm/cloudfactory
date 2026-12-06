@@ -7,7 +7,7 @@
         "customerId": "01m7cqzs80h56kh10000000004",
         "status": "active",
         "serial": 1794592800,
-        "recordCount": 26,
+        "recordCount": 28,
         "nameServers": [
             "ns1.panel.example",
             "ns2.panel.example",
@@ -122,6 +122,15 @@
                 "managed": null
             },
             {
+                "id": "01m7cqzs8007vyeq000000001f",
+                "name": "@",
+                "type": "HTTPS",
+                "value": ". alpn=h3,h2",
+                "ttl": 3600,
+                "priority": 1,
+                "managed": null
+            },
+            {
                 "id": "01m7cqzs8007vyeq000000001a",
                 "name": "@",
                 "type": "MX",
@@ -185,6 +194,15 @@
                 "managed": null
             },
             {
+                "id": "01m7cqzs8007vyeq000000001g",
+                "name": "_443._tcp",
+                "type": "TLSA",
+                "value": "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+                "ttl": 3600,
+                "priority": null,
+                "managed": null
+            },
+            {
                 "id": "01m7cqzs8007vyeq000000001d",
                 "name": "_dmarc",
                 "type": "TXT",
@@ -194,7 +212,7 @@
                 "managed": null
             },
             {
-                "id": "01m7cqzs8007vyeq000000001g",
+                "id": "01m7cqzs8007vyeq000000001j",
                 "name": "_sip._tcp",
                 "type": "SRV",
                 "value": "5 5060 sip.voice.example",
@@ -275,7 +293,7 @@
                 "managed": "website"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001f",
+                "id": "01m7cqzs8007vyeq000000001h",
                 "name": "status",
                 "type": "CNAME",
                 "value": "acme.status.example",
@@ -302,7 +320,7 @@
                 "managed": "website"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001h",
+                "id": "01m7cqzs8007vyeq000000001k",
                 "name": "vpn",
                 "type": "A",
                 "value": "198.51.100.24",
