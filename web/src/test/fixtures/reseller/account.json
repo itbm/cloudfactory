@@ -49,6 +49,10 @@
             "dnsZones": 50,
             "networks": 10,
             "serverGroupId": null,
+            "wordpressDefaults": {
+                "plugins": [],
+                "theme": null
+            },
             "features": {
                 "backupsPerDay": 4,
                 "container_images": true,

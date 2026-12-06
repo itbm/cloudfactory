@@ -941,6 +941,12 @@ class JobOutcome
         // WordPress: the passwords of an install, and the arguments of a WP-CLI command, which
         // can have a password. The panel keeps the command with no passwords (WordPress::redact).
         unset($payload['adminPassword'], $payload['databasePassword'], $payload['args']);
+        // The WordPress tools: the standard input of a command can have a password.
+        foreach (['steps', 'undo'] as $list) {
+            if (is_array($payload[$list] ?? null)) {
+                $payload[$list] = array_map(fn ($step) => is_array($step) ? array_diff_key($step, ['stdin' => true]) : $step, $payload[$list]);
+            }
+        }
         // The token and the webhook secret of a plugin that the panel runs.
         if (is_array($payload['website'] ?? null)) {
             unset($payload['website']['environment']);

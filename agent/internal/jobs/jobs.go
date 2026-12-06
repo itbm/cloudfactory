@@ -37,6 +37,9 @@ type Job struct {
 	Result func() map[string]any
 	// OnFailure runs when a step fails, for example to go back to the previous container.
 	OnFailure func(ctx context.Context)
+	// ResultOnFailure is true when the panel also gets the result of a failed job, after
+	// OnFailure, for example the output of the commands that ran before the failure.
+	ResultOnFailure bool
 	// After runs when the panel has the result, for example to restart the agent.
 	After func()
 	// AfterFailure runs after the report of a failure, for example to restart the agent with
@@ -268,12 +271,15 @@ func (r *Runner) run(job Job) {
 				job.OnFailure(context.WithoutCancel(ctx))
 			}
 			rec.State, rec.Error, rec.Finished = "failed", cutError(fmt.Sprintf("%s: %v", step.Name, err)), time.Now()
+			if job.ResultOnFailure && job.Result != nil {
+				rec.Result = job.Result()
+			}
 			// The record on disk answers a second try of a finished job. The mark in memory
 			// stays only when the record is not on disk.
 			if r.saveOrLog(log, rec) {
 				r.forget(job.ID)
 			}
-			r.report(context.WithoutCancel(ctx), job.ID, panel.Event{State: "failed", Step: i, Error: rec.Error})
+			r.report(context.WithoutCancel(ctx), job.ID, panel.Event{State: "failed", Step: i, Error: rec.Error, Result: rec.Result})
 			if job.AfterFailure != nil {
 				job.AfterFailure()
 			}
