@@ -80,10 +80,41 @@ describe("the DNS page", () => {
     api.on("POST /dns-zones", () => [202, { zone: { ...(JSON.parse(JSON.stringify(zone("acme-outlet.example.com"))) as object), delegation: { state: "unknown", nameServers: [], checkedAt: null }, dnssec: { enabled: false, ds: null, dnskey: null } }, jobs: [] }]);
     fireEvent.click(screen.getByRole("button", { name: "New DNS zone" }));
     fireEvent.change(screen.getByLabelText("Domain"), { target: { value: " Acme-Outlet.example.com. " } });
+    expect((screen.getByLabelText("Add the records of the DNS template") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("dialog").textContent).toContain("4 records, for example the mail records of the brand.");
     fireEvent.click(screen.getByRole("button", { name: "Create zone" }));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("acme-outlet.example.com"));
-    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: "/dns-zones", body: { name: "acme-outlet.example.com" } });
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: "/dns-zones", body: { name: "acme-outlet.example.com", applyTemplate: true } });
     expect(id).toBeTruthy();
+  });
+
+  it("makes a zone without the DNS template", async () => {
+    const api = await open("owner", "/dns");
+    api.on("POST /dns-zones", () => [202, { zone: { ...(JSON.parse(JSON.stringify(zone("acme-outlet.example.com"))) as object), delegation: { state: "unknown", nameServers: [], checkedAt: null }, dnssec: { enabled: false, ds: null, dnskey: null } }, template: null, jobs: [] }]);
+    fireEvent.click(screen.getByRole("button", { name: "New DNS zone" }));
+    fireEvent.change(screen.getByLabelText("Domain"), { target: { value: "acme-outlet.example.com" } });
+    fireEvent.click(screen.getByLabelText("Add the records of the DNS template"));
+    fireEvent.click(screen.getByRole("button", { name: "Create zone" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("acme-outlet.example.com"));
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: "/dns-zones", body: { name: "acme-outlet.example.com", applyTemplate: false } });
+  });
+
+  it("shows the records of the DNS template that the new zone did not get", async () => {
+    const api = await open("owner", "/dns");
+    const template = {
+      added: [{ line: 2, name: "@", type: "MX", value: "mail-1.panel.example", ttl: 3600, priority: 10, proxied: null }],
+      skipped: [{ line: 1, text: "www 3600 CNAME acme-outlet.example.com", code: "website", reason: "The panel made the address records of this name for a website on this panel. The website keeps them." }],
+    };
+    api.on("POST /dns-zones", () => [202, { zone: { ...(JSON.parse(JSON.stringify(zone("acme-outlet.example.com"))) as object), delegation: { state: "unknown", nameServers: [], checkedAt: null }, dnssec: { enabled: false, ds: null, dnskey: null } }, template, jobs: [] }]);
+    fireEvent.click(screen.getByRole("button", { name: "New DNS zone" }));
+    fireEvent.change(screen.getByLabelText("Domain"), { target: { value: "acme-outlet.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create zone" }));
+    const dialog = await screen.findByRole("dialog", { name: "The DNS zone is ready" });
+    expect(within(dialog).getByRole("status").textContent).toBe("The zone got 1 record of the DNS template. The panel did not add 1 record of the template. You can add records to the zone yourself.");
+    const row = within(dialog).getByRole("row", { name: /www 3600 CNAME/ });
+    expect(row.textContent).toContain("The website keeps them.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Open the zone" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("acme-outlet.example.com"));
   });
 
   it("shows the error of the API for a domain of a different customer", async () => {

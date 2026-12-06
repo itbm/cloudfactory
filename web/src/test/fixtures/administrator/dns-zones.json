@@ -465,6 +465,7 @@
             "ns1.panel.example",
             "ns2.panel.example",
             "ns3.backup-dns.example"
-        ]
+        ],
+        "templateRecords": 4
     }
 }

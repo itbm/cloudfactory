@@ -20,6 +20,7 @@ use App\Services\Dns\Import;
 use App\Services\Dns\Records;
 use App\Services\Dns\Rollover;
 use App\Services\Dns\Secondaries;
+use App\Services\Dns\Templates;
 use App\Services\Dns\ZoneFile;
 use App\Services\Dns\Zones;
 use App\Validation\Input;
@@ -38,6 +39,7 @@ use Illuminate\Validation\ValidationException;
  * A customer makes a zone for a domain, and then gives the name servers of the panel to the
  * registrar of the domain. Each change of a zone goes to each DNS server as a job. The panel
  * makes the NS records of the zone, and the A and AAAA records of the websites of the customer.
+ * A new zone also gets the records of the DNS template of the customer (DnsTemplateController).
  * A zone with a DNS account goes to an external DNS provider instead (DnsAccountController).
  */
 class DnsZoneController extends Controller
@@ -84,6 +86,9 @@ class DnsZoneController extends Controller
         return response()->json([
             'data' => $zones->map(fn (DnsZone $z) => self::present($z, $servers)),
             'nameServers' => $own === [] ? [] : array_values(array_unique([...$own, ...Secondaries::nameServers()])),
+            // The number of records of the DNS template of the zones of the customer of the user.
+            // For an administrator, the default template.
+            'templateRecords' => count(Templates::applying($request->user()->isAdministrator() ? null : $request->user()->customer)?->records ?? []),
         ]);
     }
 
@@ -101,6 +106,8 @@ class DnsZoneController extends Controller
             'accountId' => ['nullable', 'string', 'max:64'],
             // With a DNS account: first copy the records that the provider has for the name now.
             'importRecords' => ['sometimes', 'boolean'],
+            // Add the records of the DNS template of the customer (Templates).
+            'applyTemplate' => ['sometimes', 'boolean'],
         ]);
         $user = $request->user();
         $customerId = $data['customerId'] ?? $user->customer_id;
@@ -112,10 +119,16 @@ class DnsZoneController extends Controller
         PlanFeatures::requireFor($customer, 'dns');
 
         $account = self::account($request, $data['accountId'] ?? null, $customer->id);
-        $zone = $this->zones->create($customer, $data['name'], $user, $account, (bool) ($data['importRecords'] ?? true));
+        ['zone' => $zone, 'template' => $template] = $this->zones->create($customer, $data['name'], $user, $account, (bool) ($data['importRecords'] ?? true), (bool) ($data['applyTemplate'] ?? true));
         Audit::record($request, 'Created DNS zone', $zone->name.($account ? " ({$account->providerName()})" : ''), $customer->id);
 
-        return response()->json(['zone' => self::present($zone->fresh(), Zones::servers(), records: true), 'jobs' => self::jobs($request, $zone)], 202);
+        return response()->json([
+            'zone' => self::present($zone->fresh(), Zones::servers(), records: true),
+            // The records of the DNS template that the zone got, and the records that it could not
+            // take. Null when the panel did not use a template.
+            'template' => $template,
+            'jobs' => self::jobs($request, $zone),
+        ], 202);
     }
 
     /** Removes a zone from the DNS servers, with all its records. */

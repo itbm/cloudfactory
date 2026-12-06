@@ -244,6 +244,7 @@
             "ns1.northwind.example.com",
             "ns2.northwind.example.com",
             "ns3.backup-dns.example"
-        ]
+        ],
+        "templateRecords": 5
     }
 }

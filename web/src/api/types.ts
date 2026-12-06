@@ -1387,6 +1387,8 @@ export interface State {
   dnsProviders: DnsProvider[];
   /** The secondary DNS servers of the panel. Only an administrator has them. */
   dnsSecondaries?: DnsSecondaries;
+  /** The number of records of the DNS template that a new zone of the user gets. 0: no template applies. */
+  dnsTemplateRecords: number;
   /** The DNS zones of the customers that the user can see. */
   dnsZones: DnsZone[];
   /** The account exports that the user can see. A token with no exports scope sees none. */
