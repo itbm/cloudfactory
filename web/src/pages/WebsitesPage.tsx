@@ -51,11 +51,14 @@ function UsageCards() {
   );
 }
 
-/** The edge proxy blocks the visitors of the website: it used its bandwidth for this month. */
+/**
+ * The edge proxy blocks the visitors of the website: it used its bandwidth for this month. The
+ * badge can take two lines, so that the table stays as wide as the page.
+ */
 function BandwidthBlockBadge() {
   return (
     <span style={{ display: "block", marginTop: 6 }}>
-      <span className="badge badge-warning">Traffic blocked<span className="visually-hidden">: the website used its bandwidth for this month</span></span>
+      <span className="badge badge-warning" style={{ whiteSpace: "normal" }}>Traffic blocked<span className="visually-hidden">: the website used its bandwidth for this month</span></span>
     </span>
   );
 }
