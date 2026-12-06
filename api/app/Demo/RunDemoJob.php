@@ -103,7 +103,7 @@ class RunDemoJob implements ShouldQueue
             ],
             $job->action === AgentAction::SetDatabaseExtensions && in_array('vector', (array) ($p['remove'] ?? []), true) => [
                 'step' => 0,
-                'error' => 'objects of the database use the extension vector, so the database keeps its extensions: column embedding of table documents depends on type vector. Remove these objects first, then turn off the extension',
+                'error' => 'Objects of the database use the extension vector, so the database keeps its extensions: column embedding of table documents depends on type vector. Remove these objects first, then turn off the extension.',
             ],
             $job->action === AgentAction::SetMailbox && str_contains((string) ($p['publicKey'] ?? ''), 'FAIL') => [
                 'step' => 1,

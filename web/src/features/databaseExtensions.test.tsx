@@ -101,7 +101,7 @@ describe("the extensions of a PostgreSQL database", () => {
     fireEvent.click(within(row(app())).getByRole("button", { name: "Extensions" }));
     const dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /^vector/ }));
-    const error = "objects of the database use the extension vector, so the database keeps its extensions: column embedding of table documents depends on type vector. Remove these objects first, then turn off the extension";
+    const error = "Objects of the database use the extension vector, so the database keeps its extensions: column embedding of table documents depends on type vector. Remove these objects first, then turn off the extension.";
     api.on(`PATCH ${path()}/*`, () => [202, { database: {}, job: apiJob({ action: "SetDatabaseExtensions", state: "failed", step: 0, steps: ["Set extensions"], error, websiteId: apiSite().id }) }]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save extensions" }));
     await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toBe(error));

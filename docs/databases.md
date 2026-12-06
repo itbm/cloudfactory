@@ -111,9 +111,9 @@ job fails, the database keeps all its extensions, and the panel keeps its list. 
 tells which objects use the extension, for example:
 
 ```text
-objects of the database use the extension vector, so the database keeps its extensions:
+Objects of the database use the extension vector, so the database keeps its extensions:
 column embedding of table documents depends on type vector. Remove these objects first, then
-turn off the extension
+turn off the extension.
 ```
 
 To turn off the extension, do these steps:

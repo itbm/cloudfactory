@@ -182,5 +182,5 @@ func extensionError(err error) error {
 	if dm := pgDetailRE.FindStringSubmatch(err.Error()); dm != nil {
 		detail = ": " + strings.TrimSpace(dm[1])
 	}
-	return fmt.Errorf("objects of the database use the extension %s, so the database keeps its extensions%s. Remove these objects first, then turn off the extension", m[1], detail)
+	return fmt.Errorf("Objects of the database use the extension %s, so the database keeps its extensions%s. Remove these objects first, then turn off the extension.", m[1], detail)
 }

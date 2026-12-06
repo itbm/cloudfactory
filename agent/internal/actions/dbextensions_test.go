@@ -65,7 +65,7 @@ func TestSetDatabaseExtensionsKeepsAnExtensionThatObjectsUse(t *testing.T) {
 	f.Rules = []execx.Rule{{Prefix: execOf("postgresql", pgServerKey) + "psql", Input: `DROP EXTENSION IF EXISTS "vector"`,
 		Err: errors.New("psql --username=postgres: exit status 3: ERROR:  cannot drop extension vector because other objects depend on it\nDETAIL:  column embedding of table documents depends on type vector\nHINT:  Use DROP ... CASCADE to drop the dependent objects too.")}}
 	err := run(t)(d.SetDatabaseExtensions(extensionsRequest([]string{"pg_trgm"}, []string{"vector"})))
-	want := "objects of the database use the extension vector, so the database keeps its extensions: column embedding of table documents depends on type vector. Remove these objects first, then turn off the extension"
+	want := "Objects of the database use the extension vector, so the database keeps its extensions: column embedding of table documents depends on type vector. Remove these objects first, then turn off the extension."
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v", err)
 	}

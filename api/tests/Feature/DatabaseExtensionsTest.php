@@ -44,7 +44,7 @@ class DatabaseExtensionsTest extends TestCase
     private function finish(string $jobId, JobState $state = JobState::Succeeded, array $result = []): AgentJob
     {
         $job = AgentJob::findOrFail($jobId);
-        app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'objects of the database use the extension vector' : null, $result);
+        app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'Objects of the database use the extension vector' : null, $result);
 
         return $job->fresh();
     }
@@ -129,7 +129,7 @@ class DatabaseExtensionsTest extends TestCase
         $this->assertSame(['postgis', 'vector'], AgentJob::findOrFail($id)->payload['remove']);
         $this->finish($id, JobState::Failed);
         $this->assertSame(['postgis', 'vector'], $database->fresh()->extensions);
-        $this->getJson("/api/v1/jobs/{$id}")->assertJsonPath('data.error', 'objects of the database use the extension vector');
+        $this->getJson("/api/v1/jobs/{$id}")->assertJsonPath('data.error', 'Objects of the database use the extension vector');
     }
 
     public function test_only_a_postgresql_database_has_extensions(): void
@@ -260,7 +260,7 @@ class DatabaseExtensionsTest extends TestCase
         $url = "{$this->databasesUrl()}/{$database->id}";
         $job = AgentJob::findOrFail($this->patchJson($url, ['extensions' => ['pg_trgm']])->json('job.id'));
         $this->assertSame(0, RunDemoJob::failure($job)['step']);
-        $this->assertStringContainsString('objects of the database use the extension vector', RunDemoJob::failure($job)['error']);
+        $this->assertStringContainsString('Objects of the database use the extension vector', RunDemoJob::failure($job)['error']);
         $this->finish($job->id, JobState::Failed);
 
         $job = AgentJob::findOrFail($this->patchJson($url, ['extensions' => ['vector']])->json('job.id'));
