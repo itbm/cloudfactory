@@ -298,6 +298,20 @@ describe("the UI items of the audit", () => {
     expect(text).not.toMatch(/net-shopacme|edge proxy serves/);
   });
 
+  it("says what applies the resource limits of a website", async () => {
+    await open("administrator", () => `/websites/${website("shop.acme.example.com").id}/settings`);
+    const card = screen.getByRole("heading", { name: "Resource limits" }).closest("section")!.textContent;
+    expect(card).toContain("The kernel limits the CPU, the memory, the processes and the disk speed.");
+    expect(card).toContain("A user quota or the disk image limits the disk space and the files.");
+    expect(card).toContain("The edge proxy blocks the website after it uses its bandwidth for the month.");
+    expect(card).not.toContain("cgroup");
+    cleanup();
+    reset();
+
+    await open("owner", () => `/websites/${website("shop.acme.example.com").id}/settings`);
+    expect(screen.getByRole("heading", { name: "Resource limits" }).closest("section")!.textContent).toContain("The server applies these limits to the website. They come from the plan. Only your provider can change them.");
+  });
+
   it("says where the server does not apply a limit (U4)", async () => {
     // 6 of the 9 websites of the owner are on web-1, which has no user quotas.
     await open("owner", "/");

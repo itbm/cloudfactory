@@ -51,7 +51,7 @@ export function SettingsTab({ website }: { website: Website }) {
       <Card title="Resource limits">
         <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void save.run(); }}>
           <FormError error={save.error} />
-          <p className="muted" style={{ marginBottom: 14 }}>{isAdmin ? "cgroup v2 applies these limits to the container of the website. The plan sets the default values." : "The server applies these limits to the website. They come from the plan. Only your provider can change them."}</p>
+          <p className="muted" style={{ marginBottom: 14 }}>{isAdmin ? "The kernel limits the CPU, the memory, the processes and the disk speed. A user quota or the disk image limits the disk space and the files. The edge proxy blocks the website after it uses its bandwidth for the month. The plan sets the default values." : "The server applies these limits to the website. They come from the plan. Only your provider can change them."}</p>
           <div className="form-row">
             {fields.map(([k, label, hint]) => (
               <Field key={k} label={label} hint={hint}>
