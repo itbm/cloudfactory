@@ -24,6 +24,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
 use App\Plans\Features\PhpWorkers;
+use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Services\Apps\Apps;
@@ -140,6 +141,7 @@ class WebsiteController extends Controller
         if ($planId !== $customer->plan_id && ! self::canChoosePlan($user, $customer, $planId)) {
             throw ValidationException::withMessages(['planId' => 'Only an administrator or your reseller can select the plan.']);
         }
+        PlanAccess::refuseOutside($planId, $customer->reseller_id, 'planId');
 
         $image = Image::findOrFail($data['imageId']);
         // Adversarial review, finding X1-12: the images of the panel itself are not for websites.
@@ -296,6 +298,7 @@ class WebsiteController extends Controller
         if (isset($data['planId']) && $data['planId'] !== $website->plan_id) {
             // The plan of a website does not limit its databases: the plan of each database
             // server gives the number of the databases in it.
+            PlanAccess::refuseOutside($data['planId'], $website->customer->reseller_id, 'planId');
             $plan = Plan::findOrFail($data['planId']);
             $changes['plan_id'] = $plan->id;
         }
@@ -480,6 +483,7 @@ class WebsiteController extends Controller
             'stopped' => $stopped,
             'sftpEnabled' => (bool) $website->sftp_enabled,
             'sftpKeys' => $website->sftp_keys ?? [],
+            'sftpShell' => (bool) $website->sftp_shell,
             'cronJobs' => $website->cronJobs()->get()->map(fn (CronJob $c) => CronJobController::payload($c))->all(),
             // A blocked website stays blocked on the new server from its first route.
             'bandwidthBlocked' => (bool) $website->bandwidth_blocked,
@@ -549,7 +553,7 @@ class WebsiteController extends Controller
             // server does not apply to the source: the agent reports the copy. The member
             // address of the source is unique: the copy gets its own address when it joins a
             // network.
-            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
+            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'sftp_shell', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
                 'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'mesh_address'])->withoutRelations();
             $copy->fill([
                 'name' => $name,
@@ -633,7 +637,8 @@ class WebsiteController extends Controller
                 $names = [];
                 foreach ($databases as $database) {
                     $name = $to.substr($database->name, strlen($from));
-                    $new = $copy->databases()->create(['engine' => $engine, 'name' => $name, 'database_server_id' => $server->id]);
+                    // The agent makes the extensions of the source in the copy.
+                    $new = $copy->databases()->create(['engine' => $engine, 'name' => $name, 'database_server_id' => $server->id, 'extensions' => $database->extensions]);
                     $user->databases()->attach($new->id, ['privileges' => 'readwrite']);
                     $copies[] = ['engine' => $engine, 'from' => $database->name, 'to' => $name, 'fromServer' => $server->id, 'toServer' => $server->id];
                     $names[] = $name;
@@ -706,12 +711,13 @@ class WebsiteController extends Controller
 
     /**
      * CF-07: an administrator, or the reseller of the customer, can select the plan. R-07: a
-     * reseller can select only the plans that the administrator set for it.
+     * reseller can select only the plans that the administrator set for it, and the plans that
+     * it made.
      */
     public static function canChoosePlan(User $user, Customer $customer, string $planId): bool
     {
         return $user->isAdministrator() || ($user->role === Role::Reseller && $customer->reseller_id !== null && $customer->reseller_id === $user->customer_id
-            && in_array($planId, $user->customer->allowedPlanIds(), true));
+            && in_array($planId, $user->customer->givablePlanIds(), true));
     }
 
     /** A Unix user name: up to 8 letters from the domain, then 4 random characters. */

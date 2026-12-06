@@ -51,7 +51,7 @@ const TABS = [
   ["security", "Security"],
   ["cache", "Cache"],
   ["backups", "Backups"],
-  ["access", "SFTP"],
+  ["access", "SFTP and SSH"],
   ["settings", "Settings"],
 ] as const;
 
