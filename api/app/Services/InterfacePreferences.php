@@ -22,6 +22,7 @@ class InterfacePreferences
 
     /** The languages of the web panel, as language tags (BCP 47). */
     public const LOCALES = [
+        'de',
         'en',
     ];
 

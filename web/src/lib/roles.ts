@@ -55,6 +55,7 @@ const hosting = (websites: string, jobs: string): NavEntry[] => [
   { to: "/networks", label: "Private networks", icon: "networks", scope: "databases" },
   { to: "/backups", label: "Backups", icon: "backups", scope: "backups" },
   { to: "/apps", label: "Apps", icon: "apps", scope: "websites" },
+  { to: "/container-images", label: "Container images", icon: "containerImages", scope: "websites" },
   { to: "/jobs", label: jobs, icon: "jobs" },
   { to: "/alerts", label: "Usage alerts", icon: "alerts", scope: "websites" },
   { to: "/uptime", label: "Uptime checks", icon: "uptime", scope: "websites" },
@@ -85,6 +86,7 @@ export const NAVIGATION: Record<Role, NavSection[]> = {
       title: "Platform",
       items: [
         { to: "/servers", label: "Servers", icon: "servers", scope: "servers" },
+        { to: "/server-groups", label: "Server groups", icon: "serverGroups", scope: "servers" },
         { to: "/network", label: "Network", icon: "network", scope: "servers" },
         { to: "/updates", label: "Images and updates", icon: "updates", scope: "images" },
       ],
