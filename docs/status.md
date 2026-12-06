@@ -667,6 +667,17 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `images/`
 
+- ionCube loader: the built-in Apache + PHP-FPM images have the ionCube loader 15.5.1. The plan extension `ioncube` turns it on for a website. FrankenPHP cannot load it. The panel refuses the extension for FrankenPHP, for the images of packs and for custom images. Not tested on a real server with gVisor. Refer to [php.md](php.md#the-ioncube-loader)
+
+  Where:
+
+  - `images/apache-php-fpm/Containerfile`
+  - `agent/internal/quadlet/phpini.go`
+  - `api/app/Models/Image.php`
+  - `api/app/Http/Controllers/Api/RuntimeController.php`
+  - `web/src/pages/website/RuntimeTab.tsx`
+  - [php.md](php.md#the-ioncube-loader)
+
 - php.ini editor: each PHP website can change 20 php.ini settings. The table `phpIni` of the input rules gives the type and the range of each setting, and the panel API and the agent check each value with it. The editor shows the error of each line and lists the settings. When the memory limit of the website is smaller than a value, the agent writes the memory limit in its place. Refer to [php.md](php.md)
 
   Where:

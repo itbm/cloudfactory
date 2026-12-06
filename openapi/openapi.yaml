@@ -1403,7 +1403,7 @@ paths:
                 command: { type: string, maxLength: 1000, description: 'Only for a worker, or a Node.js or Python website: the new start command. The agent starts a new container with it.' }
                 installCommand: { type: [string, 'null'], maxLength: 1000, description: 'Only for a Node.js or Python website: the new install command. It runs at the next install, deploy or change of the version. An empty value or null means no install step.' }
                 documentRoot: { type: string, maxLength: 200, description: 'Batch 1, finding 11. The directory in /app that the web server serves, for example "web". "." is /app. The default is "public".' }
-                extensions: { type: array, items: { type: string }, description: Only the extensions of the plan. }
+                extensions: { type: array, items: { type: string }, description: 'Only the extensions of the plan. `ioncube` (the ionCube loader) only with an Apache + PHP-FPM image of the panel.' }
                 phpIni:
                   type: object
                   description: >-

@@ -428,7 +428,7 @@ class DemoSeeder extends Seeder
 
     private function plans(): void
     {
-        $extensions = ['opcache', 'intl', 'gd', 'zip', 'exif', 'bcmath', 'mysqli', 'pdo_mysql', 'pdo_pgsql', 'redis', 'imagick', 'soap'];
+        $extensions = ['opcache', 'intl', 'gd', 'zip', 'exif', 'bcmath', 'mysqli', 'pdo_mysql', 'pdo_pgsql', 'redis', 'imagick', 'soap', 'ioncube'];
         // name, vCPUs, memory (GB), disk (GB), websites, then for the database servers: number, databases in each one, memory (MB), disk (GB), then the DNS zones, the named networks, the bandwidth of each website in a month (GB) and the mail storage (GB)
         foreach ([['Starter', 1, 1, 10, 3, 2, 5, 512, 2, 2, 0, 100, 5], ['Business', 2, 2, 40, 10, 6, 20, 1024, 10, 10, 3, 500, 25], ['Agency', 4, 4, 100, 50, 20, 50, 2048, 20, 50, 10, 2000, 100]] as [$name, $cpu, $memory, $disk, $sites, $databaseServers, $databases, $databaseMemory, $databaseDisk, $zones, $networks, $bandwidth, $mail]) {
             $this->plans[$name] = Plan::create([
