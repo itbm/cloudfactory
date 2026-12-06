@@ -2752,6 +2752,10 @@ A website whose deploy or go back is in progress gets the update in a later stag
 gives the old tag and no `image_pin`, and it also waits for a deploy or a go back. A website
 that changes to a different image during the rollout does not get the update.
 
+Known limit: when two or more jobs of a website fail during one update, in some orders the
+panel shows a different version from the version that the container runs. The next rollout of
+the image sends its version to the website again.
+
 At the end of a rollout, the updated websites that run the new version lose their
 `image_pin`. A different website keeps the old tag. It also keeps the old digest in
 `image_pin`, or the older `image_pin` that it has. Thus its next job does not run the new
