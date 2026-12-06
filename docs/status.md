@@ -392,6 +392,19 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/packs`, `agent/internal/actions/packs.go`, `api/app/Services/Packs`, `api/app/Http/Controllers/Api/PackController.php`, `web/src/pages/PacksPage.tsx`, `cli/cmd/cf/packs.go`, `agent/internal/actions/engine_pack.go`, `api/app/Services/DatabaseEngines.php`, `schema/pack-vectors.json`, `plugins/packs`, [packs.md](packs.md)
 
+- App packs: the stable contracts `cf-pack/3` and `cf-app/1` for an app that the panel installs in a new website, for example Joomla. An app pack has no images: it gives the runtimes and the database engines that the app can use, the archives with a SHA-256 hash, the build, start, setup, cron, backup and restore commands, the environment variables with placeholders, and the health check. The panel and the agent read app packs with the same rules and 248 shared test cases, also for null, escapes and levels of the JSON. An administrator installs an app pack as each other pack, and the review shows each address, each command and each variable. The panel refuses a `cf-pack/3` pack while a web server has an agent of an earlier release. The example app pack is `plugins/packs/example-app`, and the demo has a Joomla pack. Not done yet: the install of an app in a website, the app limit of a plan and the catalogue on the **Apps** page (refer to [The app contract cf-app/1](packs.md#the-app-contract-cf-app1))
+
+  Where:
+
+  - `agent/internal/packs/app.go`
+  - `agent/internal/packs/json.go`
+  - `api/app/Services/Packs/AppManifest.php`
+  - `web/src/components/AppPack.tsx`
+  - `web/src/pages/PacksPage.tsx`
+  - `schema/pack-vectors.json`
+  - `plugins/packs/example-app`
+  - [packs.md](packs.md#the-app-contract-cf-app1)
+
 - WooCommerce on install: for the application WooCommerce on the **New website** page, the panel installs WordPress and the WooCommerce plugin from WordPress.org. The install request has a list of up to 10 plugins (`wordpress.plugins`). A plugin that does not install does not stop the install: the site is ready and shows the error. Not tested on a real server: the download of a plugin from WordPress.org in a gVisor container
 
   Where:
