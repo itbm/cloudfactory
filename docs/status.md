@@ -770,6 +770,14 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/panel.go`
   - `web/src/features/PanelUpdateCard.tsx`
 
+- An update of the agents of all servers in stages: an administrator selects **Update all agents** on the page **Images and updates**, or runs `cf servers update-agents`. The panel updates the agent of each server apart from the panel server: one server, then 10%, 50% and all servers. A server is complete when its new agent reports the new version. A failure pauses the update. Resume tries the failed servers again, and stop ends the update. Not tested on a real server: an update of the agents of many servers
+
+  Where:
+
+  - `api/app/Services/AgentRollouts.php`
+  - `cli/cmd/cf/agentrollout.go`
+  - `web/src/features/AgentRolloutCard.tsx`
+
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
   Where: `agent/internal/migrate`, `agent/internal/actions/imports.go`, `api/app/Services/Imports`, `api/app/Http/Controllers/Api/ImportController.php`, `web/src/pages/ImportsPage.tsx`, `cli/cmd/cf/imports.go`, [imports.md](imports.md)
