@@ -89,6 +89,12 @@ class Server extends Model
     public const WORKING = ['healthy', 'degraded'];
 
     /**
+     * The states of a server that does not answer. G04: a lost server does not come back. Its
+     * parts are on different servers (ServerRecoveries).
+     */
+    public const DOWN = ['offline', 'lost'];
+
+    /**
      * True when the server applies the disk limit of a website, and false when it does not. Null
      * when the agent did not report it: an agent of an earlier release, or no report yet.
      */

@@ -633,6 +633,83 @@ and the forwarders of the mailbox do not come back. Add them again.
 An owner can restore a deleted mailbox only when the plan has the switch `self_restore`.
 With an API token, a restore needs the scope `mail:write`.
 
+#### Recover a lost server
+
+When a server is offline and does not come back, recover its parts onto different servers.
+The panel makes the websites, the database servers and the mail domains of the lost server
+again, from the newest backups in the repository of the lost server.
+
+Before you start, make sure of these conditions:
+
+- The server is offline. A server that reports is not lost.
+- A backup target is set.
+- A different server with the web role is healthy. It gets the websites and the database
+  servers.
+- When the lost server has mail domains, a different server with email is healthy. It gets
+  the mail domains. A member of a mail cluster has no mail domains of its own: its mail stays
+  on the other members of the cluster.
+- No website or database server moves from the lost server. Wait until the move fails.
+
+To recover a lost server:
+
+1. Open **Servers**, and select the server.
+2. In **Recover this server**, select **Recover the server…**.
+3. Select the server for the websites and the database servers.
+4. Select the server for the mail domains.
+5. Read the list of the websites and their newest backups.
+6. Select the check box, then select **Recover server**.
+7. Copy the new passwords of the mailboxes. The panel shows them one time.
+
+With the CLI, run `cf servers recovery SERVER` to show the parts that the recovery makes
+again. Then run `cf servers recover SERVER --to SERVER --mail-to SERVER --yes`.
+
+First the panel fences the lost server. The server gets the state **Lost**, its agent cannot
+report again, and its open jobs fail. Thus a server that comes back does not serve old data.
+The server is not a name server and has no tunnels after the fence. The zones of the panel
+lose its NS record.
+The recovery cannot be undone. To use the server again, install it again and join it as a new
+server.
+
+Then the recovery has these steps:
+
+1. The agent of the new server makes the database servers.
+2. It makes the websites, with the same IDs and the same Unix users.
+3. It makes the databases.
+4. It makes the database users, with the password hashes from the newest backup.
+5. It restores the files and the databases from the newest backups. A database of a website
+   on a different server comes from the newest backup of the databases.
+6. It restores the cron jobs and SFTP access.
+7. The new mail server makes the mail domains.
+8. It makes the mailboxes, with new passwords, and the aliases and the forwarders.
+9. It restores the messages of the newest backup of each mailbox.
+
+When a step fails, the recovery stops, and the card shows the error. Correct the cause, then
+select **Try again**, or run `cf servers recover-again SERVER`. Only the jobs that failed run
+again.
+
+Some parts do not come back as they were:
+
+- The changes after the newest backups are lost.
+- A website with no backup comes back with no files. A mailbox with no backup comes back with
+  no messages. The card shows a note for each.
+- A database user gets a new password when the backup has no password hash of it. Set its
+  password again in **Databases**.
+- A Valkey database can get a different number. Check the number in **Databases**.
+- Each mailbox gets a new password. The private key of an encrypted mailbox keeps the password
+  from before the recovery.
+- The autoresponders do not come back. Set them again.
+- The panel changes the DNS records of the websites in the zones of the panel. Change the A and
+  AAAA records of the websites at other DNS providers to the addresses of the new server.
+- The new mail server has a different host name and DKIM key. Change the MX, SPF and DKIM
+  records of each mail domain. The page of each mail domain shows the records.
+
+Keep the lost server in the panel until the new servers have backups of all parts. The panel
+removes the password of the repository of the lost server with the server. You cannot remove
+the lost server while its recovery runs or failed.
+
+Only an administrator can recover a server. With an API token, a recovery needs the scope
+`servers:write`.
+
 #### Back up and restore the panel
 
 Each night, the agent of the panel server makes an encrypted backup of the panel. The backup
@@ -1917,6 +1994,9 @@ available, and it makes backups and installs scheduled updates.
 A server is also degraded when the panel cannot connect to its agent. The page of the server
 shows the address and the reason. Each job for such a server fails, and a new website goes to a
 different server when one is available. Refer to [Add a server](#add-a-server).
+
+A server is **offline** when its agent sent no report in the last 5 minutes. A server is
+**lost** after a recovery. Refer to [Recover a lost server](#recover-a-lost-server).
 
 The `firewall` check looks for the table `inet cloudfactory`. If the table is not there, run
 `nft -f /etc/nftables.d-cloudfactory.nft` as root.

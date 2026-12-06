@@ -29,6 +29,7 @@ export const SERVER_STATE: Record<ServerState, { label: string; tone: Tone }> = 
   joining: { label: "Joining", tone: "info" },
   degraded: { label: "Degraded", tone: "warning" },
   offline: { label: "Offline", tone: "danger" },
+  lost: { label: "Lost", tone: "neutral" },
 };
 
 export const SERVER_ROLE: Record<ServerRole, string> = {
