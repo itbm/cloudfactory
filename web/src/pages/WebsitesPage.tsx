@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useStore } from "../api/hooks";
 import { accountUsage, attention, failedServices, runtimeLabel, supportEnds, updateReady, visibleWebsites } from "../api/selectors";
 import type { RuntimeKind, State, Website } from "../api/types";
+import { BreakAfterDots } from "../components/BreakAfterDots";
 import { Topbar } from "../components/Layout";
 import { WebsiteMenu } from "../components/WebsiteMenu";
 import { Card, JobRow, Live, Meter, PageHeader, Status, TerraformBadge } from "../components/ui";
@@ -136,7 +137,7 @@ function WebsiteCards({ sites }: { sites: Website[] }) {
           <li key={w.id}>
             <Link to={`/websites/${w.id}`}>
               <span>
-                <span className="cell-title">{w.name}</span>
+                <span className="cell-title"><BreakAfterDots name={w.name} /></span>
                 <span className="cell-sub">{w.application}</span>
                 <span className="site-runtime" style={{ display: "block" }}>
                   <span className="tag">{runtimeLabel(state, w)}</span>

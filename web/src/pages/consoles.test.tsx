@@ -363,7 +363,10 @@ describe("the UI items of the audit", () => {
     const listRow = screen.getAllByText("dashboard.acme.example.com").map((e) => e.closest("tr")).find((tr) => tr)!;
     expect(listRow.textContent).toContain("Traffic blocked");
     // The list of the phone layout also has the state.
-    expect(screen.getAllByText("dashboard.acme.example.com").map((e) => e.closest(".site-cards li")).find((li) => li)!.textContent).toContain("Traffic blocked");
+    const card = screen.getAllByText("dashboard.acme.example.com").map((e) => e.closest(".site-cards li")).find((li) => li)!;
+    expect(card.textContent).toContain("Traffic blocked");
+    // On a phone, the badge makes the name wrap: the name breaks only after a dot.
+    expect(card.querySelector(".cell-title")!.innerHTML).toBe("dashboard.<wbr>acme.<wbr>example.<wbr>com");
     expect(screen.getAllByText("api.acme.example.com").map((e) => e.closest("tr")).find((tr) => tr)!.textContent).not.toContain("Traffic blocked");
     expect(screen.getByRole("heading", { name: "Needs attention" }).closest("section")!.textContent).toContain("dashboard.acme.example.com used its bandwidth for this month.");
     cleanup();

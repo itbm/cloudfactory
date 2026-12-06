@@ -546,8 +546,9 @@ a.cell-title:hover { text-decoration: underline; }
 
 .detail-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .detail-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-/* A long name of a website wraps on a phone, so that the page does not get wider than the screen. */
-.detail-title h1 { min-width: 0; overflow-wrap: anywhere; }
+/* A long name of a website wraps on a phone, so that the page does not get wider than the screen.
+   The name breaks after a dot (BreakAfterDots), and in a part only when the part is wider than the line. */
+.detail-title h1 { min-width: 0; overflow-wrap: break-word; }
 .detail-meta { margin-top: 6px; color: var(--text-muted); }
 .status-pill { display: inline-flex; padding: 3px 10px; border-radius: 14px; font-size: 13.5px; }
 .status-pill.status-success { background: var(--success-soft); }
@@ -728,8 +729,9 @@ a.cell-title:hover { text-decoration: underline; }
   .site-cards { display: block; }
   .site-cards li { padding: 14px 20px; border-top: 1px solid var(--border); }
   .site-cards li > a { display: flex; justify-content: space-between; gap: 12px; color: inherit; text-decoration: none; }
-  /* A long name wraps, so that a badge next to it does not make the page wider than the screen. */
-  .site-cards li > a > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  /* A long name wraps after a dot (BreakAfterDots), so that a badge next to it does not make the
+     page wider than the screen. */
+  .site-cards li > a > span:first-child { min-width: 0; overflow-wrap: break-word; }
   .site-cards .site-runtime { margin-top: 6px; }
   .alert { flex-direction: column; align-items: stretch; }
   .detail-header .btn-group { width: 100%; }

@@ -5,6 +5,7 @@ import { useAction, useStore } from "../api/hooks";
 import { backupsReady, imageOf, limitNotApplied, runtimeLabel, supportEnds, tagOf, updateReady } from "../api/selectors";
 import { retryWebsite, setPower, backupNow, showWebsite } from "../api/store";
 import type { UnappliedLimit, Website } from "../api/types";
+import { BreakAfterDots } from "../components/BreakAfterDots";
 import { Topbar } from "../components/Layout";
 import { UsagePanel, WebsiteAlertSummary } from "../components/UsageCharts";
 import { WebsiteMenu } from "../components/WebsiteMenu";
@@ -334,7 +335,7 @@ export function WebsiteDetailPage() {
         <div className="detail-header">
           <div>
             <div className="detail-title">
-              <h1>{website.name}</h1>
+              <h1><BreakAfterDots name={website.name} /></h1>
               <span className={`status-pill status-${status.tone}`}><Status tone={status.tone}>{status.label}</Status></span>
               {website.kind !== "public" && <span className="tag">{WEBSITE_KIND[website.kind]}</span>}
               {website.previewOf && <span className="tag">Preview</span>}
