@@ -166,6 +166,8 @@ Usage:
   cf wordpress password WEBSITE USER_ID                Give a user a new password. The command shows it once.
   cf wordpress sign-in WEBSITE [--user USER_ID]        A link that opens wp-admin with no password. It works one time, for 5 minutes.
   cf wordpress debug WEBSITE on|off                    WP_DEBUG in wp-config.php. The errors go to the log of the website.
+  cf wordpress object-cache WEBSITE on|off             The object cache: the plugin Redis Object Cache with a Valkey database of
+                                                       the website. The panel makes the database, and removes it when it is off.
   cf wordpress admin-access WEBSITE [ADDRESS]... [--all]
                                                        Only these IP addresses open wp-admin. --all opens it to all addresses.
                                                        With no address, show the list.
