@@ -1705,11 +1705,9 @@ which the server mounts as a loop device. You do not configure this.
   server mounts it with the option `usrquota`. The agent sets the files limit of the website
   in the image, with a user quota that has only a files limit. This user quota does not need
   the user quotas of the file system of the server.
-- A disk image that an earlier release made has no user quotas. The website then has no
-  files limit, and the panel shows "Not applied on this server" next to the files limit. The
-  agent does not change the file system of the image. To give the website a files limit,
-  move the website to a different server that applies the limits. The new server gives the
-  website a new disk image or a user quota.
+- The file system of a disk image has one inode for each 4 KiB of the disk limit. A larger
+  files limit does not apply, and the panel shows "Not applied on this server" next to the
+  files limit.
 - The directory of a website with a disk image has the directory `lost+found`, which only
   root can open. An SFTP user sees its name next to `app`.
 - The disk image needs the device `/dev/loop-control`. A virtual machine and a physical

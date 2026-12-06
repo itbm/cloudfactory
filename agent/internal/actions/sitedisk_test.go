@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -46,9 +48,11 @@ func mountedImages(d *Deps) func(dir string) bool {
 	}
 }
 
-// quotaFeature is the output of "tune2fs -l" for the file system of a disk image with the
-// quota feature of ext4.
-const quotaFeature = "Filesystem volume name:   <none>\nFilesystem features:      has_journal ext_attr resize_inode dir_index filetype extent 64bit flex_bg sparse_super large_file huge_file dir_nlink extra_isize metadata_csum quota\nInode count:              655360\n"
+// imageInfo gives the output of "tune2fs -l" for the file system of a disk image with a number
+// of inodes.
+func imageInfo(inodes int64) string {
+	return "Filesystem volume name:   <none>\nFilesystem features:      has_journal ext_attr resize_inode dir_index filetype extent 64bit flex_bg sparse_super large_file huge_file dir_nlink extra_isize metadata_csum quota\nInode count:              " + strconv.FormatInt(inodes, 10) + "\n"
+}
 
 // limited gives the website of the tests with a disk limit.
 func limited(bytes int64) *agentv1.Website {
@@ -127,7 +131,7 @@ func TestANewWebsiteGetsADiskImage(t *testing.T) {
 	// user, as the directory of a website with no disk image does. The files of the website
 	// go on the disk: the helper makes "app" after the mount.
 	steps := []string{
-		"mkfs.ext4 -q -F -m 0 -b 4096 -O quota -E root_owner=0:20001,quotatype=usrquota " + k.Image + ".new",
+		"mkfs.ext4 -q -F -m 0 -b 4096 -i 4096 -O quota -E root_owner=0:20001,quotatype=usrquota " + k.Image + ".new",
 		"systemctl daemon-reload",
 		"systemctl enable --now " + unit,
 		"chmod 0750 " + root,
@@ -143,7 +147,10 @@ func TestANewWebsiteGetsADiskImage(t *testing.T) {
 		}
 		last = i
 	}
-	if f.Called("setquota") {
+	// The only user quota is the files limit in the image.
+	if slices.ContainsFunc(f.Calls, func(c string) bool {
+		return strings.HasPrefix(c, "setquota") && c != "setquota --user acme_x7k2 0 0 2490368 2621440 "+root
+	}) {
 		t.Errorf("a server with no user quotas set a quota: %q", f.Calls)
 	}
 	// The server applies the disk limit of each of its websites.

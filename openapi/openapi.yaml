@@ -9754,8 +9754,10 @@ components:
             limit with a value above 0, except inodes: the list has inodes when the files limit or
             the disk limit is above 0, because a files limit of 0 is the limit from the disk limit.
             For example, a server with no user quotas does not apply the disk limit and the files
-            limit of a website with no disk image. An empty list when the server applies all
-            limits. Null when the agent of the server did not report the website yet.
+            limit of a website with no disk image. The disk image of a website has one inode for
+            each 4 KiB, so the list also has inodes when the files limit is larger than the inodes
+            of the image. An empty list when the server applies all limits. Null when the agent of
+            the server did not report the website yet.
         usage: { type: [object, 'null'] }
         bandwidthBytes: { type: integer, description: The traffic of the website in the current calendar month (UTC), in and out. }
         bandwidthBlocked:
@@ -11812,7 +11814,9 @@ components:
                   The limits with a value above 0 that the server does not apply to the website
                   now: diskBytes, diskIoBytesPerSecond, diskIops or inodes. The list has inodes
                   when the files limit or the disk limit is above 0, because a files limit of 0 is
-                  the limit from the disk limit. An empty list when the server applies all limits.
+                  the limit from the disk limit. It also has inodes when the files limit is larger
+                  than the inodes of the disk image of the website. An empty list when the server
+                  applies all limits.
                   The panel ignores other values. The bandwidth limit is not in the list: the
                   panel applies it (bandwidthBlocked of the website).
         domains:

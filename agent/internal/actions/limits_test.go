@@ -57,15 +57,15 @@ func allLimits(diskBytes, inodes int64) *agentv1.Website {
 // with no block limits on the mount point of the image, after the mount.
 func TestANewDiskImageGetsTheFilesLimit(t *testing.T) {
 	d, f := siteDiskDeps(t)
-	f.Rules = []execx.Rule{{Prefix: "tune2fs -l", Output: quotaFeature}}
+	f.Rules = []execx.Rule{{Prefix: "tune2fs -l", Output: imageInfo(1310720)}}
 	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: allLimits(5<<30, 300000)})); err != nil {
 		t.Fatal(err)
 	}
 	k := d.siteDisk(siteUser)
+	// The file system has one inode for each 4 KiB, as the files limit from the disk limit.
 	steps := []string{
-		"mkfs.ext4 -q -F -m 0 -b 4096 -O quota -E root_owner=0:20001,quotatype=usrquota " + k.Image + ".new",
+		"mkfs.ext4 -q -F -m 0 -b 4096 -i 4096 -O quota -E root_owner=0:20001,quotatype=usrquota " + k.Image + ".new",
 		"systemctl enable --now " + mountUnit(k.Dir),
-		"tune2fs -l " + k.Image,
 		"setquota --user acme_x7k2 0 0 285000 300000 " + k.Dir,
 		"install -d -o acme_x7k2 -g acme_x7k2 -m 0750 " + d.Host.AppDir(siteUser),
 	}
@@ -101,7 +101,6 @@ func TestANewDiskImageGetsTheFilesLimit(t *testing.T) {
 // and keeps its user quota on the file system of the websites.
 func TestTheFilesLimitIsInTheImageAlsoWithUserQuotas(t *testing.T) {
 	d, f := siteDiskDeps(t)
-	f.Rules = []execx.Rule{{Prefix: "tune2fs -l", Output: quotaFeature}}
 	newSite(t, d, 5<<30)
 	k := d.siteDisk(siteUser)
 	both(d, func(d *Deps) { d.QuotaMount = "/srv" })
@@ -117,19 +116,25 @@ func TestTheFilesLimitIsInTheImageAlsoWithUserQuotas(t *testing.T) {
 	}
 }
 
-// A disk image from an earlier agent version has no user quotas. The website keeps its image,
-// gets no files limit, and the report tells the panel.
-func TestAnOldDiskImageHasNoFilesLimit(t *testing.T) {
+// A larger disk image has more inodes. The next report reads the image again, and does not
+// compare the new files limit with the inodes of the image from before the change.
+func TestTheReportReadsTheInodesOfTheImageAfterANewDiskLimit(t *testing.T) {
 	d, f := siteDiskDeps(t)
-	f.Rules = []execx.Rule{{Prefix: "tune2fs -l", Output: "Filesystem features:      has_journal ext_attr extent 64bit\n"}}
-	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: allLimits(5<<30, 0)})); err != nil {
+	f.Rules = []execx.Rule{{Prefix: "tune2fs -l", Output: imageInfo(1310720)}}
+	newSite(t, d, 5<<30)
+	if u := usageOf(t, d); !slices.Equal(u.LimitsNotApplied, []string{}) {
+		t.Fatalf("limits not applied = %q", u.LimitsNotApplied)
+	}
+	k := d.siteDisk(siteUser)
+	f.Rules = []execx.Rule{
+		{Prefix: "findmnt --noheadings --output SOURCE --mountpoint " + k.Dir, Output: "/dev/loop7\n"},
+		{Prefix: "tune2fs -l", Output: imageInfo(5242880)},
+	}
+	if err := setDisk(d, t, jobID2, 20<<30); err != nil {
 		t.Fatal(err)
 	}
-	if f.Called("setquota") {
-		t.Errorf("a quota in an image with no quota feature: %q", f.Calls)
-	}
-	if u := usageOf(t, d); !slices.Equal(u.LimitsNotApplied, []string{"inodes"}) {
-		t.Errorf("limits not applied = %q", u.LimitsNotApplied)
+	if u := usageOf(t, d); !slices.Equal(u.LimitsNotApplied, []string{}) {
+		t.Errorf("limits not applied after the change = %q", u.LimitsNotApplied)
 	}
 }
 
@@ -142,7 +147,6 @@ func TestTheHelperSetsTheFilesLimitOnlyInTheImageOfTheUser(t *testing.T) {
 		d.IsMountPoint = mountedImages(d)
 	})
 	os.MkdirAll(d.Host.SitesDir, 0o711)
-	f.Rules = []execx.Rule{{Prefix: "tune2fs -l", Output: quotaFeature}}
 	root := rootOf(d)
 	if err := root.ensureSiteDisk(context.Background(), "acme_x7k2", 5<<30, 0); err != nil {
 		t.Fatal(err)
@@ -154,7 +158,7 @@ func TestTheHelperSetsTheFilesLimitOnlyInTheImageOfTheUser(t *testing.T) {
 	if err := call("acme_x7k2", 5<<30, 70000); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"tune2fs -l " + root.siteDisk("acme_x7k2").Image, "setquota --user acme_x7k2 0 0 66500 70000 " + root.Host.SiteRoot("acme_x7k2")}; !slices.Equal(f.Calls, want) {
+	if want := []string{"setquota --user acme_x7k2 0 0 66500 70000 " + root.Host.SiteRoot("acme_x7k2")}; !slices.Equal(f.Calls, want) {
 		t.Errorf("calls = %q, want %q", f.Calls, want)
 	}
 	// A different website user, a user of an administrator, root, a user that is not there,
@@ -337,18 +341,21 @@ func TestTheReportGivesTheLimitsThatAreNotApplied(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		// quotas is a server with user quotas, device a server with a block device for the
-		// directory of the websites, and loop a server with loop devices.
-		quotas, device, loop, oldImage bool
-		website                        *agentv1.Website
-		want                           []string
+		// directory of the websites, and loop a server with loop devices. inodes is the number
+		// of inodes of a disk image.
+		quotas, device, loop bool
+		inodes               int64
+		website              *agentv1.Website
+		want                 []string
 	}{
 		{name: "a directory with no quotas and no device", website: allLimits(5<<30, 0), want: []string{"diskBytes", "diskIoBytesPerSecond", "diskIops", "inodes"}},
 		{name: "a directory with a files limit only", website: allLimits(0, 1000), want: []string{"diskIoBytesPerSecond", "diskIops", "inodes"}},
 		{name: "a directory with quotas and a device", quotas: true, device: true, website: allLimits(5<<30, 0), want: []string{}},
 		{name: "a directory with quotas and no device", quotas: true, website: allLimits(5<<30, 0), want: []string{"diskIoBytesPerSecond", "diskIops"}},
 		{name: "a directory with a device and no quotas", device: true, website: allLimits(5<<30, 0), want: []string{"diskBytes", "inodes"}},
-		{name: "an image with no device", loop: true, website: allLimits(5<<30, 0), want: []string{}},
-		{name: "an old image", loop: true, oldImage: true, website: allLimits(5<<30, 0), want: []string{"inodes"}},
+		{name: "an image with no device", loop: true, inodes: 1310720, website: allLimits(5<<30, 0), want: []string{}},
+		{name: "an image with fewer inodes than the files limit", loop: true, inodes: 1310720, website: allLimits(5<<30, 2000000), want: []string{"inodes"}},
+		{name: "a small image", loop: true, inodes: 25600, website: allLimits(100<<20, 0), want: []string{"inodes"}},
 		{name: "no limits", website: limited(0), want: []string{}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -364,9 +371,7 @@ func TestTheReportGivesTheLimitsThatAreNotApplied(t *testing.T) {
 					d.BlockDevice = "/dev/vda"
 				}
 			})
-			if !c.oldImage {
-				f.Rules = []execx.Rule{{Prefix: "tune2fs -l", Output: quotaFeature}}
-			}
+			f.Rules = []execx.Rule{{Prefix: "tune2fs -l", Output: imageInfo(c.inodes)}}
 			if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: c.website})); err != nil {
 				t.Fatal(err)
 			}
@@ -395,11 +400,10 @@ func TestTheDiskIOLimitsPart(t *testing.T) {
 	}
 
 	// No disk, but each new website gets a disk image.
-	d, f := siteDiskDeps(t)
+	d, _ = siteDiskDeps(t)
 	if p := servicePart(t, d, "disk-io-limits"); p.State != "running" {
 		t.Errorf("part = %+v", p)
 	}
-	f.Rules = []execx.Rule{{Prefix: "tune2fs -l", Output: quotaFeature}}
 	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: allLimits(5<<30, 0)})); err != nil {
 		t.Fatal(err)
 	}

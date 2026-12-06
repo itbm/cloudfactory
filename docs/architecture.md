@@ -360,7 +360,10 @@ website does not stop.
 1. The root helper makes the Unix user. Then it makes the file `<user>.img` with the size of
    the disk limit, and makes an ext4 file system in it. The file is sparse: it uses only the
    disk space that the website uses. The file system has the ext4 feature `quota` for user
-   quotas (`mkfs.ext4 -O quota -E quotatype=usrquota`).
+   quotas (`mkfs.ext4 -O quota -E quotatype=usrquota`). It has one inode for each 4 KiB
+   (`-i 4096`), so that it has the inodes of the files limit from the disk limit. With no
+   `-i`, an image of 512 MiB or more gets one inode for each 16 KiB. The inode tables use
+   about 6% of the image.
 2. A systemd mount unit (`srv-cloudfactory-sites-<user>.mount`) mounts the file as a loop
    device on the directory of the website user, now and at each start of the server. The
    mount is a part of `local-fs.target`, so it is there before the user manager of the
@@ -382,9 +385,10 @@ These rules apply to a website with a disk image:
   Unix user and the limits (the root operation `site.inodes`). The root helper finds the
   mount point from the name of the user, and refuses when the directory is not the top
   directory of a file system.
-- A disk image from an earlier release has no feature `quota`. The agent does not change its
-  file system, and logs a warning. The website has no files limit, and the status report
-  tells the panel.
+- A file system cannot get more inodes. `resize2fs` keeps one inode for each 4 KiB. A files
+  limit that is larger than the inodes of the image does not apply, and the status report
+  tells the panel. Examples: a files limit that is larger than one file for each 4 KiB of the
+  disk limit, and the smallest files limit (65,536 files) in an image of less than 256 MiB.
 - For a smaller limit, the agent first compares the disk space that the website uses with the
   new limit. If the files need more space, the job fails, the website does not stop, and the
   disk keeps its size. If not, the agent stops the website, closes its SFTP sessions, makes
@@ -429,8 +433,8 @@ For each website, the status report gives the limits that the server does not ap
 (`limitsNotApplied`): `diskBytes`, `diskIoBytesPerSecond`, `diskIops` and `inodes`. It gives
 only the limits that are not 0. The files limit of 0 is the limit from the disk limit, so the
 report gives `inodes` also for a website with only a disk limit. The agent checks the type of
-disk of each website, and the feature `quota` of each disk image (`tune2fs -l`), every 30
-minutes. The panel keeps the list in `websites.limits_not_applied`, and shows "Not applied on
+disk of each website, and the number of inodes of each disk image (`tune2fs -l`), every 30
+minutes, and after a change of the disk limit. The panel keeps the list in `websites.limits_not_applied`, and shows "Not applied on
 this server" next to each of these limits. Refer to
 [plans.md](plans.md#how-the-server-applies-the-limits).
 

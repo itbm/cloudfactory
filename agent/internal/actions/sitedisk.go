@@ -28,9 +28,9 @@ import (
 // The files limit (inodes) of a website is in the same user quota. A disk image has user
 // quotas in its own file system (the quota feature of ext4): the files limit of a website
 // with a disk image is a user quota in the image with no block limits (setSiteInodes), also
-// on a server with user quotas. An image from an earlier agent version has no quota feature,
-// and the status report tells the panel that the server does not apply its files limit
-// (limitsNotApplied).
+// on a server with user quotas. The file system of the image has one inode for each 4 KiB
+// (mkfsArgs). A files limit that is larger than the inodes of the image is not applied, and
+// the status report tells the panel (limitsNotApplied).
 //
 // The files:
 //
@@ -143,8 +143,6 @@ func (d *Deps) ensureSiteDisk(ctx context.Context, user string, bytes, inodes in
 // file system of the image, with no block limits, because the size of the image is the disk
 // limit. inodes is the limit, and 0 is the limit from bytes (host.InodeLimit). A website with
 // a directory has nothing to set here: its files limit is in its user quota (applyDiskQuota).
-// An image with no quota feature, from an earlier agent version, gets no files limit
-// (imageQuota).
 //
 // The worker gives only the Unix user. The root helper makes the mount point from the name of
 // the user, and the mount point must be the top directory of the file system of the image.
@@ -160,10 +158,6 @@ func (d *Deps) setSiteInodes(ctx context.Context, user string, bytes, inodes int
 	}
 	if !d.mountPoint(k.Dir) {
 		return fmt.Errorf("the disk of %s is not mounted at %s", k.Owner, k.Dir)
-	}
-	if !d.imageQuota(ctx, k.Image) {
-		slog.Warn("the disk image of a website has no user quotas, so the website has no files limit", "user", user)
-		return nil
 	}
 	return d.Host.SetInodeQuota(ctx, user, k.Dir, max(bytes, 0), max(inodes, 0))
 }
@@ -183,9 +177,9 @@ func (d *Deps) ioDevice(user string) string {
 
 // siteDiskState gives the disk of a website. Known is true when the website has a disk image:
 // Size is then the size of the image, Used is the disk space in use on its file system, and
-// Quota tells whether the image has user quotas for the files limit (imageQuota). For a
-// website with no disk image, measure makes the function measure the files of the website:
-// Used is then their size, and it is -1 when the function did not measure.
+// Inodes is the number of inodes of its file system (imageInodes). For a website with no disk
+// image, measure makes the function measure the files of the website: Used is then their
+// size, and it is -1 when the function did not measure.
 func (d *Deps) siteDiskState(ctx context.Context, user string, measure bool) diskOut {
 	out := diskOut{Used: -1}
 	if d.Gate != nil {
@@ -199,7 +193,7 @@ func (d *Deps) siteDiskState(ctx context.Context, user string, measure bool) dis
 		out.Known, out.Size = true, fi.Size()
 		// The kernel counts the blocks of a file system: the agent does not read the files.
 		out.Used, _ = imageUse(k.Dir)
-		out.Quota = d.imageQuota(ctx, k.Image)
+		out.Inodes = d.imageInodes(ctx, k.Image)
 	} else if measure {
 		// The size of the files. It does not follow links.
 		out.Used = dirSize(d.Host.AppDir(user))
@@ -240,6 +234,8 @@ func (d *Deps) changeDiskLimit(ctx context.Context, site *Site, bytes, inodes in
 	st := d.siteDiskState(ctx, user, false)
 	if st.Known && bytes > 0 {
 		want := imageSize(bytes)
+		// The next status report reads the new number of inodes of the image.
+		defer d.forgetDisk(site.ID)
 		switch {
 		case want >= st.Size:
 			if err := d.resizeSiteDisk(ctx, user, bytes); err != nil {

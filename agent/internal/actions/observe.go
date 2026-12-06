@@ -33,13 +33,13 @@ type observer struct {
 	cgroups map[string]string
 
 	disk map[string]int64
-	// image is true for each website that has a disk image. imageQuota is true for each
-	// website whose disk image has user quotas for the files limit.
-	image      map[string]bool
-	imageQuota map[string]bool
-	diskAt     time.Time
-	domains    []panel.DomainState
-	domainAt   time.Time
+	// image is true for each website that has a disk image. imageInodes is the number of
+	// inodes of the disk image of each website, and 0 when the agent does not know it.
+	image       map[string]bool
+	imageInodes map[string]int64
+	diskAt      time.Time
+	domains     []panel.DomainState
+	domainAt    time.Time
 	// domainRun is open while a check of the domains is in progress.
 	domainRun chan struct{}
 	dbSizes   []panel.DatabaseSize
@@ -130,28 +130,29 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.cpu == nil {
-		o.cpu, o.cgroups, o.disk, o.image, o.imageQuota = map[string]cpuSample{}, map[string]string{}, map[string]int64{}, map[string]bool{}, map[string]bool{}
+		o.cpu, o.cgroups, o.disk, o.image, o.imageInodes = map[string]cpuSample{}, map[string]string{}, map[string]int64{}, map[string]bool{}, map[string]int64{}
 	}
 	now := time.Now()
 	// walk is true when this report measures the directories again.
 	walk := now.Sub(o.diskAt) > diskEvery
 	if walk {
 		clear(o.image)
-		clear(o.imageQuota)
+		clear(o.imageInodes)
 		for _, s := range sites {
 			// A website with a disk image: the kernel gives the use, and the agent does not
 			// read the files.
 			st := d.siteDiskState(ctx, s.UnixUser, true)
-			o.disk[s.ID], o.image[s.ID], o.imageQuota[s.ID] = max(st.Used, 0), st.Known, st.Quota
+			o.disk[s.ID], o.image[s.ID], o.imageInodes[s.ID] = max(st.Used, 0), st.Known, st.Inodes
 		}
 		o.diskAt = now
 	}
 	traffic := d.trafficSince(ctx)
 	for _, s := range sites {
-		// A website that the server got after the last measurement.
+		// A website that the server got after the last measurement, or whose disk changed
+		// (forgetDisk).
 		if _, ok := o.image[s.ID]; !ok {
 			st := d.siteDiskState(ctx, s.UnixUser, false)
-			o.image[s.ID], o.imageQuota[s.ID] = st.Known, st.Quota
+			o.image[s.ID], o.imageInodes[s.ID] = st.Known, st.Inodes
 		}
 		u := panel.Usage{ID: s.ID, DiskBytes: o.disk[s.ID], LimitsNotApplied: d.limitsNotApplied(s)}
 		// The traffic of all domains of the website, also the redirect domains.
@@ -368,11 +369,15 @@ func (d *Deps) quotaService(sites []*Site) panel.Service {
 //   - The disk limit needs a user quota (QuotaMount) or a disk image.
 //   - The disk speed and the disk operations need the loop device of a disk image, or the
 //     block device of the directory of the websites (ioDevice).
-//   - The files limit needs a disk image with user quotas, or a user quota on the file
-//     system of the websites for a website with a directory (setSiteInodes).
+//   - The files limit needs a user quota on the file system of the websites for a website
+//     with a directory. For a website with a disk image, it needs as many inodes in the image
+//     (setSiteInodes). The image has one inode for each 4 KiB, and a file system cannot get
+//     more inodes later. Thus a files limit that is larger than one file for each 4 KiB, or
+//     the smallest files limit of a small image, is not applied. An image with an unknown
+//     number of inodes has no note.
 func (d *Deps) limitsNotApplied(s *Site) []string {
 	l := s.Website.GetLimits()
-	image, quota := d.obs.image[s.ID], d.obs.imageQuota[s.ID]
+	image, inodes := d.obs.image[s.ID], d.obs.imageInodes[s.ID]
 	out := []string{}
 	if l.GetDiskBytes() > 0 && d.QuotaMount == "" && !image {
 		out = append(out, "diskBytes")
@@ -384,12 +389,25 @@ func (d *Deps) limitsNotApplied(s *Site) []string {
 	if l.GetDiskIops() > 0 && noDevice {
 		out = append(out, "diskIops")
 	}
-	if l.GetInodes() > 0 || l.GetDiskBytes() > 0 {
-		if image && !quota || !image && d.QuotaMount == "" {
+	files := l.GetInodes()
+	if files <= 0 {
+		files = host.InodeLimit(l.GetDiskBytes())
+	}
+	if files > 0 {
+		if image && inodes > 0 && files > inodes || !image && d.QuotaMount == "" {
 			out = append(out, "inodes")
 		}
 	}
 	return out
+}
+
+// forgetDisk makes the next status report read the disk of a website again. A new disk limit
+// changes the size and the inodes of a disk image.
+func (d *Deps) forgetDisk(id string) {
+	d.obs.mu.Lock()
+	defer d.obs.mu.Unlock()
+	delete(d.obs.image, id)
+	delete(d.obs.imageInodes, id)
 }
 
 // ioLimitService reports the disk speed and the disk operations limits of the websites. A

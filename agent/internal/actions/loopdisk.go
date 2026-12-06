@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -135,12 +135,15 @@ func (d *Deps) makeDisk(ctx context.Context, k loopDisk, bytes int64) error {
 // tmp. "-m 0": no blocks only for root. The top directory belongs to root and to the group
 // gid, as the directory of a disk with no image does. A disk with Quota gets the quota
 // feature of ext4 for the user quotas: the kernel keeps the quota files, and the mount
-// option "usrquota" turns on the limits (mountOptions).
+// option "usrquota" turns on the limits (mountOptions). It also gets one inode for each 4 KiB
+// ("-i"), the files limit from a disk limit (host.InodeLimit). With no "-i", a file system of
+// 512 MiB or more gets one inode for each 16 KiB, and it is full at a quarter of that files
+// limit. resize2fs keeps the ratio. The inode tables then use about 6% of the image.
 func mkfsArgs(k loopDisk, gid int, tmp string) []string {
 	args := []string{"-q", "-F", "-m", "0", "-b", fmt.Sprint(diskBlock)}
 	extended := fmt.Sprintf("root_owner=0:%d", gid)
 	if k.Quota {
-		args = append(args, "-O", "quota")
+		args = append(args, "-i", fmt.Sprint(host.InodeBytes), "-O", "quota")
 		extended += ",quotatype=usrquota"
 	}
 	return append(args, "-E", extended, tmp)
@@ -156,20 +159,24 @@ func mountOptions(k loopDisk) string {
 	return options
 }
 
-// imageQuota reports whether the file system of a disk image has the quota feature of ext4
-// (mkfsArgs). An image from an earlier agent version does not have it: the server then does
-// not apply the files limit in the image. Only the root helper reads the image.
-func (d *Deps) imageQuota(ctx context.Context, image string) bool {
+// imageInodes gives the number of inodes of the file system of a disk image: the largest
+// number of files in the image. 0 means that the agent does not know it. Only the root helper
+// reads the image.
+func (d *Deps) imageInodes(ctx context.Context, image string) int64 {
 	out, err := d.Run.Run(ctx, "tune2fs", "-l", image)
 	if err != nil {
-		return false
+		return 0
 	}
 	for _, line := range strings.Split(out, "\n") {
-		if features, ok := strings.CutPrefix(line, "Filesystem features:"); ok {
-			return slices.Contains(strings.Fields(features), "quota")
+		if count, ok := strings.CutPrefix(line, "Inode count:"); ok {
+			n, err := strconv.ParseInt(strings.TrimSpace(count), 10, 64)
+			if err != nil || n < 0 {
+				return 0
+			}
+			return n
 		}
 	}
-	return false
+	return 0
 }
 
 // mountImage mounts a disk image, now and at each start of the server.

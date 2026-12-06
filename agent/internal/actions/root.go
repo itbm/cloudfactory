@@ -185,9 +185,9 @@ type (
 		Used, Size int64
 		// Known is true when the kernel gave Used: the helper did not read the directory.
 		Known bool
-		// Quota is true for a disk image with user quotas: the server applies the files limit
-		// of the website in the image (setSiteInodes).
-		Quota bool
+		// Inodes is the number of inodes of the file system of a disk image, and 0 when the
+		// helper does not know it. A larger files limit is not applied (limitsNotApplied).
+		Inodes int64
 	}
 	accessIn struct {
 		Elements []accessElement

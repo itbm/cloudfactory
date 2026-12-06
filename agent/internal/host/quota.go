@@ -42,6 +42,11 @@ func (h *Host) SetInodeQuota(ctx context.Context, unixUser, mount string, bytes,
 // minInodes is the smallest inode limit of a user quota.
 const minInodes = 65536
 
+// InodeBytes is the disk space for each file of the files limit from a disk limit
+// (InodeLimit). The file system of the disk image of a website has one inode for each
+// InodeBytes, so that it has the inodes of that files limit.
+const InodeBytes = 4096
+
 // InodeLimit gives the largest number of files of a user with a disk limit of bytes: one file
 // for each 4 KiB, and not less than minInodes. 0 bytes gives 0, which is no limit. Without an
 // inode limit, one user with many empty files uses all inodes of the file system of all
@@ -50,7 +55,7 @@ func InodeLimit(bytes int64) int64 {
 	if bytes <= 0 {
 		return 0
 	}
-	return max(bytes/4096, minInodes)
+	return max(bytes/InodeBytes, minInodes)
 }
 
 // setQuota sets the user quota of a user. The hard limit is bytes. The soft limit is 95% of it.
