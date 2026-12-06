@@ -72,8 +72,8 @@ type Site struct {
 	// suspended. The edge proxy then answers with StoppedPage, not with an empty 502 answer.
 	Stopped bool
 	// BandwidthBlocked is true for a website that used the bandwidth of its plan in the
-	// month. The edge proxy then answers each request with BandwidthPage, and the container of
-	// the website continues to operate. A stopped website gets its stopped page.
+	// month. The edge proxy then answers each request with the bandwidth page, and the
+	// container of the website continues to operate. A stopped website gets its stopped page.
 	BandwidthBlocked bool
 	// Page is the text that the edge proxy gives for each request, with status 200. It is for
 	// a host name that has no website but needs a certificate: the host name of the mail
@@ -97,6 +97,9 @@ type Site struct {
 	Maintenance *Maintenance
 	// StoppedPage is the page for each request while the website is stopped. "" is StoppedPage.
 	StoppedPage string
+	// BandwidthPage is the page for each request while the website has a bandwidth block. ""
+	// is BandwidthPage.
+	BandwidthPage string
 	// Cache is the page cache of the website (cache.go). Nil is no page cache.
 	Cache *Cache
 	// PanelOnly is true when only the users of the panel see the website (access.go). The
@@ -373,7 +376,7 @@ func SiteRoute(s Site, upstream string) map[string]any {
 	}
 	// A website with a bandwidth block gets only the bandwidth page.
 	if s.BandwidthBlocked {
-		handler = pageResponse(503, BandwidthPage, nil)
+		handler = bandwidthResponse(s.BandwidthPage)
 	}
 	if s.Stopped {
 		handler = stoppedResponse(s.StoppedPage)

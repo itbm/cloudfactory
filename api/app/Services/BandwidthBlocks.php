@@ -17,8 +17,10 @@ use Throwable;
  * The bandwidth block (docs/plans.md). When the traffic of a website in the current calendar
  * month (UTC) reaches its bandwidth limit, the edge proxy answers each request for the domains
  * of the website with status 503 and a page that says that the website is not available. The
- * container of the website keeps running: SFTP, the cron jobs, the terminal, the deploys and the
- * panel still work. A stopped website shows the page of a stopped website.
+ * page has the brand of the customer (EdgePages::bandwidthPage): the job has it in the edge
+ * settings of the website (WebsiteEdge::forJob). The container of the website keeps running:
+ * SFTP, the cron jobs, the terminal, the deploys and the panel still work. A stopped website
+ * shows the page of a stopped website.
  *
  * The block ends when a new month starts (the first report of the agent in the new month), or
  * when the limit becomes 0 or larger than the traffic. "bandwidth_blocked" is the state that the

@@ -8,7 +8,7 @@ the protection of a website, refer to
 
 ## The pages
 
-The panel makes four pages. Each page is a full HTML page with no script, no image and no
+The panel makes five pages. Each page is a full HTML page with no script, no image and no
 external file.
 
 | Page | When the visitors see it |
@@ -16,23 +16,24 @@ external file.
 | `maintenance` | The website is in maintenance mode. |
 | `suspended` | The customer of the website is suspended. |
 | `stopped` | The owner of the website stopped it. |
+| `bandwidth` | The website used its bandwidth for the month. Refer to [plans.md](plans.md#bandwidth-block). |
 | `newWebsite` | The PHP website is new, and the owner did not upload files. |
 
 Each page has the brand of the customer of the website: the name and the colour of the brand,
-a link to the panel and the support email. The `suspended` and `stopped` pages have a link to
-sign in to the panel. The `newWebsite` page says who hosts the website. The pages have no logo,
-because a logo can be 256 KB and the agent keeps each page in its state.
+a link to the panel and the support email. The `suspended`, `stopped` and `bandwidth` pages
+have a link to sign in to the panel. The `newWebsite` page says who hosts the website. The
+pages have no logo, because a logo can be 256 KB and the agent keeps each page in its state.
 
 The page has the header `Cache-Control: no-store` and the tag `<meta name="robots"
 content="noindex">`.
 
-The edge proxy also has a built-in page for a website with a bandwidth block, with the status
-503. The panel does not make this page, and the page has no brand. Refer to
-[plans.md](plans.md#bandwidth-block).
+The agent has a built-in page for each page except `newWebsite`. The edge proxy gives the
+built-in page when the panel did not send a page. The built-in page has no brand.
 
 ### Texts of the pages
 
-Each page has a title and a message. The panel has a built-in text for each one.
+Each page has a title and a message. The panel has a built-in text for each one. A brand
+cannot change the texts of the `bandwidth` page.
 
 - An administrator changes the texts of the default brand. Go to **Settings** > **Brand** >
   **Website pages**.
@@ -48,8 +49,8 @@ is one line of 120 characters or less. A message is 1000 characters or less.
 
 When a brand changes its texts, its name, its colour, its support email or its panel domain,
 the panel sends the new pages to each website of the brand that shows a page now: each stopped
-website and each website in maintenance mode. The limit is 500 websites for each change. The
-other websites get the new pages with their next job.
+website, each website in maintenance mode and each website with a bandwidth block. The limit is
+500 websites for each change. The other websites get the new pages with their next job.
 
 ## Maintenance mode
 
@@ -296,12 +297,15 @@ The jobs do not have the pages. The panel makes the pages each time that it send
 for the protection. Thus a job that waited in the queue does not undo a later change.
 
 - `SetWebsiteEdge` has the value `edge`: the maintenance mode with its page and allowed
-  addresses, the page of a stopped website, the page cache and the panel-only mode. The agent
-  changes only the route of the website. The value has the page cache only when the cache is
-  on, the plan permits it, the website has domains and it is not for panel users only. The
-  value has the panel-only mode (`access`) with the key and the sign-in page of the panel.
+  addresses, the page of a stopped website, the bandwidth page, the page cache and the
+  panel-only mode. The agent changes only the route of the website. The value has the page
+  cache only when the cache is on, the plan permits it, the website has domains and it is not
+  for panel users only. The value has the panel-only mode (`access`) with the key and the
+  sign-in page of the panel. The value has the bandwidth page (`bandwidthPage`) only while the
+  website has a bandwidth block.
 - `SetWebsitePower` has the value `edge`, so that a stop for a suspension gets the `suspended`
   page and a stop by the owner gets the `stopped` page.
+- `SetBandwidthBlock` has the value `edge`, so that a block gets the `bandwidth` page.
 - Each job with the website (for example `SetRuntime` and `Deploy`) has the value in
   `website.edge`.
 - `CreateWebsite` has the value `defaultPage`: the `newWebsite` page.

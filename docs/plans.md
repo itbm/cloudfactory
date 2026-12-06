@@ -90,7 +90,7 @@ website:
 2. The edge proxy answers each request for the domains of the website with the status 503 and
    a page. The page has the heading "This website is not available". It says that the website
    used the traffic of its hosting plan for this month. It tells the owner to sign in to the
-   hosting panel or to contact the hosting provider.
+   panel or to send an email to the support email of the brand.
 3. The panel writes the audit entry "Blocked website traffic", with the traffic and the limit.
 4. The panel sends the email `website.bandwidth_blocked` to the users of the customer, to the
    users of its reseller and to the administrators. The email gives the traffic and the limit.
@@ -121,9 +121,12 @@ These rules apply to the block:
 - A stopped website shows the page of a stopped website, also during a block. For example, a
   website of a suspended customer shows the `suspended` page. When the website starts again
   in the same month, the visitors see the bandwidth page.
-- The bandwidth page is the same for all brands. It has no brand, it is in English, and it
-  has the tag `<meta name="robots" content="noindex">` and the header
-  `Cache-Control: no-store`.
+- The bandwidth page has the brand of the customer, as the page of a stopped website: the
+  name and the colour of the brand, a link to sign in to the panel and the support email. A
+  brand cannot change its texts. The page is in English, and it has the tag
+  `<meta name="robots" content="noindex">` and the header `Cache-Control: no-store`. Refer to
+  [edge.md](edge.md#the-pages).
+- When the brand changes, the panel sends the new bandwidth page to each website with a block.
 - The agent keeps the block with the website in its state. The block stays after a change of
   the domains, of the protection or of the power state, after a runtime change, and after a
   restart of the agent or of the server.

@@ -6,16 +6,22 @@ use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Enums\Role;
 use App\Enums\WebsiteStatus;
+use App\Jobs\SendJobToAgent;
 use App\Models\AgentJob;
 use App\Models\AuditEntry;
+use App\Models\Customer;
 use App\Models\NotificationDelivery;
 use App\Models\Plan;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Services\AgentClient;
 use App\Services\BandwidthBlocks;
+use App\Services\EdgePages;
+use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
@@ -85,6 +91,23 @@ class BandwidthBlockTest extends TestCase
         return NotificationDelivery::whereIn('event', ['website.bandwidth_blocked', 'website.bandwidth_unblocked'])->orderBy('id')->pluck('recipient')->all();
     }
 
+    /** Sends a job to a fake agent, and gives the request. */
+    private function send(AgentJob $job): array
+    {
+        config(['cloudfactory.agent.certificates' => sys_get_temp_dir().'/cloudfactory-test-pki']);
+        $job->server->update(['certificate_pem' => 'test']);
+        $sent = null;
+        Http::fake(['*' => function ($request) use (&$sent, $job) {
+            $sent = $request->data();
+
+            return Http::response(['jobId' => $job->id]);
+        }]);
+        (new SendJobToAgent($job->id))->handle(app(AgentClient::class));
+        $this->assertNotNull($sent, 'the panel sent no request');
+
+        return $sent;
+    }
+
     /** A blocked website, with the job, the audit entry and the emails of the block. */
     private function blocked(): void
     {
@@ -131,6 +154,43 @@ class BandwidthBlockTest extends TestCase
 
         $this->actingWith($this->owner);
         $this->getJson("/api/v1/websites/{$site->id}")->assertOk()->assertJsonPath('data.bandwidthBlocked', true);
+    }
+
+    public function test_the_block_sends_the_bandwidth_page_with_the_brand_of_the_customer(): void
+    {
+        $reseller = Customer::where('role', 'reseller')->sole();
+        $reseller->update(['branding' => ['name' => 'Agency Hosting', 'colour' => '#7c2d12', 'supportEmail' => 'help@agency.example']]);
+        $this->blocked();
+
+        // The job has the edge settings of the website, with the page.
+        $page = $this->send($this->blockJobs()->sole())['edge']['bandwidthPage'];
+        $this->assertStringContainsString('<title>This website is not available</title>', $page);
+        $this->assertStringContainsString('<header>Agency Hosting</header>', $page);
+        $this->assertStringContainsString('--brand:#7c2d12', $page);
+        $this->assertStringContainsString('<h1>This website is not available</h1><p>The website has used the traffic of its hosting plan for this month.</p>', $page);
+        $this->assertStringContainsString('Sign in to Agency Hosting</a> or email <a href="mailto:help@agency.example">help@agency.example</a>.', $page);
+        $this->assertStringContainsString('<meta name="robots" content="noindex">', $page);
+        $this->assertStringNotContainsString('Cloudfactory', $page);
+
+        // Each job with the website has the page while the block is on, so that the agent does
+        // not lose it.
+        $runtime = app(JobDispatcher::class)->dispatch($this->srv, AgentAction::SetRuntime, JobDispatcher::websitePayload($this->site->fresh()), 'Change runtime', $this->site);
+        $this->assertSame($page, $this->send($runtime)['website']['edge']['bandwidthPage']);
+
+        // A change of the brand sends the new page to the blocked website at once.
+        $this->assertSame(1, EdgePages::reapply($reseller, app(JobDispatcher::class)));
+        $edge = AgentJob::where('action', AgentAction::SetWebsiteEdge->value)->sole();
+        $this->assertSame($this->site->id, $edge->website_id);
+        $this->assertSame($page, $this->send($edge)['edge']['bandwidthPage']);
+
+        // The end of the block sends no page: the website gets its route again.
+        $this->travelTo(Carbon::parse('2026-12-01 00:10:00', 'UTC'));
+        $this->report();
+        $unblock = $this->blockJobs()->last();
+        $this->assertFalse($unblock->payload['blocked']);
+        $sent = $this->send($unblock)['edge'];
+        $this->assertArrayNotHasKey('bandwidthPage', $sent);
+        $this->assertArrayHasKey('stoppedPage', $sent);
     }
 
     public function test_a_website_with_no_bandwidth_limit_is_not_blocked(): void

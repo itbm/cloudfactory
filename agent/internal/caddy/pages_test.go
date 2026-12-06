@@ -160,6 +160,28 @@ func TestTheBandwidthPage(t *testing.T) {
 	}
 }
 
+// A website with a bandwidth block gives the page from the panel, with the brand of the
+// customer. With no page from the panel, it gives the built-in page. A website with no block
+// ignores the page.
+func TestABandwidthBlockGivesThePageOfThePanel(t *testing.T) {
+	const branded = `<!doctype html><title>This website is not available</title><h1>Acme Hosting</h1>`
+	got := routeJSON(t, Site{WebsiteID: "w1", Port: 20001, Hosts: []string{"acme.example"}, BandwidthBlocked: true, BandwidthPage: branded})
+	for _, want := range []string{`"status_code":503`, `"Cache-Control":["no-store"]`, `Acme Hosting`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the route has no %s:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "hosting plan for this month") || strings.Contains(got, "reverse_proxy") {
+		t.Errorf("the route has the built-in page or the container:\n%s", got)
+	}
+	if got := routeJSON(t, Site{WebsiteID: "w1", Port: 20001, Hosts: []string{"acme.example"}, BandwidthBlocked: true}); !strings.Contains(got, "hosting plan for this month") {
+		t.Errorf("no built-in page:\n%s", got)
+	}
+	if got := routeJSON(t, Site{WebsiteID: "w1", Port: 20001, Hosts: []string{"acme.example"}, BandwidthPage: branded}); strings.Contains(got, "Acme Hosting") || !strings.Contains(got, "reverse_proxy") {
+		t.Errorf("route of a website with no block:\n%s", got)
+	}
+}
+
 // A stopped website gets its stopped page, also with a bandwidth block.
 func TestAStoppedWebsiteWithABandwidthBlockGivesTheStoppedPage(t *testing.T) {
 	got := routeJSON(t, Site{WebsiteID: "w1", Port: 20001, Hosts: []string{"acme.example"}, Stopped: true, StoppedPage: brandedStopped, BandwidthBlocked: true})

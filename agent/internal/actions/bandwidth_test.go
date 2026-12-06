@@ -9,6 +9,7 @@ import (
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
 	"github.com/itbm/cloudfactory/agent/internal/caddy"
+	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
 
 // block sends SetBandwidthBlock for the website of the tests.
@@ -60,6 +61,40 @@ func TestSetBandwidthBlockChangesTheEdgeRoute(t *testing.T) {
 	if site, _ := d.State.Get(websiteID); site.BandwidthBlocked {
 		t.Errorf("the state keeps the block: %+v", site)
 	}
+}
+
+// The panel sends the edge settings with the block: the edge proxy gives the bandwidth page with
+// the brand of the customer. The state keeps the page, so a start of the agent gives it again.
+func TestSetBandwidthBlockGivesThePageOfThePanel(t *testing.T) {
+	const branded = `<!doctype html><title>This website is not available</title><h1>Acme Hosting</h1>`
+	d, _, edge := deps(t)
+	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")})); err != nil {
+		t.Fatal(err)
+	}
+	e := &agentv1.WebsiteEdge{StoppedPage: ownerStopPage, BandwidthPage: branded}
+	if err := run(t)(d.SetBandwidthBlock(&agentv1.BandwidthBlockRequest{JobId: jobID2, WebsiteId: websiteID, UnixUser: "acme_x7k2", Blocked: true, Edge: e})); err != nil {
+		t.Fatal(err)
+	}
+	routed := func(after string) {
+		t.Helper()
+		got := edge.sites[websiteID]
+		route, _ := json.Marshal(caddy.SiteRoute(got, "169.254.77.1"))
+		if !got.BandwidthBlocked || got.BandwidthPage != branded || !strings.Contains(string(route), "Acme Hosting") || strings.Contains(string(route), "hosting plan for this month") {
+			t.Errorf("after %s: route = %s", after, route)
+		}
+	}
+	routed("the block")
+	if site, _ := d.State.Get(websiteID); site.Website.GetEdge().GetBandwidthPage() != branded || site.Website.GetEdge().GetStoppedPage() != ownerStopPage {
+		t.Errorf("the state has no pages: %+v", site.Website.GetEdge())
+	}
+	edge.sites = map[string]caddy.Site{}
+	if err := d.RestoreLocalNames(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	routed("a start of the agent")
+	// A block with no edge settings keeps the settings of the state.
+	block(t, d, "job-3", true)
+	routed("a block with no edge settings")
 }
 
 // The block stays after each change that sets the edge route again: a domain, the protection,
@@ -173,6 +208,11 @@ func TestSetBandwidthBlockChecksTheRequest(t *testing.T) {
 	}
 	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")})); err != nil {
 		t.Fatal(err)
+	}
+	// The agent checks the edge settings, as for SetWebsiteEdge.
+	big := &agentv1.WebsiteEdge{BandwidthPage: strings.Repeat("a", validate.MaxEdgePageBytes+1)}
+	if _, err := d.SetBandwidthBlock(&agentv1.BandwidthBlockRequest{JobId: jobID2, WebsiteId: websiteID, UnixUser: "acme_x7k2", Blocked: true, Edge: big}); err == nil || !strings.Contains(err.Error(), "page of a bandwidth block") {
+		t.Errorf("err = %v", err)
 	}
 	// A different Unix user is not the user of the website.
 	if _, err := d.SetBandwidthBlock(&agentv1.BandwidthBlockRequest{JobId: jobID2, WebsiteId: websiteID, UnixUser: "bolt_k3m9", Blocked: true}); err == nil {

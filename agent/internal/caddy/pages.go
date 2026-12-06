@@ -1,9 +1,9 @@
 package caddy
 
 // The pages that the edge proxy gives in place of a website (docs/edge.md). The panel makes the
-// page of a stopped website and the page of the maintenance mode with the brand of the
-// customer, and the agent puts them in the route of the website. With no page from the panel,
-// the edge proxy gives a built-in page.
+// page of a stopped website, the page of the maintenance mode and the page of a bandwidth block
+// with the brand of the customer, and the agent puts them in the route of the website. With no
+// page from the panel, the edge proxy gives a built-in page.
 
 // Maintenance is the maintenance mode of a website. The edge proxy gives the maintenance page
 // with the status 503 to each visitor that is not in Allow.
@@ -33,8 +33,9 @@ const MaintenancePage = `<!doctype html>
 </html>
 `
 
-// BandwidthPage is the page of a website that used the bandwidth of its plan in the month
-// (Site.BandwidthBlocked). It has status 503.
+// BandwidthPage is the built-in page of a website that used the bandwidth of its plan in the
+// month (Site.BandwidthBlocked). It has status 503. The panel sends a page with the brand of the
+// customer in its place (Site.BandwidthPage).
 const BandwidthPage = `<!doctype html>
 <html lang="en-GB">
 <meta charset="utf-8">
@@ -65,6 +66,15 @@ func pageResponse(status int, page string, headers map[string]any) map[string]an
 func stoppedResponse(page string) map[string]any {
 	if page == "" {
 		page = StoppedPage
+	}
+	return pageResponse(503, page, nil)
+}
+
+// bandwidthResponse is the answer for each request to a website with a bandwidth block: the
+// page from the panel, or BandwidthPage.
+func bandwidthResponse(page string) map[string]any {
+	if page == "" {
+		page = BandwidthPage
 	}
 	return pageResponse(503, page, nil)
 }

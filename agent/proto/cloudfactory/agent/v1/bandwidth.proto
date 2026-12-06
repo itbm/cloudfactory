@@ -4,6 +4,8 @@ syntax = "proto3";
 // used the bandwidth of its plan in the calendar month.
 package cloudfactory.agent.v1;
 
+import "cloudfactory/agent/v1/edge.proto";
+
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
 
 // Sets the bandwidth block of a website. While the block is on, the edge proxy answers each
@@ -18,4 +20,8 @@ message BandwidthBlockRequest {
   string unix_user = 3;
   // true blocks the web traffic of the website. false ends the block.
   bool blocked = 4;
+  // The settings of the website in the edge proxy. The panel adds the current value each time
+  // that it sends the job, so that a block gets the bandwidth page with the brand of the
+  // customer (WebsiteEdge.bandwidth_page).
+  WebsiteEdge edge = 5;
 }

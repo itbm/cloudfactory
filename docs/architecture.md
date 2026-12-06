@@ -562,11 +562,9 @@ available" to all visitors.
 ### Maintenance mode and the pages of the brand
 
 The edge proxy can give a maintenance page in place of a website, and it gives a page of the
-brand for a stopped or a suspended website. The panel makes the pages with the brand of the
-customer. Refer to [edge.md](edge.md).
-
-The edge proxy also gives a built-in page for a website that used its bandwidth for the
-month. Refer to [plans.md](plans.md#bandwidth-block).
+brand for a stopped or a suspended website and for a website that used its bandwidth for the
+month. The panel makes the pages with the brand of the customer. Refer to [edge.md](edge.md)
+and to [plans.md](plans.md#bandwidth-block).
 
 ### Page cache
 
