@@ -848,7 +848,7 @@ export interface ServerStorage {
   instances: number;
 }
 
-/** The spam filter and the outbound relay of a mail server. An administrator sets them. */
+/** The spam filter, the outbound relay and the virus scan of a mail server. An administrator sets them. */
 export interface MailSettings {
   /** True: the mail server gives each new message a spam score. */
   spamFilter: boolean;
@@ -858,6 +858,8 @@ export interface MailSettings {
   rejectScore: number | null;
   /** Null: the mail server sends each message to the mail server of the recipient (port 25). */
   relay: { host: string; port: number; username: string | null; hasPassword: boolean } | null;
+  /** True: ClamAV examines each message from the internet, and the mail server refuses a message with malware. */
+  virusScan: boolean;
 }
 
 /** The values that change the settings. Leave out the password of the relay to keep it. */
@@ -866,6 +868,7 @@ export interface MailSettingsInput {
   spamScore: number;
   rejectScore: number | null;
   relay: { host: string; port: number; username: string | null; password?: string | null } | null;
+  virusScan: boolean;
 }
 
 /** The step of a member in the setup of its mail cluster. */

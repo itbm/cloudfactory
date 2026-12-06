@@ -504,6 +504,10 @@ message SetMailSettingsRequest {
   double reject_score = 4;
   // Not set: the mail server sends each message to the mail server of the recipient (port 25).
   MailRelay relay = 5;
+  // True: ClamAV examines each message from the internet, and the mail server refuses a
+  // message with malware. While the scanner does not operate, the mail server asks the
+  // senders to send again later.
+  bool virus_scan = 6;
 }
 
 // A mail server that sends the outgoing mail for this mail server, for example the SMTP

@@ -542,10 +542,11 @@ describe("email on a server", () => {
     await waitFor(() => expect(api.changes.at(-1)).toMatchObject({ method: "PUT", path: `/servers/${id}/mail`, body: { hostname: "mail.example.net" } }));
   });
 
-  it("shows and changes the spam filter and the outbound relay", async () => {
+  it("shows and changes the spam filter, the virus scan and the outbound relay", async () => {
     const { api, id } = await openServer("mail-1");
     const card = screen.getByRole("heading", { name: "Email" }).closest(".card") as HTMLElement;
     expect(card.textContent).toContain("On. Junk folder at score 5. Refused at score 15.");
+    expect(card.textContent).toContain("On. The mail server refuses a message from the internet with malware.");
     expect(card.textContent).toContain("Through the relay smtp.relay.example.net:587, as mail-1.");
     api.on(`PUT /servers/${id}/mail/settings`, () => [202, { job: apiJob({ id: "job-settings", action: "SetMailSettings", serverId: id }) }]);
 
@@ -557,7 +558,7 @@ describe("email on a server", () => {
     fireEvent.change(within(dialog).getByLabelText("Port"), { target: { value: "465" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(api.changes.at(-1)).toEqual({ method: "PUT", path: `/servers/${id}/mail/settings`, body: { spamFilter: true, spamScore: 6.5, rejectScore: 15, relay: { host: "smtp.relay.example.net", port: 465, username: "mail-1" } } });
+    expect(api.changes.at(-1)).toEqual({ method: "PUT", path: `/servers/${id}/mail/settings`, body: { spamFilter: true, spamScore: 6.5, rejectScore: 15, relay: { host: "smtp.relay.example.net", port: 465, username: "mail-1" }, virusScan: true } });
 
     // A different user needs its password. With no refusal and no relay, the request has null.
     fireEvent.click(within(card).getByRole("button", { name: "Change" }));
@@ -572,5 +573,15 @@ describe("email on a server", () => {
     fireEvent.click(within(dialog).getByRole("radio", { name: /^Send directly/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(api.changes.at(-1)).toMatchObject({ body: { spamFilter: true, rejectScore: null, relay: null } }));
+
+    // The administrator turns off the virus scan.
+    fireEvent.click(within(card).getByRole("button", { name: "Change" }));
+    dialog = screen.getByRole("dialog");
+    const scan = within(dialog).getByRole("checkbox", { name: /^Scan incoming mail for malware/ }) as HTMLInputElement;
+    expect(scan.checked).toBe(true);
+    expect(dialog.textContent).toContain("While the scanner does not operate, the server asks the senders to send again later.");
+    fireEvent.click(scan);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(api.changes.at(-1)).toMatchObject({ body: { spamFilter: true, virusScan: false } }));
   });
 });

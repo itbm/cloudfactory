@@ -160,7 +160,7 @@ enum AgentAction: string
             self::SetMailDomainPolicy => ['Set catch-all address', 'Set sender rules'],
             self::SetMailNode => ['Make private network', 'Start cluster store', 'Start database'],
             self::SetMailServer => ['Start mail server', 'Start webmail', 'Open mail ports', 'Get TLS certificate'],
-            self::SetMailSettings => ['Set spam filter', 'Set outbound relay'],
+            self::SetMailSettings => ['Set spam filter', 'Set outbound relay', 'Set virus scan'],
             self::SetMailbox => ['Set mailbox'],
             self::SetMesh => ['Set tunnels and firewall', 'Check tunnels'],
             self::SetPacks => ['Check the packs', 'Save the packs and the image policy', 'Load the runtimes'],

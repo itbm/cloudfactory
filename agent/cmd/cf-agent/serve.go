@@ -684,6 +684,13 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 			deps.RenewMailCertificate(ctx)
 		}
 	}()
+	// The signatures of the virus scan of incoming mail. ClamAV publishes new signatures more
+	// than one time each day.
+	go func() {
+		for range time.Tick(3 * time.Hour) {
+			deps.UpdateMailSignatures(ctx)
+		}
+	}()
 
 	slog.Info("cf-agent started", "version", version, "listen", cfg.Listen, "uid", os.Geteuid())
 	err = server.Serve(ctx, cfg.Listen, server.Handler(&server.Service{Deps: deps, Runner: runner, Status: collector}), server.TLSConfig(cert, cfg.PanelCertificateSHA256))

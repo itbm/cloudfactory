@@ -372,7 +372,8 @@ The product specification, section 6.4, gives the requirements.
 - The mail server opens connections only to the DNS and to the ports 25, 465, 587 and 2525 of
   public addresses. The ports 465, 587 and 2525 are for an outbound relay. It cannot connect
   to a service of the server, to a private network or to the metadata service of a cloud
-  provider.
+  provider. The one exception is its virus scanner on `169.254.77.1:19028`, while the virus
+  scan is on.
 - The panel keeps the password of an outbound relay encrypted with the key of the
   application. The job record does not have it: the panel adds it each time that it sends the
   job. The API never shows it again.
@@ -396,6 +397,22 @@ The product specification, section 6.4, gives the requirements.
   store of the mail server. It has no capabilities, cannot get new privileges, and has a
   read-only root file system. The worker cannot run a program as `cf-webmail` or in its
   container.
+- The virus scanner of the mail runs as the Unix user `cf-mail-scan`, not as `cf-mail` or
+  `cf-scan`. clamd reads hostile mail, so it runs in gVisor. It has no capabilities, cannot
+  get new privileges, and has a read-only root file system. It cannot read the data store of
+  the mail server.
+- The scanner mounts the signatures read-only. Only `cf-scan` can change them. Thus a message
+  that attacks clamd cannot change the signatures of the malware scan of the websites.
+- The scanner opens no connection: the firewall refuses each new connection of
+  `cf-mail-scan`. The firewall keeps the port of the scanner (`169.254.77.1:19028`) for root,
+  the edge proxy and the mail server (the set `service_access`).
+- The worker cannot run a program as `cf-mail-scan` or in its container. The root helper lets
+  it only pull the scan image of this agent version, and start and stop the service.
+- The virus scan examines only the mail from the internet. The mail that a user of the server
+  sends is not scanned. When the scanner does not operate, the mail server asks the senders
+  to send again later (451). It does not accept mail that the scanner did not examine. A mail
+  cluster has no virus scan. Refer to
+  [architecture.md](architecture.md#virus-scan-of-incoming-mail).
 - The edge proxy sends only the JMAP and DAV paths of the mail host name to the mail server.
   The JMAP path is also the path of the management API. Thus the edge proxy refuses a
   request that signs in as the administrator of the mail server (`admin`), with status 403.
@@ -631,6 +648,8 @@ not trust it:
 - The service user `cf-scan` updates the signatures. The worker can run only `podman image
   exists` and `podman pull` with the scan image as `cf-scan`, and start or reload its units.
   It cannot run a program of its choice as `cf-scan`.
+- The virus scanner of the mail (`cf-mail-scan`) also uses the signatures. It reads them, and
+  cannot change them. Refer to [Email](#email).
 - A scan changes no file. The owner of the website deletes a file that the scan found.
 - A scan does not find all malware. It finds only the malware of the ClamAV signatures. A
   clean scan does not prove that a website is safe.
@@ -691,7 +710,7 @@ helper does only the work of three lists:
 | --- | --- |
 | Commands | A program as the Unix user of a website (`runuser -u <user>`), also in a PTY for the web terminal. A command of a fixed form as the Unix user of a database server or as `cf-edge`, for example a database client in the container of that database server. Some root commands with fixed arguments: the commands of the status report, the updates of the operating system, the reboot, and restic with paths that the root helper examines. |
 | Operations | Root work that has a name, for example `user.ensure`, `unit.write`, `user.quota`, `site.resize` and `db.prepare`. Each operation has typed values, and the root helper examines each value. |
-| Connections | The admin socket of the edge proxy, and some ports on the private service address and on the database network. One of these ports is the management API of the mail server. |
+| Connections | The admin socket of the edge proxy, and some ports on the private service address and on the database network. One of these ports is the management API of the mail server. A different one is the virus scanner of the mail: the worker only checks that it answers. |
 
 These rules apply to the three lists:
 
@@ -1652,6 +1671,10 @@ The table also limits the outgoing connections:
   service address. Only root and the user `cf-panel` can connect to the database of the panel.
   The worker of the agent (the user `cf-agent`) has no rule. It gets a connection only from
   the root helper (refer to [The root helper of the agent](#the-root-helper-of-the-agent)).
+- Each element of the set `service_access` is a Unix user and a port on the private service
+  address that the user can also connect to. The agent writes the elements in its files.
+  With the virus scan of the mail, the file `mail.nft` adds the user `cf-mail` and the port
+  of its virus scanner (19028).
 - Each customer has one address of the database network `169.254.80.0/20` on a server for
   its database servers. Only root and the website users can connect to this network. The
   set `database_access` has one element for each website and each database server of its
@@ -1672,6 +1695,7 @@ The table also limits the outgoing connections:
   opens the mail ports 25, 465, 587 and 993 and redirects them to the ports of the mail
   container. The chain `mail` gets each new connection of the user `cf-mail`. It permits DNS
   and the ports 25, 465, 587 and 2525 of public addresses, and refuses all other connections.
+  With the virus scan, the file also refuses each new connection of the user `cf-mail-scan`.
 - The chain `webmail` gets each new connection of the user `cf-webmail`. It permits DNS, the
   edge proxy of the server (port 443, which the firewall sends to 8443) and port 443 of public
   addresses. It refuses all other addresses of the server and the private networks.

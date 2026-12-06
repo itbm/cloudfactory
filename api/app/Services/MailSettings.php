@@ -7,18 +7,19 @@ use App\Models\AgentJob;
 use App\Models\Server;
 
 /**
- * The spam filter and the outbound relay of the mail server of a server. An administrator sets
- * them. The panel keeps them in "mail_settings" of the server, and the password of the relay
- * encrypted in "mail_relay_password". The job record does not have the password: the panel
- * adds it each time that it sends the job (passwordFor).
+ * The spam filter, the outbound relay and the virus scan of the mail server of a server. An
+ * administrator sets them. The panel keeps them in "mail_settings" of the server, and the
+ * password of the relay encrypted in "mail_relay_password". The job record does not have the
+ * password: the panel adds it each time that it sends the job (passwordFor).
  *
  * The default settings are the settings of a new mail server: the spam filter is on, a message
  * with the score 5 or more goes to the junk folder, the server refuses no message for its
- * score, and the server sends each message directly to the mail server of the recipient.
+ * score, the server sends each message directly to the mail server of the recipient, and the
+ * virus scan is off. The virus scan is off because the scanner uses about 1 GB of memory.
  */
 class MailSettings
 {
-    public const DEFAULTS = ['spamFilter' => true, 'spamScore' => 5.0, 'rejectScore' => null, 'relay' => null];
+    public const DEFAULTS = ['spamFilter' => true, 'spamScore' => 5.0, 'rejectScore' => null, 'relay' => null, 'virusScan' => false];
 
     /** The limits of the scores and of the relay. The agent has the same limits. */
     public const MIN_SPAM_SCORE = 1;
@@ -32,7 +33,7 @@ class MailSettings
     /**
      * The settings of the mail server of a server.
      *
-     * @return array{spamFilter: bool, spamScore: float, rejectScore: ?float, relay: ?array{host: string, port: int, username: ?string}}
+     * @return array{spamFilter: bool, spamScore: float, rejectScore: ?float, relay: ?array{host: string, port: int, username: ?string}, virusScan: bool}
      */
     public static function of(Server $server): array
     {
@@ -47,6 +48,7 @@ class MailSettings
                 'port' => (int) $s['relay']['port'],
                 'username' => $s['relay']['username'] ?? null,
             ] : null,
+            'virusScan' => (bool) $s['virusScan'],
         ];
     }
 
@@ -68,7 +70,7 @@ class MailSettings
     /**
      * The values of a SetMailSettings job, with no password.
      *
-     * @param  array{spamFilter: bool, spamScore: float, rejectScore: ?float, relay: ?array{host: string, port: int, username: ?string}}  $settings
+     * @param  array{spamFilter: bool, spamScore: float, rejectScore: ?float, relay: ?array{host: string, port: int, username: ?string}, virusScan: bool}  $settings
      * @return array<string, mixed>
      */
     public static function payload(array $settings): array
@@ -83,6 +85,7 @@ class MailSettings
                 'port' => $settings['relay']['port'],
                 'username' => $settings['relay']['username'] ?? '',
             ],
+            'virusScan' => $settings['virusScan'],
         ];
     }
 

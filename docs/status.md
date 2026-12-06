@@ -255,6 +255,15 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/pages/MailPolicy.tsx`
   - `cli/cmd/cf/mailpolicy.go`
 
+- Virus scan of incoming mail: an administrator turns on the virus scan in the mail settings of a server. ClamAV (clamd and clamav-milter) examines each message from the internet in the container `cf-mail-scan`, after the spam filter. The mail server refuses a message with malware (550). While the scanner does not operate, the mail server asks the senders to send again later (451). Mail that the users of the server send is not scanned. The scanner uses the signatures of the malware scan read-only, and the agent updates them each 3 hours. A stopped scanner makes the server degraded. The Servers page, `cf servers mail-settings SERVER --virus-scan=true` and `/v1/servers/{id}/mail/settings`
+
+  Where:
+
+  - `agent/internal/actions/mailscan.go`
+  - `agent/internal/quadlet/mailscan.go`
+  - `agent/internal/stalwart/milter.go`
+  - `images/scan`
+
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
   Where: `api/app/Services/Uptime`, `api/app/Http/Controllers/Api/UptimeController.php`, `web/src/pages/website/UptimeTab.tsx`, `web/src/pages/UptimePage.tsx`, `cli/cmd/cf/uptime.go`
@@ -602,7 +611,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Passkeys**: The `cf` CLI cannot add or use a passkey: it signs in with a password and TOTP. Passkeys do not work on a panel that has no domain, for example on an IP address. Nobody has tested the passkeys of Windows Hello and of Android on a real panel yet.
 
-- **Email on a real server**: The tests of the mail server use a Stalwart container with Docker, not the unit of the agent with Podman and gVisor. Nobody has turned on email on a real server yet. Test these items there: the first start in the recovery mode, the nftables redirect of the mail ports, the rules for the user `cf-mail`, the copy of the certificate from the edge proxy, and delivery to and from other mail servers. Also test the spam filter with real mail, and delivery through an outbound relay. A mail cluster has the default spam settings and no relay.
+- **Email on a real server**: The tests of the mail server use a Stalwart container with Docker, not the unit of the agent with Podman and gVisor. Nobody has turned on email on a real server yet. Test these items there: the first start in the recovery mode, the nftables redirect of the mail ports, the rules for the user `cf-mail`, the copy of the certificate from the edge proxy, and delivery to and from other mail servers. Also test the spam filter with real mail, and delivery through an outbound relay. Test the virus scan there: the connection of the mail server in gVisor to its virus scanner through `169.254.77.1`, the firewall set `service_access`, and the memory of the scanner with all the signatures. A mail cluster has the default spam settings, no relay and no virus scan.
 
 - **Delivery log on a real server**: The tests use the lines of a real Stalwart 1.1.1 and a journal file. Nobody has read the journal of a real mail container with Podman and gVisor yet. Test that the journal has the lines of `cf-mail.service` with the user `cf-mail`. The spam filter, the milters and the hooks write some refusals with no sender and no recipients: the agent takes them from the earlier lines of the same SMTP connection, so a refusal can show no recipient when those lines are more than 500 lines before it. Entries of a mail server with much traffic can need several pages ("Load older entries"). The owner of a forwarder sees the delivery to a destination only when the destination is in a domain of the owner, and the owner of a mailbox does not see the replies of its autoresponder.
 
