@@ -182,6 +182,13 @@ Usage:
   cf panel-only off WEBSITE                            All visitors can open the website again.
   cf panel-only open WEBSITE [PATH]                    An address that signs you in to the website, for 60 seconds.
   cf panel-only sign-out WEBSITE                       Sign out all users of the website. They open it from the panel again.
+  cf static-copy show WEBSITE                          The static copy of the WordPress site, and who gets it.
+  cf static-copy publish WEBSITE                       Make the static copy again with Staatic. Do this after each change.
+  cf static-copy on WEBSITE                            The visitors get the static copy, with no PHP. No comments, forms
+                                                       or search of WordPress. Panel users open WordPress from the panel.
+  cf static-copy off WEBSITE                           The visitors get WordPress again.
+  cf static-copy open WEBSITE [PATH]                   An address that opens WordPress behind the copy, for 60 seconds.
+                                                       The default path is /wp-admin/.
   cf previews list WEBSITE                             The settings and the preview websites of the pull requests.
   cf previews set WEBSITE [--on | --off] [--domain DOMAIN] [--limit N] [--copy-environment | --no-copy-environment]
                                                        Each preview is a website pr-NUMBER.DOMAIN. Use a sub-domain of a
@@ -766,6 +773,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.maintenance(ctx, sub, rest)
 	case "panel-only":
 		return a.panelOnly(ctx, sub, rest)
+	case "static-copy":
+		return a.staticCopy(ctx, sub, rest)
 	case "previews", "preview":
 		return a.previews(ctx, sub, rest)
 	case "plugins", "plugin":

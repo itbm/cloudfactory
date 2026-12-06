@@ -581,6 +581,28 @@ part of each request.
 
 Refer to [edge.md](edge.md#panel-users-only).
 
+### Static copy
+
+A WordPress site can have a static copy. The plugin Staatic crawls the website in its container
+and writes the copy to `/app/static-copy` (the job `PublishStaticCopy`). The crawler uses the web
+server of the container as an HTTP proxy, so it gets WordPress and not the copy.
+
+```text
+ Visitor ──► edge route ──► no access cookie: vars cf_static=1 ──► cache ──► container: /app/static-copy
+                │
+                └─► access cookie ──► agent /verify ──► 204 ──► cache bypass ──► container: WordPress
+```
+
+- The edge route sets the header `X-Cloudfactory-Static` from the variable for each website,
+  with an empty value when the request does not get the copy. Thus a visitor cannot select
+  the copy with the header.
+- The FrankenPHP image (`images/frankenphp/Caddyfile`) and the Apache image
+  (`images/apache-php-fpm/apache.conf`) give the files of the copy for the header, with no PHP.
+- The users of the panel open WordPress with the ticket and the cookie of the panel-only mode.
+  The page cache does not keep a request with the access cookie.
+
+Refer to [edge.md](edge.md#static-copy).
+
 ## Malware scan
 
 The agent can scan the files of a website for malware with ClamAV. The user starts a scan
