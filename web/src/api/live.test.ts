@@ -126,7 +126,7 @@ describe("mappers", () => {
   });
 
   it("maps whether the agent of a server can operate database servers", () => {
-    const server = { id: "s1", name: "web-1", location: "", roles: ["web" as const], state: "healthy" as const, agentVersion: "0.2.0", os: null, kernel: null, arch: null,
+    const server = { id: "s1", name: "web-1", location: "", serverGroupId: null, acceptsWebsites: true, roles: ["web" as const], state: "healthy" as const, agentVersion: "0.2.0", os: null, kernel: null, arch: null,
       podmanVersion: null, gvisorVersion: null, gvisorPlatform: "systrap" as const, bareMetal: false, updatePolicy: "security" as const, maintenanceWindow: "02:00-05:00",
       pendingUpdates: [], lastUpdateAt: null, rebootRequired: false, services: [], usage: null };
     expect(toServer({ ...server, databaseInstances: true }).databaseInstances).toBe(true);

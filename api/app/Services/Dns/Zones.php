@@ -119,8 +119,9 @@ class Zones
         $remote = $account && $importRecords ? $this->providers->records($account, $name, $customer->id) : null;
         try {
             $zone = DB::transaction(function () use ($customer, $name, $other, $account) {
-                // The count and the new zone are in one transaction, with a lock on the customer.
-                $customer = Customer::with('plan')->lockForUpdate()->findOrFail($customer->id);
+                // The count and the new zone are in one transaction, with locks on the customer
+                // and on the resellers above it.
+                $customer = Customer::lockForLimits($customer->id);
                 self::checkLimit($customer);
                 // Adversarial review, finding A6-08: the zone of the other customer goes only
                 // when the new zone comes. The DNS servers get the new zone with the same
@@ -321,9 +322,9 @@ class Zones
     }
 
     /**
-     * The plan of a customer gives the number of its zones. The zones of the customers of a
-     * reseller count against the plan of the reseller too. The caller holds the lock on the
-     * customer row.
+     * The plan of a customer gives the number of its zones. The zones of the customers below a
+     * reseller count against the plan of the reseller too. The caller holds the locks of
+     * Customer::lockForLimits().
      *
      * @throws ValidationException
      */
@@ -333,25 +334,25 @@ class Zones
         if (DnsZone::where('customer_id', $customer->id)->count() >= $allowed) {
             throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} DNS ".($allowed === 1 ? 'zone' : 'zones').'.']);
         }
-        if ($customer->reseller_id || $customer->role === 'reseller') {
-            $reseller = $customer->reseller_id ? Customer::with('plan')->lockForUpdate()->findOrFail($customer->reseller_id) : $customer;
+        if ($customer->role === 'reseller' && self::countFor($customer) >= $allowed) {
+            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} DNS ".($allowed === 1 ? 'zone' : 'zones').' in total, for you and your customers.']);
+        }
+        // Only the direct reseller is the provider of the customer. The message does not show the
+        // plan of a reseller above it.
+        foreach ($customer->ancestors()->load('plan') as $reseller) {
             $total = $reseller->plan->dns_zones;
-            if (self::countFor($reseller) >= $total) {
-                throw ValidationException::withMessages(['name' => $customer->reseller_id
+            if (DnsZone::whereIn('customer_id', $reseller->treeIds())->count() >= $total) {
+                throw ValidationException::withMessages(['name' => $reseller->id === $customer->reseller_id
                     ? "The {$reseller->plan->name} plan of your provider allows {$total} DNS ".($total === 1 ? 'zone' : 'zones').' in total.'
-                    : "The {$reseller->plan->name} plan allows {$total} DNS ".($total === 1 ? 'zone' : 'zones').' in total, for you and your customers.']);
+                    : 'Your provider has no space for more DNS zones.']);
             }
         }
     }
 
-    /** The number of zones that count against the plan of a customer. */
+    /** The number of zones that count against the plan of a customer: for a reseller, also those of the customers below it. */
     public static function countFor(Customer $customer): int
     {
-        $ids = $customer->role === 'reseller'
-            ? Customer::where('id', $customer->id)->orWhere('reseller_id', $customer->id)->pluck('id')->all()
-            : [$customer->id];
-
-        return DnsZone::whereIn('customer_id', $ids)->count();
+        return DnsZone::whereIn('customer_id', $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id])->count();
     }
 
     /**
@@ -429,12 +430,11 @@ class Zones
 
     /**
      * A reseller changed the host names of its name servers. The zones of the reseller and of
-     * its customers get new NS records, and the DNS servers get the zones again.
+     * the customers below it get new NS records, and the DNS servers get the zones again.
      */
     public function resellerNameServersChanged(Customer $reseller): void
     {
-        $ids = Customer::where('id', $reseller->id)->orWhere('reseller_id', $reseller->id)->pluck('id');
-        foreach (DnsZone::with('customer')->whereIn('customer_id', $ids)->where('status', DnsZone::ACTIVE)->whereNull('dns_account_id')->orderBy('name')->get() as $zone) {
+        foreach (DnsZone::with('customer')->whereIn('customer_id', $reseller->treeIds())->where('status', DnsZone::ACTIVE)->whereNull('dns_account_id')->orderBy('name')->get() as $zone) {
             self::writeNameServers($zone);
             $this->changed($zone, "Update the name servers of DNS zone {$zone->name}");
         }
