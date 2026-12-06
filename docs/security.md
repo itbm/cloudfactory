@@ -617,6 +617,11 @@ not trust it:
   only (`__Host-`). The agent sends the browser only to a path on the same host after the
   sign-in. The panel keeps the key encrypted and never gives it in the API. A new key signs out
   all users. Refer to [edge.md](edge.md#panel-users-only).
+- The static copy of a WordPress site has no PHP. The edge proxy alone sets the header that
+  selects the copy, and gives an empty value to each other request, so a visitor cannot select
+  the copy or WordPress. The web servers of the images give no `.php` file from the copy. A
+  user of the panel opens WordPress with the access cookie of the panel-only mode. Refer to
+  [edge.md](edge.md#static-copy).
 
 ## Malware scan
 
