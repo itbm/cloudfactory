@@ -54,6 +54,22 @@ class PlanChangeLockTest extends TestCase
         $this->fail("No query in the transaction starts with {$sql}".($binding === null ? '' : " for {$binding}"));
     }
 
+    /**
+     * Each query at the positions has a row lock. CI runs the tests also with PostgreSQL. SQLite
+     * has no row locks, so its queries have no lock clause.
+     *
+     * @param  list<array{0: string, 1: list<mixed>, 2: bool}>  $log
+     */
+    private function assertLocked(array $log, int ...$positions): void
+    {
+        if (DB::getDriverName() === 'sqlite') {
+            return;
+        }
+        foreach ($positions as $i) {
+            $this->assertStringEndsWith('for update', $log[$i][0]);
+        }
+    }
+
     public function test_a_plan_change_checks_the_limits_with_the_locks_in_one_transaction(): void
     {
         $reseller = $this->customer($this->plan(['name' => 'Agency']), ['name' => 'Northwind Agency', 'role' => 'reseller']);
@@ -75,7 +91,30 @@ class PlanChangeLockTest extends TestCase
         $this->assertLessThan($lockPlan, $lockCustomer);
         $this->assertLessThan($count, $lockPlan);
         $this->assertLessThan($write, $count);
+        $this->assertLocked($log, $lockReseller, $lockCustomer, $lockPlan);
         $this->assertSame($small->id, $customer->fresh()->plan_id);
+    }
+
+    public function test_a_refused_plan_change_changes_nothing_else(): void
+    {
+        $reseller = $this->customer($this->plan(['name' => 'Agency']), ['name' => 'Northwind Agency', 'role' => 'reseller']);
+        $customer = $this->customer($reseller->plan, ['name' => 'Corner Bakery', 'reseller_id' => $reseller->id, 'suspended' => true, 'suspended_by' => 'reseller']);
+        $server = $this->server();
+        $image = $this->image();
+        $this->website($customer, $server, $image, 'one.example');
+        $this->website($customer, $server, $image, 'two.example');
+        $small = $this->plan(['name' => 'Small', 'websites' => 1]);
+        $this->actingWith($this->user());
+
+        // An administrator suspends a customer that its reseller suspended, and gives it a plan
+        // with no space. The answer refuses the plan, and the reseller can still lift its own
+        // suspension.
+        $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => true, 'planId' => $small->id, 'name' => 'Bakery'])
+            ->assertJsonValidationErrors(['planId' => 'The Small plan allows 1 websites. Corner Bakery has 2.']);
+        $customer->refresh();
+        $this->assertSame('reseller', $customer->suspended_by);
+        $this->assertSame('Corner Bakery', $customer->name);
+        $this->assertSame($reseller->plan_id, $customer->plan_id);
     }
 
     public function test_a_change_of_the_name_only_does_not_lock_the_tree(): void
@@ -85,7 +124,8 @@ class PlanChangeLockTest extends TestCase
 
         $log = self::queries(fn () => $this->patchJson("/api/v1/customers/{$customer->id}", ['name' => 'Acme Group'])->assertOk());
 
-        $this->assertSame([], array_values(array_filter($log, fn (array $q) => str_starts_with($q[0], 'select count(*) as "aggregate" from "websites"'))));
+        $locks = array_filter($log, fn (array $q) => $q[2] && (str_starts_with($q[0], 'WITH RECURSIVE line_ids') || str_starts_with($q[0], 'select * from "plans"') || str_starts_with($q[0], 'select count(*) as "aggregate" from "websites"')));
+        $this->assertSame([], array_values($locks));
         $this->assertSame('Acme Group', $customer->fresh()->name);
     }
 
@@ -139,20 +179,26 @@ class PlanChangeLockTest extends TestCase
         $log = self::queries(function () use ($body, &$id) {
             $id = $this->postJson('/api/v1/plans', $body)->assertCreated()->json('id');
         });
-        $lockReseller = $this->position($log, 'select * from "customers" where "customers"."id" = ?', $reseller->id);
+        // Customer::lockForLimits reads the reseller and the resellers above it first, with no
+        // lock. The locks come after that query.
+        $ancestors = $this->position($log, 'WITH RECURSIVE line_ids');
+        $lockReseller = $this->position($log, 'select * from "customers" where "customers"."id" = ?', $reseller->id, $ancestors);
         $lockParent = $this->position($log, 'select * from "plans" where "plans"."id" = ?', $agency->id);
         $insert = $this->position($log, 'insert into "plans"');
         $this->assertLessThan($lockParent, $lockReseller);
         $this->assertLessThan($insert, $lockParent);
+        $this->assertLocked($log, $lockReseller, $lockParent);
 
         $log = self::queries(fn () => $this->patchJson("/api/v1/plans/{$id}", ['websites' => 2] + $body)->assertOk());
-        $lockReseller = $this->position($log, 'select * from "customers" where "customers"."id" = ?', $reseller->id);
+        $ancestors = $this->position($log, 'WITH RECURSIVE line_ids');
+        $lockReseller = $this->position($log, 'select * from "customers" where "customers"."id" = ?', $reseller->id, $ancestors);
         $lockParent = $this->position($log, 'select * from "plans" where "plans"."id" = ?', $agency->id);
         $lockPlan = $this->position($log, 'select * from "plans" where "plans"."id" = ?', $id, $lockParent);
         $write = $this->position($log, 'update "plans" set');
         $this->assertLessThan($lockParent, $lockReseller);
         $this->assertLessThan($lockPlan, $lockParent);
         $this->assertLessThan($write, $lockPlan);
+        $this->assertLocked($log, $lockReseller, $lockParent, $lockPlan);
 
         $log = self::queries(fn () => $this->deleteJson("/api/v1/plans/{$id}")->assertNoContent());
         $lockPlan = $this->position($log, 'select * from "plans" where "plans"."id" = ?', $id);
@@ -160,6 +206,7 @@ class PlanChangeLockTest extends TestCase
         $delete = $this->position($log, 'delete from "plans"');
         $this->assertLessThan($inUse, $lockPlan);
         $this->assertLessThan($delete, $inUse);
+        $this->assertLocked($log, $lockPlan);
         $this->assertNull(Plan::find($id));
     }
 

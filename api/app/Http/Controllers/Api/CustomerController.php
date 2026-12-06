@@ -160,12 +160,13 @@ class CustomerController extends Controller
             $data['branding'] = $this->checkBrand($data['branding'], $customer, $user);
         }
         $suspension = [];
+        $takeOver = [];
         if (isset($data['suspended']) && $data['suspended'] !== (bool) $customer->suspended) {
             $suspension = ['suspended' => $data['suspended'], 'suspended_by' => $data['suspended'] ? ($user->isAdministrator() ? 'administrator' : 'reseller') : null];
         } elseif (($data['suspended'] ?? false) && $user->isAdministrator() && $customer->suspended_by !== 'administrator') {
             // An administrator suspends a customer that its reseller suspended before: the
             // reseller can then no longer lift the suspension.
-            $customer->update(['suspended_by' => 'administrator']);
+            $takeOver = ['suspended_by' => 'administrator'];
         }
         $brandBefore = $customer->branding ?? [];
         // A new plan must have space for what the customer has. The check and the change are in
@@ -173,7 +174,7 @@ class CustomerController extends Controller
         // website, a database server or a mailbox that a different request makes at the same
         // time cannot pass against the old plan. The lock of the new plan stops a change of its
         // values or its deletion until the customer has it (PlanController).
-        DB::transaction(function () use ($customer, $data, $changesPlan, $suspension) {
+        DB::transaction(function () use ($customer, $data, $changesPlan, $suspension, $takeOver) {
             if ($changesPlan) {
                 Customer::lockForLimits($customer->id);
                 self::checkPlanHasSpace($customer, self::lockPlan($data['planId']));
@@ -183,7 +184,7 @@ class CustomerController extends Controller
                 'plan_id' => $data['planId'] ?? null,
                 'branding' => isset($data['branding']) ? self::mergeBrand($customer->branding ?? [], $data['branding']) : null,
                 'plan_ids' => isset($data['allowedPlanIds']) ? array_values($data['allowedPlanIds']) : null,
-            ], fn ($v) => $v !== null) + $suspension);
+            ], fn ($v) => $v !== null) + $suspension + $takeOver);
         });
         // CF-08: a suspension takes effect at once.
         if ($data['suspended'] ?? false) {

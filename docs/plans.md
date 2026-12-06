@@ -25,8 +25,8 @@ levels (refer to [Plans of a reseller](#plans-of-a-reseller)).
 The panel refuses a different plan for a customer when the customer has more of one of these
 items than the new plan allows. For a reseller, the items of the customers below it count too.
 The panel checks the new plan and gives it to the customer in one transaction. The transaction
-locks the same rows as the checks of a new website, database server or mailbox. Thus a different
-request at the same time cannot pass its check against the old plan.
+locks the same rows as the checks of a new website, database server, mailbox, DNS zone or named
+network. Thus a different request at the same time cannot pass its check against the old plan.
 
 ## Limits of each website
 
