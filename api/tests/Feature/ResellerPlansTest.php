@@ -149,6 +149,9 @@ class ResellerPlansTest extends TestCase
         $this->assertSame('Your plan does not include the PHP extension imagick.', $response->json('errors.phpExtensions.0'));
         $this->assertSame('Your plan does not include the web terminal and commands.', $response->json('errors')['features.terminal'][0]);
         $this->assertSame(1, Plan::count());
+        // The message names a switch in a sentence: the switch is off by default in the plan of the reseller.
+        $response = $this->postJson('/api/v1/plans', $this->body(['features' => ['container_images' => true, 'terminal' => false]]))->assertUnprocessable();
+        $this->assertSame('Your plan does not include own container images.', $response->json('errors')['features.container_images'][0]);
 
         // The same plan in the limits of the plan of the reseller.
         $this->postJson('/api/v1/plans', $this->body(['features' => ['terminal' => false]], ['diskIops' => 1000, 'inodes' => 100000, 'bandwidthBytes' => 50 * self::GB]))->assertCreated();
