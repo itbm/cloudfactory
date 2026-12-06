@@ -18,7 +18,6 @@ import (
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
 	"github.com/itbm/cloudfactory/agent/internal/execx"
-	"github.com/itbm/cloudfactory/agent/internal/jobs"
 )
 
 // dumpID is the ID of the dump in the panel in the tests.
@@ -71,14 +70,6 @@ func exportDatabaseRequest(engine string) *agentv1.ExportDatabaseRequest {
 		server = pgServerID
 	}
 	return &agentv1.ExportDatabaseRequest{JobId: jobID, DumpId: dumpID, WebsiteId: websiteID, UnixUser: "acme_x7k2", Engine: engine, Name: "acme_x7k2_shop", DatabaseServer: server}
-}
-
-func stepNames(job jobs.Job) []string {
-	var names []string
-	for _, s := range job.Steps {
-		names = append(names, s.Name)
-	}
-	return names
 }
 
 func TestExportDatabaseSendsTheDumpWithGzip(t *testing.T) {

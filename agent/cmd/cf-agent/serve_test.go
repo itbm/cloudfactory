@@ -86,21 +86,26 @@ func TestTheWorkerOwnsTheAccessLogs(t *testing.T) {
 	}
 }
 
-// The worker owns the directory of the dump files of the database imports, so that it can
-// download a dump file (review of the database dumps, round 1).
-func TestTheWorkerOwnsTheDumpFilesOfTheImports(t *testing.T) {
+// The worker owns each directory of the data directory that it writes, and only the worker can
+// open them.
+func TestTheWorkerOwnsItsDirectories(t *testing.T) {
 	uid, gid := workerID()
 	data := t.TempDir()
-	if err := ownDumps(data, uid, gid); err != nil {
+	if err := ownWorkerDirs(data, uid, gid); err != nil {
 		t.Fatal(err)
 	}
-	dumps := (&actions.Deps{DataDir: data}).DumpsDir()
-	if fi, err := os.Stat(dumps); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 || owner(t, dumps) != uid {
-		t.Errorf("%s: %v, owner %d", dumps, err, owner(t, dumps))
-	}
-	// Again: no change.
-	if err := ownDumps(data, uid, gid); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{
+		"jobs",
+		logsDir,
+		edgeHooksDir,
+		"database-dumps",
+		"imports",
+		actions.AppsDir,
+	} {
+		dir := filepath.Join(data, name)
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 || owner(t, dir) != uid {
+			t.Errorf("%s: %v, owner %d", name, err, owner(t, dir))
+		}
 	}
 }
 

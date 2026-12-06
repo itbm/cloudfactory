@@ -8,6 +8,7 @@ import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, TableWrap } from "../components/ui";
 import { limitsText } from "../features/DatabaseServersPanel";
 import { PlanFeatureFields } from "../features/PlanFeatureFields";
+import { PlanWordPressFields, pluginsText, wordPressDefaults, wordPressDefaultsErrorKeys } from "../features/PlanWordPressFields";
 import { bytes, GB, MB } from "../lib/format";
 
 const EMPTY_PLAN: Plan = {
@@ -27,6 +28,7 @@ const EMPTY_PLAN: Plan = {
 };
 const ALL_EXTENSIONS = [
   "opcache",
+  "ioncube",
   "intl",
   "gd",
   "imagick",
@@ -105,7 +107,8 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
   // The server group of the new websites of the plan (docs/server-groups.md).
   const groups = useLoad(listServerGroups, []);
   const [groupId, setGroupId] = useState(plan.serverGroupId ?? "");
-  const save = useAction((p: Plan) => savePlan({ ...p, serverGroupId: groupId || null }));
+  const [wordpress, setWordpress] = useState({ plugins: pluginsText(plan.wordpressDefaults), theme: plan.wordpressDefaults?.theme ?? "" });
+  const save = useAction((p: Plan) => savePlan({ ...p, serverGroupId: groupId || null, wordpressDefaults: wordPressDefaults(wordpress.plugins, wordpress.theme) }));
   // The third value is the field of the API, for its error.
   type Row = [Exclude<keyof typeof f, "name" | "ext">, string, string];
   const websiteFields: Row[] = [["websites", "Websites", "websites"], ["vcpus", "CPU (vCPU)", "limits.vcpus"], ["memory", "Memory (MB)", "limits.memoryBytes"], ["disk", "Disk (GB)", "limits.diskBytes"], ["io", "Disk I/O (MB/s)", "limits.diskIoBytesPerSecond"], ["iops", "Disk operations (IOPS, 0 is no limit)", "limits.diskIops"], ["inodes", "Files (0 is from the disk limit)", "limits.inodes"], ["processes", "Processes", "limits.processes"], ["bandwidth", "Bandwidth a month (GB, 0 is no limit)", "limits.bandwidthBytes"]];
@@ -123,7 +126,7 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
         const r = await save.run({ id: plan.id, name: f.name, websites: +f.websites, mailboxes: +f.mailboxes, mailStorageBytes: Math.round(+f.mailStorage * GB), databases: +f.databases, phpExtensions: f.ext, limits: { vcpus: +f.vcpus, memoryBytes: +f.memory * MB, diskBytes: +f.disk * GB, diskIoBytesPerSecond: +f.io * MB, diskIops: Math.round(+f.iops), inodes: Math.round(+f.inodes), processes: +f.processes, bandwidthBytes: Math.round(+f.bandwidth * GB) }, databaseServers: +f.databaseServers, databaseLimits: { vcpus: +f.dbVcpus, memoryBytes: Math.round(+f.dbMemory * MB), diskBytes: Math.round(+f.dbDisk * GB) }, dnsZones: +f.dnsZones, networks: +f.networks, features: featureValues });
         if (r.ok) onClose();
       }}>
-        <FormError error={save.error} shown={["name", "serverGroupId", ...websiteFields.map((x) => x[2]), ...databaseFields.map((x) => x[2]), ...mailFields.map((x) => x[2]), "dnsZones", "networks", ...(features.data ?? []).map((x) => `features.${x.key}`)]} />
+        <FormError error={save.error} shown={["name", "serverGroupId", ...websiteFields.map((x) => x[2]), ...databaseFields.map((x) => x[2]), ...mailFields.map((x) => x[2]), "dnsZones", "networks", ...(features.data ?? []).map((x) => `features.${x.key}`), ...wordPressDefaultsErrorKeys(save.error?.fields)]} />
         {plan.id && <p className="muted" style={{ marginBottom: 12 }}>The websites of this plan get the new limits and extensions. A website with its own limits keeps them.</p>}
         <Field label="Name" error={save.error?.fields.name}>{(p) => <input {...p} className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
         <Field label="Server group" hint="The new websites of the plan go only to the servers of this group. The current websites stay on their servers." error={save.error?.fields.serverGroupId}>
@@ -156,6 +159,7 @@ function PlanDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
           <div className="form-row">{fields(networkFields)}</div>
         </fieldset>
         <PlanFeatureFields features={features.data ?? []} values={featureValues} errors={save.error?.fields} onChange={setFeatureValues} />
+        <PlanWordPressFields plugins={wordpress.plugins} theme={wordpress.theme} errors={save.error?.fields} onChange={(plugins, theme) => setWordpress({ plugins, theme })} />
         <fieldset className="checkbox-list" style={{ marginTop: 14 }}>
           <legend>PHP extensions that owners can turn on</legend>
           {ALL_EXTENSIONS.map((x) => (
