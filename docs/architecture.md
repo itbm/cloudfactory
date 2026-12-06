@@ -2827,6 +2827,16 @@ The scheduler runs `cloudfactory:backups` each minute (`RunBackups`).
 - With `backups_enabled` off, the command starts no scheduled backup of the website. A user
   can still start a backup.
 
+### Download of a backup
+
+The download of a backup is an account export of one snapshot (`BackupDownloads`). The record
+in `account_exports` has `website_id` and `snapshot_id`. The panel sends one `ExportWebsite`
+job with a `snapshotId` to the server of the snapshot, with the repository of that server.
+`AgentClient` adds the credentials and the password of the repository, as for a restore. The
+agent sends the parts from `restic dump` (refer to
+[account-export.md](account-export.md#how-an-export-works)). The panel keeps the downloads of
+each website apart from the exports of the account.
+
 ## Account exports
 
 A user exports the account of a customer as one archive (refer to
@@ -2964,7 +2974,7 @@ five Quadlet units for the user `cf-panel`. Each unit is a container in gVisor.
 | ---- | -------- | ---------------------- |
 | `cf-panel-db` | The PostgreSQL database of the panel | 19432 |
 | `cf-panel-api` | The API | 19080 (HTTP) and 19443 (HTTPS) |
-| `cf-panel-queue` | The queue worker, which sends the jobs to the agents | None |
+| `cf-panel-queue` | The queue worker, which sends the jobs to the agents. It takes a job from the queue `notifications` (the chat and webhook channels) only when the queue `default` is empty. | None |
 | `cf-panel-scheduler` | The scheduler, for example for the backups and the image checks | None |
 | `cf-panel-web` | The web panel | 19081 |
 
