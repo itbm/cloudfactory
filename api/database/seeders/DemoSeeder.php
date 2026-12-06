@@ -1612,7 +1612,7 @@ class DemoSeeder extends Seeder
             ], [$twentyFive, $theme('astra', 'Astra', '4.11.13', '4.11.15')], ['minor', true, false], [
                 'last_update' => $update(50, '6.8.2', '6.8.3', ['akismet']), 'restore_point' => $restorePoint(50, '6.8.2'),
             ]],
-            ['shop.acme.example.com', 'acme-admin', '6.9', null, null, $woo, [$theme('storefront', 'Storefront', '4.6.1', null, 'active'), $twentyFive], ['minor', false, false], []],
+            ['shop.acme.example.com', 'acme-admin', '6.9', null, null, $woo, [$theme('storefront', 'Storefront', '4.6.1', null, 'active'), $theme('twentytwentyfive', 'Twenty Twenty-Five', '1.3')], ['minor', false, false], []],
             ['northwind.example.com', 'northwind', '6.9', null, null, [$plugin('akismet', 'Akismet Anti-spam: Spam Protection', '5.5'), $plugin('wp-mail-smtp', 'WP Mail SMTP', '4.6.0')], [$twentyFive], ['all', true, true], [
                 'last_update' => $update(26, '6.9', '6.9', ['wp-mail-smtp']), 'restore_point' => $restorePoint(26, '6.9'),
             ]],

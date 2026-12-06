@@ -998,6 +998,9 @@ func (d *Deps) DeleteWebsite(req *agentv1.DeleteWebsiteRequest) (jobs.Job, error
 				return err
 			}
 			// The edge proxy has no route for the website now, so no entry comes after this.
+			if err := d.removeLogForwarding(req.GetWebsiteId()); err != nil {
+				return err
+			}
 			if d.AccessLogs != nil {
 				return d.AccessLogs.Remove(req.GetWebsiteId())
 			}

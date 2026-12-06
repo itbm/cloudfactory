@@ -49,12 +49,17 @@
             "dnsZones": 50,
             "networks": 10,
             "serverGroupId": null,
+            "wordpressDefaults": {
+                "plugins": [],
+                "theme": null
+            },
             "features": {
                 "backupsPerDay": 4,
                 "container_images": true,
                 "dns": true,
                 "email": true,
                 "git_deploys": true,
+                "log_forwarders": 3,
                 "page_cache": true,
                 "php_workers": 10,
                 "self_restore": true,
