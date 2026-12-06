@@ -1404,7 +1404,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
-        '409': { description: The customer of the website is suspended, or a deploy that builds the image of the website is in progress. }
+        '409': { description: The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/php-ini-settings:
@@ -1500,7 +1500,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
-        '409': { description: The customer of the website is suspended, or a deploy that builds the image of the website is in progress. }
+        '409': { description: The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/files:

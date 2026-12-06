@@ -1537,10 +1537,16 @@ The job `Deploy` has these steps:
   result has `imageId`. The panel keeps the image of each release (`releases.built_image`) and the image
   that the website runs (`websites.built_image`). `JobDispatcher::websitePayload` gives the
   built image to each later job of the website. **Go back** gives the image of the release.
-  Step 5 also removes the images of the removed releases. While such a deploy runs, the panel
-  refuses a change of the runtime or of the environment variables, and an update of the image
-  or a rollout leaves the website out: their job would wait behind the deploy with the image of
-  before the deploy. Refer to
+  Step 5 also removes each built image in the storage of the website user that is not the
+  image of a kept release (`pruneBuiltImages`). The panel finds a busy website from the open
+  `Deploy` or `ActivateRelease` job, not from the settings (`ImageBuilds::busy`): the website
+  runs a built image, or the job runs one. For a busy website, the panel refuses a change of
+  the runtime or of the environment variables. An update of the image and a rollout do not
+  change a busy website. The job of such a change waits behind the deploy, and it has the image
+  of before the deploy. A roll back of a rollout puts its job in the payload of the open job
+  (`thenRuntime`). The panel sends that job when the open job ends (`Deploys::jobFinished`).
+  When a release with a built image goes live, the website loses its update pin and its
+  rollout tag. Refer to
   [container-images.md](container-images.md#builds-from-a-dockerfile).
 
 #### The health check after the switch (FR-1008 and FR-1009)
@@ -2508,17 +2514,19 @@ server:
    server. Then the root helper connects from its mesh address, and sends the token and three
    parts: the files of `/app`, the known SSH hosts of the deploys, and the image that the
    website built from a Dockerfile. The third part is empty for a website with no built image.
-   `podman save` writes the full archive before it sends a byte, so the new server waits up to
-   30 minutes for data in the third part, and 2 minutes in the other parts.
+   `podman save` writes the full archive before it sends a byte. Thus the old server sends all
+   the data of the first two parts before the save starts. The new server waits up to 30
+   minutes for data in the third part, and 2 minutes in the other parts.
    `tar` and Podman run as the website user for each part (CF-05), and each part is in frames.
    A frame of length 0 ends a part. `tar` writes that frame only after it read all files, so
    an incomplete stream is never complete for the new server.
 4. The root helper of the new server compares the token, and writes the files with `tar` as
    the website user, with no owner from the stream. It loads the built image into the storage
-   of the website user. It refuses an image part for a website that runs no built image, an
-   image part that is larger than the disk limit of the website, and an archive without the
-   image of the website. It answers `ok`. The panel then marks the other releases with a built
-   image as removed: their images stay on the old server.
+   of the website user. It refuses an image part that is larger than 64 GiB and than the disk
+   limit of the website, and an archive without the image of the website. It does not load an
+   image part for a website that runs no built image. It answers `ok`. The panel then marks
+   each other release with a built image as removed, also the live release when the website
+   runs a different image. Their images are not on the new server.
 5. The new server pulls and checks the image, starts the website in gVisor, makes the route
    of the edge proxy, sets the SFTP keys and the cron jobs, and gets the TLS certificate.
 6. The panel records the new server. The DNS zones of the panel get the addresses of the new

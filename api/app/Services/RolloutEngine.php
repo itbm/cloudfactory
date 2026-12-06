@@ -8,8 +8,8 @@ use App\Enums\RolloutState;
 use App\Enums\WebsiteStatus;
 use App\Exceptions\StateChangeNotAllowed;
 use App\Models\AgentJob;
-use App\Models\GitSource;
 use App\Models\Image;
+use App\Models\Release;
 use App\Models\Rollout;
 use App\Models\Website;
 use App\Services\Deploys\ImageBuilds;
@@ -112,14 +112,19 @@ class RolloutEngine
     private function revertWebsite(Rollout $rollout, Website $website): void
     {
         $website->update(['image_tag' => $rollout->from_tag]);
-        $this->dispatcher->dispatch(
-            $website->server,
-            AgentAction::SetRuntime,
-            JobDispatcher::websitePayload($website),
-            "Roll back {$rollout->image->name} to {$rollout->from_tag}",
-            $website,
-            $rollout->from_tag,
-        );
+        $title = "Roll back {$rollout->image->name} to {$rollout->from_tag}";
+        // The job would wait behind the deploy or the go back of the website, with the image of
+        // before that job. The panel sends it when that job is complete (ImageBuilds).
+        if (ImageBuilds::busy($website)) {
+            ImageBuilds::sendAfterJob($website, $title, $rollout->from_tag);
+
+            return;
+        }
+        // A website that runs a built image gets the old tag when it runs its own image again.
+        if ($website->built_image !== null) {
+            return;
+        }
+        $this->dispatcher->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website), $title, $website, $rollout->from_tag);
     }
 
     /**
@@ -185,10 +190,14 @@ class RolloutEngine
             Website::whereIn('id', $rollout->updated_ids)->update(['image_tag' => null]);
             // A website that the rollout did not update keeps the old tag, so that the panel
             // shows what its container runs. A website that the panel could not make has no
-            // container, so it follows the image.
-            Website::where('image_id', $rollout->image_id)->whereNull('image_tag')->whereNotIn('id', $rollout->updated_ids)
-                ->where('status', '!=', WebsiteStatus::Failed->value)->whereNull('built_image')
-                ->update(['image_tag' => $rollout->from_tag]);
+            // container, so it follows the image. A website that runs a built image follows the
+            // image too, unless a deploy or a go back that is in progress runs the old tag.
+            $old = Website::where('image_id', $rollout->image_id)->whereNull('image_tag')->whereNotIn('id', $rollout->updated_ids)
+                ->where('status', '!=', WebsiteStatus::Failed->value)
+                ->get()
+                ->filter(fn (Website $w) => $w->built_image === null || ImageBuilds::busy($w))
+                ->modelKeys();
+            Website::whereIn('id', $old)->update(['image_tag' => $rollout->from_tag]);
 
             return;
         }
@@ -211,11 +220,12 @@ class RolloutEngine
         $handled = [...$rollout->updated_ids, ...array_column($rollout->rolled_back, 'websiteId')];
         // A website that moves to a different server gets the new image in a later stage. At
         // the end of the rollout, a website that still moves keeps the old tag. A website that
-        // runs a built image, or that builds its image now, is the same: the job of the update
-        // would put back the image of before the deploy (ImageBuilds).
+        // runs a built image, or whose deploy or go back runs one now, is the same: the job of
+        // the update would put back the image of before that job (ImageBuilds).
         $waiting = Website::whereIn('id', $rollout->website_ids)
             ->where(fn ($q) => $q->where('status', WebsiteStatus::Moving->value)->orWhereNotNull('built_image')
-                ->orWhereHas('gitSource', fn ($s) => $s->where('build_mode', GitSource::BUILD_DOCKERFILE)))
+                ->orWhereHas('releases', fn ($r) => $r->where('state', Release::BUILDING))
+                ->orWhereIn('id', AgentJob::select('website_id')->where('action', AgentAction::ActivateRelease->value)->whereNull('finished_at')))
             ->get()
             ->filter(fn (Website $w) => $w->status === WebsiteStatus::Moving || ImageBuilds::busy($w) || $w->built_image !== null)
             ->modelKeys();

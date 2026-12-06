@@ -341,6 +341,11 @@ func (d *Deps) writeSiteTransfer(ctx context.Context, conn io.Writer, in siteTra
 	if err := hosts.end(); err != nil {
 		return err
 	}
+	// "podman save" sends nothing until it has the full archive. The new server must get the
+	// end of the first two parts first: it waits builtImageIdle only in the image part.
+	if err := w.Flush(); err != nil {
+		return err
+	}
 	// The image that the website built from its Dockerfile (imagebuilds.go), or nothing.
 	image := frameWriter{w: w}
 	if err := d.writeBuiltImage(ctx, image, in); err != nil {

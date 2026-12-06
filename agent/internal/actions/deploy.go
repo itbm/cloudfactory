@@ -348,7 +348,7 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 					return err
 				}
 			}
-			gitImage, err := d.gitImage(ctx, w)
+			gitImage, err := d.gitImage(w, func() error { return d.prepareBuilder(ctx) })
 			if err != nil {
 				return err
 			}
@@ -430,7 +430,11 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 		d.linkCurrent(ctx, user, id)
 		keep := append(slices.Clone(req.GetKeepReleases()), id, previous)
 		removed = d.removeReleases(ctx, user, keep)
-		d.removeBuiltImages(ctx, user, removed)
+		// The image that the website runs stays, also when the panel does not keep its release.
+		if site, err := d.State.Get(w.GetId()); err == nil && site != nil {
+			keep = append(keep, builtRelease(site.Website.GetImage()))
+		}
+		d.pruneBuiltImages(ctx, user, keep)
 		return nil
 	}})
 	return jobs.Job{ID: req.GetJobId(), Key: w.GetId(), Long: true, Steps: steps, Result: func() map[string]any {

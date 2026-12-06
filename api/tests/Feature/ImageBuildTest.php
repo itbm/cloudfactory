@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Enums\Role;
+use App\Enums\RolloutState;
 use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Api\WebsiteController;
 use App\Models\AgentJob;
 use App\Models\Image;
 use App\Models\Release;
+use App\Models\Rollout;
 use App\Models\Website;
 use App\Services\ContainerImages;
 use App\Services\Deploys\Deploys;
@@ -211,11 +213,14 @@ class ImageBuildTest extends TestCase
         $this->connect($website);
         [$first] = $this->deploy($website, self::BUILT_1);
 
-        // An update of the own image does not go to a website that runs a built image.
+        // An update of the own image does not go to a website that runs a built image. The
+        // website gets the current version when it runs its own image again: no pin stays.
         $image = $website->image;
         $old = ContainerImages::version($image);
+        $website->update(['image_pin' => $old]);
         $image->update(['digest' => 'sha256:'.str_repeat('2', 64)]);
         $this->assertSame([], ContainerImages::roll($image->fresh(), $old, app(JobDispatcher::class)));
+        $this->assertNull($website->fresh()->image_pin);
 
         // A different image: the website runs that image. A failed job goes back to the built image.
         $other = Image::create(['name' => 'Shop 2', 'family' => 'custom', 'reference' => 'ghcr.io/acme/shop2', 'tag' => '1.0',
@@ -263,6 +268,8 @@ class ImageBuildTest extends TestCase
 
         $this->finish(AgentJob::findOrFail($answer['job']['id']), JobState::Succeeded, ['commit' => str_repeat('b', 40), 'imageId' => self::BUILT_2]);
         $this->assertSame($answer['release']['id'], $website->fresh()->built_image['release']);
+        // The website gets the current version of its own image when it runs that image again.
+        $this->assertNull($website->fresh()->image_pin);
         $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['APP_ENV' => 'production']])->assertAccepted();
 
         // A deploy with the build commands of a website that runs its own image does not stop a change.
@@ -272,6 +279,67 @@ class ImageBuildTest extends TestCase
         $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['APP_ENV' => 'staging']])->assertAccepted();
     }
 
+    public function test_a_change_of_the_runtime_waits_for_the_image_of_the_job_not_for_the_settings(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->connect($website);
+        [$first] = $this->deploy($website, self::BUILT_1);
+        $this->connect($website, ['buildMode' => 'commands']);
+        [$own] = $this->deploy($website, null);
+        $environment = fn () => $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['APP_ENV' => 'production']]);
+
+        // A go back to a release with a built image, while the settings have the build commands.
+        $job = AgentJob::findOrFail($this->postJson("/api/v1/websites/{$website->id}/deploy/releases/{$first}/activate")->assertAccepted()->json('job.id'));
+        $environment()->assertConflict();
+        $this->finish($job, JobState::Succeeded);
+        $job = AgentJob::findOrFail($this->postJson("/api/v1/websites/{$website->id}/deploy/releases/{$own}/activate")->assertAccepted()->json('job.id'));
+        $this->finish($job, JobState::Succeeded);
+        $this->assertNull($website->fresh()->built_image);
+
+        // A deploy that builds the image, while the owner changes the settings to build commands.
+        $this->connect($website, ['buildMode' => 'dockerfile']);
+        $answer = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json();
+        $this->connect($website, ['buildMode' => 'commands']);
+        $environment()->assertConflict();
+        $this->finish(AgentJob::findOrFail($answer['job']['id']), JobState::Succeeded, ['commit' => str_repeat('b', 40), 'imageId' => self::BUILT_2]);
+        $environment()->assertAccepted();
+    }
+
+    public function test_a_roll_back_waits_for_a_deploy_that_builds_the_image(): void
+    {
+        $customer = $this->customer($this->plan(['features' => ['container_images' => true]]));
+        $image = $this->image(['name' => 'Storefront', 'family' => 'custom', 'php_version' => null, 'reference' => 'registry.example/acme/storefront', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 8080, 'custom' => true, 'available_tag' => '2.0', 'available_digest' => 'sha256:'.str_repeat('3', 64)]);
+        $server = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        [$failing, $building] = array_map(fn ($name) => $this->website($customer, $server, $image, $name), ['failing.example', 'building.example']);
+        $this->actingWith($this->user(Role::Owner, $customer));
+        // Both websites run the new tag of the rollout, and each one starts a deploy that builds its image.
+        $rollout = Rollout::create(['image_id' => $image->id, 'from_tag' => '1.0', 'to_tag' => '2.0', 'state' => RolloutState::Running, 'stage' => 1,
+            'website_ids' => [$failing->id, $building->id], 'updated_ids' => [$failing->id, $building->id], 'rolled_back' => []]);
+        $deploys = [];
+        foreach ([$failing, $building] as $website) {
+            $website->update(['image_tag' => '2.0']);
+            $this->connect($website);
+            $deploys[] = AgentJob::findOrFail($this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json('job.id'));
+        }
+
+        app(RolloutEngine::class)->rollBack($rollout);
+        // The job of the roll back would wait behind the deploy, with the image of before the deploy.
+        $this->assertSame(0, AgentJob::where('action', AgentAction::SetRuntime)->count());
+        $this->assertSame(['1.0', '1.0'], [$failing->fresh()->image_tag, $building->fresh()->image_tag]);
+
+        // The build fails: the website runs its own image, and gets the old tag now.
+        $this->finish($deploys[0], JobState::Failed, [], 'the image build failed');
+        $job = AgentJob::where('action', AgentAction::SetRuntime)->where('website_id', $failing->id)->sole();
+        $this->assertSame(['registry.example/acme/storefront:1.0', 'Roll back Storefront to 1.0'], [$job->payload['website']['image'], $job->title]);
+        // The build succeeds: the website runs its built image, and gets the old tag when it
+        // runs its own image again.
+        $this->finish($deploys[1], JobState::Succeeded, ['commit' => str_repeat('a', 40), 'imageId' => self::BUILT_1]);
+        $this->assertSame(0, AgentJob::where('action', AgentAction::SetRuntime)->where('website_id', $building->id)->count());
+        $this->assertNull($building->fresh()->image_tag);
+    }
+
     public function test_an_image_rollout_skips_the_websites_that_run_or_build_their_own_image(): void
     {
         // A custom image of an administrator, with a new tag.
@@ -279,12 +347,17 @@ class ImageBuildTest extends TestCase
         $image = $this->image(['name' => 'Storefront', 'family' => 'custom', 'php_version' => null, 'reference' => 'registry.example/acme/storefront', 'tag' => '1.0',
             'digest' => self::DIGEST, 'container_port' => 8080, 'custom' => true, 'available_tag' => '2.0', 'available_digest' => 'sha256:'.str_repeat('3', 64)]);
         $server = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
-        [$built, $plain, $building] = array_map(fn ($name) => $this->website($customer, $server, $image, $name), ['built.example', 'plain.example', 'building.example']);
+        [$built, $plain, $building, $leaving] = array_map(fn ($name) => $this->website($customer, $server, $image, $name), ['built.example', 'plain.example', 'building.example', 'leaving.example']);
         $this->actingWith($this->user(Role::Owner, $customer));
         $this->connect($built);
         $this->deploy($built, self::BUILT_1);
         $this->connect($building);
         $this->postJson("/api/v1/websites/{$building->id}/deploy/releases")->assertAccepted();
+        // A website that runs a built image, and whose deploy with build commands runs the old tag.
+        $this->connect($leaving);
+        $this->deploy($leaving, self::BUILT_2);
+        $this->connect($leaving, ['buildMode' => 'commands']);
+        $this->postJson("/api/v1/websites/{$leaving->id}/deploy/releases")->assertAccepted();
 
         $rollout = app(RolloutEngine::class)->start($image->fresh());
         $this->assertEqualsCanonicalizing([$plain->id, $building->id], $rollout->website_ids);
@@ -296,9 +369,10 @@ class ImageBuildTest extends TestCase
         // Only the website that runs the image got the new tag.
         $this->assertSame([$plain->id], AgentJob::where('rollout_id', $rollout->id)->pluck('website_id')->all());
         $this->assertSame('done', $rollout->fresh()->state->value);
-        // The website that builds its image keeps the old tag. The website that runs a built
-        // image gets the new tag when it runs its own image again.
-        $this->assertSame([null, null, '1.0'], [$built->fresh()->image_tag, $plain->fresh()->image_tag, $building->fresh()->image_tag]);
+        // The website that builds its image keeps the old tag, and so does the website whose
+        // deploy runs the old tag. The website that runs a built image gets the new tag when it
+        // runs its own image again.
+        $this->assertSame([null, null, '1.0', '1.0'], [$built->fresh()->image_tag, $plain->fresh()->image_tag, $building->fresh()->image_tag, $leaving->fresh()->image_tag]);
     }
 
     public function test_a_move_keeps_only_the_built_image_that_the_website_runs(): void
@@ -321,6 +395,19 @@ class ImageBuildTest extends TestCase
         $states = Release::whereIn('id', [$first, $own, $live])->pluck('state', 'id');
         $this->assertSame([Release::REMOVED, Release::READY, Release::READY], [$states[$first], $states[$own], $states[$live]]);
         $this->postJson("/api/v1/websites/{$website->id}/deploy/releases/{$first}/activate")->assertStatus(422);
+
+        // The website runs a different image, and its live release keeps its built image. The
+        // move does not send that image, so the release cannot go live again.
+        $other = Image::create(['name' => 'Shop 2', 'family' => 'custom', 'reference' => 'ghcr.io/acme/shop2', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 3000, 'custom' => true, 'customer_id' => $website->customer_id, 'signature_verified' => false]);
+        $this->finish(AgentJob::findOrFail($this->putJson("/api/v1/websites/{$website->id}/runtime", ['imageId' => $other->id])->assertAccepted()->json('job.id')), JobState::Succeeded);
+        $third = $this->server(['name' => 'web-3', 'certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ef', 32)]);
+        $website->refresh()->update(['status' => WebsiteStatus::Moving, 'moving_to_server_id' => $third->id]);
+        $job = app(JobDispatcher::class)->dispatch($third, AgentAction::ReceiveWebsite, ['website' => JobDispatcher::websitePayload($website->fresh())['website'], 'stopped' => false], 'Receive', $website);
+        $this->finish($job, JobState::Succeeded);
+        $this->assertSame($third->id, $website->fresh()->server_id);
+        $this->assertSame(Release::REMOVED, Release::findOrFail($live)->state);
+        $this->assertTrue(Release::findOrFail($live)->live);
     }
 
     public function test_a_copy_of_the_website_runs_its_own_image_until_a_deploy_builds_one(): void

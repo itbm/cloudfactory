@@ -30,7 +30,13 @@ const (
 	branchCheckParallel = 4
 	// branchCheckLimit is the time limit of one check.
 	branchCheckLimit = 45 * time.Second
+	// builderPullLimit is the time limit of a pull of the builder image for the branch checks.
+	builderPullLimit = 15 * time.Minute
 )
+
+// builderWait is the longest time that the checks of a request wait for the builder image. The
+// panel waits for the answer to all the checks, so a slow pull must not stop the other checks.
+var builderWait = 30 * time.Second
 
 // lsRemoteScript writes the commit of a branch. "$1" is the branch and "$2" is the repository.
 const lsRemoteScript = `set -e
@@ -55,6 +61,9 @@ func (d *Deps) CheckBranches(ctx context.Context, req *agentv1.CheckBranchesRequ
 		}
 		byWebsite[c.GetWebsiteId()] = append(byWebsite[c.GetWebsiteId()], i)
 	}
+	// Git runs in the builder image for a website of the runtime "custom" (imagebuilds.go). The
+	// request gets the image once, and only when a check needs it.
+	builder := sync.OnceValue(func() error { return d.waitBuilder(ctx) })
 	slots := make(chan struct{}, branchCheckParallel)
 	var wg sync.WaitGroup
 	for _, website := range order {
@@ -64,7 +73,7 @@ func (d *Deps) CheckBranches(ctx context.Context, req *agentv1.CheckBranchesRequ
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			for _, i := range byWebsite[website] {
-				commit, err := d.checkBranch(ctx, checks[i])
+				commit, err := d.checkBranch(ctx, checks[i], builder)
 				if err != nil {
 					heads[i].Error = sitelogs.Clean(err.Error())
 					continue
@@ -77,8 +86,8 @@ func (d *Deps) CheckBranches(ctx context.Context, req *agentv1.CheckBranchesRequ
 	return &agentv1.BranchHeads{Heads: heads}, nil
 }
 
-// checkBranch gives the last commit of the branch of one check.
-func (d *Deps) checkBranch(ctx context.Context, c *agentv1.BranchCheck) (string, error) {
+// checkBranch gives the last commit of the branch of one check. builder gets the builder image.
+func (d *Deps) checkBranch(ctx context.Context, c *agentv1.BranchCheck, builder func() error) (string, error) {
 	if err := errors.Join(validate.ID(c.GetWebsiteId()), validate.GitRepository(c.GetRepository()), validate.GitBranch(c.GetBranch()), checkDeployKey(c.GetDeployKey())); err != nil {
 		return "", err
 	}
@@ -95,10 +104,9 @@ func (d *Deps) checkBranch(ctx context.Context, c *agentv1.BranchCheck) (string,
 	if user != site.UnixUser {
 		return "", errors.New("the Unix user of the website is not correct")
 	}
-	// Git runs in the builder image for a website of the runtime "custom" (imagebuilds.go).
 	// The pull of the builder after an upgrade of the agent is not a part of the time limit of
 	// the check.
-	image, err := d.gitImage(ctx, w)
+	image, err := d.gitImage(w, builder)
 	if err != nil {
 		return "", err
 	}
@@ -138,4 +146,26 @@ func (d *Deps) checkBranch(ctx context.Context, c *agentv1.BranchCheck) (string,
 		}
 	}
 	return "", fmt.Errorf("the branch %s is not in the repository", c.GetBranch())
+}
+
+// waitBuilder gets the builder image for the branch checks of a request. It waits builderWait
+// at most. The pull goes on after the request ends, so that a slow pull after an upgrade of the
+// agent is complete at a later check.
+func (d *Deps) waitBuilder(ctx context.Context) error {
+	done := make(chan error, 1)
+	go func() {
+		pull, cancel := context.WithTimeout(context.WithoutCancel(ctx), builderPullLimit)
+		defer cancel()
+		done <- d.prepareBuilder(pull)
+	}()
+	wait := time.NewTimer(builderWait)
+	defer wait.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-wait.C:
+		return errors.New("the server is getting the builder image. A later check tries again")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

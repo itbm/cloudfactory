@@ -156,26 +156,35 @@ cf deploys connect shop.example.com --repository git@github.com:acme/shop.git --
 A build that fails stops the deploy. The website continues to run the image that it has. The
 release shows the end of the output of Buildah.
 
-While a deploy builds an image, you cannot change the runtime or the environment variables of
-the website. Wait until the deploy is complete.
+While a deploy or a go back is in progress, you cannot change the runtime or the environment
+variables of a website that runs a built image. You also cannot change them when the job runs
+a built image. Wait until the job is complete.
 
 ### The images of the releases
 
 - Each release keeps its image while the release stays on the server. The server keeps the
-  live release and the last 4 releases before it.
+  live release and the last 4 releases before it. Each deploy removes the images of the other
+  releases, also when you removed the directory of a release in `/app/releases`.
 - **Go back** to a release runs the image of that release. A release from a deploy with build
   commands runs the image of the website.
 - A deploy with build commands runs the image of the website again.
 - A new image on the **Runtime** tab stops the built image. The website runs the new image
   until the next deploy builds its image again.
 - **Get the latest digest** does not change a website that runs a built image. The website
-  gets the current version when it runs the image of the website again. A website that builds
-  its image during the update keeps its version. Select **Get the latest digest** again after
-  the deploy.
+  gets the current version when it runs the image of the website again.
+- During a deploy or a go back, a website keeps its version when it runs a built image or the
+  job runs one. When the website then runs the image of the website with the old version, the
+  **Runtime** tab shows a warning. Select **Get the latest digest** again.
 - An update of a custom image of an administrator does not change a website that runs a
-  built image, or that builds its image during the update.
-- A move to a different server sends only the image that the website runs. The other
-  releases with a built image are then removed: you cannot go back to them. A staging copy
+  built image, or whose deploy or go back runs a built image during the update. The website
+  gets the new tag when it runs the image of the website again. When the deploy or the go back
+  runs the image of the website with the old tag, the website keeps the old tag.
+- A roll back of such an update waits for the deploy or the go back of the website. Then the
+  website gets the old tag, if it runs the image of the website.
+- A move to a different server sends only the built image that the website runs. The other
+  releases with a built image are then removed: you cannot go back to them. This includes the
+  live release when the website runs a different image now. The new server accepts an image of
+  at most 64 GiB, or of the disk limit of the website when that limit is larger. A staging copy
   gets a copy of the image that the source runs. A preview of a pull request runs the image of
   the website until its first deploy builds its own image.
 - When the plan stops own container images, no deploy builds an image. The website keeps the
@@ -231,5 +240,5 @@ Not tested on a real server: the pull with the policy of the images of the custo
 pull from a private registry. Also not tested on a real server: a build in gVisor with
 `systemd-run` and the limits of a website, the network of the build container, the pull of
 the builder image from the shared image store, the load of a built image next to the shared
-image store, and the move of a built image. A test build in gVisor put the files of the build
+image store, the list of the built images of a website user, and the move of a built image. A test build in gVisor put the files of the build
 on the disk of the website.

@@ -264,12 +264,13 @@ class RuntimeController extends Controller
     }
 
     /**
-     * The job of a change waits behind a deploy that builds an image, with the image of before
-     * the deploy. The deploy would then not be the image that the website runs (ImageBuilds).
+     * The job of a change waits behind a deploy or a go back that runs a built image, or that
+     * changes from a built image, with the image of before that job. The website would then not
+     * run the image that the panel records (ImageBuilds).
      */
     private static function refuseImageBuild(Website $website): void
     {
-        abort_if(ImageBuilds::busy($website), 409, 'A deploy is in progress. Wait until it is complete.');
+        abort_if(ImageBuilds::busy($website), 409, 'A deploy or a go back is in progress. Wait until it is complete.');
     }
 
     /** A website that can change: the panel made it, and its customer is not suspended. */

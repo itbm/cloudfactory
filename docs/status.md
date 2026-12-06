@@ -470,7 +470,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/actions/containerimages.go`, `api/app/Services/ContainerImages.php`, `api/app/Services/Registry/ContainerRegistry.php`, `api/app/Http/Controllers/Api/ContainerImageController.php`, `web/src/pages/ContainerImagesPage.tsx`, `cli/cmd/cf/containerimages.go`, [container-images.md](container-images.md)
 
-- Builds from a Dockerfile: a website that runs a container image builds its image from the Dockerfile of each release with Buildah, in its own gVisor sandbox, as its Unix user and with its limits. The files of the build use the disk of the website. Each release keeps its image, so a go back runs the image of that release. A move and a staging copy take the image that the website runs with them. Not tested on a real server: a build in gVisor with the limits of a website, the network of the build, the pull of the builder image, and the move of a built image
+- Builds from a Dockerfile: a website that runs a container image builds its image from the Dockerfile of each release with Buildah, in its own gVisor sandbox, as its Unix user and with its limits. The files of the build use the disk of the website. Each release keeps its image, so a go back runs the image of that release. A move and a staging copy take the image that the website runs with them. Not tested on a real server: a build in gVisor with the limits of a website, the network of the build, the pull of the builder image, the load of a built image next to the shared image store, the list of the built images of a website user, and the move of a built image
 
   Where:
 

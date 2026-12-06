@@ -2,10 +2,14 @@
 
 namespace App\Services\Deploys;
 
+use App\Enums\AgentAction;
+use App\Enums\WebsiteStatus;
+use App\Models\AgentJob;
 use App\Models\GitSource;
 use App\Models\Release;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
+use App\Services\JobDispatcher;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -49,14 +53,55 @@ final class ImageBuilds
     }
 
     /**
-     * True when a deploy or a go back of the website is in progress, and the website builds its
-     * image or runs a built image. A different job of the website then waits behind that job in
-     * the queue, and it has the image of before that job. Thus the panel does not change the
-     * runtime of the website until the job is complete.
+     * True when a deploy or a go back of the website is in progress, and the website runs a
+     * built image, or that job runs one. A different job of the website then waits behind that
+     * job in the queue, and it has the image of before that job. Thus the panel does not change
+     * the runtime of the website until the job is complete. The image of the job counts, not the
+     * settings: the owner can change the build mode while the job runs.
      */
     public static function busy(Website $website): bool
     {
-        return ($website->built_image !== null || ($website->gitSource?->buildsImage() ?? false)) && Deploys::busy($website);
+        if (! Deploys::busy($website)) {
+            return false;
+        }
+
+        return $website->built_image !== null || str_starts_with((string) (self::openJob($website)?->payload['website']['image'] ?? ''), self::REPOSITORY.':');
+    }
+
+    /**
+     * Sends a change of the runtime of a busy website when its deploy or go back is complete
+     * (jobFinished), not now. $title and $ref are the title and the reference of the job.
+     */
+    public static function sendAfterJob(Website $website, string $title, ?string $ref = null): void
+    {
+        $job = self::openJob($website);
+        $job?->update(['payload' => [...$job->payload, 'thenRuntime' => ['title' => $title, 'ref' => $ref]]]);
+    }
+
+    /**
+     * A deploy or a go back is complete. A change of the runtime that waited for it
+     * (sendAfterJob) goes to the server now, when the website runs its own image. A website that
+     * runs a built image gets the change when it runs its own image again.
+     */
+    public static function jobFinished(AgentJob $job, JobDispatcher $jobs): void
+    {
+        // The payload as it is now: the change can come while the panel records the result.
+        $then = AgentJob::whereKey($job->id)->first()?->payload['thenRuntime'] ?? null;
+        $website = is_array($then) ? Website::with(['image', 'domains', 'server'])->find($job->website_id) : null;
+        if ($website === null || $website->built_image !== null || $website->status === WebsiteStatus::Failed) {
+            return;
+        }
+        $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website), (string) $then['title'], $website, $then['ref'] ?? null);
+    }
+
+    /** The deploy or the go back of the website that is in progress, or null. */
+    private static function openJob(Website $website): ?AgentJob
+    {
+        return AgentJob::where('website_id', $website->id)
+            ->whereIn('action', [AgentAction::Deploy->value, AgentAction::ActivateRelease->value])
+            ->whereNull('finished_at')
+            ->latest()
+            ->first();
     }
 
     /** Refuses a build for a website that cannot build its image, or whose plan does not include it. */

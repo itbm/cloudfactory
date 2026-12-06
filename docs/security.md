@@ -1743,8 +1743,10 @@ These items stay open in release 0.1:
   Podman, the log file of the website (10 MB at most) and, for a custom image, the copy of
   the image. A customer with a custom image can thus use disk space of the server with the
   size of that image. The images of the releases that deploys built from a Dockerfile are
-  there too: at most 5 images, and each one is smaller than the disk limit of the website. A
-  user quota counts these files.
+  there too: at most 6 images. These are the images of the 4 releases that the panel keeps, of
+  the new release and of the live release. Each deploy removes the other built images. On a
+  server with disk limits, each image is smaller than the disk limit of the website. A user
+  quota counts these files.
 - **Sum of the disk limits.** A user quota and a disk image use only the disk space that
   the website or the database server uses, and the sum of the disk limits can be more than
   the disk of the server. Monitor the free disk space of the server.

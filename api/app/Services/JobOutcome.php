@@ -541,9 +541,13 @@ class JobOutcome
             'moving_to_server_id' => null,
         ]);
         $website->load('server');
-        // The move sends only the image that the website runs (docs/container-images.md). The
-        // other releases with a built image cannot go live on the new server.
-        $website->releases()->where('live', false)->where('state', Release::READY)->whereNotNull('built_image')->update(['state' => Release::REMOVED]);
+        // The move sends only the built image that the website runs (docs/container-images.md).
+        // The other releases with a built image cannot go live on the new server, also the live
+        // release when the website runs a different image now.
+        $sent = (string) ($p['website']['image'] ?? '');
+        $website->releases()->where('state', Release::READY)->whereNotNull('built_image')
+            ->whereKeyNot(str_starts_with($sent, ImageBuilds::REPOSITORY.':') ? substr($sent, strlen(ImageBuilds::REPOSITORY) + 1) : '')
+            ->update(['state' => Release::REMOVED]);
         if (array_key_exists('dnsPointsHere', $result)) {
             $website->domains()->where('name', $website->name)->update(['dns_points_here' => (bool) $result['dnsPointsHere']]);
         }
@@ -769,7 +773,10 @@ class JobOutcome
         }
         $website->releases()->where('live', true)->update(['live' => false]);
         $release->update(['live' => true]);
-        $website->update(['document_root' => $release->document_root, 'built_image' => ImageBuilds::ofRelease($release)]);
+        $built = ImageBuilds::ofRelease($release);
+        // A website that runs a built image gets the current version of its own image when it
+        // runs that image again: no pin of an update, and no tag of a rollout.
+        $website->update(['document_root' => $release->document_root, 'built_image' => $built] + ($built !== null ? ['image_pin' => null, 'image_tag' => null] : []));
 
         return true;
     }

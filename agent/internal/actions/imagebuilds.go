@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,12 +39,13 @@ import (
 // puts that file in the directory of the website (--runtime-flag=overlay2=root:dir=...), not in
 // the home directory of the user, so the disk limit of the website applies to the build: the
 // user quota, or the disk image of the website (sitedisk.go). The file has no name, so the
-// website and SFTP cannot open it, and it goes when the container stops. The OCI archive is
-// smaller than the storage of Buildah, so the disk limit also limits the archive and the image
-// in the storage of the user.
+// website and SFTP cannot open it, and it goes when the container stops. Buildah writes the
+// image to a temporary directory in its storage before it writes the archive, so the disk limit
+// also limits the archive and the image in the storage of the user.
 //
-// The image of a release stays in the storage of the website user while the release stays on
-// the server, so that the website can go back to the release with its image. A move to a
+// The image of a release stays in the storage of the website user while the panel keeps the
+// release, so that the website can go back to the release with its image. Each deploy removes
+// the other built images of the user (pruneBuiltImages). A move to a
 // different server sends the image that the website runs, and a staging copy gets a copy of
 // it. Git runs in the builder image for each website of the runtime "custom", because its own
 // image possibly has no Git and no shell.
@@ -60,7 +62,8 @@ const (
 	// builtImageIdle is the longest time with no data while the image part of a move arrives.
 	// "podman save" writes the full archive to a temporary directory before it sends a byte.
 	builtImageIdle = 30 * time.Minute
-	// maxBuiltImage is the largest image part of a move for a website with no disk limit.
+	// maxBuiltImage is the largest image part of a move for a website with a smaller disk
+	// limit (builtImageLimit).
 	maxBuiltImage = 64 << 30
 	// builderSource is the release in the build container. It is read-only.
 	builderSource = "/src"
@@ -183,12 +186,12 @@ func (d *Deps) prepareBuilder(ctx context.Context) error {
 // gitImage gives the image in which Git runs for a website: the builder image for a website
 // of the runtime "custom", and "" (the image of the website) for each other website. A custom
 // image possibly has no Git and no shell. An agent with no builder image uses the image of the
-// website, as before.
-func (d *Deps) gitImage(ctx context.Context, w *agentv1.Website) (string, error) {
+// website, as before. prepare gets the builder image.
+func (d *Deps) gitImage(w *agentv1.Website, prepare func() error) (string, error) {
 	if !quadlet.IsCustom(w.GetRuntime()) || d.BuilderImage == "" {
 		return "", nil
 	}
-	if err := d.prepareBuilder(ctx); err != nil {
+	if err := prepare(); err != nil {
 		return "", err
 	}
 	return d.BuilderImage, nil
@@ -267,6 +270,25 @@ func (d *Deps) buildImage(ctx context.Context, w *agentv1.Website, releaseID str
 		return "", fmt.Errorf("the storage does not have the image of the build: %v", err)
 	}
 	return "sha256:" + strings.TrimPrefix(id, "sha256:"), nil
+}
+
+// pruneBuiltImages removes each built image of a website user that is not the image of a release
+// in keep. The list of the images comes from the storage of the user, not from the release
+// directories: the owner can remove or hide a release directory, and the image of that release
+// must also go. So the storage has at most an image for each release in keep.
+func (d *Deps) pruneBuiltImages(ctx context.Context, unixUser string, keep []string) {
+	out, err := d.Host.Podman(ctx, unixUser, "images", "--format", "{{.Repository}}:{{.Tag}}")
+	if err != nil {
+		slog.Warn("list the images of the releases", "user", unixUser, "err", err)
+		return
+	}
+	var remove []string
+	for _, ref := range strings.Fields(out) {
+		if id := builtRelease(ref); id != "" && !slices.Contains(keep, id) && !slices.Contains(remove, id) {
+			remove = append(remove, id)
+		}
+	}
+	d.removeBuiltImages(ctx, unixUser, remove)
 }
 
 // removeBuiltImages removes the images of releases from the storage of the website user. An
@@ -354,20 +376,18 @@ func (d *Deps) writeBuiltImage(ctx context.Context, w io.Writer, in siteTransfer
 	return nil
 }
 
-// builtImageLimit is the largest image part of a move of a website: the disk limit of the
-// website. The storage of the build is on the disk of the website, so a built image is not
-// larger than the disk limit.
+// builtImageLimit is the largest image part of a move of a website: maxBuiltImage, or the disk
+// limit of the website when it is larger. The disk limit is not a good limit: a server with no
+// disk limits (sitedisk.go) builds an image of any size, and a change of the plan can make the
+// disk limit smaller than an image that the website has.
 func builtImageLimit(w *agentv1.Website) int64 {
-	if b := w.GetLimits().GetDiskBytes(); b > 0 {
-		return b
-	}
-	return maxBuiltImage
+	return max(w.GetLimits().GetDiskBytes(), maxBuiltImage)
 }
 
 // readBuiltImage loads the built image of a website that moves to this server, as the website
 // user. want is the built image that the website runs, from the job that records the website
-// on this server, or "" for a website with no built image. The part of a website with no built
-// image must be empty, and a part that is larger than the limit stops the move.
+// on this server, or "" for a website with no built image. A part that is larger than the limit
+// stops the move.
 func (d *Deps) readBuiltImage(ctx context.Context, r io.Reader, user, want string, limit int64) error {
 	first := make([]byte, 1)
 	n, err := io.ReadFull(r, first)
@@ -380,14 +400,24 @@ func (d *Deps) readBuiltImage(ctx context.Context, r io.Reader, user, want strin
 	if err != nil {
 		return fmt.Errorf("receive the image of the website: %w", err)
 	}
+	part := &limitedPart{r: io.MultiReader(bytes.NewReader(first[:n]), r), left: limit}
 	if want == "" {
-		return errors.New("the old server sent an image for a website that runs no built image")
+		// The old server runs a built image that the panel does not record, for example after
+		// a go back that failed after the change. The website runs the image that the panel
+		// gives, so this server does not load the part.
+		slog.Warn("the old server sent an image for a website that runs no built image", "user", user)
+		if _, err := io.Copy(io.Discard, part); err != nil {
+			if part.over {
+				return errTooLargeImage
+			}
+			return fmt.Errorf("receive the image of the website: %w", err)
+		}
+		return nil
 	}
 	load, err := d.podmanArgv(user, d.loadArgs()...)
 	if err != nil {
 		return err
 	}
-	part := &limitedPart{r: io.MultiReader(bytes.NewReader(first[:n]), r), left: limit}
 	if err := d.Run.Stream(ctx, part, nil, load[0], load[1:]...); err != nil {
 		if part.over {
 			return errTooLargeImage
@@ -407,7 +437,7 @@ func (d *Deps) readBuiltImage(ctx context.Context, r io.Reader, user, want strin
 	return nil
 }
 
-var errTooLargeImage = errors.New("the image of the website is larger than the disk limit of the website")
+var errTooLargeImage = errors.New("the image of the website is larger than 64 GiB and the disk limit of the website")
 
 // limitedPart reads at most left bytes from r. A read after the limit is an error, so the
 // command that reads the part stops.

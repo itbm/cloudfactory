@@ -1,12 +1,19 @@
 package actions
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
 	"github.com/itbm/cloudfactory/agent/internal/execx"
+	"github.com/itbm/cloudfactory/agent/internal/images"
 )
 
 // testBuilder is the builder image of the tests. The shared store of the tests has one image
@@ -57,7 +64,18 @@ func buildRequest() *agentv1.DeployRequest {
 func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
 	d, f := buildDeps(t)
 	app, home := d.Host.AppDir("acme_x7k2"), d.Host.Home("acme_x7k2")
-	f.Rules = append(f.Rules, execx.Rule{Prefix: asSite + "ls -1 -- " + app + "/releases", Output: releaseID + "\n" + oldID + "\n01JBQ3Z5K8N6T4W2X9Y7R5P3Q9\n"})
+	f.Rules = append(f.Rules,
+		execx.Rule{Prefix: asSite + "ls -1 -- " + app + "/releases", Output: releaseID + "\n" + oldID + "\n01JBQ3Z5K8N6T4W2X9Y7R5P3Q9\n"},
+		// The owner removed the directory of the release ...Q8, but its image is still there.
+		execx.Rule{Prefix: userPodman + "images --format {{.Repository}}:{{.Tag}}", Output: strings.Join([]string{
+			"localhost/cf-build:" + releaseID,
+			"localhost/cf-build:" + oldID,
+			"localhost/cf-build:01JBQ3Z5K8N6T4W2X9Y7R5P3Q9",
+			"localhost/cf-build:01JBQ3Z5K8N6T4W2X9Y7R5P3Q8",
+			"localhost/cf-build:<none>",
+			"ghcr.io/acme/shop:1.4",
+		}, "\n")},
+	)
 	req := buildRequest()
 	req.KeepReleases = []string{oldID}
 	job, err := d.Deploy(req)
@@ -123,10 +141,17 @@ func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
 	if !strings.Contains(unit, "Image=localhost/cf-build:"+releaseID+"\n") || !strings.Contains(unit, ":3000\n") {
 		t.Errorf("unit = %s", unit)
 	}
-	// The image of the removed release goes with it. The old image of the website stays in
-	// the storage until the runtime change removes it.
-	if !f.Called(userPodman+"rmi --ignore localhost/cf-build:01JBQ3Z5K8N6T4W2X9Y7R5P3Q9") || f.Called(userPodman+"rmi --ignore localhost/cf-build:"+oldID) {
-		t.Errorf("calls = %v", f.Calls)
+	// Each built image of a release that the panel does not keep goes, also when the owner
+	// removed the directory of the release. The images of the kept releases and the images
+	// that the agent did not build stay.
+	var rmi []string
+	for _, c := range f.Calls {
+		if r, ok := strings.CutPrefix(c, userPodman+"rmi --ignore "); ok {
+			rmi = append(rmi, r)
+		}
+	}
+	if got := strings.Join(rmi, " "); got != "localhost/cf-build:01JBQ3Z5K8N6T4W2X9Y7R5P3Q9 localhost/cf-build:01JBQ3Z5K8N6T4W2X9Y7R5P3Q8" {
+		t.Errorf("rmi = %s", got)
 	}
 	if r := job.Result(); r["imageId"] != "sha256:"+builtID || r["commit"] != "4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d" {
 		t.Errorf("result = %v", r)
@@ -344,7 +369,7 @@ func TestAWebsiteMoveCarriesItsBuiltImage(t *testing.T) {
 }
 
 // The new server loads an image part only for a website that runs a built image, and only up
-// to the disk limit of the website.
+// to a limit.
 func TestAWebsiteMoveRefusesAnImagePartThatTheWebsiteDoesNotHave(t *testing.T) {
 	image := strings.Repeat("oci archive ", 200_000)
 	sender := func(t *testing.T) (*Deps, *Deps, *execx.Fake) {
@@ -357,26 +382,45 @@ func TestAWebsiteMoveRefusesAnImagePartThatTheWebsiteDoesNotHave(t *testing.T) {
 	}
 	load := userPodman + "load --quiet --signature-policy=" + DefaultContainerImagePolicy
 
-	// The website on the new server runs no built image.
+	// The website on the new server runs no built image, for example because a go back failed
+	// after the change on the old server. The new server does not load the image, and the move
+	// continues.
 	from, to, toRun := sender(t)
 	_, ok, received := transferAs(t, from, to, containerWebsite(nil))
-	if !ok || received == nil || !strings.Contains(received.Error(), "runs no built image") || toRun.Called(load) {
+	if !ok || received != nil || toRun.Called(load) {
 		t.Errorf("receive: %v %v, calls %q", ok, received, toRun.Calls)
 	}
 
-	// The image is larger than the disk limit of the website.
-	from, to, _ = sender(t)
-	small := builtWebsite(releaseID)
-	small.Limits.DiskBytes = int64(len(image) - 1)
-	_, ok, received = transferAs(t, from, to, small)
-	if !ok || !errors.Is(received, errTooLargeImage) {
-		t.Errorf("receive: %v %v", ok, received)
+	// The image is larger than the limit.
+	_, to, toRun = sender(t)
+	frames := func(data string) io.Reader {
+		var b bytes.Buffer
+		w := frameWriter{w: &b}
+		if _, err := io.WriteString(w, data); err != nil || w.end() != nil {
+			t.Fatal(err)
+		}
+		return &frameReader{r: &b}
 	}
-	// An image of exactly the disk limit arrives.
-	from, to, _ = sender(t)
-	small.Limits.DiskBytes = int64(len(image))
-	if _, ok, received = transferAs(t, from, to, small); !ok || received != nil {
-		t.Errorf("receive: %v %v", ok, received)
+	for _, want := range []string{builtImageRef(releaseID), ""} {
+		err := to.readBuiltImage(context.Background(), frames(image), "acme_x7k2", want, int64(len(image)-1))
+		if !errors.Is(err, errTooLargeImage) {
+			t.Errorf("want %q: err = %v", want, err)
+		}
+		// An image of exactly the limit arrives.
+		if err := to.readBuiltImage(context.Background(), frames(image), "acme_x7k2", want, int64(len(image))); err != nil {
+			t.Errorf("want %q: err = %v", want, err)
+		}
+	}
+	// The limit is the disk limit of the website only when it is larger than maxBuiltImage: a
+	// server with no disk limits builds an image of any size.
+	small := builtWebsite(releaseID)
+	small.Limits.DiskBytes = 1 << 30
+	if got := builtImageLimit(small); got != maxBuiltImage {
+		t.Errorf("limit = %d", got)
+	}
+	small.Limits.DiskBytes = maxBuiltImage + 1
+	if got := builtImageLimit(small); got != maxBuiltImage+1 {
+		t.Errorf("limit = %d", got)
 	}
 
 	// The archive does not have the image of the website.
@@ -390,6 +434,64 @@ func TestAWebsiteMoveRefusesAnImagePartThatTheWebsiteDoesNotHave(t *testing.T) {
 	from, to, _, _ = sitePair(t)
 	if _, ok, received = transferAs(t, from, to, builtWebsite(releaseID)); !ok || received == nil || !strings.Contains(received.Error(), "did not send the image") {
 		t.Errorf("receive: %v %v", ok, received)
+	}
+}
+
+// A branch check waits builderWait at most for the builder image: the panel waits for the
+// answer to all the checks. The pull goes on after the request, and a later check uses the image.
+func TestABranchCheckDoesNotWaitForASlowPullOfTheBuilder(t *testing.T) {
+	d, f := buildDeps(t)
+	old := builderWait
+	builderWait = 50 * time.Millisecond
+	t.Cleanup(func() { builderWait = old })
+	store := rootOf(d).Images.(*images.Store)
+	if err := os.RemoveAll(filepath.Join(store.Root, images.StoreName(testBuilder))); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	f.Rules = append([]execx.Rule{{Prefix: "podman pull --quiet " + testBuilder, Do: func() error {
+		<-release
+		return os.MkdirAll(filepath.Join(store.Root, ".pull-"+images.StoreName(testBuilder)), 0o700)
+	}}}, f.Rules...)
+	f.Rules = append([]execx.Rule{{Prefix: lsRemoteStart, Output: "4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d\trefs/heads/main\n"}}, f.Rules...)
+	check := &agentv1.CheckBranchesRequest{Checks: []*agentv1.BranchCheck{{WebsiteId: websiteID, Repository: "https://github.com/acme/shop.git", Branch: "main"}}}
+	heads, err := d.CheckBranches(context.Background(), check)
+	if err != nil || !strings.Contains(heads.GetHeads()[0].GetError(), "getting the builder image") {
+		t.Fatalf("heads = %v, err = %v", heads, err)
+	}
+
+	// The pull is complete. The next check runs Git in the builder image.
+	close(release)
+	builderWait = 5 * time.Second
+	heads, err = d.CheckBranches(context.Background(), check)
+	if err != nil || heads.GetHeads()[0].GetCommit() == "" {
+		t.Fatalf("heads = %v, err = %v", heads, err)
+	}
+	if call, _ := called(f, lsRemoteStart); !strings.Contains(call, " "+testBuilder+" sh -c set -e\ngit ls-remote") {
+		t.Errorf("check = %s", call)
+	}
+}
+
+// "podman save" sends nothing until it has the full archive. The new server has the end of
+// the files and the known hosts before the save starts, so that it waits for the image with the
+// idle limit of the image part.
+func TestAWebsiteMoveSendsTheFilesBeforeTheImage(t *testing.T) {
+	from, to, fromRun, toRun := sitePair(t)
+	if _, err := from.State.Reserve(&Site{ID: websiteID, UnixUser: "acme_x7k2", Website: builtWebsite(releaseID)}); err != nil {
+		t.Fatal(err)
+	}
+	hosts := "runuser -u acme_x7k2 -- tar --extract --file=- --directory=" + filepath.Dir(to.knownHosts("acme_x7k2"))
+	fromRun.Rules = append(fromRun.Rules, execx.Rule{Prefix: userPodman + "save --format oci-archive localhost/cf-build:" + releaseID, Output: "oci archive", Do: func() error {
+		for range 200 {
+			if toRun.Called(hosts) {
+				return nil
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return errors.New("the new server did not get the known hosts before the save")
+	}})
+	if sent, ok, received := transfer(t, from, to); sent != nil || !ok || received != nil {
+		t.Errorf("send: %v, receive: %v %v", sent, ok, received)
 	}
 }
 

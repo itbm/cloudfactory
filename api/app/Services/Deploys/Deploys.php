@@ -45,14 +45,16 @@ final class Deploys
     }
 
     /**
-     * A deploy or a change of the release is complete. When a push came during it, the panel
-     * deploys the branch now, unless the deploy that is complete got the commit of the push.
+     * A deploy or a change of the release is complete. A change of the runtime that waited for
+     * it goes to the server (ImageBuilds). When a push came during it, the panel deploys the
+     * branch now, unless the deploy that is complete got the commit of the push.
      */
     public static function jobFinished(AgentJob $job, JobDispatcher $jobs): ?Release
     {
         if (! $job->website_id || ! in_array($job->action, [AgentAction::Deploy, AgentAction::ActivateRelease], true)) {
             return null;
         }
+        ImageBuilds::jobFinished($job, $jobs);
         $source = GitSource::where('website_id', $job->website_id)->where('deploy_queued', true)->first();
         if (! $source) {
             return null;
