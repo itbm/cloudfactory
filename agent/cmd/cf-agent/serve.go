@@ -348,25 +348,33 @@ func prepareWorker(cfg config.Config, uid, gid int) error {
 			return err
 		}
 	}
-	if err := ownJobs(cfg.DataDir, uid, gid); err != nil {
+	return ownWorkerDirs(cfg.DataDir, uid, gid)
+}
+
+// ownWorkerDirs gives the worker the directories of the data directory that it writes.
+func ownWorkerDirs(dataDir string, uid, gid int) error {
+	if err := ownJobs(dataDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownLogs(cfg.DataDir, uid, gid); err != nil {
+	if err := ownLogs(dataDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownWorkerDir(cfg.DataDir, edgeHooksDir, uid, gid); err != nil {
+	if err := ownWorkerDir(dataDir, edgeHooksDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownWorkerDir(cfg.DataDir, logshipDir, uid, gid); err != nil {
+	if err := ownWorkerDir(dataDir, logshipDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownWorkerDir(cfg.DataDir, statsDir, uid, gid); err != nil {
+	if err := ownWorkerDir(dataDir, statsDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownWorkerDir(cfg.DataDir, geoipDir, uid, gid); err != nil {
+	if err := ownWorkerDir(dataDir, geoipDir, uid, gid); err != nil {
 		return err
 	}
-	return ownImports(cfg.DataDir, uid, gid)
+	if err := ownImports(dataDir, uid, gid); err != nil {
+		return err
+	}
+	return ownApps(dataDir, uid, gid)
 }
 
 // logsDir is the directory of the access logs of the websites in the data directory. Only the
@@ -394,6 +402,12 @@ func ownLogs(dataDir string, uid, gid int) error {
 // The worker reads the archives as streams: root never opens them.
 func ownImports(dataDir string, uid, gid int) error {
 	return ownWorkerDir(dataDir, "imports", uid, gid)
+}
+
+// ownApps gives the directory of the installs of apps to the worker (actions.AppsDir): the
+// downloaded archives and the progress of each install.
+func ownApps(dataDir string, uid, gid int) error {
+	return ownWorkerDir(dataDir, actions.AppsDir, uid, gid)
 }
 
 // ownWorkerDir makes the directory name in the data directory for the worker, or gives it to
@@ -625,12 +639,13 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	}
 
 	h := deps.Host
-	// FR-202: the disk I/O limit needs the disk of the websites. The disk limit is a user
-	// quota on its file system, or the size of a disk image.
+	// FR-202: the disk I/O limits of a website with a directory need the disk of the websites.
+	// A website with a disk image has them on the loop device of the image. The disk limit is
+	// a user quota on the file system of the websites, or the size of a disk image.
 	if dev, err := h.BlockDevice(ctx, cfg.SitesDir); err == nil {
 		deps.BlockDevice = dev
 	} else {
-		slog.Warn("no disk I/O limits", "err", err)
+		slog.Warn("no disk I/O limits for the websites with a directory", "err", err)
 	}
 	if deps.QuotaMount = h.QuotaMount(ctx, cfg.SitesDir); deps.QuotaMount == "" {
 		if deps.SiteDiskLimits() {
@@ -641,6 +656,11 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	} else if err := deps.ApplyDiskQuotas(ctx); err != nil {
 		// The websites that were there before the quotas were on get their limits now.
 		slog.Error("set the disk limits of the websites", "err", err)
+	}
+	// The websites with a directory get their disk I/O limits on the disk that the agent found
+	// now, also when the disk is different from the disk at the last start.
+	if err := deps.ApplyIOLimits(ctx); err != nil {
+		slog.Error("set the disk I/O limits of the websites", "err", err)
 	}
 	// The status report tells the panel when the server does not apply the disk limit of a
 	// database server.

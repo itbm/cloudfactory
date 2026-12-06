@@ -2,6 +2,7 @@
 // live.ts maps the answers of the API to these types.
 
 import type { ThemeChoice } from "../lib/theme";
+import type { WebsiteApp } from "./apps";
 import type { GitSourceGitHub } from "./github";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
@@ -191,6 +192,9 @@ export interface Limits {
   bandwidthBytes?: number;
 }
 
+/** A limit that a server can fail to apply to a website. The agent reports it (docs/plans.md). */
+export type UnappliedLimit = "diskBytes" | "diskIoBytesPerSecond" | "diskIops" | "inodes";
+
 export interface ResourceUse {
   cpuPercent: number;
   memoryBytes: number;
@@ -214,6 +218,8 @@ export interface Website {
   id: string;
   name: string;
   application: string;
+  /** The app of an app pack that the panel installed in the website (docs/apps.md). */
+  app?: WebsiteApp;
   customerId: string;
   serverId: string;
   /** The server that receives the website, while the status is "moving". */
@@ -242,14 +248,19 @@ export interface Website {
   planId: string;
   limits: Limits;
   /**
-   * False when the server of the website does not apply the disk limit of each website: its
-   * file system has no user quotas, and a website has no disk image. No value when the server
+   * The limits that the server of the website does not apply now, from the last report of the
+   * agent (docs/plans.md). Empty when the server applies all limits. No value when the server
    * did not report it.
    */
-  diskLimitApplied?: boolean;
+  limitsNotApplied?: UnappliedLimit[];
   use: ResourceUse;
   /** The traffic of the website in the current calendar month (UTC), in and out. */
   bandwidthBytes: number;
+  /**
+   * True when the website used its bandwidth limit for the current calendar month (UTC). The
+   * edge proxy then gives a page to the visitors that says that the website is not available.
+   */
+  bandwidthBlocked: boolean;
   /** True when the edge proxy gives the maintenance page to the visitors (docs/edge.md). */
   maintenance: boolean;
   domains: Domain[];

@@ -58,6 +58,7 @@
                 "theme": "astra"
             },
             "features": {
+                "apps": 5,
                 "backupsPerDay": 2,
                 "container_images": true,
                 "dns": true,
@@ -77,13 +78,13 @@
         },
         "usage": {
             "websites": 9,
-            "databases": 7,
+            "databases": 8,
             "dnsZones": 3,
             "networks": 1,
             "diskBytes": 33491517440,
             "mailboxes": 4,
             "mailStorageBytes": 20401094656,
-            "bandwidthBytes": 142191458382,
+            "bandwidthBytes": 686041692237,
             "customers": null
         },
         "backups": {

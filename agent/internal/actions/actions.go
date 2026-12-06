@@ -83,6 +83,10 @@ type Deps struct {
 	Gate gate.Gate
 	// Health requests the home page of a website port and gives the HTTP status.
 	Health func(ctx context.Context, port int, hostname string) (int, error)
+	// AppHealth requests the health path of an app on a website port and gives the HTTP
+	// status and the first 64 KiB of the answer (appinstall.go). Nil means a request through
+	// DialLocal. Tests replace it.
+	AppHealth func(ctx context.Context, port int, hostname, path string) (int, []byte, error)
 	// DNSPointsHere reports whether a domain resolves to this server.
 	DNSPointsHere func(ctx context.Context, domain string) bool
 	// Reboot reboots the host. Restart restarts the agent.
@@ -99,7 +103,9 @@ type Deps struct {
 	DomainWait  time.Duration
 	DomainLimit time.Duration
 	Arch        string
-	// BlockDevice is the disk for the I/O limit of each website.
+	// BlockDevice is the disk for the I/O limits of each website with a directory. A website
+	// with a disk image has the mount point of the image for its I/O limits (ioDevice). Empty
+	// means that the agent found no block device for the directory of the websites.
 	BlockDevice string
 	// QuotaMount is the mount point of SitesDir when user quotas are on there. Empty means that
 	// the agent cannot apply the disk limit of a website.
@@ -138,6 +144,10 @@ type Deps struct {
 	// a server that has it gives each database server a disk image with the size of its disk
 	// limit. The default is "/dev/loop-control". Tests replace it.
 	LoopControl string
+	// IsMountPoint reports whether a directory is the top directory of a file system, for
+	// example the mount point of the disk image of a website. Nil means the kernel. Tests
+	// replace it.
+	IsMountPoint func(dir string) bool
 	// EdgeSocket is the path of the admin socket of the edge proxy. The root helper connects
 	// the worker to it (DialEdge).
 	EdgeSocket string
@@ -253,6 +263,10 @@ type Deps struct {
 	// ImportHTTP downloads the archive of an import from a URL. Nil means a client that
 	// connects only to public addresses (publicHTTP). Tests replace it.
 	ImportHTTP *http.Client
+	// AppHTTP downloads the archives of an app (appinstall.go). Nil means a client that
+	// connects only to public addresses (publicHTTP). The agent always uses its own rules for
+	// the redirects. Tests replace it.
+	AppHTTP *http.Client
 
 	// SavePlatform keeps the gVisor platform in the settings of the agent (ConfigureHost).
 	SavePlatform func(platform string) error
@@ -393,6 +407,10 @@ type Site struct {
 	// Stopped is true when the owner stopped the website. Then a change of the runtime does not
 	// start it.
 	Stopped bool `json:"stopped,omitempty"`
+	// BandwidthBlocked is true while the panel blocks the web traffic of the website, because
+	// the website used the bandwidth of its plan in the month (bandwidth.go). The edge route
+	// then gives a page, and the container continues to operate.
+	BandwidthBlocked bool `json:"bandwidthBlocked,omitempty"`
 	// NextPort is the port of the new container while a change of the runtime is in work, or 0.
 	// The state keeps it, so that no other website gets the same port in that time.
 	NextPort int `json:"nextPort,omitempty"`

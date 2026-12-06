@@ -172,7 +172,7 @@
                     "diskBytes": 167772160,
                     "diskSizeBytes": 10737418240
                 },
-                "databases": 1,
+                "databases": 2,
                 "maxDatabases": 20,
                 "project": null,
                 "createdAt": "2026-11-14T10:00:00+00:00",

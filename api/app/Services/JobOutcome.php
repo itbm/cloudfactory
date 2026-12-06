@@ -23,6 +23,7 @@ use App\Models\Snapshot;
 use App\Models\TerminalSession;
 use App\Models\Website;
 use App\Models\WebsiteCommand;
+use App\Services\Apps\Apps;
 use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
@@ -150,6 +151,8 @@ class JobOutcome
             if ($job->action === AgentAction::SetPacks && $state === JobState::Succeeded) {
                 Packs::jobFinished($job, $result);
             }
+            // The install of an app: the next job of the chain, or the result.
+            Apps::jobFinished($job, $state === JobState::Succeeded, $result);
             // FR-206: the WordPress sites, and the install that waits for a new website.
             WordPress::jobFinished($job, $state === JobState::Succeeded, $result);
             // A change of the files or the database of a website empties its page cache.
@@ -442,6 +445,9 @@ class JobOutcome
             AgentAction::AddDomain => Domain::where('name', $p['domain'] ?? '')->update(['certificate_state' => 'failed']),
             // The power change did not complete. The website has its old state.
             AgentAction::SetWebsitePower => $website?->moveTo(($p['power'] ?? '') === 'start' ? WebsiteStatus::Stopped : WebsiteStatus::Running),
+            // The agent keeps the bandwidth block that it had. The panel shows that state, and a
+            // later report sends the new state again.
+            AgentAction::SetBandwidthBlock => $website && BandwidthBlocks::failed($job, $website),
             AgentAction::Reboot => $job->server->update(['state' => 'degraded']),
             // The command failed, or it did not start. The error has the end of its output.
             AgentAction::RunCronJob => self::cronRan($job, preg_match('/exit code (-?\d+)/', (string) $job->error, $m) ? (int) $m[1] : -1, (string) preg_replace('/^the command ended with exit code -?\d+: /', '', (string) $job->error)),
@@ -605,6 +611,8 @@ class JobOutcome
                 'files_only' => true,
             ]);
         }
+        // The new server gets the current state of the bandwidth block.
+        app(BandwidthBlocks::class)->moved($website, (bool) ($p['bandwidthBlocked'] ?? false));
         $this->changedWhileMoving($website, (array) ($p['website'] ?? []));
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
 
@@ -640,6 +648,8 @@ class JobOutcome
             "Remove the incomplete copy of {$website->name}", $website);
         Mesh::refreshLater();
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
+        // The old server keeps its bandwidth block. A change while the website moved reaches it now.
+        app(BandwidthBlocks::class)->sync($website);
 
         return true;
     }
@@ -954,6 +964,8 @@ class JobOutcome
         // WordPress: the passwords of an install, and the arguments of a WP-CLI command, which
         // can have a password. The panel keeps the command with no passwords (WordPress::redact).
         unset($payload['adminPassword'], $payload['databasePassword'], $payload['args']);
+        // The passwords and the secrets of the install of an app.
+        unset($payload['values']);
         // The WordPress tools: the standard input of a command can have a password.
         foreach (['steps', 'undo'] as $list) {
             if (is_array($payload[$list] ?? null)) {

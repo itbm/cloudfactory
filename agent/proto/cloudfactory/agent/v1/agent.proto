@@ -18,6 +18,8 @@ option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v
 
 // The messages of each area are in a file of the area. One import on each line, in alphabetical
 // order (docs/development.md#agent-protocol).
+import "cloudfactory/agent/v1/apps.proto";
+import "cloudfactory/agent/v1/bandwidth.proto";
 import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/logforwarding.proto";
@@ -78,6 +80,10 @@ service AgentService {
   rpc ImportDatabase(ImportDatabaseRequest) returns (JobAccepted);
   rpc ImportFiles(ImportFilesRequest) returns (JobAccepted);
   rpc ImportMail(ImportMailRequest) returns (JobAccepted);
+  // Installs an app from an app pack in a new website (docs/packs.md#the-app-contract-cf-app1).
+  // The agent downloads the archives of the pack, unpacks them as the Unix user of the website,
+  // and runs the commands of the pack in containers of the website.
+  rpc InstallApp(InstallAppRequest) returns (JobAccepted);
   rpc InstallDependencies(InstallDependenciesRequest) returns (JobAccepted);
   rpc InstallHostUpdates(HostRequest) returns (JobAccepted);
   // Installs WordPress in the document root of a running PHP website (FR-206). The agent makes
@@ -121,6 +127,9 @@ service AgentService {
   rpc ScanWebsite(ScanWebsiteRequest) returns (JobAccepted);
   rpc SendDatabaseServer(SendDatabaseServerRequest) returns (JobAccepted);
   rpc SendWebsite(SendWebsiteRequest) returns (JobAccepted);
+  // Blocks or unblocks the public web traffic of a website that used the bandwidth of its plan
+  // in the month (bandwidth.proto). The container of the website does not restart.
+  rpc SetBandwidthBlock(BandwidthBlockRequest) returns (JobAccepted);
   // Sets the certificates from the panel on the edge proxy of the server: the certificates
   // that a customer uploaded, and the certificates that the panel got from an ACME CA with
   // DNS validation. The list is complete. A certificate that the edge proxy has and that is not
@@ -1177,6 +1186,9 @@ message ReceiveWebsiteRequest {
   repeated string sftp_keys = 8;
   // The cron jobs of the website, as for SetCronJobs.
   repeated CronJob cron_jobs = 9;
+  // True when the website has a bandwidth block (SetBandwidthBlock). The edge proxy of this
+  // server blocks the website from the first route.
+  bool bandwidth_blocked = 10;
 }
 
 message HostRequest {

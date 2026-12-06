@@ -62,13 +62,19 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/PlanFeatureFields.tsx`
   - `docs/plans.md`
 
-- Limits of the disk operations (IOPS) and of the files (inodes) of each website, in the plan and for one website. Not tested on a real server: the cgroup IOPS limit and the inode limit of the user quota
+- Limits of each website, in the plan and for one website: CPU, memory, disk, disk I/O, disk operations (IOPS), files (inodes), processes and bandwidth of each month. A website with a disk image gets its disk I/O and disk operations limits on the loop device of the image, and its files limit in a user quota in the image. The status report of the agent gives the limits that the server does not apply to each website, and the panel shows "Not applied on this server" next to them. The optional part `disk-io-limits` of a server gives the cause and the fix. At the bandwidth limit, the edge proxy answers the visitors of the website with a page and the status 503 until the next month, and the container continues to operate. Refer to [plans.md](plans.md#how-the-server-applies-the-limits). Not tested on a real server: the cgroup IOPS limit, the inode limit of the user quota, the I/O limits on the loop device of a disk image, the user quota in the ext4 file system of a disk image, and the bandwidth block in the edge proxy
 
   Where:
 
   - `api/app/Plans/WebsiteLimits.php`
+  - `api/app/Services/BandwidthBlocks.php`
+  - `agent/internal/actions/bandwidth.go`
+  - `agent/internal/actions/observe.go`
+  - `agent/internal/actions/sitedisk.go`
+  - `agent/internal/caddy/pages.go`
   - `agent/internal/quadlet/quadlet.go`
   - `agent/internal/host/quota.go`
+  - `web/src/pages/WebsiteDetailPage.tsx`
 
 - Server groups and the placement of new websites: an administrator puts servers in groups and gives a plan a group. A plan with a group puts its new websites only on the servers of the group. Only the plans with a reserved group can use its servers. Each group has a placement policy (fewest websites, least load in the last 30 minutes, or random), and the plans with no group use the default policy. The switch **Accept new websites** of a server stops new websites, database servers and mail domains on the server. The join token of a new server can give its group and its location. The page **Server groups**, `cf server-groups` and `/v1/server-groups`. Not tested on a real server: the policy least load with the load numbers of real agents
 
@@ -546,7 +552,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/packs`, `agent/internal/actions/packs.go`, `api/app/Services/Packs`, `api/app/Http/Controllers/Api/PackController.php`, `web/src/pages/PacksPage.tsx`, `cli/cmd/cf/packs.go`, `agent/internal/actions/engine_pack.go`, `api/app/Services/DatabaseEngines.php`, `schema/pack-vectors.json`, `plugins/packs`, [packs.md](packs.md)
 
-- App packs: the stable contracts `cf-pack/3` and `cf-app/1` for an app that the panel installs in a new website, for example Joomla. An app pack has no images: it gives the runtimes and the database engines that the app can use, the archives with a SHA-256 hash, the build, start, setup, cron, backup and restore commands, the environment variables with placeholders, and the health check. The panel and the agent read app packs with the same rules and 248 shared test cases, also for null, escapes and levels of the JSON. An administrator installs an app pack as each other pack, and the review shows each address, each command and each variable. The panel refuses a `cf-pack/3` pack while a web server has an agent of an earlier release. The example app pack is `plugins/packs/example-app`, and the demo has a Joomla pack. Not done yet: the install of an app in a website, the app limit of a plan and the catalogue on the **Apps** page (refer to [The app contract cf-app/1](packs.md#the-app-contract-cf-app1))
+- App packs: the stable contracts `cf-pack/3` and `cf-app/1` for an app that the panel installs in a new website, for example Joomla. An app pack has no images: it gives the runtimes and the database engines that the app can use, the archives with a SHA-256 hash, the build, start, setup, cron, backup and restore commands, the environment variables with placeholders, and the health check. The panel and the agent read app packs with the same rules and 248 shared test cases, also for null, escapes and levels of the JSON. An administrator installs an app pack as each other pack, and the review shows each address, each command and each variable. The panel refuses a `cf-pack/3` pack while a web server has an agent of an earlier release. The example app pack is `plugins/packs/example-app`, and the demo has a Joomla pack. Refer to [The app contract cf-app/1](packs.md#the-app-contract-cf-app1)
 
   Where:
 
@@ -558,6 +564,22 @@ one feature. In the list **Where**, put one path on each line.
   - `schema/pack-vectors.json`
   - `plugins/packs/example-app`
   - [packs.md](packs.md#the-app-contract-cf-app1)
+
+- App installs: a customer installs the app of an app pack in a new website, for example Joomla. The **Apps** page, `GET /v1/apps` and `cf apps list` show the catalogue: each app with the runtime versions that the panel has, the database engines that the panel can make, and the plan values of the customer, which for a reseller include its customers. The panel places the website on a server whose agent has the same version of the app pack. It makes the website in maintenance mode, a database and its user on the server of the website, the secrets and the password of the first administrator, which the API gives one time. Then it sends the install job with the name of the website, so the domain does not have to be verified first. The agent takes the app from the pack that it checked, downloads the archives from public addresses only, checks their hashes, and lets the Unix user of the website unpack them, no more than the disk limit of the website. It runs the build and setup commands in the containers of the website, with the `PATH` and `CF_APP_DIR` of the start command and, for a build, the hosts file of the website. It gives them the secrets in a file of mode `0600`, removes the secrets from their output, and checks the health of the app. A file of progress makes sure that a restart of the agent never runs a command again. The agent removes the files of an install also when it removes the website. When the panel could not make the website, **Try again** continues the install. When the install is complete, the panel turns off the maintenance mode and adds the cron jobs of the app. The plan limit **Websites with an app** (`apps`) is 0 by default. The panel refuses a staging copy of an app website, WordPress on an app website, and a runtime that the app does not have. The panel and the agent refuse an app pack with a cron schedule whose range goes down. Not tested on a real server: the install in a gVisor container, with the download, the unpack with `systemd-run --user`, the build container and the setup commands with `podman exec`. Not done yet: the backup and restore commands of an app, the new values of the placeholders after a change of the domain or of the database password, and the build commands after a change of the runtime version (refer to [apps.md](apps.md))
+
+  Where:
+
+  - `agent/internal/actions/appinstall.go`
+  - `agent/internal/appunpack`
+  - `api/app/Http/Controllers/Api/AppController.php`
+  - `api/app/Plans/Features/Apps.php`
+  - `api/app/Services/Apps/Apps.php`
+  - `web/src/api/apps.ts`
+  - `web/src/features/AppInstall.tsx`
+  - `web/src/pages/AppsPage.tsx`
+  - `web/src/pages/NewWebsitePage.tsx`
+  - `cli/cmd/cf/apps.go`
+  - [apps.md](apps.md)
 
 - WooCommerce on install: for the application WooCommerce on the **New website** page, the panel installs WordPress and the WooCommerce plugin from WordPress.org. The install request has a list of up to 10 plugins (`wordpress.plugins`). A plugin that does not install does not stop the install: the site is ready and shows the error. Not tested on a real server: the download of a plugin from WordPress.org in a gVisor container
 

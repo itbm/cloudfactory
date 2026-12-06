@@ -37,7 +37,7 @@ const CORE_POLICY: Record<WordPressCorePolicy, string> = {
 
 /** True when WordPress can run on the website: a public website with a PHP runtime. */
 export const canHaveWordPress = (website: Website) =>
-  website.kind === "public" && (website.runtime.kind === "frankenphp" || website.runtime.kind === "apache-php-fpm");
+  website.kind === "public" && !website.app && (website.runtime.kind === "frankenphp" || website.runtime.kind === "apache-php-fpm");
 
 export const emptyInstall = (): WordPressInstall => ({ title: "", adminUser: "", adminEmail: "", locale: "en_GB" });
 

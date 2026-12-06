@@ -41,6 +41,8 @@ enum AgentAction: string
     case ImportDatabase = 'ImportDatabase';
     case ImportFiles = 'ImportFiles';
     case ImportMail = 'ImportMail';
+    // The install of an app from an app pack (App\Services\Apps\Apps).
+    case InstallApp = 'InstallApp';
     case InstallDependencies = 'InstallDependencies';
     case InstallHostUpdates = 'InstallHostUpdates';
     case InstallWordPress = 'InstallWordPress';
@@ -64,6 +66,7 @@ enum AgentAction: string
     case ScanWebsite = 'ScanWebsite';
     case SendDatabaseServer = 'SendDatabaseServer';
     case SendWebsite = 'SendWebsite';
+    case SetBandwidthBlock = 'SetBandwidthBlock';
     case SetCertificates = 'SetCertificates';
     case SetCronJobs = 'SetCronJobs';
     case SetDatabaseServer = 'SetDatabaseServer';
@@ -136,6 +139,9 @@ enum AgentAction: string
             self::ImportDatabase => ['Check archive', 'Load dump'],
             self::ImportFiles => ['Check archive', 'Copy files'],
             self::ImportMail => ['Check archive', 'Copy messages'],
+            // Only a Node.js or Python app does the work of "Start the app". The agent does no
+            // work again after a restart: it keeps each step that it completed in a file.
+            self::InstallApp => ['Check the website', 'Download the archives', 'Unpack the archives', 'Build the app', 'Start the app', 'Check the app', 'Set up the app', 'Check the app', 'Clean up'],
             // The agent installs the dependencies in a build container, then starts the website
             // again with no stop.
             self::InstallDependencies => ['Install dependencies', ...self::SetRuntime->steps()],
@@ -161,6 +167,9 @@ enum AgentAction: string
             self::ScanWebsite => ['Update malware signatures', 'Scan files'],
             self::SendDatabaseServer => ['Stop database server', 'Send data'],
             self::SendWebsite => ['Stop website', 'Send files'],
+            // The edge proxy answers the requests of a website that used its bandwidth of the
+            // month with a page (BandwidthBlocks). The container of the website keeps running.
+            self::SetBandwidthBlock => ['Set edge proxy routes'],
             self::SetCertificates => ['Load certificates', 'Check certificates'],
             self::SetCronJobs => ['Save the cron jobs'],
             self::SetDatabaseServer => ['Start database server'],
