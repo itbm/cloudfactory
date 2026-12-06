@@ -237,6 +237,7 @@ class MailboxController extends Controller
         // check sees cannot become the catch-all address before it has the status "removing".
         $removed = Mail::locked($mailbox->customer, function () use ($mailbox) {
             MailPolicy::refuseCatchAll($mailbox->domain->refresh(), [$mailbox->local_part]);
+            MailPolicy::refuseOpenPolicy($mailbox);
             $aliases = MailAlias::with('domain.server')->where('customer_id', $mailbox->customer_id)->where('kind', MailAlias::ALIAS)->where('status', '!=', MailDomain::REMOVING)
                 ->get()->filter(fn (MailAlias $a) => $a->destinations === [$mailbox->address()]);
             foreach ($aliases as $alias) {

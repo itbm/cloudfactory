@@ -114,10 +114,18 @@ func testPolicy(ctx context.Context, t *testing.T, c *Client, domain string) {
 	if err := c.SetCatchAll(ctx, domain, "info"); err != nil {
 		t.Fatal(err)
 	}
+	// A mail server that the agent did not configure at its start gets the checks from the
+	// first rules.
+	if err := c.update(ctx, "x:MtaStageRcpt", singleton, object{"script": object{"match": object{}, "else": "false"}}); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if err := c.SetSenderRules(ctx, domain, rules); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if changed, err := c.senderChecks(ctx); err != nil || changed {
+		t.Fatalf("the sender rules did not add the checks: changed %v, err %v", changed, err)
 	}
 	if got := senderKeys(ctx, t, c, domain); !slices.Equal(got, []string{
 		"@" + domain + "|@blocked.example.org=block", "@" + domain + "|@friend.example.org=allow",

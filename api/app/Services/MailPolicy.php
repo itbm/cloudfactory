@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\AgentAction;
+use App\Enums\JobState;
 use App\Models\AgentJob;
 use App\Models\MailAlias;
 use App\Models\Mailbox;
@@ -141,6 +142,27 @@ class MailPolicy
     {
         if ($domain->catch_all !== null && in_array($domain->catch_all, $localParts, true)) {
             throw ValidationException::withMessages([$key => "{$domain->catch_all}@{$domain->name} is the catch-all address of the domain. Change the catch-all address first."]);
+        }
+    }
+
+    /**
+     * Refuses the removal of a mailbox that has sender rules while a policy job of its domain
+     * is open. That job has the rules of the mailbox. When the job runs after the removal, the
+     * mail server gets the rules of a mailbox that does not exist, and a new mailbox with the
+     * same address gets them.
+     *
+     * @throws ValidationException
+     */
+    public static function refuseOpenPolicy(Mailbox $mailbox): void
+    {
+        if (! MailSenderRule::where('mailbox_id', $mailbox->id)->exists()) {
+            return;
+        }
+        $open = AgentJob::whereIn('state', [JobState::Queued->value, JobState::Running->value])
+            ->where('action', AgentAction::SetMailDomainPolicy->value)
+            ->get(['payload'])->contains(fn (AgentJob $job) => ($job->payload['mailDomainId'] ?? null) === $mailbox->mail_domain_id);
+        if ($open) {
+            throw ValidationException::withMessages(['mailboxId' => 'A change of the sender rules of this domain is in progress. Wait until it is complete.']);
         }
     }
 

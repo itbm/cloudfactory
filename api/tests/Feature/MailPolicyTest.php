@@ -260,6 +260,22 @@ class MailPolicyTest extends TestCase
         $this->deleteJson("/api/v1/mail/mailboxes/{$this->info->id}")->assertAccepted();
     }
 
+    /** An open policy job has the rules of the mailbox, so the mailbox cannot go before the job ends. */
+    public function test_a_mailbox_with_rules_waits_for_the_open_policy_job(): void
+    {
+        $this->hosting();
+        $sales = Mailbox::where('local_part', 'sales')->firstOrFail();
+        $job = $this->addRules(['news@shop.example'], MailSenderRule::BLOCK, $this->info->id)->json('job.id');
+
+        $this->deleteJson("/api/v1/mail/mailboxes/{$this->info->id}")->assertUnprocessable()
+            ->assertJsonValidationErrors(['mailboxId' => 'A change of the sender rules of this domain is in progress. Wait until it is complete.']);
+        // A mailbox with no rules does not wait.
+        $this->deleteJson("/api/v1/mail/mailboxes/{$sales->id}")->assertAccepted();
+
+        $this->finish($job);
+        $this->deleteJson("/api/v1/mail/mailboxes/{$this->info->id}")->assertAccepted();
+    }
+
     /**
      * The agent removes the rules of a mailbox before it removes the account, and a policy job
      * during the removal leaves out the rules of the mailbox. When the removal fails, the panel

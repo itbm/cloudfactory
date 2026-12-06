@@ -54,7 +54,7 @@ const (
 
 // blockSieve is the text of the trusted Sieve script blockScript. The answer of the mail server
 // to the RCPT TO has the recipient, and the delivery log reads it (maillogs.BlockReply).
-var blockSieve = "require [\"envelope\", \"reject\", \"variables\"];\nreject \"" + fmt.Sprintf(maillogs.BlockReply, "${envelope.to}") + "\";\n"
+var blockSieve = "require [\"envelope\", \"reject\", \"variables\"];\nreject \"" + fmt.Sprintf(maillogs.BlockReply, "${envelope.to}") + "\";"
 
 // SenderRule is a sender rule of a mail domain.
 type SenderRule struct {
@@ -133,51 +133,56 @@ func dataSpamFilter() object {
 }
 
 // senderChecks adds the checks of the sender rules to the mail server: the trusted script
-// "cf-block", and the expressions of RCPT TO and DATA. The settings apply after the next
-// reload of the settings.
-func (c *Client) senderChecks(ctx context.Context) error {
-	if err := c.blockScript(ctx); err != nil {
-		return err
+// "cf-block", and the expressions of RCPT TO and DATA. It reports true when it changed a
+// setting. The settings apply after the next reload of the settings.
+func (c *Client) senderChecks(ctx context.Context) (bool, error) {
+	script, err := c.blockScript(ctx)
+	if err != nil {
+		return false, err
 	}
-	if err := c.setExpression(ctx, "x:MtaStageRcpt", "script", rcptScript()); err != nil {
-		return err
+	rcpt, err := c.setExpression(ctx, "x:MtaStageRcpt", "script", rcptScript())
+	if err != nil {
+		return false, err
 	}
-	return c.setExpression(ctx, "x:MtaStageData", "enableSpamFilter", dataSpamFilter())
+	data, err := c.setExpression(ctx, "x:MtaStageData", "enableSpamFilter", dataSpamFilter())
+	return script || rcpt || data, err
 }
 
 // blockScript makes or changes the trusted script "cf-block". The server keeps only the active
-// trusted scripts, by their names in lower case.
-func (c *Client) blockScript(ctx context.Context) error {
+// trusted scripts, by their names in lower case. It reports true when it changed the script.
+func (c *Client) blockScript(ctx context.Context) (bool, error) {
 	scripts, err := c.get(ctx, "x:SieveSystemScript", nil, "name", "isActive", "contents")
 	if err != nil {
-		return err
+		return false, err
 	}
 	want := object{"name": blockScript, "isActive": true, "contents": blockSieve}
 	for _, s := range scripts {
 		if name, _ := s["name"].(string); !strings.EqualFold(name, blockScript) {
 			continue
 		}
-		if s["name"] == want["name"] && s["isActive"] == true && s["contents"] == want["contents"] {
-			return nil
+		// The server keeps the script with no space at its end.
+		if contents, _ := s["contents"].(string); s["name"] == want["name"] && s["isActive"] == true && strings.TrimSpace(contents) == blockSieve {
+			return false, nil
 		}
 		id, _ := s["id"].(string)
-		return c.update(ctx, "x:SieveSystemScript", id, want)
+		return true, c.update(ctx, "x:SieveSystemScript", id, want)
 	}
 	want["description"] = "The sender rules of the panel: refuses a recipient"
 	_, err = c.create(ctx, "x:SieveSystemScript", want)
-	return err
+	return true, err
 }
 
-// setExpression sets one expression of a setting of the server, when it is different.
-func (c *Client) setExpression(ctx context.Context, kind, field string, want object) error {
+// setExpression sets one expression of a setting of the server, when it is different. It
+// reports true when it changed the expression.
+func (c *Client) setExpression(ctx context.Context, kind, field string, want object) (bool, error) {
 	current, err := c.get(ctx, kind, []string{singleton}, field)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(current) == 1 && reflect.DeepEqual(current[0][field], want) {
-		return nil
+		return false, nil
 	}
-	return c.update(ctx, kind, singleton, object{field: want})
+	return true, c.update(ctx, kind, singleton, object{field: want})
 }
 
 // SetCatchAll sets the catch-all address of a mail domain: localPart and the domain, or no
@@ -275,6 +280,9 @@ func inDomain(target, domain string) bool {
 
 // SetSenderRules sets all sender rules of a mail domain and of its mailboxes. It removes the
 // other rules of the domain. The mail server uses the new rules at once.
+//
+// Configure adds the checks that read the rules at each start of the agent. SetSenderRules
+// adds them too, so the rules apply also when that start did not configure the mail server.
 func (c *Client) SetSenderRules(ctx context.Context, domain string, rules []SenderRule) error {
 	want := map[string]string{}
 	for _, r := range rules {
@@ -286,6 +294,15 @@ func (c *Client) SetSenderRules(ctx context.Context, domain string, rules []Send
 			return fmt.Errorf("the address %s@%s has two rules for %s", r.LocalPart, domain, r.Sender)
 		}
 		want[key] = r.value()
+	}
+	changed, err := c.senderChecks(ctx)
+	if err != nil {
+		return err
+	}
+	if changed {
+		if err := c.reload(ctx, "ReloadSettings"); err != nil {
+			return err
+		}
 	}
 	current, err := c.senderEntries(ctx)
 	if err != nil {

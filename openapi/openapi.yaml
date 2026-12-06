@@ -5237,7 +5237,8 @@ paths:
       summary: Remove a mailbox and its messages
       description: >-
         The aliases of the mailbox go with it. The response is 422 when the mailbox, or one of
-        its aliases, is the catch-all address of its domain.
+        its aliases, is the catch-all address of its domain, and when the mailbox has sender
+        rules and a change of the sender rules of its domain is in progress.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }

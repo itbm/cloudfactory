@@ -825,7 +825,8 @@ The agent keeps the rules in the lookup `cf-senders` of the mail server
 between them, for example `info@acme.example.com|news@shop.example` or
 `@acme.example.com|@shop.example`. The value is `allow` or `block`. A key has at most 255
 characters. At each start, the agent adds two expressions that read the lookup
-(`agent/internal/stalwart/policy.go`):
+(`agent/internal/stalwart/policy.go`). The job `SetMailDomainPolicy` also adds them when
+they are not there:
 
 - The script of `RCPT TO` (`x:MtaStageRcpt`) is the trusted Sieve script `cf-block` for a
   recipient with a block rule. The script refuses only that recipient.
@@ -835,7 +836,8 @@ characters. At each start, the agent adds two expressions that read the lookup
 
 A change of the rules applies at once, with no restart of the mail server. The agent removes
 the rules of a mailbox when it removes the mailbox, and the rules of a domain when it removes
-the domain. The delivery log shows each recipient that a block rule refused as `refused`.
+the domain. The panel does not remove a mailbox with sender rules while a policy job of its
+domain is open, because that job has the rules of the mailbox. The delivery log shows each recipient that a block rule refused as `refused`.
 
 The mail server writes the address of the catch-all mailbox in its log, not the address that
 the sender used. Thus, in the delivery log of a different customer, the agent shows `@` and the

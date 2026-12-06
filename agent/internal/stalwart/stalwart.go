@@ -342,7 +342,7 @@ func (c *Client) Configure(ctx context.Context, s Settings) (restart bool, err e
 	if err := c.noDownloads(ctx); err != nil {
 		return false, err
 	}
-	if err := c.senderChecks(ctx); err != nil {
+	if _, err := c.senderChecks(ctx); err != nil {
 		return false, err
 	}
 	if err := c.reload(ctx, "ReloadSettings"); err != nil {
