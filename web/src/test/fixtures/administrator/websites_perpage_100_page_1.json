@@ -18,6 +18,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -141,6 +142,18 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000001",
+                    "environmentName": "production",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -245,6 +258,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -352,6 +366,13 @@
                     "NODE_ENV",
                     "SESSION_SECRET"
                 ],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000002",
+                    "name": "Dashboard",
+                    "environmentId": "01m7cqzs80j8yk2j0000000004",
+                    "environmentName": "production",
+                    "variables": []
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -432,6 +453,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "failed",
                 "maintenance": false,
                 "runtime": {
@@ -520,6 +542,15 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000003",
+                    "name": "Bookshop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000005",
+                    "environmentName": "production",
+                    "variables": [
+                        "SHOP_CURRENCY"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -608,6 +639,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "stopped",
                 "maintenance": false,
                 "runtime": {
@@ -699,6 +731,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -787,6 +820,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "stopped",
                 "maintenance": false,
                 "runtime": {
@@ -878,6 +912,18 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000001",
+                    "environmentName": "production",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -952,6 +998,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -1049,6 +1096,18 @@
                 "command": "php artisan queue:work --tries=3",
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000001",
+                    "environmentName": "production",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -1129,6 +1188,7 @@
                     "DJANGO_SECRET_KEY",
                     "DJANGO_SETTINGS_MODULE"
                 ],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -1212,6 +1272,18 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000001",
+                    "environmentName": "production",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -1303,6 +1375,18 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000002",
+                    "environmentName": "staging",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": true,
                 "runtime": {

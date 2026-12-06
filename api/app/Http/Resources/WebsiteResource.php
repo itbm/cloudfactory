@@ -8,6 +8,7 @@ use App\Models\Website;
 use App\Services\Certificates\Certificates;
 use App\Services\ContainerImages;
 use App\Services\Networks;
+use App\Services\Projects\Projects;
 use App\Services\UsageRecorder;
 use App\Services\WebsiteEdge;
 use Illuminate\Http\Request;
@@ -42,6 +43,9 @@ class WebsiteResource extends JsonResource
             'installCommand' => $image->isApp() ? $this->install_command : null,
             // The names of the environment variables. The API never gives the values.
             'environment' => array_keys($this->variables()),
+            // The project and the environment of the website (docs/projects.md), with the names
+            // of the variables that the website gets from them. Null: the website is in no project.
+            'project' => Projects::memberOf($this->resource),
             'status' => $this->status->value,
             // True when the edge proxy gives the maintenance page to the visitors (App\Services\WebsiteEdge).
             'maintenance' => WebsiteEdge::maintenanceOn($this->resource),

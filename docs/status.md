@@ -312,6 +312,10 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/caddy/access.go`, `agent/internal/edgehooks/access.go`, `agent/internal/actions/access.go`, `api/app/Services/WebsiteAccess.php`, `api/app/Http/Controllers/Api/AccessController.php`, `web/src/pages/website/PanelOnlyCard.tsx`, `web/src/pages/OpenWebsitePage.tsx`, `cli/cmd/cf/panelonly.go`. Docs: [edge.md](edge.md#panel-users-only).
 
+- Static copy of a WordPress site: the plugin Staatic crawls the website in its container and writes HTML pages and files to `/app/static-copy`. When the copy is on, the edge proxy gives the copy to each visitor with no PHP and from the page cache, and the users of the panel open WordPress with the ticket and the access cookie of the panel-only mode. The edge proxy alone sets the header that selects the copy. The panel tells the user what the copy cannot do: the comments, forms and search of WordPress, and pages that are not the same for each visitor. The copy does not change with the content: the user publishes it again. The card **Static copy** on the **WordPress** tab, `cf static-copy` and `/v1/websites/{id}/static-copy`. Tested with Staatic 1.15.2, and the blocks of the web servers with real Caddy and Apache servers. Not tested on a real server: a crawl in a website container in gVisor
+
+  Where: `agent/internal/caddy/static.go`, `agent/internal/actions/static.go`, `images/frankenphp/Caddyfile`, `images/apache-php-fpm/apache.conf`, `api/app/Services/WebsiteStatic.php`, `api/app/Http/Controllers/Api/StaticCopyController.php`, `web/src/pages/website/StaticCopyCard.tsx`, `cli/cmd/cf/staticcopy.go`. Docs: [edge.md](edge.md#static-copy).
+
 - Malware scan of each website with ClamAV: a scan now and a weekly schedule, the infected files of the last scan with a delete action, the last 20 scans, and the email `malware.found`. The scan runs as the website user in a gVisor container with no network, with the website and the signatures read-only. The **Security** tab of a website, `cf security scan` and `/v1/websites/{id}/malware-scans`. The image workflow checks the scan image with a test signature. Not tested on a real server: freshclam as `cf-scan` and the scan container with `systemd-run --user` in gVisor
 
   Where: `agent/internal/actions/scan.go`, `agent/internal/quadlet/scan.go`, `images/scan/Containerfile`, `api/app/Services/MalwareScans.php`, `api/app/Http/Controllers/Api/MalwareScanController.php`, `web/src/pages/website/MalwareScanCard.tsx`, `cli/cmd/cf/security.go`
@@ -331,6 +335,16 @@ one feature. In the list **Where**, put one path on each line.
 - Previews of pull requests: a website for each pull request to the branch of a Git source. The webhook makes the preview when the pull request opens, deploys each new commit, and removes the preview when the pull request closes. It reads the events of GitHub, GitLab, Gitea, Forgejo, Gogs and Bitbucket Cloud, and ignores a pull request from a fork
 
   Where: `api/app/Services/Previews.php`, `api/app/Services/Deploys/PullRequest.php`, `api/app/Http/Controllers/Api/PreviewController.php`, `web/src/pages/website/PreviewsCard.tsx`, `cli/cmd/cf/previews.go`
+
+- Projects: a customer groups its websites and database servers in the environments of a project, for example `production`, `staging` and `preview`. The project and each environment have shared environment variables, encrypted in the panel. A website gets the variables of its project, then of its environment, then its own, with a maximum of 50 variables in total. A change starts a new container with no stop for each website whose variables change. A staging copy goes to the environment `staging`, and a preview to the environment `preview`. An account export puts the shared variables in the variables of each website. The page **Projects**, the card **Project** of a website, `cf projects`, `cf env --project` and `/v1/projects`. A team member with a list of websites cannot use projects. Not tested on a real server: nothing here needs a server except the new container, which is the existing job `SetRuntime`
+
+  Where:
+
+  - `api/app/Services/Projects`
+  - `api/app/Http/Controllers/Api/ProjectController.php`
+  - `web/src/pages/ProjectsPage.tsx`
+  - `cli/cmd/cf/projects.go`
+  - `docs/projects.md`
 
 - DNS hosting: a customer makes zones and records, and the plan of the customer gives the number of its zones. Each server with the role `dns` has one Knot DNS container in gVisor
 
@@ -398,6 +412,19 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/packs`, `agent/internal/actions/packs.go`, `api/app/Services/Packs`, `api/app/Http/Controllers/Api/PackController.php`, `web/src/pages/PacksPage.tsx`, `cli/cmd/cf/packs.go`, `agent/internal/actions/engine_pack.go`, `api/app/Services/DatabaseEngines.php`, `schema/pack-vectors.json`, `plugins/packs`, [packs.md](packs.md)
 
+- App packs: the stable contracts `cf-pack/3` and `cf-app/1` for an app that the panel installs in a new website, for example Joomla. An app pack has no images: it gives the runtimes and the database engines that the app can use, the archives with a SHA-256 hash, the build, start, setup, cron, backup and restore commands, the environment variables with placeholders, and the health check. The panel and the agent read app packs with the same rules and 248 shared test cases, also for null, escapes and levels of the JSON. An administrator installs an app pack as each other pack, and the review shows each address, each command and each variable. The panel refuses a `cf-pack/3` pack while a web server has an agent of an earlier release. The example app pack is `plugins/packs/example-app`, and the demo has a Joomla pack. Not done yet: the install of an app in a website, the app limit of a plan and the catalogue on the **Apps** page (refer to [The app contract cf-app/1](packs.md#the-app-contract-cf-app1))
+
+  Where:
+
+  - `agent/internal/packs/app.go`
+  - `agent/internal/packs/json.go`
+  - `api/app/Services/Packs/AppManifest.php`
+  - `web/src/components/AppPack.tsx`
+  - `web/src/pages/PacksPage.tsx`
+  - `schema/pack-vectors.json`
+  - `plugins/packs/example-app`
+  - [packs.md](packs.md#the-app-contract-cf-app1)
+
 - WooCommerce on install: for the application WooCommerce on the **New website** page, the panel installs WordPress and the WooCommerce plugin from WordPress.org. The install request has a list of up to 10 plugins (`wordpress.plugins`). A plugin that does not install does not stop the install: the site is ready and shows the error. Not tested on a real server: the download of a plugin from WordPress.org in a gVisor container
 
   Where:
@@ -442,6 +469,15 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/actions/data.go` (`Restore`)
   - `api/app/Http/Controllers/Api/BackupController.php` (`fullRestoreDatabases`)
   - `web/src/features/BackupsPanel.tsx`
+
+- More than one backup of a website each day (the plan limit `backupsPerDay`: 1 to 24), with a retention policy that keeps all backups of the last hours. Paths that the backups of a website leave out, for example a cache. An administrator or a reseller can turn off the scheduled backups of a website
+
+  Where:
+
+  - `agent/internal/actions/backup_schedule.go`
+  - `api/app/Plans/Features/BackupsPerDay.php`
+  - `api/app/Services/Backups/BackupSchedule.php`
+  - `web/src/features/BackupSettingsCard.tsx`
 
 - An encrypted backup of the panel each night, before an update and on request: the panel database, the settings, the certificates and the identity of the agent of the panel server. A recovery key that only root on the panel server can read encrypts the backups, and the panel does not have it. `cf-agent panel restore` puts a backup back on the same server or on a new server. Not tested on a real server: a restore on a new server
 
