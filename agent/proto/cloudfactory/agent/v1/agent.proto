@@ -137,6 +137,7 @@ service AgentService {
   // does not get a certificate for the host itself.
   rpc SetCertificates(SetCertificatesRequest) returns (JobAccepted);
   rpc SetCronJobs(SetCronJobsRequest) returns (JobAccepted);
+  rpc SetDatabaseExtensions(SetDatabaseExtensionsRequest) returns (JobAccepted);
   rpc SetDatabaseServer(DatabaseServerRequest) returns (JobAccepted);
   rpc SetDatabaseUser(SetDatabaseUserRequest) returns (JobAccepted);
   rpc SetDnsSecondaries(SetDnsSecondariesRequest) returns (JobAccepted);
@@ -704,6 +705,10 @@ message CreateDatabaseRequest {
   // "website": only the website container can connect. "anywhere": any address, with TLS.
   string access = 8;
   DatabaseServer database_server = 9;
+  // PostgreSQL only: the extensions of the database (the set postgresExtensions of
+  // schema/input-rules.json, docs/databases.md). The agent makes them in the step that makes
+  // the database.
+  repeated string extensions = 10;
 }
 
 message DeleteDatabaseRequest {
@@ -719,6 +724,30 @@ message DeleteDatabaseRequest {
   // The ID of the customer of the website. It is necessary for a website of a different
   // server, which connects through the network of the customer.
   string customer = 8;
+}
+
+// Turns on and turns off the extensions of a PostgreSQL database (docs/databases.md). The
+// agent makes each extension of the list, and removes each extension of remove, in one
+// transaction. The job fails, and the database keeps its extensions, when objects of the
+// database use an extension of remove.
+message SetDatabaseExtensionsRequest {
+  string job_id = 1;
+  string website_id = 2;
+  string unix_user = 3;
+  // "postgresql". The other engines have no extensions.
+  string engine = 4;
+  string name = 5;
+  // All the extensions that the database has after the job, from the set postgresExtensions of
+  // schema/input-rules.json.
+  repeated string extensions = 6;
+  // The extensions that the user turned off. An extension that the website made itself, and
+  // that is not in this list, stays.
+  repeated string remove = 7;
+  // The ID of the database server of the database.
+  string database_server = 8;
+  // The ID of the customer of the website. It is necessary for a website of a different
+  // server, which connects through the network of the customer.
+  string customer = 9;
 }
 
 message DatabaseGrant {
@@ -843,6 +872,9 @@ message RestoreRequest {
   string target = 7;
   // Scope "database": the SHA-256 hash of the dump at backup time.
   string dump_sha256 = 8;
+  // Scope "database": the extensions that the dump does not have, from the result of the
+  // backup ("extensions"). The superuser makes them before the load.
+  repeated string extensions = 14;
   map<string, string> credentials = 9;
   // Scope "website": the agent removes the files of the website that are not in the snapshot.
   bool delete_extra = 10;
@@ -865,6 +897,9 @@ message DatabaseRestore {
   string dump_sha256 = 3;
   // The ID of its database server.
   string database_server = 4;
+  // The PostgreSQL extensions that the dump does not have, from the result of the backup
+  // ("extensions"). The superuser makes them before the load.
+  repeated string extensions = 5;
 }
 
 // G05: a backup of the panel. The repository has its own password: the recovery key in a file

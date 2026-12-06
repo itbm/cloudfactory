@@ -306,8 +306,14 @@ Usage:
   cf storage keys delete KEY                           Remove a key. The websites that use it lose their access.
   cf databases list WEBSITE
   cf databases create WEBSITE --engine ENGINE --name NAME [--no-user] [--database-server DATABASE_SERVER]
+                      [--extension NAME]...
                                                        A Valkey database has a database number, and always a user with the same name.
                                                        With no database server, the panel uses the first one of the engine with space.
+                                                       A PostgreSQL database can have extensions, for example vector and postgis.
+  cf databases extensions WEBSITE DATABASE [--extension NAME]... [--none]
+                                                       Show or change the extensions of a PostgreSQL database. Give the full list:
+                                                       the server removes the extensions that are not in it. When objects use an
+                                                       extension, the change fails, and the database keeps all its extensions.
   cf databases delete WEBSITE DATABASE
   cf databases adminer WEBSITE DATABASE [--read-only]  Open a MariaDB or PostgreSQL database in Adminer, with a temporary
                                                        database user that expires after 60 minutes. The command writes an
@@ -1588,7 +1594,7 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 				d["sizeBytes"] = nil
 			}
 		}
-		a.table(out.Databases, cols)
+		a.table(out.Databases, extensionColumn(out.Databases, cols))
 		return nil
 	case "create":
 		fs := flag.NewFlagSet("create", flag.ContinueOnError)
@@ -1596,6 +1602,7 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 		name := fs.String("name", "", "the database name, with or without the prefix of the website")
 		noUser := fs.Bool("no-user", false, "do not make a user with the same name")
 		server := fs.String("database-server", "", "the database server for the database. With none, the panel uses the first one of the engine with space, or makes the first one.")
+		extensions := extensionFlag(fs)
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -1603,6 +1610,9 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 			return errors.New("a Valkey database always has a user with the same name: do not use --no-user")
 		}
 		body := map[string]any{"engine": *engine, "name": *name, "createUser": !*noUser}
+		if len(*extensions) > 0 {
+			body["extensions"] = []string(*extensions)
+		}
 		if *server != "" {
 			l, err := a.dbList(ctx, w.ID)
 			if err != nil {
@@ -1634,6 +1644,8 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		return a.change(ctx, http.MethodDelete, fmt.Sprintf("/websites/%s/databases/%v", w.ID, db["id"]), nil)
+	case "extensions":
+		return a.databaseExtensions(ctx, w.ID, args)
 	case "adminer":
 		if err := need(args, 2, "a website and a database"); err != nil {
 			return err

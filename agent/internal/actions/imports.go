@@ -426,7 +426,7 @@ func (d *Deps) ImportDatabase(req *agentv1.ImportDatabaseRequest) (jobs.Job, err
 			if err != nil {
 				return err
 			}
-			return d.restoreDump(ctx, srv, name, func(ctx context.Context, client []string) error {
+			return d.restoreDump(ctx, srv, name, nil, func(ctx context.Context, client []string) error {
 				return migrate.WithMember(ctx, a, member, func(r io.Reader) error {
 					dump := importDump(r)
 					if f := drv.dumpFilter(); f != nil {
