@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -46,14 +48,14 @@ var signInPlugin string
 // file with this line, so that it does not remove a different plugin with the same name.
 const signInPluginMark = "Plugin Name: Cloudfactory sign-in links"
 
-// writeSignInPlugin writes the must-use plugin from stdin, as the user of the website, in
-// wp-content/mu-plugins of the document root ($1). It does not change a symbolic link or a
-// different file with the name of the plugin.
-const writeSignInPlugin = `d="$1/wp-content"
-[ -d "$d" ] && [ ! -L "$d" ] || exit 3
-[ -e "$d/mu-plugins" ] || mkdir "$d/mu-plugins" || exit 1
-[ -d "$d/mu-plugins" ] && [ ! -L "$d/mu-plugins" ] || exit 4
-f="$d/mu-plugins/` + signInPluginName + `"
+// writeSignInPlugin writes the must-use plugin from stdin, as the user of the website, in the
+// directory of the must-use plugins ($1). It makes that directory when its parent exists. It
+// does not change a symbolic link or a different file with the name of the plugin.
+const writeSignInPlugin = `m="$1"
+[ -d "${m%/*}" ] && [ ! -L "${m%/*}" ] || exit 3
+[ -e "$m" ] || mkdir "$m" || exit 1
+[ -d "$m" ] && [ ! -L "$m" ] || exit 4
+f="$m/` + signInPluginName + `"
 [ -L "$f" ] && exit 4
 [ ! -e "$f" ] || { [ -f "$f" ] && grep -qF '` + signInPluginMark + `' "$f"; } || exit 5
 cat >"$f.tmp" && mv -f "$f.tmp" "$f"`
@@ -199,18 +201,38 @@ func checkConfigureWordPress(req *agentv1.ConfigureWordPressRequest) error {
 	return errors.Join(errs...)
 }
 
+// muPluginDir gives the directory of the must-use plugins of a site in the container. The
+// default is wp-content/mu-plugins in the document root. wp-config.php can set a different
+// directory in WPMU_PLUGIN_DIR, and the agent then uses that directory. The directory must be
+// in /app, the files of the website.
+func (d *Deps) muPluginDir(ctx context.Context, site *Site) (string, error) {
+	dir := path.Join(documentRoot(site.Website), "wp-content", "mu-plugins")
+	out, err := d.wp(ctx, site, "", append([]string{"eval", `echo "cf-mu-plugins:", WPMU_PLUGIN_DIR, "\n";`}, wpMaintenance...)...)
+	if i := strings.Index(out, "cf-mu-plugins:"); err == nil && i >= 0 {
+		dir = path.Clean(strings.TrimSpace(strings.SplitN(out[i+len("cf-mu-plugins:"):], "\n", 2)[0]))
+	}
+	if !strings.HasPrefix(dir, "/app/") {
+		return "", fmt.Errorf("WordPress loads the must-use plugins from %s, which is not in /app, so the agent cannot add the plugin of the sign-in links", wpText(dir, 200))
+	}
+	return dir, nil
+}
+
 // writeSignInPluginFile writes the must-use plugin of the sign-in links in a site.
 func (d *Deps) writeSignInPluginFile(ctx context.Context, site *Site) error {
-	_, err := d.asUser(ctx, site.UnixUser, signInPlugin, "sh", "-c", writeSignInPlugin, "sh", d.siteRoot(site))
+	dir, err := d.muPluginDir(ctx, site)
+	if err != nil {
+		return err
+	}
+	_, err = d.asUser(ctx, site.UnixUser, signInPlugin, "sh", "-c", writeSignInPlugin, "sh", filepath.Join(d.Host.AppDir(site.UnixUser), strings.TrimPrefix(dir, "/app")))
 	switch {
 	case err == nil:
 		return nil
 	case strings.Contains(err.Error(), "exit status 3"):
-		return fmt.Errorf("the site has no wp-content directory in %s, so the agent cannot add the plugin of the sign-in links", documentRoot(site.Website))
+		return fmt.Errorf("the site has no directory %s, so the agent cannot add the plugin of the sign-in links", path.Dir(dir))
 	case strings.Contains(err.Error(), "exit status 4"):
-		return errors.New("wp-content/mu-plugins or the plugin of the sign-in links is a symbolic link, so the agent does not change it")
+		return fmt.Errorf("%s or the plugin of the sign-in links in it is a symbolic link, so the agent does not change it", dir)
 	case strings.Contains(err.Error(), "exit status 5"):
-		return errors.New("wp-content/mu-plugins/" + signInPluginName + " is a different file, so the agent does not replace it. Rename or remove that file, and try again")
+		return fmt.Errorf("%s/%s is a different file, so the agent does not replace it. Rename or remove that file, and try again", dir, signInPluginName)
 	}
 	return commandError("write the plugin of the sign-in links", err)
 }

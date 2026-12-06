@@ -12,7 +12,7 @@ import (
 // a document root in a temporary directory.
 func runWriteSignInPlugin(t *testing.T, root string) error {
 	t.Helper()
-	cmd := exec.Command("sh", "-c", writeSignInPlugin, "sh", root)
+	cmd := exec.Command("sh", "-c", writeSignInPlugin, "sh", filepath.Join(root, "wp-content", "mu-plugins"))
 	cmd.Stdin = strings.NewReader(signInPlugin)
 	return cmd.Run()
 }

@@ -66,7 +66,7 @@ func TestConfigureWordPressRunsTheCommandsAndReadsTheSiteAgain(t *testing.T) {
 			t.Fatalf("the password is in the arguments: %s", c)
 		}
 	}
-	if f.Called(asSite + "sh -c d=\"$1/wp-content\"") {
+	if f.Called(asSite + "sh -c m=\"$1\"") {
 		t.Error("the agent wrote the plugin of the sign-in links with no request for it")
 	}
 	r := job.Result()
@@ -105,11 +105,11 @@ func TestConfigureWordPressWritesTheSignInLink(t *testing.T) {
 	if err := runSteps(t, job, nil); err != nil {
 		t.Fatal(err)
 	}
-	call, in := called(f, asSite+"sh -c d=\"$1/wp-content\"")
-	if !strings.HasSuffix(call, " sh "+d.Host.AppDir("acme_x7k2")+"/public") || !strings.Contains(in, "Plugin Name: Cloudfactory sign-in links") || !strings.Contains(in, "'cloudfactory_sign_in'") {
+	call, in := called(f, asSite+"sh -c m=\"$1\"")
+	if !strings.HasSuffix(call, " sh "+d.Host.AppDir("acme_x7k2")+"/public/wp-content/mu-plugins") || !strings.Contains(in, "Plugin Name: Cloudfactory sign-in links") || !strings.Contains(in, "'cloudfactory_sign_in'") {
 		t.Errorf("call %q, plugin %q", call, in)
 	}
-	write := callIndex(f.Calls, asSite+"sh -c d=\"$1/wp-content\"")
+	write := callIndex(f.Calls, asSite+"sh -c m=\"$1\"")
 	call, in = called(f, wpInput+"option update cloudfactory_sign_in --format=json --autoload=no --skip-plugins --skip-themes")
 	option := callIndex(f.Calls, wpInput+"option update cloudfactory_sign_in")
 	if write < 0 || option < write {
@@ -153,13 +153,36 @@ func lastCalled(f *execx.Fake, prefix string) (string, string) {
 
 func TestConfigureWordPressNeedsWpContentForTheSignInPlugin(t *testing.T) {
 	d, f := withWordPressTools(t)
-	f.Rules = append([]execx.Rule{{Prefix: asSite + "sh -c d=\"$1/wp-content\"", Err: errors.New("runuser: exit status 3")}}, f.Rules...)
+	f.Rules = append([]execx.Rule{{Prefix: asSite + "sh -c m=\"$1\"", Err: errors.New("runuser: exit status 3")}}, f.Rules...)
 	err := run(t)(d.ConfigureWordPress(signInRequest()))
-	if err == nil || !strings.Contains(err.Error(), "no wp-content directory in /app/public") {
+	if err == nil || !strings.Contains(err.Error(), "no directory /app/public/wp-content") {
 		t.Fatalf("err = %v", err)
 	}
 	if f.Called(wpCmd + "option update") {
 		t.Error("the agent wrote the link with no plugin")
+	}
+}
+
+// WordPress can load the must-use plugins from a different directory (WPMU_PLUGIN_DIR). The
+// agent writes the plugin there, but only in the files of the website.
+func TestConfigureWordPressWritesTheSignInPluginToWpmuPluginDir(t *testing.T) {
+	d, f := withWordPressTools(t)
+	f.Rules = append([]execx.Rule{{Prefix: wpCmd + `eval echo "cf-mu-plugins:"`, Output: "cf-mu-plugins:/app/public/content/../app/mu\n"}}, f.Rules...)
+	if err := run(t)(d.ConfigureWordPress(signInRequest())); err != nil {
+		t.Fatal(err)
+	}
+	if call, _ := called(f, asSite+"sh -c m=\"$1\""); !strings.HasSuffix(call, " sh "+d.Host.AppDir("acme_x7k2")+"/public/app/mu") {
+		t.Errorf("call = %q", call)
+	}
+
+	d, f = withWordPressTools(t)
+	f.Rules = append([]execx.Rule{{Prefix: wpCmd + `eval echo "cf-mu-plugins:"`, Output: "cf-mu-plugins:/app/../etc/mu\n"}}, f.Rules...)
+	err := run(t)(d.ConfigureWordPress(signInRequest()))
+	if err == nil || !strings.Contains(err.Error(), "from /etc/mu, which is not in /app") {
+		t.Fatalf("err = %v", err)
+	}
+	if f.Called(asSite+"sh -c m=") || f.Called(wpCmd+"option update") {
+		t.Error("the agent wrote the plugin or the link outside /app")
 	}
 }
 
