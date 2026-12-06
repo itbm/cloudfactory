@@ -6899,6 +6899,87 @@ paths:
               schema: { $ref: '#/components/schemas/Server' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/servers/{id}/recovery:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Servers]
+      summary: Get the recovery of a lost server
+      description: >-
+        Before a recovery, `plan` has the parts of the server that a recovery makes again. When
+        a recovery started, `plan` is null and `recovery` has its state.
+      responses:
+        '200':
+          description: The plan or the recovery.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan: { oneOf: [{ $ref: '#/components/schemas/ServerRecoveryPlan' }, { type: 'null' }] }
+                  recovery: { oneOf: [{ $ref: '#/components/schemas/ServerRecovery' }, { type: 'null' }] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Servers]
+      summary: Recover a lost server
+      description: >-
+        Only for a server that is offline. First the panel fences the server: the server gets the
+        state `lost`, its agent cannot report again, and its open jobs fail. Then the panel moves
+        the websites and the database servers to `serverId`, and the mail domains to
+        `mailServerId`. It makes them again from the newest backups in the repository of the
+        lost server. Each mailbox gets a new password. The answer has the passwords one time
+        only. The changes cannot be undone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serverId]
+              properties:
+                serverId: { type: string, description: A healthy server with the web role. }
+                mailServerId: { type: [string, 'null'], description: A healthy server with email. Necessary when the lost server has mail domains and is not a member of a mail cluster. }
+      responses:
+        '202':
+          description: The recovery started.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recovery: { $ref: '#/components/schemas/ServerRecovery' }
+                  mailboxPasswords:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        address: { type: string }
+                        password: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/servers/{id}/recovery/retry:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Servers]
+      summary: Try a recovery that failed again
+      description: The panel sends again the jobs of the step that failed.
+      responses:
+        '202':
+          description: The recovery continues.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recovery: { $ref: '#/components/schemas/ServerRecovery' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/mesh:
     get:
       tags: [Servers]
@@ -12063,12 +12144,13 @@ components:
         roles: { type: array, items: { $ref: '#/components/schemas/ServerRole' } }
         state:
           type: string
-          enum: [joining, healthy, agent_update, degraded, offline, rebooting]
+          enum: [joining, healthy, agent_update, degraded, offline, rebooting, lost]
           description: >-
             `degraded`: the agent answers, but a necessary service does not run, or the panel
             cannot connect to the agent. `services` gives the service and the reason, and
             `connectionError` gives the reason of a failed connection. A degraded server with
-            a service that does not run continues to do work.
+            a service that does not run continues to do work. `lost`: an administrator recovered
+            the server onto different servers. Its agent cannot report again.
         agentVersion: { type: [string, 'null'] }
         agentUpdateAvailable:
           type: boolean
@@ -12188,6 +12270,67 @@ components:
             servers: { type: integer, description: The number of servers in the group. }
             plans: { type: integer, description: The number of plans that use the group. }
             createdAt: { type: [string, 'null'], format: date-time }
+    ServerRecovery:
+      type: object
+      description: >-
+        The recovery of a lost server. The steps are in this sequence. When all jobs of a step
+        succeed, the next step starts. A job that fails stops the recovery.
+      properties:
+        id: { type: string }
+        serverId: { type: string, description: The lost server. }
+        serverName: { type: string }
+        targetServerId: { type: string, description: The server that gets the websites and the database servers. }
+        targetServerName: { type: [string, 'null'] }
+        mailServerId: { type: [string, 'null'], description: The server that gets the mail domains. Null when the lost server had no mail domains. }
+        mailServerName: { type: [string, 'null'] }
+        state: { type: string, enum: [running, failed, complete] }
+        step: { type: [string, 'null'], enum: [databaseServers, websites, databases, users, data, settings, mailDomains, mailboxes, messages, null] }
+        steps: { type: array, items: { type: string } }
+        error: { type: [string, 'null'], description: The job that failed and its error. }
+        notes:
+          type: array
+          items: { type: string }
+          description: The parts with no backup, and the database users that got a new password.
+        websites: { type: integer }
+        databaseServers: { type: integer }
+        mailDomains: { type: integer }
+        mailboxes: { type: integer }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+    ServerRecoveryPlan:
+      type: object
+      description: The parts of the server that a recovery makes again from the newest backups.
+      properties:
+        serverId: { type: string }
+        websites:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              customerId: { type: string }
+              backupAt: { type: [string, 'null'], format: date-time, description: The newest backup of the files in the repository of the server. Null when there is no backup. }
+        databaseServers:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              engine: { type: string }
+              customerId: { type: string }
+              databases: { type: integer }
+        mailDomains:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              customerId: { type: string }
+              mailboxes: { type: integer }
+        mailCluster: { type: boolean, description: True for a member of a mail cluster. Its mail stays on the other members. }
     Image:
       type: object
       properties:

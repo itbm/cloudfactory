@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Enums\JobState;
 use App\Models\AgentJob;
+use App\Models\Server;
 use App\Services\AgentClient;
 use App\Services\JobOutcome;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -40,8 +41,8 @@ class SendJobToAgent implements ShouldQueue
         // Audit finding R11: the panel does not call a server that is offline. Each call would
         // hold the queue worker until the connection time limit, and the jobs of the other
         // servers would wait. The job stays in the queue of the panel, and the panel sends it
-        // when the server reports again (AgentController::report).
-        if ($job->server->state === 'offline') {
+        // when the server reports again (AgentController::report). A lost server does not report again.
+        if (in_array($job->server->state, Server::DOWN, true)) {
             return;
         }
         try {

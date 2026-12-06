@@ -447,6 +447,12 @@ Usage:
   cf servers join-token [--group GROUP] [--location LOCATION]   The new server gets the group and the location.
   cf servers check SERVER                  Tests the connection from the panel to the server.
   cf servers remove SERVER                 Removes a server that has no websites from the panel.
+  cf servers recovery SERVER               The parts that a recovery of a lost server makes again, or the state of the recovery.
+  cf servers recover SERVER --to SERVER [--mail-to SERVER] --yes
+                                           Recovers an offline server that does not come back. The panel makes its
+                                           websites and database servers again on --to, and its mail domains on
+                                           --mail-to, from the newest backups. Each mailbox gets a new password.
+  cf servers recover-again SERVER          Starts again the step of a recovery that failed.
   cf servers access-log SERVER [--search WORDS] [--status CODES] [--method METHODS] [--client IP|NETWORK]
                               [--since 15m|2h|7d|TIME] [--until TIME] [--limit N] [--summary]
                                            The requests that are not for a website: the panel, the webmail
@@ -1865,6 +1871,8 @@ func (a *app) servers(ctx context.Context, sub string, args []string) error {
 		return a.simpleList(ctx, "/servers", []string{"name", "state", "roles", "agentVersion", "rebootRequired", "id"})
 	case "get", "set", "mail", "mail-settings", "mail-logs", "update", "reboot", "update-agent", "check", "remove", "rm", "access-log":
 		return a.server(ctx, sub, args)
+	case "recover", "recovery", "recover-again":
+		return a.serverRecovery(ctx, sub, args)
 	case "join-token":
 		var out struct {
 			Command   string `json:"command"`
