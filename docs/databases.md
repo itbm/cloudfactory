@@ -206,6 +206,11 @@ cf databases export WEBSITE DATABASE --output shop.sql.gz
 ```
 
 - To download an export that is ready, add `--dump DUMP`. The command then makes no export.
+- If the download stops, the command shows the ID of the export. To continue the download,
+  run the command again with `--dump DUMP`. A run with no `--dump` makes a new export and
+  downloads it from the start.
+- The command compares the file with the SHA-256 hash that the panel gives. If they are
+  different, the command removes the file and stops with an error.
 - To show the recent exports and imports of a database, run
   `cf databases dumps WEBSITE DATABASE`.
 
@@ -311,23 +316,26 @@ With the API, do these steps:
 
 1. The agent downloads the file from the panel to its own directory. If the file does not
    have the size that the panel gave, the job fails, and the database does not change.
-2. The agent makes a temporary database user that can use only this database. For MariaDB,
-   it is the definer account of the database. For PostgreSQL, it is a temporary role with the
-   role `<database>:rw`.
+2. The agent prepares a database user that can use only this database. For MariaDB, it is
+   the definer account of the database. For PostgreSQL, it is a temporary role with the role
+   `<database>:rw`.
 3. With **Replace**, the agent removes all the data of the database.
 4. The agent makes the extensions of the database again. The superuser makes `postgis` and
    `vector`.
-5. The database client in the container of the database server loads the dump as the
-   temporary user.
-6. The agent removes the temporary user and the file. For PostgreSQL, the agent first stops
-   the sign-in of the role and removes its password. Then the role `<database>:rw` gets the
-   objects of the role, and the agent removes the role. Thus SQL in the dump cannot keep the
-   role.
+5. The database client in the container of the database server loads the dump as this
+   user.
+6. The agent removes the file. For MariaDB, the agent locks the definer account and gives it a
+   new random password. The account stays on the database server. For PostgreSQL, the agent
+   first stops the sign-in of the temporary role and removes its password. Then the role
+   `<database>:rw` gets the objects of the role, and the agent removes the role. Thus SQL in
+   the dump cannot keep the user.
 
 The client of each format is different:
 
-- MariaDB: `mariadb --sandbox`, which refuses the commands of the client, for example
-  `system` and `source`. The agent removes the `DEFINER` clauses.
+- MariaDB: `mariadb --sandbox --local-infile=0`. `--sandbox` refuses the commands of the
+  client, for example `system` and `source`. `--local-infile=0` refuses `LOAD DATA LOCAL
+  INFILE`. Thus the dump cannot read the files of the container, for example the files of the
+  other databases. The agent removes the `DEFINER` clauses.
 - PostgreSQL, plain SQL: `psql` in restricted mode (`\restrict` with a random key). psql
   refuses all the psql commands of the dump, for example `\!` and `\connect`. The agent
   removes the `\restrict` and `\unrestrict` lines of a dump of `pg_dump`, the statements of

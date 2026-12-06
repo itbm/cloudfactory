@@ -206,9 +206,14 @@ func TestImportDatabaseLoadsAMariaDBDumpFileAsAUserOfTheDatabase(t *testing.T) {
 	if all := strings.Join(f.Inputs, ""); !strings.Contains(all, "DROP DATABASE IF EXISTS `acme_x7k2_shop`;") {
 		t.Errorf("the import did not empty the database:\n%s", all)
 	}
-	client, in := callWith(f, "mariadb --sandbox --user=cfdefiner_")
+	client, in := callWith(f, " --user=cfdefiner_")
 	if client == "" || !strings.HasSuffix(client, "--batch acme_x7k2_shop") {
 		t.Fatalf("calls:\n%s", strings.Join(f.Calls, "\n"))
+	}
+	// The client refuses its own commands and LOAD DATA LOCAL INFILE, which reads a file of
+	// the container: the files of the other databases or the environment of the server.
+	if !strings.Contains(client, " mariadb --sandbox --local-infile=0 ") {
+		t.Errorf("client = %q", client)
 	}
 	if strings.Contains(in, "\nUSE `shop`") || strings.Contains(in, "\nCREATE DATABASE") || strings.Contains(in, "DEFINER=") || !strings.Contains(in, "INSERT INTO t VALUES (1);") {
 		t.Errorf("the client got:\n%s", in)

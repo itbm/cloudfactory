@@ -99,7 +99,7 @@ class DatabaseDumpTest extends TestCase
     public function test_an_export_goes_to_the_panel_and_the_user_downloads_it(): void
     {
         $response = $this->postJson($this->url($this->shop, '/dumps'))->assertAccepted()
-            ->assertJsonPath('dump.direction', DatabaseDump::EXPORT)->assertJsonPath('dump.status', DatabaseDump::RUNNING)->assertJsonPath('dump.sizeBytes', null);
+            ->assertJsonPath('dump.direction', DatabaseDump::EXPORT)->assertJsonPath('dump.status', DatabaseDump::RUNNING)->assertJsonPath('dump.sizeBytes', null)->assertJsonPath('dump.receivedBytes', 0);
         $id = $response->json('dump.id');
         $job = AgentJob::findOrFail($response->json('job.id'));
         $this->assertSame(AgentAction::ExportDatabase, $job->action);
@@ -174,7 +174,7 @@ class DatabaseDumpTest extends TestCase
     {
         $this->shop->update(['extensions' => []]);
         $id = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'shop.sql.gz', 'sizeBytes' => 10, 'replace' => true])->assertCreated()
-            ->assertJsonPath('dump.status', DatabaseDump::UPLOADING)->assertJsonPath('dump.direction', DatabaseDump::IMPORT)->assertJsonPath('dump.sizeBytes', 10)->json('dump.id');
+            ->assertJsonPath('dump.status', DatabaseDump::UPLOADING)->assertJsonPath('dump.direction', DatabaseDump::IMPORT)->assertJsonPath('dump.sizeBytes', 10)->assertJsonPath('dump.receivedBytes', 0)->json('dump.id');
         // The import does not start before the panel has all of the file.
         $this->postJson($this->url($this->shop, "/imports/{$id}/start"), ['replace' => true])->assertConflict();
 

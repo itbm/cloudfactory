@@ -32,7 +32,7 @@ export interface DatabaseDump {
   expiresAt: string | null;
 }
 
-/** A dump that waits for its file or for its job. The user cannot remove it. */
+/** A dump whose job runs. The user cannot remove it. */
 export const dumpActive = (d: Pick<DatabaseDump, "status">) => d.status === "running";
 
 /** The panel exports a database of each engine with SQL or a database pack. Valkey has no dump. */
