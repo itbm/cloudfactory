@@ -128,7 +128,8 @@ test("records gives the records in the form of the panel, with no NS records of 
   assert.equal(out.exists, true);
   assert.deepEqual(out.nameServers, ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"]);
   assert.deepEqual(out.records, [
-    { name: "@", type: "A", ttl: 300, value: "192.0.2.1", priority: null },
+    // A proxied record has the automatic TTL at Cloudflare: 300 seconds in the panel.
+    { name: "@", type: "A", ttl: 300, value: "192.0.2.1", priority: null, proxied: true },
     { name: "@", type: "MX", ttl: 300, value: "mail.example.net", priority: 10 },
     { name: "@", type: "TXT", ttl: 300, value: "v=spf1 -all", priority: null },
     { name: "_sip._tcp", type: "SRV", ttl: 300, value: "5 5060 sip.example.com", priority: 10 },
@@ -141,12 +142,12 @@ test("records gives the records in the form of the panel, with no NS records of 
 test("sync makes the zone, and then makes the records the same as the records of the panel", async () => {
   const cf = new FakeCloudflare();
   const records = [
-    { name: "@", type: "A", ttl: 300, value: "192.0.2.1", priority: null },
-    { name: "www", type: "CNAME", ttl: 3600, value: "example.com", priority: null },
-    { name: "@", type: "MX", ttl: 3600, value: "mail.example.net", priority: 10 },
-    { name: "@", type: "TXT", ttl: 604800, value: "v=spf1 -all", priority: null },
-    { name: "_sip._tcp", type: "SRV", ttl: 3600, value: "5 5060 sip.example.com", priority: 10 },
-    { name: "@", type: "CAA", ttl: 3600, value: '0 issue "letsencrypt.org"', priority: null },
+    { name: "@", type: "A", ttl: 300, value: "192.0.2.1", priority: null, proxied: true },
+    { name: "www", type: "CNAME", ttl: 3600, value: "example.com", priority: null, proxied: false },
+    { name: "@", type: "MX", ttl: 3600, value: "mail.example.net", priority: 10, proxied: null },
+    { name: "@", type: "TXT", ttl: 604800, value: "v=spf1 -all", priority: null, proxied: null },
+    { name: "_sip._tcp", type: "SRV", ttl: 3600, value: "5 5060 sip.example.com", priority: 10, proxied: null },
+    { name: "@", type: "CAA", ttl: 3600, value: '0 issue "letsencrypt.org"', priority: null, proxied: null },
   ];
   const first = await call(cf, "sync", { name: "example.com", serial: 1, dnssec: false, records });
   assert.deepEqual(first, { nameServers: ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], active: false, dnssec: { state: "off", ds: [] }, changes: { added: 6, changed: 0, removed: 0 } });
@@ -157,17 +158,22 @@ test("sync makes the zone, and then makes the records the same as the records of
   // The largest TTL of Cloudflare is one day.
   assert.equal(txt.ttl, 86400);
   assert.equal(txt.content, '"v=spf1 -all"');
+  assert.equal("proxied" in cf.batches.flatMap((b) => b.posts).find((r) => r.type === "TXT"), false);
+  // A proxied record gets the automatic TTL of Cloudflare.
+  const at = (type) => cf.records.get(zone.id).find((r) => r.type === type);
+  assert.deepEqual([at("A").proxied, at("A").ttl, at("CNAME").proxied, at("CNAME").ttl], [true, 1, false, 3600]);
 
-  // The same records again: no change.
+  // The same records again: no change. The TTL of the panel for a proxied record does not
+  // give a change.
   cf.batches = [];
   const again = await call(cf, "sync", { name: "example.com", serial: 2, dnssec: false, records });
   assert.deepEqual(again.changes, { added: 0, changed: 0, removed: 0 });
   assert.equal(cf.batches.length, 0);
 
-  // At Cloudflare, someone turns on the proxy for @, and adds records. The panel changes the
-  // address of @ and removes the CNAME record.
+  // At Cloudflare, someone turns off the proxy for @, and adds records. The panel changes the
+  // address of @ and removes the CNAME record. The panel is the source of the proxy setting.
   const list = cf.records.get(zone.id);
-  Object.assign(list.find((r) => r.type === "A"), { proxied: true, ttl: 1 });
+  Object.assign(list.find((r) => r.type === "A"), { proxied: false, ttl: 300 });
   cf.addRecord(zone, { type: "TXT", name: "old.example.com", content: '"left over"', ttl: 300 });
   cf.addRecord(zone, { type: "SSHFP", name: "example.com", content: "1 1 09f6a01d2175742b257c6b98b7c72c44c4040683", ttl: 300 });
   cf.addRecord(zone, { type: "NS", name: "example.com", content: "ada.ns.cloudflare.com", ttl: 86400 });
@@ -176,11 +182,46 @@ test("sync makes the zone, and then makes the records the same as the records of
   assert.deepEqual(third.changes, { added: 0, changed: 1, removed: 2 });
   const after = cf.records.get(zone.id);
   const a = after.find((r) => r.type === "A");
-  // The record keeps its proxy and the automatic TTL.
+  // The record gets the proxy of the panel again, and the automatic TTL.
   assert.deepEqual([a.content, a.proxied, a.ttl], ["192.0.2.2", true, 1]);
   assert.equal(after.some((r) => r.type === "CNAME" || r.name === "old.example.com"), false);
   // The plugin does not change the types that the panel does not have, or the NS records of the zone.
   assert.equal(after.filter((r) => r.type === "SSHFP" || r.type === "NS").length, 2);
+
+  // The panel turns off the proxy for @. Only the switch and the TTL change.
+  cf.batches = [];
+  const off = changed.map((r) => (r.type === "A" ? { ...r, proxied: false } : r));
+  const fourth = await call(cf, "sync", { name: "example.com", serial: 4, dnssec: false, records: off });
+  assert.deepEqual(fourth.changes, { added: 0, changed: 1, removed: 0 });
+  assert.deepEqual(cf.batches, [{ patches: [{ id: a.id, ttl: 300, proxied: false }] }]);
+  const again2 = await call(cf, "sync", { name: "example.com", serial: 5, dnssec: false, records: off });
+  assert.deepEqual(again2.changes, { added: 0, changed: 0, removed: 0 });
+});
+
+test("plan gives a patch for a change of only the proxy setting", () => {
+  const existing = [
+    { id: "r1", type: "A", name: "example.com", content: "192.0.2.1", ttl: 300, proxied: false },
+    { id: "r2", type: "CNAME", name: "www.example.com", content: "example.com", ttl: 1, proxied: true },
+    { id: "r3", type: "AAAA", name: "example.com", content: "2001:db8::1", ttl: 1, proxied: true },
+    { id: "r4", type: "TXT", name: "example.com", content: '"hello"', ttl: 300, proxied: false },
+  ];
+  const desired = [
+    { name: "@", type: "A", ttl: 300, value: "192.0.2.1", priority: null, proxied: true },
+    { name: "www", type: "CNAME", ttl: 3600, value: "example.com", priority: null, proxied: false },
+    // A proxied record keeps the TTL of the panel in the panel. Cloudflare has 1.
+    { name: "@", type: "AAAA", ttl: 3600, value: "2001:db8::1", priority: null, proxied: true },
+    { name: "@", type: "TXT", ttl: 300, value: "hello", priority: null, proxied: null },
+  ];
+  assert.deepEqual(plan("example.com", desired, existing), {
+    deletes: [],
+    patches: [
+      { id: "r1", ttl: 1, proxied: true },
+      { id: "r2", ttl: 3600, proxied: false },
+    ],
+    posts: [],
+  });
+  // A record of the panel with no setting does not use the proxy.
+  assert.deepEqual(plan("example.com", [{ name: "@", type: "AAAA", ttl: 300, value: "2001:db8::1", priority: null }], existing.slice(2, 3)).patches, [{ id: "r3", ttl: 300, proxied: false }]);
 });
 
 test("the types of the provider in plugin.json are the types that the plugin manages", () => {

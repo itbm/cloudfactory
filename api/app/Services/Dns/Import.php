@@ -55,7 +55,7 @@ class Import
      * the zone has already counts as "existing". The A, AAAA and CNAME records of a name that the
      * panel made for a website stay: the website keeps its address.
      *
-     * @param  list<array{line: int, text: string, name: string, type: string, ttl: int, value: string, priority: ?int, note: ?string}>  $records
+     * @param  list<array{line: int, text: string, name: string, type: string, ttl: int, value: string, priority: ?int, proxied?: ?bool, note: ?string}>  $records
      * @return array{added: list<array<string, mixed>>, existing: int, skipped: list<array{line: int, text: string, code: string, reason: string}>}
      */
     public static function apply(DnsZone $zone, array $records): array

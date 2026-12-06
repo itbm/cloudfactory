@@ -154,8 +154,9 @@ class DnsZoneController extends Controller
     }
 
     /**
-     * Changes the name, the value, the TTL or the priority of a record. The type stays. A
-     * record that the panel made for a website becomes a record of the user.
+     * Changes the name, the value, the TTL, the priority or the proxy of a record. The type
+     * stays. A record that the panel made for a website becomes a record of the user, unless
+     * only its proxy changes: the panel then still changes its address when the website moves.
      */
     public function updateRecord(Request $request, string $id, string $recordId): JsonResponse
     {
@@ -166,7 +167,9 @@ class DnsZoneController extends Controller
         $record = DB::transaction(function () use ($zone, $recordId, $input) {
             DnsZone::whereKey($zone->id)->lockForUpdate()->first();
             $record = self::editable($zone, $recordId);
-            $record->update(Records::check($zone, $input, $record) + ['managed' => null]);
+            $values = Records::check($zone, $input, $record);
+            $same = collect(['name', 'ttl', 'value', 'priority'])->every(fn (string $key) => $values[$key] === $record->getAttribute($key));
+            $record->update($values + ['managed' => $same ? $record->managed : null]);
 
             return $record;
         });
@@ -410,6 +413,8 @@ class DnsZoneController extends Controller
             'value' => ['sometimes', 'string', 'max:8192'],
             'ttl' => ['sometimes', 'integer'],
             'priority' => ['sometimes', 'nullable', 'integer'],
+            // The proxy of the DNS provider, for example Cloudflare (Proxy).
+            'proxied' => ['sometimes', 'nullable', 'boolean'],
         ]);
         // A form sends a number as text. The rule "integer" accepts it, thus the value becomes
         // a number here.
@@ -439,6 +444,9 @@ class DnsZoneController extends Controller
             'value' => $r->value,
             'ttl' => $r->ttl,
             'priority' => $r->priority,
+            // True or false for an A, AAAA or CNAME record of a zone at a provider with a proxy,
+            // for example Cloudflare. Null for the other records.
+            'proxied' => $r->proxied,
             // "ns", "website" or "acme" for a record that the panel made, or null.
             'managed' => $r->managed,
         ];
@@ -469,6 +477,8 @@ class DnsZoneController extends Controller
                 'name' => $account->providerName(),
                 // The record types that the provider takes. The panel refuses the other types.
                 'types' => $account->definition()['types'] ?? InputRules::DNS_RECORD_TYPES,
+                // True when the provider has a proxy for A, AAAA and CNAME records (Proxy).
+                'proxy' => (bool) ($account->definition()['proxy'] ?? false),
                 // The last change at the provider: "ok", "pending" or "failed".
                 'state' => (($state['serial'] ?? 0) < $z->serial) ? 'pending' : ($state['state'] ?? 'pending'),
                 'error' => $state['error'] ?? null,

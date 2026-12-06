@@ -482,6 +482,8 @@ export interface DnsRecord {
   ttl: number;
   /** Only a record of a type in DNS_PRIORITY_TYPES (lib/labels) has a priority. */
   priority?: number;
+  /** The proxy of the DNS provider, for example Cloudflare. Only for an A, AAAA or CNAME record of a zone at a provider with a proxy. */
+  proxied?: boolean;
   /** A record that the panel made: a name server of the zone, the address of a website, or a TXT record of the DNS validation of a certificate while the order runs. */
   managed?: "ns" | "website" | "acme";
 }
@@ -616,6 +618,8 @@ export interface DnsZoneProvider {
   name: string;
   /** The record types that the provider takes. The zone can have only records of these types. */
   types: DnsRecordType[];
+  /** True when the provider has a proxy for A, AAAA and CNAME records, for example Cloudflare. */
+  proxy: boolean;
   /** The last change at the provider. */
   state: "ok" | "pending" | "failed";
   error?: string;
@@ -638,6 +642,8 @@ export interface DnsProvider {
   /** True when the provider can sign the zones. */
   dnssec: boolean;
   types: DnsRecordType[];
+  /** True when the provider has a proxy for A, AAAA and CNAME records. */
+  proxy: boolean;
   credentials: { id: string; label: string; secret: boolean; optional: boolean; hint: string }[];
 }
 
@@ -656,6 +662,7 @@ export interface DnsAccount {
   account?: string;
   dnssec: boolean;
   types: DnsRecordType[];
+  proxy: boolean;
   /** The values of the fields that are not secret. A secret field is null. */
   credentials: Record<string, string | null>;
   /** The zones that use the account. */

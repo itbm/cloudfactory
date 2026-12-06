@@ -268,12 +268,14 @@ Usage:
                                                        the records that the provider has for the domain.
   cf dns get ZONE                                      The state of the zone, and the DS record when DNSSEC is on.
   cf dns records ZONE [--type TYPE]
-  cf dns add ZONE TYPE NAME VALUE [--ttl SECONDS] [--priority N]
+  cf dns add ZONE TYPE NAME VALUE [--ttl SECONDS] [--priority N] [--proxied | --no-proxied]
                        TYPE is A, AAAA, CNAME, HTTPS, SVCB, MX, TXT, SRV, CAA, TLSA, NS or DS. NAME is @ for
                        the zone itself. For HTTPS and SVCB, --priority is the SvcPriority.
+                       --proxied sends the web traffic of an A, AAAA or CNAME record through the
+                       proxy of the DNS provider of the zone, for example Cloudflare.
                        For example: cf dns add example.com MX @ mail.example.com --priority 10
                        cf dns add example.com HTTPS @ ". alpn=h3,h2" --priority 1
-  cf dns set ZONE RECORD_ID [--name NAME] [--value VALUE] [--ttl SECONDS] [--priority N]
+  cf dns set ZONE RECORD_ID [--name NAME] [--value VALUE] [--ttl SECONDS] [--priority N] [--proxied | --no-proxied]
   cf dns remove ZONE RECORD_ID
   cf dns dnssec ZONE on|off                            Before "off", remove the DS record at the registrar.
   cf dns dnssec ZONE rollover                          Change the DNSSEC key in three steps. "cf dns get" shows the step, and

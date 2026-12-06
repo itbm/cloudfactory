@@ -3,13 +3,17 @@
 //
 // The panel keeps the records. "sync" makes the records at Cloudflare the same as the records
 // of the panel, for the types that the panel manages. Records of other types stay, and so do
-// the NS records of the zone itself. A record that stays the same keeps its proxy setting.
+// the NS records of the zone itself. The panel is also the source of the proxy setting of each
+// A, AAAA and CNAME record ("proxied").
 
 /**
  * The record types that the plugin manages: the "types" of the provider in plugin.json. The plugin
  * does not change records of other types.
  */
 export const TYPES = ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"];
+
+/** The record types that can go through the proxy of Cloudflare. */
+export const PROXY_TYPES = ["A", "AAAA", "CNAME"];
 
 /** The TTL of Cloudflare for "automatic" (1). Cloudflare uses 300 seconds for it. */
 const AUTO_TTL = 300;
@@ -140,10 +144,11 @@ export function toPanel(zone, r) {
   const host = (v) => String(v ?? "").toLowerCase().replace(/\.$/, "");
   switch (r.type) {
     case "A":
-      return { name, type: r.type, ttl, value: r.content, priority: null };
+      return { name, type: r.type, ttl, value: r.content, priority: null, proxied: r.proxied === true };
     case "AAAA":
-      return { name, type: r.type, ttl, value: String(r.content).toLowerCase(), priority: null };
+      return { name, type: r.type, ttl, value: String(r.content).toLowerCase(), priority: null, proxied: r.proxied === true };
     case "CNAME":
+      return { name, type: r.type, ttl, value: host(r.content), priority: null, proxied: r.proxied === true };
     case "NS":
       return { name, type: r.type, ttl, value: host(r.content), priority: null };
     case "MX":
@@ -190,9 +195,21 @@ export function toPanel(zone, r) {
   }
 }
 
-/** A record of the panel in the form of the Cloudflare API, with no "proxied" and no "id". */
+/** True when a record of the panel uses the proxy. A record with no "proxied" does not use it. */
+const proxied = (r) => PROXY_TYPES.includes(r.type) && r.proxied === true;
+
+/**
+ * The TTL of a record of the panel at Cloudflare. A proxied record has the automatic TTL (1): the
+ * panel keeps its own TTL for the time when the proxy is off.
+ */
+const ttlOf = (r) => (proxied(r) ? 1 : Math.min(MAX_TTL, Math.max(60, r.ttl)));
+
+/**
+ * A record of the panel in the form of the Cloudflare API, with no "id". An A, AAAA or CNAME
+ * record also has "proxied".
+ */
 export function toCloudflare(zone, r) {
-  const out = { type: r.type, name: absolute(zone, r.name), ttl: Math.min(MAX_TTL, Math.max(60, r.ttl)) };
+  const out = { type: r.type, name: absolute(zone, r.name), ttl: ttlOf(r), ...(PROXY_TYPES.includes(r.type) ? { proxied: proxied(r) } : {}) };
   switch (r.type) {
     case "MX":
       return { ...out, content: r.value, priority: r.priority };
@@ -232,9 +249,10 @@ const key = (r) => `${r.type} ${r.name} ${["TXT", "HTTPS", "SVCB"].includes(r.ty
 
 /**
  * The changes that make the records of Cloudflare the same as the records of the panel. A
- * record of the panel with no record of the same key at Cloudflare changes a record of the
- * same name and type, when there is one, so that the record keeps its proxy setting and its
- * comment. The other records of Cloudflare go.
+ * record with the same key gets the TTL and the proxy setting of the panel. A record of the
+ * panel with no record of the same key at Cloudflare changes a record of the same name and
+ * type, when there is one, so that the record keeps its comment. The other records of
+ * Cloudflare go.
  */
 export function plan(zone, desired, existing) {
   const managed = existing.filter((r) => TYPES.includes(r.type) && !(r.type === "NS" && relative(zone, r.name) === "@"));
@@ -254,18 +272,18 @@ export function plan(zone, desired, existing) {
       unmatched.push(want);
       continue;
     }
-    // A proxied record has the automatic TTL. Its TTL does not change.
-    const ttl = Math.min(MAX_TTL, Math.max(60, want.ttl));
-    if (!found.proxied && found.ttl !== ttl) patches.push({ id: found.id, ttl });
+    // A proxied record has the automatic TTL at Cloudflare, and the TTL of the panel in the panel.
+    const patch = {};
+    if (found.ttl !== ttlOf(want)) patch.ttl = ttlOf(want);
+    if (PROXY_TYPES.includes(want.type) && (found.proxied === true) !== proxied(want)) patch.proxied = proxied(want);
+    if (Object.keys(patch).length > 0) patches.push({ id: found.id, ...patch });
   }
   const left = [...have.values()].flat();
   for (const want of unmatched) {
     const i = left.findIndex((r) => r.type === want.type && relative(zone, r.name) === want.name);
     if (i >= 0) {
       const [old] = left.splice(i, 1);
-      const body = toCloudflare(zone, want);
-      // A proxied record keeps the proxy, and the automatic TTL.
-      patches.push(old.proxied ? { id: old.id, ...body, ttl: 1, proxied: true } : { id: old.id, ...body });
+      patches.push({ id: old.id, ...toCloudflare(zone, want) });
     } else {
       posts.push(toCloudflare(zone, want));
     }
