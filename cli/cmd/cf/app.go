@@ -367,12 +367,20 @@ Usage:
   cf projects remove WEBSITE                           The website leaves its project. It keeps its own variables.
   cf projects add-database-server PROJECT ENVIRONMENT DATABASE_SERVER
   cf projects remove-database-server DATABASE_SERVER
-  cf notifications list [--state STATE] [--event EVENT] [--limit N | --all]
-                                                       The emails that the panel sent. STATE is queued, sent, failed or skipped.
-  cf notifications get ID                              The text of one email.
+  cf notifications list [--state STATE] [--event EVENT] [--via email|channel] [--limit N | --all]
+                                                       The emails and the channel messages that the panel sent.
+                                                       STATE is queued, sent, failed or skipped.
+  cf notifications get ID                              The text of one email or channel message.
   cf notifications retry ID                            Send a failed or skipped email again.
   cf notifications preferences                         The events that send an email to you.
   cf notifications on|off EVENT...                     For example: cf notifications off job.failed usage.alert
+  cf notifications channels list                       The Slack, Teams, Discord, Telegram and webhook channels.
+  cf notifications channels add --type slack|teams|discord|telegram|webhook --name NAME [--scope personal|account|panel]
+                                (--event EVENT... | --all-events) [--chat-id ID] [--off]
+                                                       The URL comes from CF_CHANNEL_URL, the Telegram bot token from
+                                                       CF_TELEGRAM_BOT_TOKEN, or the prompt. A webhook shows its signing secret one time.
+  cf notifications channels test ID                    Send a test message at once.
+  cf notifications channels remove ID
   cf mail-server get                                   The SMTP server (administrators: of the panel; resellers: their own).
   cf mail-server set --host HOST --from ADDRESS [--port 587] [--encryption tls|starttls|none] [--user USER]
                      [--from-name NAME] [--reply-to ADDRESS] [--keep-password] [--off]

@@ -21,6 +21,7 @@ use App\Models\UptimeIncident;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Certificates\Certificates;
+use App\Services\Notifications\Channels\Fanout;
 use App\Services\SupportSession;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
@@ -47,6 +48,8 @@ class Notifier
      */
     public function send(NotificationEvent $event, iterable $users, array $values, ?string $dedupeKey = null): int
     {
+        // The chat and webhook channels get the event also when a user turned off the email.
+        app(Fanout::class)->send($event, $users, $values, $dedupeKey);
         $count = 0;
         $seen = [];
         foreach ($users as $user) {

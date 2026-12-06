@@ -2958,7 +2958,7 @@ five Quadlet units for the user `cf-panel`. Each unit is a container in gVisor.
 | ---- | -------- | ---------------------- |
 | `cf-panel-db` | The PostgreSQL database of the panel | 19432 |
 | `cf-panel-api` | The API | 19080 (HTTP) and 19443 (HTTPS) |
-| `cf-panel-queue` | The queue worker, which sends the jobs to the agents | None |
+| `cf-panel-queue` | The queue worker, which sends the jobs to the agents. It takes a job from the queue `notifications` (the chat and webhook channels) only when the queue `default` is empty. | None |
 | `cf-panel-scheduler` | The scheduler, for example for the backups and the image checks | None |
 | `cf-panel-web` | The web panel | 19081 |
 

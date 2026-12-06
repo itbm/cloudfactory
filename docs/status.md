@@ -250,6 +250,18 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/Uptime`, `api/app/Http/Controllers/Api/UptimeController.php`, `web/src/pages/website/UptimeTab.tsx`, `web/src/pages/UptimePage.tsx`, `cli/cmd/cf/uptime.go`
 
+- Chat and webhook channels for the notifications: Slack (incoming webhook), Microsoft Teams (a Workflows webhook with an Adaptive Card), Discord, Telegram (a bot) and a generic webhook with an HMAC-SHA256 signature. A channel belongs to one user, to one account or to the panel, and gets the same events as the email, also when the email is off. No channel gets `password.reset`, and only a personal channel gets the sign-in events. The panel sends one message for each channel and event key, and 20 messages of one event in one hour at most. Each message uses the strict outbound mode: HTTPS only, the allowed hosts of each type, public addresses that the panel checked and pinned, no redirects and 10 seconds at most. The messages have their own queue, after the jobs to the agents, and the panel stops the messages to a channel after 5 failures in a row. The card **Chat and webhooks** in **Settings > Notifications**, the column **Via** in the sent list, `cf notifications channels` and `/v1/notification-channels`. Not tested on a real server: delivery to real Slack, Teams, Discord, Telegram and webhook services, and the panel queue worker unit with the queue `notifications`
+
+  Where:
+
+  - `api/app/Services/Notifications/Channels`
+  - `api/app/Jobs/SendChannelNotification.php`
+  - `api/app/Http/Controllers/Api/NotificationChannelController.php`
+  - `api/routes/api/notification-channels.php`
+  - `web/src/features/NotificationChannels.tsx`
+  - `cli/cmd/cf/notificationchannels.go`
+  - `docs/notification-channels.md`
+
 - File manager, logs, cron jobs and deploys from Git for each website, in the API, the agent, the web panel and the CLI. The file manager makes and extracts archives (zip, tar, tar.gz and tar.bz2) as jobs, and changes permissions, also for a full directory. The agent does all of this work as the Unix user of the website, and the root helper has no new operation for it
 
   Where: `api/app/Http/Controllers/Api/FileController.php`, `LogController.php`, `CronJobController.php`, `DeployController.php`, `agent/internal/actions/files.go`, `cron.go`, `deploy.go`, `agent/internal/sitefiles`, `web/src/features/FileManager.tsx`, `web/src/pages/website/`, `cli/cmd/cf/sitetools.go`
