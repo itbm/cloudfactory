@@ -2393,6 +2393,22 @@ undo commands when it does not. A sign-in link adds the must-use plugin
 give plugins and a theme to each new site: the job `InstallWordPress` installs them after
 WordPress. Refer to [wordpress.md](wordpress.md).
 
+### Object cache of a WordPress site
+
+The object cache of a WordPress site is the plugin Redis Object Cache with a Valkey database
+of the website (`WordPressObjectCache`). The panel makes the rows of the Valkey database and
+its user before the job, and removes them when the job fails or turns the object cache off.
+One job `SetWordPressObjectCache` makes the database, writes the connection to a block of
+lines in `wp-config.php`, activates the plugin and copies its drop-in. The agent writes
+`wp-config.php` to a temporary file and then renames it, so that PHP never reads half a
+file. The connection sets `WP_REDIS_GRACEFUL`, so WordPress operates with no object cache when
+Valkey does not answer. The panel refuses a removal and a new password for the Valkey database
+while the object cache uses it. A staging copy gets its own Valkey database, and the job
+`StageWordPress` clears the object cache. A roll back of an update keeps the object cache as
+it is: the agent reads the block, the drop-in and the plugin before it puts back the restore
+point, and makes the site agree with them again after. Refer to
+[wordpress.md](wordpress.md#object-cache).
+
 ## Uptime checks
 
 An uptime check is an address of a website that the panel requests on a schedule. When the
