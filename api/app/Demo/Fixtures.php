@@ -128,6 +128,7 @@ class Fixtures
         '/websites/{id}/terminal-sessions',
         '/websites/{id}/uptime-checks',
         '/websites/{id}/wordpress',
+        '/websites/{id}/wordpress/users',
     ];
 
     /**

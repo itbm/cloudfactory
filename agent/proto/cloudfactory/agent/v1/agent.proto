@@ -22,6 +22,7 @@ import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
+import "cloudfactory/agent/v1/wordpress.proto";
 
 service AgentService {
   // The methods that make a job, in alphabetical order. Keep the order: then two pull requests
@@ -39,6 +40,10 @@ service AgentService {
   // are available. The result has the inventory.
   rpc CheckWordPress(CheckWordPressRequest) returns (JobAccepted);
   rpc ConfigureHost(ConfigureHostRequest) returns (JobAccepted);
+  // Changes a WordPress site with WP-CLI commands from the panel (wordpress.proto): the
+  // plugins, the themes, the users, a one-time sign-in link and the settings in wp-config.php.
+  // Then the agent reads the inventory of the site again.
+  rpc ConfigureWordPress(ConfigureWordPressRequest) returns (JobAccepted);
   rpc CreateDatabase(CreateDatabaseRequest) returns (JobAccepted);
   rpc CreateWebsite(WebsiteRequest) returns (JobAccepted);
   rpc DeleteDatabase(DeleteDatabaseRequest) returns (JobAccepted);
@@ -316,6 +321,10 @@ message WebsiteSecurity {
   // paths. The edge proxy answers more requests with status 429. 0 means no limit.
   int32 sign_in_limit = 7;
   repeated string sign_in_paths = 8;
+  // IP addresses and ranges that can open the administration of WordPress: /wp-admin/ and
+  // /wp-login.php, in the document root or in a directory. admin-ajax.php and admin-post.php
+  // stay open, because the pages of the site use them. No value: each address can open them.
+  repeated string admin_allow = 9;
 }
 
 message ProtectedPath {
@@ -1639,9 +1648,15 @@ message InstallWordPressRequest {
   // the name later, when the owner verifies the domain.
   string url = 12;
   // The slugs of the plugins from WordPress.org that the agent installs and activates after
-  // WordPress, for example "woocommerce". Up to 10. A plugin that does not install does not stop
-  // the install: the result gives its error.
+  // WordPress, for example "woocommerce". Up to 20: the plugins of the plan, then the plugins
+  // of the request. A plugin that does not install does not stop the install: the result gives
+  // its error.
   repeated string plugins = 13;
+  // The slug of a theme from WordPress.org that the agent installs and activates after the
+  // plugins: the theme of the plan. When WordPress does not load with the theme, the agent
+  // activates the previous theme again. A theme that does not install does not stop the
+  // install: the result gives its error.
+  string theme = 14;
 }
 
 message CheckWordPressRequest {

@@ -2825,6 +2825,12 @@ paths:
                   wordpress: { oneOf: [{ $ref: '#/components/schemas/WordPress' }, { type: 'null' }] }
                   commands: { type: array, items: { $ref: '#/components/schemas/WpCliCommand' } }
                   busy: { type: [string, 'null'], description: The ID of the WordPress job that is open now. }
+                  planDefaults:
+                    type: object
+                    description: The plugins and the theme that the plan of the website gives to a new install (wordpressDefaults of the plan).
+                    properties:
+                      plugins: { type: array, items: { type: string } }
+                      theme: { type: [string, 'null'] }
         '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [WordPress]
@@ -2857,31 +2863,44 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
     patch:
       tags: [WordPress]
-      summary: Change the automatic updates of WordPress
+      summary: Change the automatic updates or the debug mode of WordPress
       description: >-
         In the maintenance window of its server, the panel looks for updates one time each day.
         It updates WordPress, the plugins and the themes as these settings allow, with a restore
         point and a health check. "minor" updates WordPress only to a new version with the same
-        major version, for example 6.8.1 to 6.8.3.
+        major version, for example 6.8.1 to 6.8.3. A change of `debug` is a job: the agent sets
+        WP_DEBUG in wp-config.php. With debug on, WP_DEBUG_DISPLAY and WP_DEBUG_LOG are false:
+        PHP reports the errors to the log of the website, and the visitors do not see them.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [autoUpdates]
               properties:
                 autoUpdates: { $ref: '#/components/schemas/WordPressAutoUpdates' }
+                debug: { type: boolean }
       responses:
         '200':
-          description: The WordPress site.
+          description: The WordPress site. The change has no job.
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   wordpress: { $ref: '#/components/schemas/WordPress' }
+                  job: { type: 'null' }
+        '202':
+          description: The WordPress site, and the job that changes the debug mode.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  wordpress: { $ref: '#/components/schemas/WordPress' }
+                  job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'For debug: WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/check:
@@ -3003,6 +3022,210 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/WpCliCommand' } }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/websites/{websiteId}/wordpress/plugins:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [WordPress]
+      summary: Install a plugin
+      description: >-
+        The agent installs the plugin with WP-CLI in the container of the website. `source` is a
+        slug from WordPress.org or the https address of a ZIP file. With `activate`, the agent
+        activates the plugin, then loads WordPress. When WordPress does not load, the agent
+        deactivates the plugin again, and the job fails. A plugin from an address installs
+        inactive. The job then reads the plugins again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WordPressItemInstall' }
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/wordpress/plugins/{name}:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { $ref: '#/components/parameters/WordPressItemName' }
+    patch:
+      tags: [WordPress]
+      summary: Activate or deactivate a plugin
+      description: >-
+        After an activation, the agent loads WordPress. When WordPress does not load, the agent
+        deactivates the plugin again, and the job fails. A deactivation runs the deactivation
+        code of the plugin, as in wp-admin. When the plugin stops WordPress, the agent deactivates
+        it with no plugins loaded. The panel does not change must-use plugins and drop-ins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active: { type: boolean }
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [WordPress]
+      summary: Delete a plugin
+      description: >-
+        The agent deactivates the plugin, with its deactivation code, and uninstalls it, as Delete
+        in wp-admin does: WordPress runs the uninstall code of the plugin, which can delete its
+        data, and then deletes its files.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/wordpress/sign-in:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [WordPress]
+      summary: Make a one-time sign-in link to wp-admin
+      description: >-
+        The link signs in a WordPress user with no password. It works when the job is complete,
+        one time, for 5 minutes after the agent writes it. The panel gives the link one time and
+        does not keep it: the site gets only the SHA-256 hash of its token. The agent adds the
+        must-use plugin cloudfactory-sign-in.php to the site. With no `userId`, the link is for
+        the administrator that the panel made, or the first administrator of the last check. The
+        link always uses https, and the host of the site address only when it is the website or
+        a verified domain of the website. The allow list of wp-admin also applies to the link.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: { type: [integer, 'null'], minimum: 1, description: The ID of a WordPress user from the last check. }
+      responses:
+        '202':
+          description: The link, and the job that adds the token to the site.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string, example: 'https://acme.example.com/wp-login.php?cloudfactory-sign-in=Q2xvdWRmYWN0b3J5LXNpZ24taW4tdG9rZW4tZXhhbXA' }
+                  expiresInSeconds: { type: integer, example: 300, description: The link works for this time after the job is complete. }
+                  user:
+                    type: object
+                    properties:
+                      id: { type: [integer, 'null'], description: Null when the panel does not know the users of the site. }
+                      login: { type: string }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready, the website does not run, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/wordpress/themes:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [WordPress]
+      summary: Install a theme
+      description: >-
+        As for a plugin. With `activate`, the agent activates the theme, then loads WordPress.
+        When WordPress does not load, the agent activates the theme that was active, and the job
+        fails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WordPressItemInstall' }
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/wordpress/themes/{name}:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { $ref: '#/components/parameters/WordPressThemeName' }
+    patch:
+      tags: [WordPress]
+      summary: Activate a theme
+      description: >-
+        WordPress has one active theme, so `active` must be true. The parent of the active child
+        theme can also become active. After the activation, the agent loads WordPress. When
+        WordPress does not load, the agent activates the theme that was active just before the
+        change, and the job fails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active: { type: boolean, enum: [true] }
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [WordPress]
+      summary: Delete a theme
+      description: The active theme and its parent theme stay. Activate a different theme first.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/wordpress/users:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [WordPress]
+      summary: List the WordPress users
+      description: The first 500 users of the last check, in the order of their IDs. Check WordPress to read them again.
+      responses:
+        '200':
+          description: The users.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/WordPressUser' } }
+                  checkedAt: { type: [string, 'null'], format: date-time, description: Null when the panel does not know the users. }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/websites/{websiteId}/wordpress/users/{userId}/password:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: userId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    post:
+      tags: [WordPress]
+      summary: Give a WordPress user a new password
+      description: >-
+        The panel makes a password of 24 letters and digits, and gives it one time. It goes to
+        WP-CLI on standard input, not in the arguments. The panel removes it from the job when the
+        job ends. WordPress does not send an email to the user.
+      responses:
+        '202':
+          description: The password, and the job.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  password: { type: string }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/terminal-sessions:
     parameters:
@@ -10276,6 +10499,20 @@ components:
       in: path
       required: true
       schema: { type: string }
+    WordPressItemName:
+      name: name
+      in: path
+      required: true
+      description: The name of the plugin, as the list of the site gives it.
+      schema: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$', example: akismet }
+    WordPressThemeName:
+      name: name
+      in: path
+      required: true
+      description: >-
+        The name of the theme, as the list of the site gives it. A theme in a subdirectory of
+        wp-content/themes has one "/" in its name, for example agency/client. Encode it as %2F.
+      schema: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9_][A-Za-z0-9._-]{0,99})?$', example: astra }
     UsageRange:
       name: range
       in: query
@@ -11481,7 +11718,7 @@ components:
           type: array
           maxItems: 10
           uniqueItems: true
-          description: The plugins from WordPress.org that the panel installs and activates after WordPress. A plugin that does not install does not stop the install. The site then gives the error.
+          description: The plugins from WordPress.org that the panel installs and activates after WordPress and after the plugins of the plan (wordpressDefaults of the plan). A plugin of the plan and of the request installs one time. A plugin that does not install does not stop the install. The site then gives the error. The theme of the plan installs after the plugins.
           items: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$' }
           example: [woocommerce]
     WordPressAdmin:
@@ -11518,6 +11755,7 @@ components:
         databaseId: { type: [string, 'null'], description: The database of the site. The restore point has a dump of it. }
         plugins: { type: array, items: { $ref: '#/components/schemas/WordPressItem' } }
         themes: { type: array, items: { $ref: '#/components/schemas/WordPressItem' } }
+        debug: { type: [boolean, 'null'], description: WP_DEBUG in wp-config.php at the last check. Null when the panel does not know it. }
         checkedAt: { type: [string, 'null'], format: date-time }
         autoUpdates: { $ref: '#/components/schemas/WordPressAutoUpdates' }
         lastUpdate:
@@ -11541,6 +11779,20 @@ components:
             database: { type: boolean, description: True when the restore point has a dump of the database. }
             restoredAt: { type: string, format: date-time }
         error: { type: [string, 'null'] }
+    WordPressItemInstall:
+      type: object
+      required: [source]
+      properties:
+        source: { type: string, maxLength: 1000, description: 'A slug from WordPress.org, or the https:// address of a ZIP file.', example: contact-form-7 }
+        activate: { type: boolean, default: false, description: Only for a slug from WordPress.org. }
+    WordPressUser:
+      type: object
+      properties:
+        id: { type: integer }
+        login: { type: string }
+        email: { type: string }
+        displayName: { type: string }
+        roles: { type: array, items: { type: string }, example: [administrator] }
     WpCliCommand:
       type: object
       properties:
@@ -11714,6 +11966,10 @@ components:
           properties:
             requestsPerMinute: { type: integer, minimum: 0, maximum: 600, description: The largest number of POST requests in one minute from one IP address to the sign-in paths. 0 is no limit. }
             paths: { type: array, maxItems: 20, items: { type: string }, example: [/wp-login.php, /xmlrpc.php] }
+        wordpressAdmin:
+          type: object
+          properties:
+            allow: { type: array, maxItems: 200, items: { type: string }, description: 'IP addresses and ranges. With values, only these addresses open /wp-admin and /wp-login.php. admin-ajax.php and admin-post.php stay open, because the pages of the site use them.' }
     WebsiteSecurityChange:
       type: object
       description: The parts of the protection to change. Each part replaces the part that the website has.
@@ -11755,6 +12011,11 @@ components:
           properties:
             requestsPerMinute: { type: integer, description: 0 for no limit, or 3 to 600. }
             paths: { type: array, maxItems: 20, items: { type: string, maxLength: 200 } }
+        wordpressAdmin:
+          type: object
+          required: [allow]
+          properties:
+            allow: { type: array, maxItems: 200, items: { type: string, maxLength: 64 }, description: An empty list opens wp-admin to all addresses again. }
       example:
         firewall: { mode: block, excludedRules: [942100], skippedPaths: [/wp-admin/] }
         signInLimit: { requestsPerMinute: 10, paths: [/wp-login.php, /xmlrpc.php] }
@@ -13400,6 +13661,18 @@ components:
           description: >-
             The server group of the new websites of the plan. Null: each server that is not in
             a reserved group. A request with no value keeps the group of the plan.
+        wordpressDefaults:
+          type: object
+          additionalProperties: false
+          description: >-
+            The plugins and the theme that the agent installs in each new WordPress site of the
+            plan. The plugins of the plan install before the plugins of the install request. The
+            theme installs after all plugins, and the agent activates it. A request replaces the
+            plugins and the theme together. A request with no value keeps the defaults of the
+            plan. No plugins and a null theme remove the defaults.
+          properties:
+            plugins: { type: array, maxItems: 10, uniqueItems: true, items: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$' }, description: WordPress.org slugs. }
+            theme: { type: [string, 'null'], pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$', description: A WordPress.org slug. The agent activates the theme. }
         databaseLimits:
           $ref: '#/components/schemas/DatabaseLimits'
           description: >-
