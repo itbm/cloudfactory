@@ -568,6 +568,17 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/dbdumps.go`
   - `docs/databases.md`
 
+- MongoDB example database pack: `plugins/packs/mongodb` adds MongoDB 9.0 as a database pack (`cf-pack/2`, `cf-database/1`) for publishers. The image starts from the official image `mongo` with no MongoDB Shell, and runs a standalone server with access control. At the first start, `cf-start` makes the administrator on a server on 127.0.0.1 only, and the administrator can authenticate only on 127.0.0.1 in the container. The program `/cf/manage` in Go uses the official MongoDB driver: each website user is in the database with its own name and gets the role `read` or `readWrite`, a list in the database `admin` keeps the empty databases, a dump is an archive of `mongodump` with no compression, and a restore loads the archive into a database of any name and replaces each collection immediately before it loads it, also while the website writes. The users have only SCRAM-SHA-256 credentials, also after a password change. `mongod.conf` sets the WiredTiger caches to 256 MB and 100 MB, because `mongod` in the gVisor sandbox does not see the memory limit of the plan. A contract test starts the image as the agent starts a database server, and runs each operation against a real MongoDB server (`test.sh`). The release does not publish the pack, because MongoDB Community Server uses the SSPL. Not done yet: a replica set (transactions and change streams) and sharding. The panel does not show the `authSource` of a user whose name is not the name of the database, and the contract `cf-database/1` gives a pack no way to add it. Not tested on a real server: the image in gVisor with Podman, the memory use of `mongod` under the memory limit of the plan in gVisor, and the agent with the pack
+
+  Where:
+
+  - `plugins/packs/mongodb/Containerfile`
+  - `plugins/packs/mongodb/cf-start`
+  - `plugins/packs/mongodb/mongod.conf`
+  - `plugins/packs/mongodb/manage/main.go`
+  - `plugins/packs/mongodb/test.sh`
+  - `plugins/packs/mongodb/README.md`
+
 - OpenAPI 3.1 document, with a test that compares it to the routes
 
   Where: `openapi/`, `api/tests/Feature/OpenApiTest.php`
@@ -587,6 +598,17 @@ one feature. In the list **Where**, put one path on each line.
 - The networks of the customers: each customer has the network `default`. A website connects to each database server of its customer by the name `<name>.internal` and the usual port of the engine, on the same server and on a different server. The panel makes and removes the tunnels that the networks need. A website can have a database in a database server on a different server: the agent of that server runs the jobs for the database and its users. The agent of that server also makes the backup of such a database, as a second snapshot in its own repository. A website is also a member: a different website of its customer connects to it by the name `<unix-user>.internal` on port 80, on the same server and on a different server. A website can have no public address: a private website has no domain and answers only in its networks, and a worker runs a command of the customer and serves no HTTP. Each one is a website of the plan. Not done yet: a staging copy does not include a database on a different server, and the kind of a website cannot change. A customer can make named networks in addition to `default`, when the plan lets it (`networks` of the plan): the page **Private networks**, `cf networks` and `/v1/networks`. An administrator can move a database server to a different server: the data goes through the tunnel between the two servers, and the database server keeps its name and its member address (**Move to a different server**, `cf database-servers move` and `/v1/database-servers/{id}/move`). An administrator can also move a website to a different server: the files go through the same tunnel, and the website keeps its domains, its databases, its SFTP keys, its cron jobs and its network name (**Move to a different server**, `cf websites move` and `/v1/websites/{id}/move`). A test makes the networks at the reference size: 20 servers, 100 websites and 20 database servers
 
   Where: `agent/internal/mesh/network.go`, `agent/internal/actions/network.go`, `agent/internal/actions/move.go`, `agent/internal/actions/sitemove.go`, `api/app/Services/Networks.php`, `api/app/Services/Mesh.php`, `api/app/Http/Controllers/Api/NetworkController.php`, `api/tests/Feature/NetworkScaleTest.php`
+
+- Stacks: a customer makes or changes the websites, the database servers and the network of a project in one step, from a stack file in JSON format (`schema/stack.schema.json`). The panel checks all of the file and the plan limits first, then makes the members in one transaction and sends the jobs after the commit. The value of an environment variable can refer to the network name and the port of a different member of the stack (`${shop-db.host}`, `${shop-db.port}`). A second apply changes or adds members by name, and removes only the members that the stack made, with `prune`. The panel keeps the file with no values of the variables. The page **Projects** (**New stack**), `cf stacks` and `/v1/stacks`. A team member with a list of websites cannot use stacks. Not done yet: databases and database users in a stack, YAML files and Docker Compose files. Not tested on a real server: the start order of the containers
+
+  Where:
+
+  - `api/app/Services/Stacks`
+  - `api/app/Http/Controllers/Api/StackController.php`
+  - `schema/stack.schema.json`
+  - `web/src/pages/StackForm.tsx`
+  - `cli/cmd/cf/stacks.go`
+  - `docs/stacks.md`
 
 - Plugins: programs outside the panel with their own token and only the scopes of a signed manifest, signed webhooks for the audit, job and named events, pages in a frame with a short page token, action buttons on websites, servers and customers, before hooks that can refuse a change, `cf-NAME` commands, and plugins that the panel runs from a signed image in a gVisor container. The page **Plugins**, `cf plugins` and `/v1/plugins`
 
@@ -756,6 +778,14 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/ReleaseChecker.php`
   - `cli/cmd/cf/panel.go`
   - `web/src/features/PanelUpdateCard.tsx`
+
+- An update of the agents of all servers in stages: an administrator selects **Update all agents** on the page **Images and updates**, or runs `cf servers update-agents`. The panel updates the agent of each server apart from the panel server: one server, then 10%, 50% and all servers. A server is complete when its new agent reports the new version. A failure pauses the update. Resume tries the failed servers again, and stop ends the update. Not tested on a real server: an update of the agents of many servers
+
+  Where:
+
+  - `api/app/Services/AgentRollouts.php`
+  - `cli/cmd/cf/agentrollout.go`
+  - `web/src/features/AgentRolloutCard.tsx`
 
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 

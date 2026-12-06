@@ -77,6 +77,13 @@ tags:
       docs/secret-managers.md. These routes need the websites scope. The API never gives a
       credential or a value of a secret. A team member with a list of websites can only read the
       references of its websites and apply them.
+  - name: Stacks
+    description: >-
+      Stack files: the websites, the database servers and the network of a project in one step.
+      Refer to docs/stacks.md and schema/stack.schema.json. These routes need the websites
+      scope. A stack file with database servers or a named network also needs databases:write,
+      and so does an apply that takes members out of a network. A team member with a list of
+      websites cannot use them.
   - name: Backups
   - name: Exports
     description: >-
@@ -6447,6 +6454,105 @@ paths:
         '409': { description: A website moves to a different server, or the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/projects/{id}/stack:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Stacks]
+      summary: Get the stack of a project
+      description: >-
+        The last stack file that the panel applied to the project, and the status and the last
+        job of each member that the stack made. The stored file has null in place of each value
+        of an environment variable: the panel keeps the values only in the websites, encrypted.
+        A value of null keeps the current value. Thus an apply of the stored file changes no
+        value.
+        For a project that no stack made, `appliedAt`, `environment` and `file` are null and
+        `members` is empty. The response is 403 for a team member with a list of websites.
+      responses:
+        '200':
+          description: The stack of the project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StackState' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/stacks:
+    post:
+      tags: [Stacks]
+      summary: Apply a stack file
+      description: >-
+        Makes and changes the websites, the database servers and the network of the file in one
+        project of one customer (docs/stacks.md). The panel finds the project, the environment
+        and each member by name, only in the selected customer, and makes the project and the
+        environment when they do not exist.
+
+
+        The panel checks all of the file first: the input rules of each value, the names, the
+        references, the plan features and the plan limits of all new members together. When one
+        check fails, the response is 422 with all errors, and the panel makes nothing. The key
+        of each error is the path in the file, for example
+        `websites.storefront.environment.DB_HOST`. The panel then checks the file again under
+        the locks of the customer, and makes the rows in one transaction. The jobs go to the
+        agents after the commit: `SetDatabaseServer` for each new database server, then
+        `CreateWebsite` for each new website, then the jobs of the members that the panel makes
+        again, of the changes and of the removals. A change of the variables or of a command
+        gives the website a job `SetRuntime` with the title "Apply stack". The panel saves the
+        deploy settings, but does not start a deploy. A plugin can refuse a new website or the
+        removal of a website: the error is at `websites.NAME`.
+
+
+        A second apply adds and changes members by name. It removes a member only with `prune`
+        true, and only a member that the stack made. The panel refuses a `prune` that removes a
+        network with members that the stack did not make (422 at `network`). A file with
+        database servers or a named network, a `prune` that removes a database server or a
+        network, or an apply that takes members out of a network (as
+        `PATCH /v1/networks/{id}`), needs the scope databases:write. The response is 403 for a
+        team member with a list of websites.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StackApply' }
+      responses:
+        '202': { $ref: '#/components/responses/StackApplied' }
+        '200': { $ref: '#/components/responses/StackApplied' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >-
+            The customer is suspended, and the apply would make a member or start a new
+            container. Or the members of the stack changed while the panel checked the file:
+            apply the file again.
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 applies in one minute. }
+
+  /v1/stacks/preview:
+    post:
+      tags: [Stacks]
+      summary: Preview a stack file
+      description: >-
+        What `POST /v1/stacks` would do with the same body: one row for each member that the
+        apply would add, change, make again, remove or keep, and the errors of the file by path.
+        The preview changes nothing, calls no plugin, records no audit entry and sends no job.
+        It gives the names of the environment variables, never the values. A file with errors
+        gives 200 with `valid` false. The response is 422 only for a field of the body
+        (`customerId`, `project`, `environment`, `prune`), or when the body is not JSON, has no
+        `stack` or is larger than 512 KiB. The scopes are the same as for an apply.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StackApply' }
+      responses:
+        '200':
+          description: The plan of the apply, with the errors of the file.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StackPlan' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 30 previews in one minute. }
+
   /v1/project-environments/{id}/secret-references:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -8947,6 +9053,78 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/agent-rollout:
+    get:
+      tags: [Servers]
+      summary: Get the servers with an older agent and the last update of the agents
+      description: >-
+        Administrators only. The update of the agents gives each server apart from the panel
+        server the agent version of the panel, in stages: one server, then 10%, 50% and all
+        servers. "blocked" tells why an update cannot start now.
+      responses:
+        '200':
+          description: The servers with an older agent and the last update.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRolloutState' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Servers]
+      summary: Update the agents of all servers in stages
+      description: >-
+        Administrators only. The update includes each server apart from the panel server that is
+        healthy or degraded and has an older agent. The server with the fewest websites comes
+        first. A server is complete when its new agent reports the new version. A failure
+        pauses the update. The panel refuses the update while a different update of the agents
+        or an update of the panel runs.
+      responses:
+        '202':
+          description: The update started.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rollout]
+                properties:
+                  rollout: { $ref: '#/components/schemas/AgentRollout' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/agent-rollout/pause:
+    post:
+      tags: [Servers]
+      summary: Pause the update of the agents
+      description: Administrators only. The servers that update now complete their update. The next servers do not start.
+      responses:
+        '200': { $ref: '#/components/responses/AgentRolloutOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The update of the agents cannot change from its state to the new state. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/agent-rollout/resume:
+    post:
+      tags: [Servers]
+      summary: Continue a paused update of the agents
+      description: Administrators only. The servers that failed get the update again.
+      responses:
+        '200': { $ref: '#/components/responses/AgentRolloutOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The update of the agents cannot change from its state to the new state. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/agent-rollout/stop:
+    post:
+      tags: [Servers]
+      summary: Stop the update of the agents
+      description: >-
+        Administrators only. A job that the agent did not start does not run. A server that
+        updates now completes its update. The servers that did not start keep their agent.
+      responses:
+        '200': { $ref: '#/components/responses/AgentRolloutOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The update of the agents cannot change from its state to the new state. }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/servers:
     get:
@@ -12463,6 +12641,15 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ValidationError' }
+    AgentRolloutOnly:
+      description: The update of the agents after the change.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [rollout]
+            properties:
+              rollout: { $ref: '#/components/schemas/AgentRollout' }
     JobOnly:
       description: The job is in the queue.
       content:
@@ -12516,6 +12703,20 @@ components:
             type: object
             properties:
               project: { $ref: '#/components/schemas/Project' }
+              jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+    StackApplied:
+      description: >-
+        The project, the plan that the panel applied, and the jobs in the order that the panel
+        sent them. The status is 202 when there are jobs, and 200 when `jobs` is empty, for
+        example when the file changes nothing or changes only the deploy settings.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [project, plan, jobs]
+            properties:
+              project: { $ref: '#/components/schemas/Project' }
+              plan: { $ref: '#/components/schemas/StackPlan' }
               jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
     WebsiteJob:
       description: The panel recorded the change. The job is in the queue.
@@ -14865,6 +15066,65 @@ components:
         sizeBytes: { type: integer }
         target: { type: string, description: The restic repository of the backup. }
         createdAt: { type: string, format: date-time }
+    AgentRolloutState:
+      type: object
+      required: [version, outdated, rollout, blocked]
+      properties:
+        version: { type: string, description: The agent version of the panel, for example "0.5.0". Each agent gets this version. }
+        outdated:
+          type: array
+          description: The servers apart from the panel server with an older agent. The first server updates first.
+          items:
+            type: object
+            required: [id, name, agentVersion, state, inRollout]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              agentVersion: { type: string }
+              state: { type: string }
+              inRollout: { type: boolean, description: False when the server is not healthy or degraded. An update of the agents does not include it. }
+        rollout:
+          description: The last update of the agents. Null when there was none.
+          oneOf:
+            - { $ref: '#/components/schemas/AgentRollout' }
+            - { type: 'null' }
+        blocked: { type: [string, 'null'], description: Why an update cannot start now. Null when an update can start. }
+    AgentRollout:
+      type: object
+      required: [id, toVersion, state, stages, servers, updated, failed, startedAt, finishedAt]
+      properties:
+        id: { type: string }
+        toVersion: { type: string }
+        state: { type: string, enum: [running, paused, done, stopped], description: 'A failure changes `running` to `paused`.' }
+        stages:
+          type: array
+          items:
+            type: object
+            required: [name, servers, state]
+            properties:
+              name: { type: string, description: 'For example "Canary" or "10%".' }
+              servers: { type: integer, description: The number of servers that have the new agent, or failed, at the end of the stage. }
+              state: { type: string, enum: [done, in_progress, waiting] }
+        servers:
+          type: array
+          description: The servers in the order of the update.
+          items:
+            type: object
+            required: [id, name, fromVersion, state, jobId, error]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              fromVersion: { type: string }
+              state:
+                type: string
+                enum: [pending, updating, waiting, done, failed, skipped]
+                description: '`updating`: the job runs. `waiting`: the panel waits for the report of the new agent (10 minutes at most). `skipped`: the server is not in the panel now, or is lost. A skipped server does not pause the update.'
+              jobId: { type: [string, 'null'] }
+              error: { type: [string, 'null'], description: Why the update of the server failed, or why the update skipped it. }
+        updated: { type: integer }
+        failed: { type: integer }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
     PanelUpdateState:
       type: object
       required: [currentVersion, release, update, backupUnavailable, blocked]
@@ -16024,6 +16284,12 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ProjectEnvironment' }
           description: The environments, in the order that the customer made them.
+        stack:
+          type: [object, 'null']
+          description: The stack of the project (docs/stacks.md), or null when no stack made the project. GET /v1/projects/{id}/stack gives the stored file and the status of each member.
+          properties:
+            appliedAt: { type: string, format: date-time, description: The time of the last apply. }
+            members: { type: integer, description: The number of members that the stack made, with the network. }
         createdAt: { type: [string, 'null'], format: date-time }
         updatedAt: { type: [string, 'null'], format: date-time }
     ProjectEnvironment:
@@ -16050,6 +16316,7 @@ components:
               name: { type: string }
               kind: { $ref: '#/components/schemas/WebsiteKind' }
               status: { $ref: '#/components/schemas/WebsiteStatus' }
+              stackMember: { type: [string, 'null'], description: The name of the website in the stack file of the project, or null when the stack did not make it. }
         databaseServers:
           type: array
           description: The database servers of the environment, by name.
@@ -16060,6 +16327,7 @@ components:
               name: { type: string }
               engine: { $ref: '#/components/schemas/Engine' }
               status: { type: string }
+              stackMember: { type: [string, 'null'], description: The name of the database server in the stack file of the project, or null when the stack did not make it. }
     ProjectEnvironmentName:
       type: string
       pattern: '^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$'
@@ -16085,6 +16353,182 @@ components:
             rules of the variables of a website.
           additionalProperties: { type: [string, 'null'], maxLength: 4096 }
           example: { APP_ENV: staging, OLD_KEY: null }
+    StackApply:
+      type: object
+      description: >-
+        The body of a preview and of an apply of a stack file (docs/stacks.md). Send it as JSON.
+        The panel reads the file from the body as it is. It does not remove the spaces of a value
+        and does not change an empty text to null. The body has a maximum of 512 KiB, and the
+        file a maximum of 256 KiB (422 at `stack`).
+      required: [project, stack]
+      properties:
+        customerId:
+          type: [string, 'null']
+          description: >-
+            The customer of the stack. Default is the customer of the user. An administrator
+            selects each customer, and a reseller its own account and its customers. Else the
+            response is 422 (field `customerId`).
+        project:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: The name of the project, on one line. The apply makes the project when the customer has no project with this name.
+        environment:
+          type: [string, 'null']
+          pattern: '^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$'
+          not: { const: preview }
+          description: >-
+            The name of the environment of the members. Default is the environment of most members
+            of the stack, and "production" for a new stack. The apply adds the environment when
+            the project does not have it. The environment "preview" is for the previews of pull
+            requests.
+        stack:
+          type: object
+          description: The stack file. Refer to schema/stack.schema.json and docs/stacks.md.
+        prune:
+          type: boolean
+          default: false
+          description: >-
+            True removes each member that the stack made and that the file does not have. The
+            panel never removes a website or a database server that a person made. It refuses
+            to remove a network with members that the stack did not make.
+    StackChange:
+      type: object
+      description: A field of a member that the apply changes.
+      required: [field, from, to]
+      properties:
+        field:
+          type: string
+          description: >-
+            One of environment, application, command, installCommand, documentRoot, plan,
+            projectEnvironment and network, or a field of the deploy settings with "git." before
+            it, for example git.branch.
+          example: git.branch
+        from:
+          type: [string, integer, 'null']
+          description: >-
+            The current value. Null for the environment variables, the commands, the build
+            commands and the migration command: the API does not show them. Null for network
+            when the member is not in a network of the stack yet.
+        to:
+          type: [string, integer, 'null']
+          description: The new value. Null as for `from`, and for network when the member leaves the network of the stack and joins no other network.
+    StackMember:
+      type: object
+      description: One row of the plan of a stack file.
+      required: [type, name, action, reason, changes, environment, restart, resource]
+      properties:
+        type: { type: string, enum: [website, databaseServer, network] }
+        name: { type: string, description: The name of the member in the file, or the name of the network. }
+        action:
+          type: string
+          enum: [add, change, unchanged, retry, remove, keep]
+          description: >-
+            add: the apply makes the member. change: the apply changes the member (`changes`).
+            unchanged: the apply does not change the member. retry: the panel could not make the
+            member, and the apply makes it again. remove: the file does not have the member,
+            `prune` is true, and the apply removes it. keep: the file does not have the member,
+            `prune` is false, and the apply keeps it.
+        reason: { type: string, description: One sentence about the action. }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/StackChange' }
+        environment:
+          type: [object, 'null']
+          description: >-
+            For a website of the file: the names of the variables that the apply sets, keeps and
+            removes, never the values. A variable with a value in the file is in `set`, also when
+            the value does not change. Null for the other rows.
+          properties:
+            set: { type: array, items: { type: string } }
+            keep: { type: array, items: { type: string }, description: The variables with the value null in the file. }
+            remove: { type: array, items: { type: string }, description: The variables of the previous file that the new file does not have. }
+        restart: { type: boolean, description: True when the website gets a new container (a job `SetRuntime`). }
+        resource:
+          type: [object, 'null']
+          description: The website, the database server or the network of the row. Null when the apply makes the member.
+          properties:
+            id: { type: string }
+            name: { type: string }
+            status: { type: [string, 'null'], description: The status of the website or of the database server. Null for a network. }
+    StackPlan:
+      type: object
+      description: >-
+        What an apply of a stack file does (docs/stacks.md). The rows are in the order of the
+        work: the network of the file, the database servers and the websites in the order of the
+        file, then the other networks and the members that the file does not have.
+      required: [valid, project, environment, prune, members, counts, errors]
+      properties:
+        valid: { type: boolean, description: True when the file has no errors. An apply refuses a file with errors. }
+        project:
+          type: object
+          properties:
+            id: { type: [string, 'null'], description: Null when the apply makes the project. }
+            name: { type: string }
+            action: { type: string, enum: [add, unchanged] }
+        environment:
+          type: object
+          properties:
+            id: { type: [string, 'null'], description: Null when the apply adds the environment. }
+            name: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+            action: { type: string, enum: [add, unchanged] }
+        prune: { type: boolean }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/StackMember' }
+        counts:
+          type: object
+          description: The number of rows with each action.
+          properties:
+            add: { type: integer }
+            change: { type: integer }
+            unchanged: { type: integer }
+            retry: { type: integer }
+            remove: { type: integer }
+            keep: { type: integer }
+        errors:
+          type: object
+          description: >-
+            The errors by path in the file, for example `websites.storefront.environment.DB_HOST`
+            or `websites` for the website limit of the plan. A suspended customer gives an error
+            at `customerId`. Empty when `valid` is true. An error never shows the value of a
+            variable.
+          additionalProperties: { type: array, items: { type: string } }
+    StackState:
+      type: object
+      description: The stack of a project (docs/stacks.md).
+      required: [projectId, appliedAt, environment, file, members]
+      properties:
+        projectId: { type: string }
+        appliedAt: { type: [string, 'null'], format: date-time, description: The time of the last apply. Null when no stack made the project. }
+        environment: { type: [string, 'null'], description: The environment of most members of the stack. Null when no stack made the project. }
+        file:
+          type: [object, 'null']
+          description: >-
+            The stored file: the last file that the panel applied, with null in place of each
+            value of an environment variable. Null when no stack made the project.
+        members:
+          type: array
+          description: The members that the stack made, in the order that the panel made them.
+          items: { $ref: '#/components/schemas/StackStateMember' }
+    StackStateMember:
+      type: object
+      required: [type, name, id, resourceName, status, job]
+      properties:
+        type: { type: string, enum: [website, databaseServer, network] }
+        name: { type: string, description: The name of the member in the file, or the name of the network. }
+        id: { type: [string, 'null'], description: The ID of the website, the database server or the network. }
+        resourceName: { type: [string, 'null'], description: The name of the website, the database server or the network in the panel. }
+        status: { type: [string, 'null'], description: The status of the website or of the database server. Null for a network. }
+        job:
+          type: [object, 'null']
+          description: The last job of the website or of the database server. Null for a network and for a member with no job.
+          properties:
+            id: { type: string }
+            title: { type: string }
+            state: { $ref: '#/components/schemas/JobState' }
+            error: { type: [string, 'null'], description: As `error` of a job. An administrator gets the full error of the agent. Other users get a short text. }
+
     SecretAccount:
       type: object
       description: >-

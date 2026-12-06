@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\AgentAction;
 use App\Enums\WebsiteStatus;
+use App\Models\AgentJob;
 use App\Models\Plan;
 use App\Models\TerminalSession;
 use App\Models\Website;
@@ -86,20 +87,21 @@ final class SessionAccess
      * (keepsShell). $plan replaces the plan of the website, for a change of the plan. The open
      * sessions close at the next report of the agent. A SetSftp job that is not complete can
      * turn the shell on, so the check uses the newest state that the panel asked for
-     * (JobDispatcher::sftpPayload).
+     * (JobDispatcher::sftpPayload). Gives the job, or null when the shell stays.
      */
-    public static function revokeSsh(JobDispatcher $jobs, Website $website, ?Plan $plan = null): void
+    public static function revokeSsh(JobDispatcher $jobs, Website $website, ?Plan $plan = null): ?AgentJob
     {
         // The old server has the website until the move ends, and the new server got the shell
         // at the start. The panel sends the change when the move ends (JobOutcome).
         if ($website->status === WebsiteStatus::Moving) {
-            return;
+            return null;
         }
         $sftp = JobDispatcher::sftpPayload($website);
         if (! $sftp['shell'] || self::keepsShell($website, $plan)) {
-            return;
+            return null;
         }
-        $jobs->dispatch($website->server, AgentAction::SetSftp, array_replace($sftp, ['shell' => false]),
+
+        return $jobs->dispatch($website->server, AgentAction::SetSftp, array_replace($sftp, ['shell' => false]),
             "Turn off the SSH shell of {$website->name}", $website);
     }
 }

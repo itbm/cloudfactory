@@ -469,7 +469,12 @@
                 "kind": "private",
                 "command": null,
                 "installCommand": null,
-                "environment": [],
+                "environment": [
+                    "DB_HOST",
+                    "DB_PORT",
+                    "REDIS_HOST",
+                    "REDIS_PORT"
+                ],
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",
                     "name": "Shop",
@@ -662,7 +667,10 @@
                 "kind": "worker",
                 "command": "php artisan queue:work --tries=3",
                 "installCommand": null,
-                "environment": [],
+                "environment": [
+                    "REDIS_HOST",
+                    "REDIS_PORT"
+                ],
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",
                     "name": "Shop",

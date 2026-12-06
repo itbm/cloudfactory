@@ -29,6 +29,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * The deploys of a website from a Git repository.
@@ -84,6 +85,27 @@ class DeployController extends Controller
             'migrationCommand' => ['sometimes', 'nullable', 'string', Input::rule('commandLine')],
         ]);
         $source = $website->gitSource;
+        self::saveSource($website, $data, $request);
+        Audit::record($request, $source ? 'Changed deploy settings' : 'Connected Git repository', $website->name, $website->customer_id);
+
+        return response()->json(self::resource($request, $website->refresh()));
+    }
+
+    /**
+     * The values of the deploy settings after a change. A setting that $data does not have
+     * keeps its current value, or gets its default. The keys of the errors are the keys of
+     * $data. With no $request, the user is the user of the current request: a stack file
+     * (docs/stacks.md) has no GitHub account, and a member with a list of websites cannot apply
+     * a stack.
+     *
+     * @param  array<string, mixed>  $data  the checked settings (update)
+     * @return array<string, mixed>
+     *
+     * @throws ValidationException|HttpException
+     */
+    public static function sourceValues(Website $website, array $data, ?Request $request = null): array
+    {
+        $source = $website->gitSource;
         // A Node.js or Python application is usually at the top of its repository.
         $webDirectory = $data['webDirectory'] ?? $source?->web_directory ?? ($website->image->isApp() ? '.' : 'public');
         // The document root of a release has the directory of the release before this directory.
@@ -91,7 +113,8 @@ class DeployController extends Controller
             throw ValidationException::withMessages(['webDirectory' => 'Enter a directory with at most 6 parts, for example public.']);
         }
         $migration = array_key_exists('migrationCommand', $data) ? trim((string) $data['migrationCommand']) : $source?->migration_command;
-        $values = app(GitHubSources::class)->resolve($request, $website, $source, $data) + [
+
+        return app(GitHubSources::class)->resolve($request ?? request(), $website, $source, $data) + [
             'branch' => $data['branch'],
             'web_directory' => $webDirectory,
             'trigger' => $data['trigger'] ?? $source?->trigger ?? GitSource::MANUAL,
@@ -99,6 +122,19 @@ class DeployController extends Controller
             'build_commands' => array_values(array_map('trim', $data['buildCommands'] ?? $source?->build_commands ?? [])),
             'migration_command' => $migration === '' ? null : $migration,
         ];
+    }
+
+    /**
+     * Connects the website to a repository, or changes the deploy settings. No deploy starts.
+     *
+     * @param  array<string, mixed>  $data  the checked settings (update)
+     *
+     * @throws ValidationException|HttpException
+     */
+    public static function saveSource(Website $website, array $data, ?Request $request = null): GitSource
+    {
+        $source = $website->gitSource;
+        $values = self::sourceValues($website, $data, $request);
         // A new branch, repository or trigger gets a new check soon. The result of the last
         // check is not about the new settings.
         if ($source && ($source->repository !== $values['repository'] || $source->github_installation_id !== $values['github_installation_id']
@@ -107,17 +143,16 @@ class DeployController extends Controller
         }
         if ($source) {
             $source->update($values);
-        } else {
-            $key = SshKey::generate('cloudfactory-'.$website->unix_user);
-            $website->gitSource()->create($values + GitSource::newWebhook() + [
-                'public_key' => $key['public'],
-                'private_key' => $key['private'],
-                'secrets' => [],
-            ]);
-        }
-        Audit::record($request, $source ? 'Changed deploy settings' : 'Connected Git repository', $website->name, $website->customer_id);
 
-        return response()->json(self::resource($request, $website->refresh()));
+            return $source;
+        }
+        $key = SshKey::generate('cloudfactory-'.$website->unix_user);
+
+        return $website->gitSource()->create($values + GitSource::newWebhook() + [
+            'public_key' => $key['public'],
+            'private_key' => $key['private'],
+            'secrets' => [],
+        ]);
     }
 
     /**
