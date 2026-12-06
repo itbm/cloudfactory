@@ -7,6 +7,7 @@
                 "id": "01m7cqzs80jjfnwd0000000001",
                 "name": "acme.example.com",
                 "application": "WordPress",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "serverId": "01m7cqzs807rnxfq0000000001",
                 "movingToServerId": null,
@@ -43,6 +44,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2028-12-31"
@@ -56,7 +59,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 18,
                     "memoryBytes": 432013312,
@@ -64,6 +70,7 @@
                     "processes": 24
                 },
                 "bandwidthBytes": 37094879522,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "acme.example.com",
@@ -111,6 +118,7 @@
                 ],
                 "sftp": {
                     "enabled": true,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "acmeexam_322a",
@@ -128,6 +136,7 @@
                 "id": "01m7cqzs80jjfnwd0000000003",
                 "name": "api.acme.example.com",
                 "application": "Laravel",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "serverId": "01m7cqzs807rnxfq0000000001",
                 "movingToServerId": null,
@@ -148,7 +157,8 @@
                         "APP_ENV",
                         "LOG_LEVEL",
                         "MAIL_FROM_ADDRESS",
-                        "SENTRY_DSN"
+                        "SENTRY_DSN",
+                        "STRIPE_SECRET"
                     ]
                 },
                 "status": "running",
@@ -175,6 +185,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": "releases/01m7cqzs80w9ds6h0000000006/public",
                     "supportEndsAt": "2029-12-31"
@@ -188,7 +200,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 9,
                     "memoryBytes": 314572800,
@@ -196,6 +211,7 @@
                     "processes": 12
                 },
                 "bandwidthBytes": 12257847697,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "api.acme.example.com",
@@ -226,6 +242,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "apiacme_97c4",
@@ -241,6 +258,7 @@
                 "id": "01m7cqzs80jjfnwd000000000d",
                 "name": "dashboard.acme.example.com",
                 "application": "Next.js",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "serverId": "01m7cqzs807rnxfq0000000002",
                 "movingToServerId": null,
@@ -279,6 +297,8 @@
                     "workerMode": false,
                     "extensions": [],
                     "phpIni": [],
+                    "phpWorkers": null,
+                    "phpWorkersLimit": null,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2028-04-30"
@@ -292,14 +312,15 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 6,
                     "memoryBytes": 335544320,
                     "diskBytes": 639631360,
                     "processes": 11
                 },
-                "bandwidthBytes": 0,
+                "bandwidthBytes": 543850233855,
+                "bandwidthBlocked": true,
                 "domains": [
                     {
                         "name": "dashboard.acme.example.com",
@@ -317,6 +338,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "dashboar_bbf4",
@@ -331,7 +353,19 @@
             {
                 "id": "01m7cqzs80jjfnwd0000000005",
                 "name": "old.acme.example.com",
-                "application": "Website",
+                "application": "Joomla",
+                "app": {
+                    "slug": "joomla",
+                    "name": "Joomla",
+                    "version": "6.2.2",
+                    "packVersion": "1.0.0",
+                    "engine": "postgresql",
+                    "status": "ready",
+                    "error": null,
+                    "canContinue": false,
+                    "adminUser": "olu",
+                    "adminUrl": "https://old.acme.example.com/administrator/"
+                },
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "serverId": "01m7cqzs807rnxfq0000000001",
                 "movingToServerId": null,
@@ -368,8 +402,10 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
-                    "documentRoot": ".",
+                    "documentRoot": "public",
                     "supportEndsAt": "2027-01-13"
                 },
                 "updateReady": false,
@@ -381,7 +417,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 0,
                     "memoryBytes": 0,
@@ -389,6 +428,7 @@
                     "processes": 0
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "old.acme.example.com",
@@ -406,6 +446,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "oldacme_ab58",
@@ -421,6 +462,7 @@
                 "id": "01m7cqzs80jjfnwd000000000b",
                 "name": "orders-1c16.internal",
                 "application": "Orders API",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "serverId": "01m7cqzs807rnxfq0000000002",
                 "movingToServerId": null,
@@ -431,7 +473,12 @@
                 "kind": "private",
                 "command": null,
                 "installCommand": null,
-                "environment": [],
+                "environment": [
+                    "DB_HOST",
+                    "DB_PORT",
+                    "REDIS_HOST",
+                    "REDIS_PORT"
+                ],
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",
                     "name": "Shop",
@@ -441,7 +488,8 @@
                         "APP_ENV",
                         "LOG_LEVEL",
                         "MAIL_FROM_ADDRESS",
-                        "SENTRY_DSN"
+                        "SENTRY_DSN",
+                        "STRIPE_SECRET"
                     ]
                 },
                 "status": "running",
@@ -468,6 +516,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2029-12-31"
@@ -481,7 +531,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 4,
                     "memoryBytes": 188743680,
@@ -489,9 +539,11 @@
                     "processes": 8
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "orders_1c16",
@@ -507,6 +559,7 @@
                 "id": "01m7cqzs80jjfnwd000000000f",
                 "name": "pr-42.preview.acme.example.com",
                 "application": "Preview of api.acme.example.com, pull request #42",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "serverId": "01m7cqzs807rnxfq0000000001",
                 "movingToServerId": null,
@@ -543,6 +596,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": "releases/01m7cqzs80w9ds6h0000000008/public",
                     "supportEndsAt": "2029-12-31"
@@ -556,7 +611,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 2,
                     "memoryBytes": 188743680,
@@ -564,6 +622,7 @@
                     "processes": 6
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "pr-42.preview.acme.example.com",
@@ -581,6 +640,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "pr42prev_4448",
@@ -602,6 +662,7 @@
                 "id": "01m7cqzs80jjfnwd000000000c",
                 "name": "queue-00b1.internal",
                 "application": "Queue worker",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "serverId": "01m7cqzs807rnxfq0000000001",
                 "movingToServerId": null,
@@ -612,7 +673,10 @@
                 "kind": "worker",
                 "command": "php artisan queue:work --tries=3",
                 "installCommand": null,
-                "environment": [],
+                "environment": [
+                    "REDIS_HOST",
+                    "REDIS_PORT"
+                ],
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",
                     "name": "Shop",
@@ -622,7 +686,8 @@
                         "APP_ENV",
                         "LOG_LEVEL",
                         "MAIL_FROM_ADDRESS",
-                        "SENTRY_DSN"
+                        "SENTRY_DSN",
+                        "STRIPE_SECRET"
                     ]
                 },
                 "status": "running",
@@ -649,6 +714,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": null,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2029-12-31"
@@ -662,7 +729,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 3,
                     "memoryBytes": 146800640,
@@ -670,9 +740,11 @@
                     "processes": 5
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "queue_00b1",
@@ -688,6 +760,7 @@
                 "id": "01m7cqzs80jjfnwd0000000002",
                 "name": "shop.acme.example.com",
                 "application": "WooCommerce",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "serverId": "01m7cqzs807rnxfq0000000001",
                 "movingToServerId": null,
@@ -708,7 +781,8 @@
                         "APP_ENV",
                         "LOG_LEVEL",
                         "MAIL_FROM_ADDRESS",
-                        "SENTRY_DSN"
+                        "SENTRY_DSN",
+                        "STRIPE_SECRET"
                     ]
                 },
                 "status": "running",
@@ -735,6 +809,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2028-12-31"
@@ -748,7 +824,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 61,
                     "memoryBytes": 1814036480,
@@ -756,6 +835,7 @@
                     "processes": 58
                 },
                 "bandwidthBytes": 85675016265,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "shop.acme.example.com",
@@ -773,6 +853,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "shopacme_9e69",
@@ -788,6 +869,7 @@
                 "id": "01m7cqzs80jjfnwd0000000004",
                 "name": "storefront.acme.example.com",
                 "application": "Node.js app",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "serverId": "01m7cqzs807rnxfq0000000002",
                 "movingToServerId": null,
@@ -827,6 +909,8 @@
                     "workerMode": false,
                     "extensions": [],
                     "phpIni": [],
+                    "phpWorkers": null,
+                    "phpWorkersLimit": null,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": null
@@ -840,7 +924,9 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [
+                    "diskIoBytesPerSecond"
+                ],
                 "usage": {
                     "cpuPercent": 5,
                     "memoryBytes": 220200960,
@@ -848,6 +934,7 @@
                     "processes": 9
                 },
                 "bandwidthBytes": 7163714898,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "storefront.acme.example.com",
@@ -865,6 +952,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "storefro_a970",

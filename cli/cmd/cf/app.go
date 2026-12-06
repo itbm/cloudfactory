@@ -31,43 +31,73 @@ Usage:
   cf use --panel URL --token TOKEN                     Use an API token.
   cf websites list [--status STATUS]
   cf websites get WEBSITE
-  cf websites create NAME --image ID --plan ID [--customer ID] [--server ID] [--app NAME]
+  cf websites create NAME --image ID --plan ID [--customer ID] [--server ID] [--application NAME]
                      [--kind public|private|worker] [--command COMMAND] [--install COMMAND]
                                                        A Node.js or Python image needs no --command: the panel uses the
                                                        usual start command and install command of the image.
-  cf websites set WEBSITE [--plan ID] [--app NAME] [--vcpus N] [--memory-mb N] [--disk-gb N] [--io-mb N] [--processes N]
-  cf websites delete WEBSITE
+  cf websites create NAME --app SLUG --plan ID [--image ID] [--engine ENGINE] [--customer ID] [--server ID]
+                     [--title TITLE] [--admin-user USER] [--admin-email EMAIL] [--locale LOCALE] [--timezone ZONE]
+                                                       Install an app of an app pack in a new website. Give the values that
+                                                       the app asks for. The default image is the first runtime version of
+                                                       the app, and the default engine is the first engine of the app. The
+                                                       command shows the password of the administrator once.
+  cf websites set WEBSITE [--plan ID] [--application NAME] [--vcpus N] [--memory-mb N] [--disk-gb N] [--io-mb N] [--processes N]
+  cf websites delete WEBSITE                           The agent makes a last backup first, when the website has backups.
+  cf websites deleted                                  List the deleted websites whose backups stay.
+  cf websites undelete WEBSITE                         Make a deleted website again on its server, with its databases, from
+                                                       its newest backup. Run it again to try a step that failed again.
   cf websites start|stop|restart|staging WEBSITE      staging shows the passwords of the new database users once.
   cf websites retry WEBSITE                            Make a website again after the first job failed.
   cf websites move WEBSITE --server SERVER
                                                        Move a website to a different server. Only an administrator. It keeps
                                                        its domains, its databases and its network name. It does not operate
                                                        while its files move through the tunnel between the two servers.
+  cf apps list [--customer ID]                         The apps that you can install in a new website, and the number of
+                                                       websites with an app that the plan of the customer allows.
   cf domains add WEBSITE DOMAIN --kind redirect|alias  A new domain needs a DNS TXT record. The command shows it.
   cf domains verify WEBSITE DOMAIN                     Check the TXT record. Then the edge proxy serves the domain.
   cf domains remove WEBSITE DOMAIN
   cf domains primary WEBSITE DOMAIN                    Make a verified domain the primary domain.
   cf domains check WEBSITE DOMAIN                      Check the DNS of the domain again.
   cf runtime set WEBSITE [--image ID] [--worker-mode on|off] [--extensions a,b] [--ini key=value]...
-                         [--document-root DIR] [--command COMMAND] [--install COMMAND]
+                         [--php-workers N|plan] [--document-root DIR] [--command COMMAND] [--install COMMAND]
                                                        --command: the start command of a worker or of a Node.js or
                                                        Python website. --install "": no install step. --ini: the
                                                        values replace all php.ini values, so give each value.
+                                                       --php-workers: the PHP requests at the same time,
+                                                       at most the limit of the plan.
   cf runtime install WEBSITE                           Run the install command, for example npm ci, then start the
                                                        Node.js or Python website again with no stop.
   cf runtime ini-settings                              The php.ini settings that --ini accepts, with their values.
   cf env list WEBSITE                                  The names of the environment variables. The panel does not show values.
                                                        A name from the project of the website shows the project and the environment.
-  cf env set WEBSITE NAME                              The value is read from CF_VALUE or stdin. The website starts again with no stop.
-  cf env unset WEBSITE NAME...
+                                                       A reference to a secret manager shows its ACCOUNT:PATH#KEY.
+  cf env set WEBSITE NAME [--from ACCOUNT:PATH#KEY]    The value is read from CF_VALUE or stdin. The website starts again with no stop.
+                                                       --from: the panel reads the value from a secret manager each time that it
+                                                       sends a job, and keeps no copy. A reference replaces the value with the
+                                                       same name, and a value replaces the reference.
+  cf env unset WEBSITE NAME...                         Also removes a reference.
+  cf env apply WEBSITE                                 Read the secrets again after a change in the secret manager. The website
+                                                       starts again with no stop.
   cf env list --project PROJECT [--environment ENVIRONMENT]
                                                        The shared variables of a project or of an environment of the project.
-  cf env set --project PROJECT [--environment ENVIRONMENT] NAME
+  cf env set --project PROJECT [--environment ENVIRONMENT] NAME [--from ACCOUNT:PATH#KEY]
                                                        The value is read from CF_VALUE or stdin. Each website that gets a different
                                                        value starts again with no stop.
   cf env unset --project PROJECT [--environment ENVIRONMENT] NAME...
+  cf secret-managers list [--customer ID]              The accounts at secret managers, and the kinds with their fields.
+  cf secret-managers add NAME --kind vault|infisical|doppler [--address URL] [--set SETTING=VALUE]... [--customer ID]
+                                                       The panel signs in before it keeps the account. Each credential comes from
+                                                       its environment variable (token of vault: CF_VAULT_TOKEN) or stdin.
+  cf secret-managers set ACCOUNT [--name NAME] [--address URL] [--set SETTING=VALUE]... [--credentials]
+                                                       --credentials sends the credentials from their environment variables. With
+                                                       none there, cf reads each credential of the sign-in from stdin.
+  cf secret-managers check ACCOUNT                     Sign in again with the account.
+  cf secret-managers remove ACCOUNT                    Only an account that no reference uses.
   cf sftp get WEBSITE
-  cf sftp set WEBSITE [--on|--off] [--key-file FILE]... [--no-keys]
+  cf sftp set WEBSITE [--on|--off] [--shell|--no-shell] [--key-file FILE]... [--no-keys]
+                                                       --shell: a shell, commands such as rsync and Git, and SFTP run
+                                                       in the container of the website. The plan must include it.
   cf runtime revert WEBSITE
   cf files list WEBSITE [PATH]                         The file manager. A PATH starts at the directory of the website,
                                                        for example /public/index.php. Use SFTP for a file of more than 5 MB.
@@ -88,6 +118,20 @@ Usage:
                                                        Search the requests to the website (the access log of the edge
                                                        proxy), and the output and the errors of its containers. The
                                                        oldest entry comes first. "-word" in --search excludes a word.
+  cf logs forwarders list WEBSITE                      The destinations of the logs of the website, with the state from the agent.
+  cf logs forwarders add WEBSITE --kind syslog|loki|http --name NAME --url URL [--source access,output,error]
+          [--user USER | --token] [--tenant TENANT] [--header NAME] [--off]
+                                                       Send the logs to a syslog server over TLS, Grafana Loki or an HTTP
+                                                       log intake. The password, the token or the value of the header comes
+                                                       from CF_LOG_SECRET or from the standard input.
+  cf logs forwarders set WEBSITE FORWARDER_ID --on | --off
+                                                       Turn a forwarder on or off. A forwarder that is off sends nothing.
+  cf logs forwarders remove WEBSITE FORWARDER_ID
+  cf logs forwarders test WEBSITE FORWARDER_ID         Send one test entry now.
+  cf stats WEBSITE [--days N]                          The visitor statistics of the website: page views, unique visitors,
+                                                       requests, the top pages, referrers, countries, browsers, status codes
+                                                       and robots. The default is the last 30 days (UTC), at most 400.
+  cf stats on|off WEBSITE                              Turn the visitor statistics on or off. Off deletes them on the server.
   cf cron list WEBSITE
   cf cron add WEBSITE --schedule "M H DOM MON DOW" --command COMMAND [--off]
                                                        The command runs in the container of the website, in /app. The time is UTC.
@@ -110,6 +154,21 @@ Usage:
   cf wordpress cli WEBSITE -- ARGUMENTS...             Run one WP-CLI command, for example: cf wordpress cli acme.example -- plugin list.
                                                        No shell: each argument goes to WP-CLI as it is. Fails when the exit code is not 0.
   cf wordpress commands WEBSITE                        The WP-CLI commands that users ran, with no passwords.
+  cf wordpress plugin-install WEBSITE SOURCE [--activate]
+                                                       Install a plugin: a slug from WordPress.org or the https:// address of a ZIP
+                                                       file. With --activate, the agent checks that WordPress loads, and
+                                                       deactivates the plugin again when it does not.
+  cf wordpress plugin-activate|plugin-deactivate|plugin-delete WEBSITE NAME
+                                                       Delete runs the uninstall code of the plugin. It can delete its data.
+  cf wordpress theme-install WEBSITE SOURCE [--activate]
+  cf wordpress theme-activate|theme-delete WEBSITE NAME
+  cf wordpress users WEBSITE                           The users of the site from the last check.
+  cf wordpress password WEBSITE USER_ID                Give a user a new password. The command shows it once.
+  cf wordpress sign-in WEBSITE [--user USER_ID]        A link that opens wp-admin with no password. It works one time, for 5 minutes.
+  cf wordpress debug WEBSITE on|off                    WP_DEBUG in wp-config.php. The errors go to the log of the website.
+  cf wordpress admin-access WEBSITE [ADDRESS]... [--all]
+                                                       Only these IP addresses open wp-admin. --all opens it to all addresses.
+                                                       With no address, show the list.
   cf uptime-checks list [WEBSITE] [--state up|down|pending|paused]
                                                        The checks that are down come first.
   cf uptime-checks get WEBSITE CHECK_ID                The state, the uptime and the incidents of a check.
@@ -133,6 +192,7 @@ Usage:
                              [--trigger manual|webhook|schedule] [--check-minutes N]
                              [--build COMMAND]... [--no-build] [--migration COMMAND | --no-migration]
                              [--build-mode commands|dockerfile] [--dockerfile PATH] [--build-context DIR] [--container-port N]
+                             [--github ACCOUNT | --no-github]
                                                        Also changes the settings. For a private repository, add the deploy key
                                                        that the command shows to the repository. The trigger schedule checks
                                                        the branch each N minutes (default 5). The migration command runs
@@ -142,14 +202,31 @@ Usage:
                                                        from the Dockerfile of each release. The files of the website are
                                                        at /app when the image runs: keep the files of the image in a
                                                        different directory, for example /srv/app.
-  cf deploys secret set WEBSITE NAME                   An environment variable of the build commands. The value is read
-                                                       from CF_SECRET or stdin.
-  cf deploys secret remove WEBSITE NAME
+                                                       --github: deploy the repository OWNER/NAME of a GitHub account of the
+                                                       customer with the GitHub App. The website then needs no deploy key and
+                                                       no webhook. --no-github: deploy with a deploy key again. Give --repository.
+  cf deploys secret set WEBSITE NAME [--from ACCOUNT:PATH#KEY]
+                                                       An environment variable of the build commands. The value is read
+                                                       from CF_SECRET or stdin. --from: the panel reads the value from a
+                                                       secret manager at each deploy.
+  cf deploys secret remove WEBSITE NAME                Also removes a reference.
   cf deploys start WEBSITE [--forget-host-key]         Deploy the branch now. The website changes to the new release with no stop.
                                                        --forget-host-key: after the Git server got a new SSH host key.
   cf deploys webhook WEBSITE                           Make a new webhook address and secret. The old ones stop at once.
   cf deploys activate WEBSITE RELEASE_ID               Go back to a release that is on the server.
   cf deploys disconnect WEBSITE
+  cf github app show                                   The GitHub App of the panel. Only an administrator.
+  cf github app create                                 Shows where to make the app. GitHub needs a browser for this step.
+  cf github app set [--private-key-file FILE] [--client-secret] [--webhook-secret]
+                                                       New keys of the app. The secrets are read from
+                                                       CF_GITHUB_CLIENT_SECRET, CF_GITHUB_WEBHOOK_SECRET or stdin.
+  cf github app remove                                 Forget the app. Then delete it on GitHub.
+  cf github accounts list [--customer ID]              The GitHub accounts that the customers connected.
+  cf github accounts connect [--customer ID]           Show the address that connects a GitHub account. Open it in
+                                                       the browser where you are signed in to the panel.
+  cf github accounts remove ACCOUNT                    Only an account that no website uses. ACCOUNT: login or ID.
+  cf github repositories ACCOUNT [--search TEXT]       The repositories that the app can read.
+  cf github branches ACCOUNT OWNER/NAME                The first 100 branches of a repository.
   cf security show WEBSITE                             The protection of the website in the edge proxy.
   cf security firewall WEBSITE [--mode off|detect|block] [--exclude RULE_ID]... [--include RULE_ID]... [--no-exclusions]
                                [--skip PATH]... [--no-skip]
@@ -229,10 +306,44 @@ Usage:
   cf storage delete STORAGE_INSTANCE                   Remove a storage instance with all its buckets and files.
   cf storage setup SERVER --hostname HOST              Set the host name of the S3 endpoint of a server with the
                                                        storage role. The server gets a TLS certificate for it.
+  cf storage buckets list [--customer ID] [--storage-instance ID]
+                                                       The S3 buckets. "cf storage buckets" also shows the list.
+                                                       BUCKET in the commands below is a bucket name or ID.
+  cf storage buckets create NAME [--customer ID] [--storage-instance ID]
+                                                       NAME: 3 to 63 lower-case letters, digits and hyphens. The
+                                                       name is unique on all storage servers. The first bucket of
+                                                       a customer also makes its storage instance.
+  cf storage buckets retry BUCKET                      Make a bucket again after its first job failed.
+  cf storage buckets delete BUCKET                     Remove a bucket and all its objects. You cannot restore them.
+  cf storage keys list [--customer ID] [--storage-instance ID]
+                                                       The S3 keys and their grants. "cf storage keys" also shows the
+                                                       list. KEY in the commands below is a key ID or its access key.
+  cf storage keys get KEY                              Show the endpoint, the region and the grants of a key.
+  cf storage keys create NAME [--grant BUCKET=read|write]... [--customer ID] [--storage-instance ID]
+                                                       Show the endpoint, the region, the access key and the secret
+                                                       key. The panel shows the secret key only one time. read: read
+                                                       and list the objects. write: also add, remove and tag them.
+  cf storage keys set KEY [--name NAME] [--grant BUCKET=read|write]... [--no-grants]
+                                                       --grant replaces all the grants. --no-grants removes them.
+  cf storage keys retry KEY                            Write the keys again after the job of a key failed.
+  cf storage keys delete KEY                           Remove a key. The websites that use it lose their access.
   cf databases list WEBSITE
   cf databases create WEBSITE --engine ENGINE --name NAME [--no-user] [--database-server DATABASE_SERVER]
+                      [--extension NAME]...
                                                        A Valkey database has a database number, and always a user with the same name.
                                                        With no database server, the panel uses the first one of the engine with space.
+                                                       A PostgreSQL database can have extensions, for example vector and postgis.
+  cf databases extensions WEBSITE DATABASE [--extension NAME]... [--none]
+                                                       Show or change the extensions of a PostgreSQL database. Give the full list:
+                                                       the server removes the extensions that are not in it. When objects use an
+                                                       extension, the change fails, and the database keeps all its extensions.
+  cf databases dumps WEBSITE DATABASE                  Show the recent exports and imports of a database.
+  cf databases export WEBSITE DATABASE [--output FILE] [--dump DUMP]
+                                                       Make a dump of a database with gzip, then download it. The panel keeps
+                                                       the file for 7 days. --dump downloads an export that is ready.
+  cf databases import WEBSITE DATABASE FILE [--replace]
+                                                       Load a dump into a MariaDB or PostgreSQL database: SQL, or SQL with gzip,
+                                                       bzip2 or zstd. --replace removes the data of the database first.
   cf databases delete WEBSITE DATABASE
   cf databases adminer WEBSITE DATABASE [--read-only]  Open a MariaDB or PostgreSQL database in Adminer, with a temporary
                                                        database user that expires after 60 minutes. The command writes an
@@ -249,6 +360,16 @@ Usage:
   cf mail domains check DOMAIN             Read the DNS records of the domain now.
   cf mail domains retry DOMAIN             Add a mail domain again after the first job failed.
   cf mail domains remove DOMAIN            Remove a mail domain that has no mailboxes and no addresses.
+  cf mail catch-all DOMAIN [LOCALPART | --off]
+                                           Show or change the catch-all address. It gets the mail for each address
+                                           of the domain that does not exist. It is a mailbox or an alias of the domain.
+  cf mail sender-rules DOMAIN [--mailbox LOCALPART]
+                                           The sender rules of the domain, or only the rules of one mailbox.
+  cf mail sender-rules add DOMAIN SENDER... (--block | --allow) [--mailbox LOCALPART]
+                                           A SENDER is an address, or @ and a domain. --block refuses the mail.
+                                           With --allow, the spam filter does not check the mail. Other mail servers
+                                           can send a false sender address: allow only a sender that you trust.
+  cf mail sender-rules remove RULE_ID
   cf mail logs DOMAIN [--address ADDRESS] [--status STATUS,...] [--search WORDS] [--since 15m|2h|7d|TIME]
                [--until TIME] [--limit N]
                                            The delivery log of the domain: one entry for each step of a message. The
@@ -268,7 +389,10 @@ Usage:
   cf mail mailboxes backup ADDRESS         Back up all folders and messages of the mailbox now.
   cf mail mailboxes restore ADDRESS BACKUP Add the messages of the backup that the mailbox does not have, in their
                                            folders. The restore does not change or remove a message of the mailbox.
-  cf mail mailboxes delete ADDRESS         Remove a mailbox and its messages.
+  cf mail mailboxes delete ADDRESS         Remove a mailbox and its messages. The mail server makes a last backup first.
+  cf mail mailboxes deleted                List the deleted mailboxes whose backups stay.
+  cf mail mailboxes undelete ADDRESS       Make a deleted mailbox again with a new password, and restore the messages
+                                           of its newest backup. The panel shows the password one time.
   cf mail aliases list [--domain DOMAIN] [--customer ID]
   cf mail aliases create ADDRESS --to ADDRESS... [--forward]
                                            An alias sends to mailboxes of the customer. With --forward, the
@@ -281,16 +405,21 @@ Usage:
   cf mail clusters get CLUSTER             Show the step of the setup, the members and the DNS records.
   cf mail clusters retry CLUSTER           Start a step that failed again.
   cf dns list [--customer ID]                          The DNS zones, and the name servers of the panel.
-  cf dns create DOMAIN [--customer ID] [--account ACCOUNT [--no-import]]
+  cf dns create DOMAIN [--customer ID] [--account ACCOUNT [--no-import]] [--no-template]
                                                        Then give the name servers to the registrar of the domain. With
                                                        --account, the zone is at an external DNS provider, and first gets
-                                                       the records that the provider has for the domain.
+                                                       the records that the provider has for the domain. A zone that gets
+                                                       no records from the provider gets the records of the DNS template.
   cf dns get ZONE                                      The state of the zone, and the DS record when DNSSEC is on.
   cf dns records ZONE [--type TYPE]
-  cf dns add ZONE TYPE NAME VALUE [--ttl SECONDS] [--priority N]
-                       TYPE is A, AAAA, CNAME, MX, TXT, SRV, CAA or NS. NAME is @ for the zone itself.
+  cf dns add ZONE TYPE NAME VALUE [--ttl SECONDS] [--priority N] [--proxied | --no-proxied]
+                       TYPE is A, AAAA, CNAME, HTTPS, SVCB, MX, TXT, SRV, CAA, TLSA, NS or DS. NAME is @ for
+                       the zone itself. For HTTPS and SVCB, --priority is the SvcPriority.
+                       --proxied sends the web traffic of an A, AAAA or CNAME record through the
+                       proxy of the DNS provider of the zone, for example Cloudflare.
                        For example: cf dns add example.com MX @ mail.example.com --priority 10
-  cf dns set ZONE RECORD_ID [--name NAME] [--value VALUE] [--ttl SECONDS] [--priority N]
+                       cf dns add example.com HTTPS @ ". alpn=h3,h2" --priority 1
+  cf dns set ZONE RECORD_ID [--name NAME] [--value VALUE] [--ttl SECONDS] [--priority N] [--proxied | --no-proxied]
   cf dns remove ZONE RECORD_ID
   cf dns dnssec ZONE on|off                            Before "off", remove the DS record at the registrar.
   cf dns dnssec ZONE rollover                          Change the DNSSEC key in three steps. "cf dns get" shows the step, and
@@ -329,6 +458,10 @@ Usage:
                          [--own-secret | --new-secret]
   cf dns secondaries remove SECONDARY                  Before this, remove its name server at the registrar of each domain.
   cf dns secondaries secret SECONDARY                  The TSIG key with its secret, also in the format of BIND.
+  cf dns template [--default] [--file FILE]            The DNS template: the records that each new zone gets. A reseller has
+                                                       the template of its brand. --default is the default template
+                                                       (administrators). --file sets the records of a JSON file ("-" reads
+                                                       stdin). An empty list removes the template.
   cf certificates list [--customer ID]                 The certificates of the customers, and the domains that use them.
   cf certificates get CERTIFICATE [--pem]              CERTIFICATE is the ID or the first name. --pem shows only the chain.
   cf certificates upload --cert FILE --key FILE [--customer ID]
@@ -370,12 +503,27 @@ Usage:
   cf projects remove WEBSITE                           The website leaves its project. It keeps its own variables.
   cf projects add-database-server PROJECT ENVIRONMENT DATABASE_SERVER
   cf projects remove-database-server DATABASE_SERVER
-  cf notifications list [--state STATE] [--event EVENT] [--limit N | --all]
-                                                       The emails that the panel sent. STATE is queued, sent, failed or skipped.
-  cf notifications get ID                              The text of one email.
+  cf stacks preview -f FILE --project NAME [--environment NAME] [--customer ID] [--prune]
+                                                       What an apply would add, change and remove. Changes nothing.
+                                                       FILE is a JSON stack file (docs/stacks.md). "-" reads the standard input.
+  cf stacks apply -f FILE --project NAME [--environment NAME] [--customer ID] [--prune]
+                                                       Makes and changes the members of the stack, then waits for the jobs.
+                                                       --prune removes the members that the stack made and that are not in the file.
+  cf stacks get PROJECT [--file-only]                  The stack file of the project, with no values, and the state of each member.
+  cf notifications list [--state STATE] [--event EVENT] [--via email|channel] [--limit N | --all]
+                                                       The emails and the channel messages that the panel sent.
+                                                       STATE is queued, sent, failed or skipped.
+  cf notifications get ID                              The text of one email or channel message.
   cf notifications retry ID                            Send a failed or skipped email again.
   cf notifications preferences                         The events that send an email to you.
   cf notifications on|off EVENT...                     For example: cf notifications off job.failed usage.alert
+  cf notifications channels list                       The Slack, Teams, Discord, Telegram and webhook channels.
+  cf notifications channels add --type slack|teams|discord|telegram|webhook --name NAME [--scope personal|account|panel]
+                                (--event EVENT... | --all-events) [--chat-id ID] [--off]
+                                                       The URL comes from CF_CHANNEL_URL, the Telegram bot token from
+                                                       CF_TELEGRAM_BOT_TOKEN, or the prompt. A webhook shows its signing secret one time.
+  cf notifications channels test ID                    Send a test message at once.
+  cf notifications channels remove ID
   cf mail-server get                                   The SMTP server (administrators: of the panel; resellers: their own).
   cf mail-server set --host HOST --from ADDRESS [--port 587] [--encryption tls|starttls|none] [--user USER]
                      [--from-name NAME] [--reply-to ADDRESS] [--keep-password] [--off]
@@ -383,6 +531,8 @@ Usage:
   cf mail-server test [--to ADDRESS]                   Send a test email at once.
   cf mail-server remove
   cf backups list|create WEBSITE
+  cf backups download WEBSITE SNAPSHOT [--output FILE]
+                       An archive of the snapshot in the format of an account export. Load it with an import.
   cf backups restore WEBSITE SNAPSHOT [--scope website|database|file] [--item ITEM] [--remove-new-files] [--no-databases]
                        A full website includes its databases. --no-databases restores the files only.
                        --remove-new-files is for a full website. It deletes the files that are not in the backup.
@@ -421,9 +571,23 @@ Usage:
                                            domain of --domain. The oldest entry comes first.
   cf servers reboot SERVER
   cf servers update-agent SERVER [--version VERSION] [--allow-downgrade]
+  cf servers update-agents                 Update the agents of all servers to the agent version of the panel in
+                                           stages, and wait until the update is complete. A failure pauses the
+                                           update. The panel server is not in the update: "cf panel update"
+                                           updates its agent.
+  cf servers agent-rollout                 The servers with an older agent and the last update of the agents.
+  cf servers agent-rollout pause|resume|stop
+                                           Pause, continue or stop the update of the agents. Resume tries the
+                                           failed servers again.
   cf servers join-token [--group GROUP] [--location LOCATION]   The new server gets the group and the location.
   cf servers check SERVER                  Tests the connection from the panel to the server.
   cf servers remove SERVER                 Removes a server that has no websites from the panel.
+  cf servers recovery SERVER               The parts that a recovery of a lost server makes again, or the state of the recovery.
+  cf servers recover SERVER --to SERVER [--mail-to SERVER] --yes
+                                           Recovers an offline server that does not come back. The panel makes its
+                                           websites and database servers again on --to, and its mail domains on
+                                           --mail-to, from the newest backups. Each mailbox gets a new password.
+  cf servers recover-again SERVER          Starts again the step of a recovery that failed.
   cf servers access-log SERVER [--search WORDS] [--status CODES] [--method METHODS] [--client IP|NETWORK]
                               [--since 15m|2h|7d|TIME] [--until TIME] [--limit N] [--summary]
                                            The requests that are not for a website: the panel, the webmail
@@ -443,6 +607,10 @@ Usage:
   cf mesh rotate-key SERVER                Makes a new tunnel key on a server. Its tunnels stop for a short time.
   cf mesh set-address SERVER ADDRESS|auto  Sets the public IP address for the tunnel traffic of a server.
   cf mesh set [--range CIDR] [--port N]    Possible only while the mesh has no tunnel.
+  cf panel version                         The version of the panel, the newest release and the last update.
+  cf panel update [--no-backup]            Update the panel to the newest release, and wait until the update is
+                                           complete. The panel is not available for a few minutes. With
+                                           --no-backup, the panel makes no backup of itself before the update.
   cf panel-certificate show
   cf panel-certificate set internal|letsencrypt
                        "internal": a certificate from the panel CA. "letsencrypt" needs a public domain.
@@ -458,6 +626,9 @@ Usage:
   cf tokens create --name NAME --scope SCOPE[,SCOPE] --days DAYS [--totp CODE]
                        The password is read from CF_PASSWORD or stdin.
   cf tokens revoke ID
+  cf mcp [--allow-writes] [--tools NAME,NAME]
+                       Serve the panel API to an AI tool (Model Context Protocol) on stdin and stdout.
+                       It is read-only without --allow-writes. cf mcp --help shows the setup.
   cf customers list
   cf customers create --name NAME --email EMAIL --plan ID [--role owner|reseller] [--with-user]
                        --with-user also makes a user with the email of the customer, and shows a temporary password.
@@ -665,6 +836,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return nil
 	case "login":
 		return a.login(ctx, args[1:])
+	case "mcp":
+		return a.mcpServer(ctx, args[1:])
 	case "use":
 		return a.use(args[1:])
 	case "logout":
@@ -697,6 +870,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.runtime(ctx, sub, rest)
 	case "env":
 		return a.env(ctx, sub, rest)
+	case "secret-managers", "secret-manager":
+		return a.secretManagers(ctx, sub, rest)
 	case "database-servers", "database-server", "db-servers":
 		return a.databaseServers(ctx, sub, rest)
 	case "databases", "database":
@@ -715,6 +890,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.networks(ctx, sub, rest)
 	case "projects", "project":
 		return a.projects(ctx, sub, rest)
+	case "stacks", "stack":
+		return a.stacks(ctx, sub, rest)
 	case "notifications", "notification":
 		return a.notifications(ctx, sub, rest)
 	case "mail-server":
@@ -731,6 +908,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.servers(ctx, sub, rest)
 	case "mesh":
 		return a.mesh(ctx, sub, rest)
+	case "panel":
+		return a.panel(ctx, sub, rest)
 	case "panel-certificate":
 		return a.panelCertificate(ctx, sub, rest)
 	case "images", "image":
@@ -762,6 +941,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 	case "logs":
 		// "cf logs WEBSITE": the command has no second word.
 		return a.logs(ctx, sub, rest)
+	case "stats":
+		return a.stats(ctx, sub, rest)
 	case "cron":
 		return a.cron(ctx, sub, rest)
 	case "wordpress", "wp":
@@ -772,6 +953,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.commands(ctx, sub, rest)
 	case "deploys", "deploy":
 		return a.deploys(ctx, sub, rest)
+	case "github":
+		return a.github(ctx, sub, rest)
 	case "security":
 		return a.security(ctx, sub, rest)
 	case "cache":
@@ -786,6 +969,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.previews(ctx, sub, rest)
 	case "plugins", "plugin":
 		return a.plugins(ctx, sub, rest)
+	case "apps", "app":
+		return a.apps(ctx, sub, rest)
 	case "packs", "pack":
 		return a.packs(ctx, sub, rest)
 	}
@@ -1166,6 +1351,7 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		for _, d := range w.Domains {
 			fmt.Fprintf(a.out, "Domain:   %s (%s)\n", d.Name, d.Kind)
 		}
+		a.printWebsiteApp(w.Name, w.App)
 		if w.ManagedByTerraform {
 			fmt.Fprintln(a.out, "Terraform manages this website. Change it in your Terraform files.")
 		}
@@ -1179,7 +1365,8 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		plan := fs.String("plan", "", "the plan ID")
 		customer := fs.String("customer", "", "the customer ID")
 		server := fs.String("server", "", "the server ID")
-		appName := fs.String("app", "", "the application, for example WordPress")
+		appName := fs.String("application", "", "the name of the application that the website shows, for example WordPress")
+		addAppFlags(fs)
 		kind := fs.String("kind", "", "public (a website with a domain), private (no domain: only the websites of its networks connect to it) or worker (runs a command, no HTTP). For private and worker, the name is a short name, for example queue.")
 		command := fs.String("command", "", "the start command of a worker or of a Node.js or Python website, for example \"php artisan queue:work\"")
 		install := fs.String("install", "", "the install command of a Node.js or Python website, for example \"npm ci\". Give \"\" for no install step.")
@@ -1195,9 +1382,17 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 				body[k] = v
 			}
 		}
+		if err := a.appBody(ctx, fs, body); err != nil {
+			return err
+		}
+		if body["app"] != nil {
+			return a.createAppWebsite(ctx, body)
+		}
 		return a.change(ctx, http.MethodPost, "/websites", body)
 	case "set":
 		return a.websiteSet(ctx, args)
+	case "deleted", "undelete":
+		return a.deletedWebsites(ctx, sub, args)
 	case "delete", "start", "stop", "restart", "staging", "retry", "move":
 		if err := need(args, 1, "a website"); err != nil {
 			return err
@@ -1281,10 +1476,20 @@ func (a *app) runtime(ctx context.Context, sub string, args []string) error {
 		install := fs.String("install", "", `the install command of a Node.js or Python website, or "" for no install step`)
 		var ini multi
 		fs.Var(&ini, "ini", "a php.ini value as key=value")
+		workers := fs.String("php-workers", "", `the number of PHP workers, or "plan" for the limit of the plan`)
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		body := map[string]any{}
+		if *workers == "plan" {
+			body["phpWorkers"] = nil
+		} else if *workers != "" {
+			n, err := strconv.Atoi(*workers)
+			if err != nil || n < 1 {
+				return fmt.Errorf(`--php-workers %q must be a number from 1, or "plan"`, *workers)
+			}
+			body["phpWorkers"] = n
+		}
 		if *command != "" {
 			body["command"] = *command
 		}
@@ -1321,7 +1526,7 @@ func (a *app) runtime(ctx context.Context, sub string, args []string) error {
 			body["phpIni"] = values
 		}
 		if len(body) == 0 {
-			return errors.New("give --image, --worker-mode, --extensions, --document-root, --command, --install or --ini")
+			return errors.New("give --image, --worker-mode, --extensions, --document-root, --command, --install, --ini or --php-workers")
 		}
 		return a.change(ctx, http.MethodPut, "/websites/"+w.ID+"/runtime", body)
 	}
@@ -1438,7 +1643,7 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 				d["sizeBytes"] = nil
 			}
 		}
-		a.table(out.Databases, cols)
+		a.table(out.Databases, extensionColumn(out.Databases, cols))
 		return nil
 	case "create":
 		fs := flag.NewFlagSet("create", flag.ContinueOnError)
@@ -1446,6 +1651,7 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 		name := fs.String("name", "", "the database name, with or without the prefix of the website")
 		noUser := fs.Bool("no-user", false, "do not make a user with the same name")
 		server := fs.String("database-server", "", "the database server for the database. With none, the panel uses the first one of the engine with space, or makes the first one.")
+		extensions := extensionFlag(fs)
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -1453,6 +1659,9 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 			return errors.New("a Valkey database always has a user with the same name: do not use --no-user")
 		}
 		body := map[string]any{"engine": *engine, "name": *name, "createUser": !*noUser}
+		if len(*extensions) > 0 {
+			body["extensions"] = []string(*extensions)
+		}
 		if *server != "" {
 			l, err := a.dbList(ctx, w.ID)
 			if err != nil {
@@ -1484,6 +1693,14 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		return a.change(ctx, http.MethodDelete, fmt.Sprintf("/websites/%s/databases/%v", w.ID, db["id"]), nil)
+	case "extensions":
+		return a.databaseExtensions(ctx, w.ID, args)
+	case "dumps":
+		return a.databaseDumps(ctx, w.ID, args)
+	case "export":
+		return a.databaseExport(ctx, w.ID, args)
+	case "import":
+		return a.databaseImport(ctx, w.ID, args)
 	case "adminer":
 		if err := need(args, 2, "a website and a database"); err != nil {
 			return err
@@ -1746,6 +1963,8 @@ func (a *app) backups(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/snapshots", nil)
 	case "settings":
 		return a.backupSettings(ctx, w.ID, args[1:])
+	case "download":
+		return a.backupDownload(ctx, w.ID, args[1:])
 	case "restore":
 		if err := need(args, 2, "a website and a snapshot ID"); err != nil {
 			return err
@@ -1838,6 +2057,10 @@ func (a *app) servers(ctx context.Context, sub string, args []string) error {
 		return a.simpleList(ctx, "/servers", []string{"name", "state", "roles", "agentVersion", "rebootRequired", "id"})
 	case "get", "set", "mail", "mail-settings", "mail-logs", "update", "reboot", "update-agent", "check", "remove", "rm", "access-log":
 		return a.server(ctx, sub, args)
+	case "agent-rollout", "update-agents":
+		return a.agentRollouts(ctx, sub, args)
+	case "recover", "recovery", "recover-again":
+		return a.serverRecovery(ctx, sub, args)
 	case "join-token":
 		var out struct {
 			Command   string `json:"command"`

@@ -24,8 +24,8 @@ async function open(name: string, tab: string, deploy?: Deploy): Promise<{ api: 
 }
 
 const source = (more: Partial<GitSource> = {}): GitSource => ({
-  repository: "git@github.com:acme/storefront.git", branch: "main", webDirectory: ".", trigger: "manual", checkMinutes: 5, checkedAt: null, checkError: null,
-  buildCommands: [], migrationCommand: null, deployKey: "ssh-ed25519 AAAA key", webhookUrl: null, webhookSecret: null, deployQueued: false, secrets: [],
+  repository: "git@github.com:acme/storefront.git", github: null, branch: "main", webDirectory: ".", trigger: "manual", checkMinutes: 5, checkedAt: null, checkError: null,
+  buildCommands: [], migrationCommand: null, deployKey: "ssh-ed25519 AAAA key", webhookUrl: null, webhookSecret: null, deployQueued: false, secrets: [], secretReferences: [],
   buildMode: "dockerfile", dockerfile: "docker/web.Dockerfile", buildContext: "web", containerPort: 3000, ...more,
 });
 
@@ -39,7 +39,9 @@ describe("the builds of an image from a Dockerfile", () => {
     const { api, id } = await open("storefront.acme.example.com", "deploys");
     const answer: Deploy = { source: source(), releases: [release], canBuildImage: true };
     api.on(`PUT /websites/${id}/deploy`, () => answer);
-    fireEvent.change(await screen.findByLabelText("Repository"), { target: { value: "git@github.com:acme/storefront.git" } });
+    // The customer has a GitHub account. This repository is on a different Git host.
+    fireEvent.click(await screen.findByRole("radio", { name: /^A different Git host/ }));
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "git@github.com:acme/storefront.git" } });
     // A website that runs a container image builds its image by default.
     expect((screen.getByRole("radio", { name: /^Dockerfile/ }) as HTMLInputElement).checked).toBe(true);
     expect(screen.queryByLabelText("Build commands")).toBeNull();
@@ -72,7 +74,9 @@ describe("the builds of an image from a Dockerfile", () => {
   it("shows the refusal of the plan", async () => {
     const { api, id } = await open("storefront.acme.example.com", "deploys");
     api.on(`PUT /websites/${id}/deploy`, () => [422, { message: "x", errors: { plan: ["The Business plan does not include own container images. Ask your provider for a different plan."] } }]);
-    fireEvent.change(await screen.findByLabelText("Repository"), { target: { value: "git@github.com:acme/storefront.git" } });
+    // The customer has a GitHub account. This repository is on a different Git host.
+    fireEvent.click(await screen.findByRole("radio", { name: /^A different Git host/ }));
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "git@github.com:acme/storefront.git" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect repository" }));
     expect(await screen.findByText(/does not include own container images/)).toBeTruthy();
   });

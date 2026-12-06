@@ -240,7 +240,7 @@ func (d *Deps) buildImage(ctx context.Context, w *agentv1.Website, releaseID str
 	ref := builtImageRef(releaseID)
 	// systemd stops the unit, and thus the build container, at the time limit, as for the
 	// other build containers (buildFor).
-	argv := []string{"env", "XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(uid), "systemd-run", "--user", "--wait", "--collect", "--pipe", "--quiet",
+	argv := []string{"env", "XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(uid), "systemd-run", "--user", "--wait", "--collect", "--pipe", "--quiet", "--expand-environment=no",
 		"-p", "RuntimeMaxSec=" + strconv.Itoa(int(limit.Seconds())), "-p", "KillMode=control-group", "-p", "TimeoutStopSec=15"}
 	for _, p := range quadlet.LimitProperties(u.Limits) {
 		argv = append(argv, "-p", p)

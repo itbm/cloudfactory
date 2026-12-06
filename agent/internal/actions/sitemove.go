@@ -127,9 +127,9 @@ func (d *Deps) SendWebsite(req *agentv1.SendWebsiteRequest) (jobs.Job, error) {
 			if err := d.power(ctx, site, "stop"); err != nil {
 				return err
 			}
-			// No SFTP session changes the files while they move. setSftpKeys closes the open
-			// sessions.
-			return d.setSftpKeys(ctx, in.User, false, nil)
+			// No SFTP or SSH session changes the files while they move. setSftpKeys closes the
+			// open sessions.
+			return d.setSftpKeys(ctx, in.User, false, false, nil)
 		}},
 		{Name: "Send files", Do: func(ctx context.Context) error {
 			err := d.sendSite(ctx, in)
@@ -206,7 +206,7 @@ func (d *Deps) ReceiveWebsite(req *agentv1.ReceiveWebsiteRequest) (jobs.Job, err
 			}
 			// The disk of the website has the disk limit before the files arrive, as for a
 			// new website (sitedisk.go).
-			if err := d.ensureWebsiteUser(ctx, user, max(w.GetLimits().GetDiskBytes(), 0)); err != nil {
+			if err := d.ensureWebsiteUser(ctx, user, max(w.GetLimits().GetDiskBytes(), 0), max(w.GetLimits().GetInodes(), 0)); err != nil {
 				return err
 			}
 			if err := d.applyDiskQuota(ctx, user, w.GetLimits()); err != nil {
@@ -224,7 +224,7 @@ func (d *Deps) ReceiveWebsite(req *agentv1.ReceiveWebsiteRequest) (jobs.Job, err
 			return d.pullImage(ctx, w)
 		}},
 		{Name: "Start container in gVisor", Do: func(ctx context.Context) error {
-			site := &Site{ID: w.GetId(), UnixUser: user, Website: w, Stopped: stopped}
+			site := &Site{ID: w.GetId(), UnixUser: user, Website: w, Stopped: stopped, BandwidthBlocked: req.GetBandwidthBlocked()}
 			var err error
 			if port, err = d.State.Reserve(site); err != nil {
 				return err
@@ -244,10 +244,10 @@ func (d *Deps) ReceiveWebsite(req *agentv1.ReceiveWebsiteRequest) (jobs.Job, err
 			if err := d.Edge.EnsureBase(ctx); err != nil {
 				return err
 			}
-			return d.Edge.Apply(ctx, d.edgeSite(&Site{ID: w.GetId(), Port: port, Stopped: stopped}, w))
+			return d.Edge.Apply(ctx, d.edgeSite(&Site{ID: w.GetId(), Port: port, Stopped: stopped, BandwidthBlocked: req.GetBandwidthBlocked()}, w))
 		}},
 		{Name: "Set SFTP access and cron jobs", Do: func(ctx context.Context) error {
-			if err := d.setSftpKeys(ctx, user, req.GetSftpEnabled(), req.GetSftpKeys()); err != nil {
+			if err := d.setSftpKeys(ctx, user, req.GetSftpEnabled(), req.GetSftpShell(), req.GetSftpKeys()); err != nil {
 				return err
 			}
 			return d.State.SetCron(w.GetId(), entries)

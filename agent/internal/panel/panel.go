@@ -326,6 +326,10 @@ type Usage struct {
 	// proxy since the last report: the sizes of the requests and of the answers.
 	BytesIn  int64 `json:"bytesIn"`
 	BytesOut int64 `json:"bytesOut"`
+	// LimitsNotApplied are the limits of the website that the server does not apply now, in
+	// alphabetical order: "diskBytes", "diskIoBytesPerSecond", "diskIops" and "inodes". The
+	// list is empty when the server applies all limits.
+	LimitsNotApplied []string `json:"limitsNotApplied"`
 }
 
 // ReportResponse is the answer of the panel to a report.
@@ -377,6 +381,13 @@ func (c *Client) Join(ctx context.Context, r JoinRequest) (JoinResponse, error) 
 }
 
 func (c *Client) post(ctx context.Context, path string, body, out any) error {
+	return c.send(ctx, path, body, out, true)
+}
+
+// send posts the body to a route of the panel. The client tries the request again when the
+// panel is not available (5xx or no connection), and with retryBusy also when the panel has
+// too many requests (429). With no retryBusy, the error of a 429 is a *StatusError.
+func (c *Client) send(ctx context.Context, path string, body, out any, retryBusy bool) error {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -390,7 +401,7 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 			case <-time.After(c.Backoff * time.Duration(1<<(attempt-1))):
 			}
 		}
-		retry, err := c.once(ctx, path, b, out)
+		retry, err := c.once(ctx, path, b, out, retryBusy)
 		if err == nil {
 			return nil
 		}
@@ -402,7 +413,7 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 	return last
 }
 
-func (c *Client) once(ctx context.Context, path string, body []byte, out any) (retry bool, err error) {
+func (c *Client) once(ctx context.Context, path string, body []byte, out any, retryBusy bool) (retry bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return false, err
@@ -418,7 +429,7 @@ func (c *Client) once(ctx context.Context, path string, body []byte, out any) (r
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+	if resp.StatusCode >= 500 || (resp.StatusCode == http.StatusTooManyRequests && retryBusy) {
 		return true, fmt.Errorf("panel: %s: status %d", path, resp.StatusCode)
 	}
 	if resp.StatusCode >= 300 {
@@ -426,12 +437,25 @@ func (c *Client) once(ctx context.Context, path string, body []byte, out any) (r
 			Message string `json:"message"`
 		}
 		json.Unmarshal(data, &msg)
-		return false, fmt.Errorf("panel: %s: status %d: %s", path, resp.StatusCode, msg.Message)
+		return false, &StatusError{Path: path, Status: resp.StatusCode, Message: msg.Message}
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
 		return false, json.Unmarshal(data, out)
 	}
 	return false, nil
+}
+
+// StatusError is a refusal of the panel: an answer with a status from 300 to 499, apart from
+// a 429 that the client tries again. The client does not try such a request again. Message is
+// the text of the panel, for example the reason why the panel closed a session.
+type StatusError struct {
+	Path    string
+	Status  int
+	Message string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("panel: %s: status %d: %s", e.Path, e.Status, e.Message)
 }
 
 // Download writes the content of a GET route of the panel to w, for example the archive of an

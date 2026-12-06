@@ -476,7 +476,9 @@ kbd {
 
 /* Tables */
 
-.table-wrap { overflow-x: auto; }
+/* The scroll box holds the hidden headings (.visually-hidden) of a wide table. Without it, a
+   hidden heading past the edge of the box makes the page scroll sideways. */
+.table-wrap { position: relative; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
 th {
   padding: 12px 16px; text-align: left;
@@ -549,6 +551,9 @@ a.cell-title:hover { text-decoration: underline; }
 
 .detail-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .detail-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* A long name of a website wraps on a phone, so that the page does not get wider than the screen.
+   The name breaks after a dot (BreakAfterDots), and in a part only when the part is wider than the line. */
+.detail-title h1 { min-width: 0; overflow-wrap: break-word; }
 .detail-meta { margin-top: 6px; color: var(--text-muted); }
 .status-pill { display: inline-flex; padding: 3px 10px; border-radius: 14px; font-size: 13.5px; }
 .status-pill.status-success { background: var(--success-soft); }
@@ -612,8 +617,8 @@ a.cell-title:hover { text-decoration: underline; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 
 .resource + .resource { margin-top: 14px; }
-.resource .row { display: flex; justify-content: space-between; margin-bottom: 8px; }
-.resource .row span:last-child { color: var(--text-muted); }
+.resource .row { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.resource .row span:last-child { color: var(--text-muted); text-align: right; }
 .muted { color: var(--text-muted); }
 .small { font-size: 13.5px; }
 
@@ -729,6 +734,9 @@ a.cell-title:hover { text-decoration: underline; }
   .site-cards { display: block; }
   .site-cards li { padding: 14px 20px; border-top: 1px solid var(--border); }
   .site-cards li > a { display: flex; justify-content: space-between; gap: 12px; color: inherit; text-decoration: none; }
+  /* A long name wraps after a dot (BreakAfterDots), so that a badge next to it does not make the
+     page wider than the screen. */
+  .site-cards li > a > span:first-child { min-width: 0; overflow-wrap: break-word; }
   .site-cards .site-runtime { margin-top: 6px; }
   .alert { flex-direction: column; align-items: stretch; }
   .detail-header .btn-group { width: 100%; }
@@ -778,6 +786,8 @@ a.cell-title:hover { text-decoration: underline; }
 .field-error .input, .field-error .textarea, .field-error select { border-color: var(--danger); }
 .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .form-row .field + .field { margin-top: 0; }
+/* A column of a row can be narrower than the usual width of a select, for example on a phone. */
+.form-row .select { min-width: 0; }
 .form-section { margin: 18px 0 0; padding: 12px 16px 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); min-width: 0; }
 .form-section legend { padding: 0 6px; font-weight: 600; font-size: 14px; }
 .form-section > .hint { color: var(--text-muted); font-size: 13px; margin-bottom: 10px; }
@@ -785,7 +795,7 @@ a.cell-title:hover { text-decoration: underline; }
 .form-section .form-row { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .checkbox-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; margin: 0; padding: 0; border: 0; }
 .checkbox-list legend { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
-.checkbox-list-wide { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.checkbox-list-wide { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
 .checkbox-list-wide .check input { flex: none; }
 .check { display: flex; align-items: center; gap: 8px; min-height: var(--target); }
 .check input { width: 20px; height: 20px; accent-color: var(--primary-text); }
@@ -920,7 +930,7 @@ a.cell-title:hover { text-decoration: underline; }
 .log-toolbar .log-client { flex: 1 1 170px; min-width: 0; }
 .log-toolbar .log-range { min-width: 0; flex: 0 1 auto; }
 .log-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; }
-.log-actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.log-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
 .chip-sm { min-height: 36px; padding: 0 12px; font-size: 13.5px; }
 .select-sm { min-height: 36px; min-width: 0; font-size: 13.5px; }
 .chip-4xx[aria-pressed="true"] { background: var(--warning); border-color: var(--warning); }
@@ -970,6 +980,19 @@ a.cell-title:hover { text-decoration: underline; }
 .log-view .st-5 { color: var(--log-error); }
 .log-empty { color: var(--log-muted); }
 .log-more { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+/* The live view: the new rows come in at the top, so the browser must not move the list. */
+.log-search .log-view-live { overflow-anchor: none; }
+.log-live {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 8px; padding: 6px 6px 6px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-muted); font-size: 13.5px;
+}
+.log-live-state { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; }
+.log-live-state::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: log-live 2s ease-in-out infinite; }
+.log-live-paused .log-live-state::before { background: var(--warning-dot); animation: none; }
+.log-live-error .log-live-state::before { background: var(--danger); animation: none; }
+.log-live > p { flex-basis: 100%; margin: 0 0 2px; }
+@keyframes log-live { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .log-live-state::before { animation: none; } }
 .server-access-log, .server-mail-log { margin-top: 20px; }
 
 @media (max-width: 700px) {
@@ -1206,6 +1229,7 @@ a.stat-link .stat-value { margin-bottom: 8px; }
 .usage-chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; }
 .usage-chart-head h3 { font-size: 14.5px; }
 .usage-chart-head .muted { font-size: 13.5px; }
+.usage-chart-note { margin: -2px 0 6px; }
 .usage-plot { position: relative; border-radius: var(--radius-sm); touch-action: pan-y; }
 .usage-plot svg { display: block; overflow: visible; }
 .usage-grid { stroke: var(--border); stroke-width: 1; }

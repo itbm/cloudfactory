@@ -96,9 +96,9 @@ class BackupController extends Controller
      * different server. The agent of each such server makes a backup of these databases
      * only, in the repository of its server.
      */
-    public static function start(JobDispatcher $jobs, Website $website, string $kind, string $title): AgentJob
+    public static function start(JobDispatcher $jobs, Website $website, string $kind, string $title, array $extra = []): AgentJob
     {
-        $payload = self::backupPayload($website, $kind);
+        $payload = self::backupPayload($website, $kind) + $extra;
         $job = $jobs->dispatch($website->server, AgentAction::Backup, $payload, $title, $website);
         $remote = $website->backupDatabases()->with('databaseServer.server')->orderBy('name')->get()
             ->filter(fn ($d) => $d->databaseServer && $d->databaseServer->server_id !== $website->server_id)
@@ -109,6 +109,7 @@ class BackupController extends Controller
                 // The excluded paths are paths of the files of the website.
                 ...array_diff_key($payload, ['excludes' => true]),
                 'databases' => $databases->map(fn ($d) => ['engine' => $d->engine, 'name' => $d->name, 'databaseServer' => $d->database_server_id])->values()->all(),
+                'users' => self::backupUsers($website, $server->id),
                 'target' => self::repository($server),
                 'databasesOnly' => true,
                 // The agent of a different server has no record of the website.
@@ -131,6 +132,19 @@ class BackupController extends Controller
     }
 
     /**
+     * G15: the database users of a website in the database servers on a server. The agent of
+     * that server gives the password hash of each user with the backup (JobOutcome), so that
+     * a restore of a deleted website can make each user again with the same password.
+     *
+     * @return list<array{engine: string, name: string, databaseServer: string}>
+     */
+    public static function backupUsers(Website $website, string $serverId): array
+    {
+        return $website->databaseUsers()->whereHas('databaseServer', fn ($q) => $q->where('server_id', $serverId))->orderBy('name')->get()
+            ->map(fn ($u) => ['engine' => $u->engine, 'name' => $u->name, 'databaseServer' => $u->database_server_id])->values()->all();
+    }
+
+    /**
      * The payload of a backup. A scheduled backup also applies the retention policy (FR-902).
      *
      * Audit finding R8: the agent applies the policy only to the scheduled backups. For the
@@ -150,6 +164,7 @@ class BackupController extends Controller
             // website makes the backup, so the backup has only the databases in the database
             // servers on that server.
             'databases' => self::localDatabases($website)->map(fn ($d) => ['engine' => $d->engine, 'name' => $d->name, 'databaseServer' => $d->database_server_id])->all(),
+            'users' => self::backupUsers($website, $website->server_id),
             'target' => self::repository($website->server),
             'retention' => $retention,
             'excludes' => BackupSchedule::excludes($website),
@@ -303,7 +318,8 @@ class BackupController extends Controller
             'scope' => $data['scope'],
             'item' => $data['item'] ?? null,
             'dumpSha256' => $dumpHash,
-            ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id] : []),
+            // The PostgreSQL extensions that the dump does not have (DatabaseExtensions::ofDumps).
+            ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id, 'extensions' => $snapshot->dump_extensions[$data['item']] ?? []] : []),
             ...($databases ? ['databases' => $databases, 'customer' => $website->customer_id] : []),
             'deleteExtra' => $removeNewFiles,
             'target' => self::repository($server),
@@ -343,7 +359,9 @@ class BackupController extends Controller
 
                 continue;
             }
-            $restore[] = ['engine' => $database->engine, 'name' => $database->name, 'dumpSha256' => $hash, 'databaseServer' => $database->database_server_id];
+            $restore[] = ['engine' => $database->engine, 'name' => $database->name, 'dumpSha256' => $hash, 'databaseServer' => $database->database_server_id]
+                // The PostgreSQL extensions that the dump does not have (DatabaseExtensions::ofDumps).
+                + (($extensions = $snapshot->dump_extensions[$item] ?? []) ? ['extensions' => $extensions] : []);
         }
 
         return ['restore' => $restore, 'skipped' => $skipped];

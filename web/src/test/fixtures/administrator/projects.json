@@ -11,22 +11,26 @@
                 "environment": [
                     "SHOP_CURRENCY"
                 ],
+                "secretReferences": [],
                 "environments": [
                     {
                         "id": "01m7cqzs80j8yk2j0000000005",
                         "name": "production",
                         "environment": [],
+                        "secretReferences": [],
                         "websites": [
                             {
                                 "id": "01m7cqzs80jjfnwd0000000008",
                                 "name": "harbourbooks.example.net",
                                 "kind": "public",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": null
                             }
                         ],
                         "databaseServers": []
                     }
                 ],
+                "stack": null,
                 "createdAt": "2026-11-14T10:00:00+00:00",
                 "updatedAt": "2026-11-14T10:00:00+00:00"
             },
@@ -36,22 +40,26 @@
                 "name": "Dashboard",
                 "description": "The Next.js dashboard for the staff.",
                 "environment": [],
+                "secretReferences": [],
                 "environments": [
                     {
                         "id": "01m7cqzs80j8yk2j0000000004",
                         "name": "production",
                         "environment": [],
+                        "secretReferences": [],
                         "websites": [
                             {
                                 "id": "01m7cqzs80jjfnwd000000000d",
                                 "name": "dashboard.acme.example.com",
                                 "kind": "public",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": null
                             }
                         ],
                         "databaseServers": []
                     }
                 ],
+                "stack": null,
                 "createdAt": "2026-11-14T10:00:00+00:00",
                 "updatedAt": "2026-11-14T10:00:00+00:00"
             },
@@ -64,6 +72,7 @@
                     "MAIL_FROM_ADDRESS",
                     "SENTRY_DSN"
                 ],
+                "secretReferences": [],
                 "environments": [
                     {
                         "id": "01m7cqzs80j8yk2j0000000001",
@@ -72,30 +81,44 @@
                             "APP_ENV",
                             "LOG_LEVEL"
                         ],
+                        "secretReferences": [
+                            {
+                                "name": "STRIPE_SECRET",
+                                "accountId": "01m7cqzs80qy8avq0000000002",
+                                "accountName": "Acme Doppler",
+                                "kind": "doppler",
+                                "path": "shop/prd",
+                                "key": "STRIPE_SECRET_KEY"
+                            }
+                        ],
                         "websites": [
                             {
                                 "id": "01m7cqzs80jjfnwd0000000003",
                                 "name": "api.acme.example.com",
                                 "kind": "public",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": null
                             },
                             {
                                 "id": "01m7cqzs80jjfnwd000000000b",
                                 "name": "orders-1c16.internal",
                                 "kind": "private",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "orders"
                             },
                             {
                                 "id": "01m7cqzs80jjfnwd000000000c",
                                 "name": "queue-00b1.internal",
                                 "kind": "worker",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "queue"
                             },
                             {
                                 "id": "01m7cqzs80jjfnwd0000000002",
                                 "name": "shop.acme.example.com",
                                 "kind": "public",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "web"
                             }
                         ],
                         "databaseServers": [
@@ -103,13 +126,15 @@
                                 "id": "01m7cqzs80df38970000000001",
                                 "name": "mariadb-1",
                                 "engine": "mariadb",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "mariadb-1"
                             },
                             {
                                 "id": "01m7cqzs80df38970000000002",
                                 "name": "valkey-1",
                                 "engine": "valkey",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "valkey-1"
                             }
                         ]
                     },
@@ -120,12 +145,14 @@
                             "APP_ENV",
                             "LOG_LEVEL"
                         ],
+                        "secretReferences": [],
                         "websites": [
                             {
                                 "id": "01m7cqzs80jjfnwd0000000004",
                                 "name": "storefront.acme.example.com",
                                 "kind": "public",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": null
                             }
                         ],
                         "databaseServers": []
@@ -136,10 +163,15 @@
                         "environment": [
                             "APP_ENV"
                         ],
+                        "secretReferences": [],
                         "websites": [],
                         "databaseServers": []
                     }
                 ],
+                "stack": {
+                    "appliedAt": "2026-11-14T10:00:00+00:00",
+                    "members": 6
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00",
                 "updatedAt": "2026-11-14T10:00:00+00:00"
             }

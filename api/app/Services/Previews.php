@@ -12,13 +12,16 @@ use App\Models\Domain;
 use App\Models\GitSource;
 use App\Models\Preview;
 use App\Models\ProjectEnvironment;
+use App\Models\SecretRef;
 use App\Models\Website;
 use App\Services\Deploys\Deploys;
 use App\Services\Deploys\PullRequest;
 use App\Services\Dns\Zones;
+use App\Services\Git\GitHubFeedback;
 use App\Services\Plugins\Hooks;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
+use App\Services\Secrets\Secrets;
 use App\Validation\Input;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -187,6 +190,7 @@ class Previews
      */
     public function remove(Preview $preview, Request $request): ?AgentJob
     {
+        GitHubFeedback::previewRemoved($preview);
         $site = $preview->previewWebsite;
         if (! $site) {
             $preview->delete();
@@ -272,9 +276,14 @@ class Previews
         foreach (Website::with(['image', 'domains', 'server'])->whereIn('id', $ids)->orderBy('name')->get() as $site) {
             $before = Variables::forWebsite($site);
             self::place($site, $environmentId, $own);
-            // The build secrets follow the setting too. copySource() copies them again before
-            // each deploy.
-            GitSource::where('website_id', $site->id)->first()?->update(['secrets' => $source->preview_environment ? ($source->secrets ?? []) : []]);
+            self::placeRefs($source, $site, $clear);
+            // The build secrets and their references follow the setting too. copySource()
+            // copies them again before each deploy.
+            $git = GitSource::where('website_id', $site->id)->first();
+            if ($git) {
+                $git->update(['secrets' => $source->preview_environment ? ($source->secrets ?? []) : []]);
+                self::placeBuildRefs($source, $git);
+            }
             // A preview that the panel removes gets no new container. Its settings change all
             // the same, so a preview whose removal fails is in the correct environment.
             if (! self::openJob($site, AgentAction::DeleteWebsite)) {
@@ -344,10 +353,11 @@ class Previews
         $site = DB::transaction(function () use ($source, $website, $preview, $customer, $name, $environmentId, $own) {
             WebsiteController::checkWebsiteLimit($customer);
             // As for a staging copy, the preview gets the runtime, the limits and the server of
-            // the website, but not its relations, counters, flags and SFTP access.
+            // the website, but not its relations, counters, flags (for example the bandwidth
+            // block), the reported limits that its server does not apply, and SFTP access.
             // The preview runs the own image of the website until its first deploy builds its own
             // image (ImageBuilds).
-            $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes',
+            $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'sftp_shell', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
                 'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'staging_of', 'environment', 'built_image'])->withoutRelations();
             $site->fill([
                 'name' => $name,
@@ -355,12 +365,17 @@ class Previews
                 'unix_user' => WebsiteController::unixUser($name),
                 'status' => WebsiteStatus::Starting,
                 'managed_by_terraform' => false,
+                // The agent has no visitor statistics for the preview.
+                'visitor_stats' => false,
                 // The first deploy sets the document root of its release.
                 'document_root' => $website->image->isApp() ? '.' : 'public',
                 // The environment "preview" of the project of the website (docs/projects.md).
                 'project_environment_id' => $environmentId,
                 'environment' => $own ?? [],
             ])->save();
+            if ($source->preview_environment) {
+                Secrets::copyRefs($website, $site);
+            }
             // The agent refuses a website with too many variables.
             Variables::checkCount($site, Variables::forWebsite($site), 'name');
             // The customer controls the domain of the previews (checkDomain), so the name is
@@ -373,6 +388,8 @@ class Previews
         });
         $this->jobs->dispatch($site->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($site) + ['previewTrigger' => $trigger],
             "Create preview of pull request #{$preview->number}", $site);
+        // The comment with the address of the preview on the pull request on GitHub.
+        GitHubFeedback::previewMade($preview);
         // A DNS zone of the customer with the name in it gets the address records of the preview.
         $this->zones->websiteDomainAdded($site, $name);
         Audit::record($request, 'Made preview', $name, $customer->id);
@@ -444,8 +461,25 @@ class Previews
     {
         [$environmentId, $own] = self::placement($source, $source->website);
         $environment = $environmentId ? ProjectEnvironment::with('project')->find($environmentId) : null;
-        Variables::checkCount($site, Variables::merge($environment?->project->variables() ?? [], $environment?->variables() ?? [], $own ?? $site->variables()));
+        // The references to a secret manager count as variables (docs/secret-managers.md).
+        $mine = Variables::of($own === null ? $site : $source->website);
+        Variables::checkCount($site, Variables::merge($environment ? Variables::of($environment->project) : [], $environment ? Variables::of($environment) : [], $mine));
         self::place($site, $environmentId, $own);
+        self::placeRefs($source, $site, false);
+    }
+
+    /**
+     * The references to a secret manager of a preview follow its variables: a preview that gets
+     * the variables of its website also gets its references. $clear removes the references of
+     * the preview: the setting preview_environment went off.
+     */
+    private static function placeRefs(GitSource $source, Website $site, bool $clear): void
+    {
+        if ($source->preview_environment) {
+            Secrets::copyRefs($source->website, $site);
+        } elseif ($clear) {
+            SecretRef::where('website_id', $site->id)->delete();
+        }
     }
 
     /**
@@ -491,6 +525,9 @@ class Previews
         }
         $own->fill([
             'repository' => $source->repository,
+            'github_installation_id' => $source->github_installation_id,
+            'github_repository_id' => $source->github_repository_id,
+            'github_repository' => $source->github_repository,
             'branch' => $preview->branch,
             'web_directory' => $source->web_directory,
             'trigger' => GitSource::MANUAL,
@@ -513,8 +550,23 @@ class Previews
             'preview_domain' => null,
             'preview_environment' => false,
         ])->save();
+        self::placeBuildRefs($source, $own);
 
         return $own;
+    }
+
+    /**
+     * The references of the build secrets go with the build secrets (docs/secret-managers.md):
+     * the Git source of a preview has the references of the website only with the setting
+     * preview_environment.
+     */
+    private static function placeBuildRefs(GitSource $source, GitSource $own): void
+    {
+        if ($source->preview_environment) {
+            Secrets::copyRefs($source, $own);
+        } else {
+            SecretRef::where('git_source_id', $own->id)->delete();
+        }
     }
 
     private static function openJob(Website $website, AgentAction $action): ?AgentJob

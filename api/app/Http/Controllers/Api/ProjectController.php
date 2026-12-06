@@ -5,10 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
 use App\Http\Resources\WebsiteResource;
-use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\DatabaseServer;
-use App\Models\Preview;
 use App\Models\Project;
 use App\Models\ProjectEnvironment;
 use App\Models\Website;
@@ -16,6 +14,7 @@ use App\Services\Audit;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
+use App\Services\Secrets\Secrets;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Database\Eloquent\Builder;
@@ -137,7 +136,7 @@ class ProjectController extends Controller
             $this->leave($project->environments->pluck('id')->all());
             $project->delete();
 
-            return $this->applyWithPreviews($project->customer, self::refreshed($changes), 'environment');
+            return $this->projects->applyWithPreviews($project->customer, self::refreshed($changes), 'environment');
         });
         Audit::record($request, 'Removed project', $project->name, $project->customer_id);
 
@@ -151,16 +150,19 @@ class ProjectController extends Controller
     public function environment(Request $request, string $id): JsonResponse
     {
         $project = $this->find($request, $id);
-        $new = Variables::change($project->variables(), self::variables($request));
+        $input = self::variables($request);
+        $new = Variables::change($project->variables(), $input);
         if ($new === $project->variables()) {
             return response()->json(['project' => Projects::present($project), 'jobs' => []]);
         }
-        $jobs = DB::transaction(function () use ($project, $new) {
-            $changes = Projects::changes($project, $project->environments, $new);
+        $jobs = DB::transaction(function () use ($project, $new, $input) {
+            $changes = Projects::changes($project, $project->environments, Variables::of($project, $new));
             Projects::checkCounts($changes);
             Projects::refuseMoving($changes);
             Projects::refuseSuspended($project->customer, $changes);
             $project->update(['environment' => $new ?: null]);
+            // A value replaces the reference with the same name (docs/secret-managers.md).
+            Secrets::dropRefs($project, $input);
 
             return $this->projects->apply($changes, 'Apply project variables');
         });
@@ -229,7 +231,7 @@ class ProjectController extends Controller
             $this->leave([$environment->id]);
             $environment->delete();
 
-            return $this->applyWithPreviews($project->customer, self::refreshed($changes), 'environment');
+            return $this->projects->applyWithPreviews($project->customer, self::refreshed($changes), 'environment');
         });
         Audit::record($request, 'Removed project environment', "{$project->name}: {$environment->name}", $project->customer_id);
 
@@ -241,16 +243,18 @@ class ProjectController extends Controller
     {
         $environment = $this->findEnvironment($request, $id);
         $project = $environment->project;
-        $new = Variables::change($environment->variables(), self::variables($request));
+        $input = self::variables($request);
+        $new = Variables::change($environment->variables(), $input);
         if ($new === $environment->variables()) {
             return response()->json(['project' => Projects::present($project), 'jobs' => []]);
         }
-        $jobs = DB::transaction(function () use ($environment, $project, $new) {
-            $changes = Projects::changes($project, collect([$environment]), $project->variables(), [$environment->id => $new]);
+        $jobs = DB::transaction(function () use ($environment, $project, $new, $input) {
+            $changes = Projects::changes($project, collect([$environment]), Variables::of($project), [$environment->id => Variables::of($environment, $new)]);
             Projects::checkCounts($changes);
             Projects::refuseMoving($changes);
             Projects::refuseSuspended($project->customer, $changes);
             $environment->update(['environment' => $new ?: null]);
+            Secrets::dropRefs($environment, $input);
 
             return $this->projects->apply($changes, 'Apply project variables');
         });
@@ -277,12 +281,12 @@ class ProjectController extends Controller
             return response()->json(['website' => new WebsiteResource($website), 'job' => null]);
         }
         $before = Variables::forWebsite($website);
-        $after = Variables::merge($environment?->project->variables() ?? [], $environment?->variables() ?? [], $website->variables());
+        $after = Variables::merge($environment ? Variables::of($environment->project) : [], $environment ? Variables::of($environment) : [], Variables::of($website));
         Variables::checkCount($website, $after, 'environmentId');
         WebsiteController::refuseFailed($website);
         $job = DB::transaction(function () use ($website, $environment, $before, $after) {
             $website->update(['project_environment_id' => $environment?->id]);
-            $jobs = $this->applyWithPreviews($website->customer, self::refreshed([[$website, $before, $after]]), 'environmentId');
+            $jobs = $this->projects->applyWithPreviews($website->customer, self::refreshed([[$website, $before, $after]]), 'environmentId');
 
             return collect($jobs)->firstWhere('website_id', $website->id);
         });
@@ -306,7 +310,7 @@ class ProjectController extends Controller
         return response()->json(DatabaseServerController::present($server->fresh(['plan'])->loadCount('databases')));
     }
 
-    private const NAME_MESSAGE = 'Use 1 to 40 lower-case letters, digits and hyphens. Start with a letter, and end with a letter or a digit.';
+    public const NAME_MESSAGE = 'Use 1 to 40 lower-case letters, digits and hyphens. Start with a letter, and end with a letter or a digit.';
 
     /**
      * The validated changes of the variables: a value of null removes the variable.
@@ -364,39 +368,7 @@ class ProjectController extends Controller
     private function previewsMove(Project $project): void
     {
         $websites = Website::whereIn('project_environment_id', $project->environments()->pluck('id'))->pluck('id')->all();
-        $this->applyWithPreviews($project->customer, [], 'name', $websites);
-    }
-
-    /**
-     * The previews follow their websites (docs/projects.md). After a change of the environments
-     * of websites, this adds the previews of these websites, the previews of the websites in
-     * $more, and the other previews of the websites whose previews are in the changes. Then
-     * it checks all changes, and gives the jobs. When a preview is in $changes too, its
-     * variables before are the ones in $changes.
-     *
-     * @param  list<array{0: Website, 1: array<string, string>, 2: array<string, string>}>  $changes
-     * @param  list<string>  $more  the IDs of more websites whose previews follow them
-     * @return list<AgentJob>
-     */
-    private function applyWithPreviews(Customer $customer, array $changes, string $field, array $more = []): array
-    {
-        $rows = [];
-        foreach ($changes as $row) {
-            $rows[$row[0]->id] = $row;
-        }
-        $ids = array_keys($rows);
-        $sources = Preview::where(fn (Builder $q) => $q->whereIn('website_id', [...$ids, ...$more])->orWhereIn('preview_website_id', $ids))->distinct()->pluck('website_id');
-        foreach (Website::whereIn('id', $sources)->orderBy('name')->get() as $source) {
-            foreach (Previews::realign($source) as [$site, $before, $after]) {
-                $rows[$site->id] = [$site, $rows[$site->id][1] ?? $before, $after];
-            }
-        }
-        $rows = array_values($rows);
-        Projects::checkCounts($rows, $field);
-        Projects::refuseMoving($rows);
-        Projects::refuseSuspended($customer, $rows);
-
-        return $this->projects->apply($rows, 'Apply environment variables');
+        $this->projects->applyWithPreviews($project->customer, [], 'name', $websites);
     }
 
     /**

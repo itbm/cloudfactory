@@ -6,12 +6,14 @@ PHP-FPM, or a database engine, for example MySQL. An app pack adds an app, for e
 that the panel installs in a new website. A publisher makes the pack: a manifest (`pack.json`)
 and, for a runtime or an engine, one image for each version. The publisher signs the manifest
 and the images with one key. An administrator installs the pack in the panel. The panel then
-sends the pack to each web server. Customers can then select the runtime on the **New website**
-page, or the engine for a new database server.
+sends the pack to each web server. Customers can then select the runtime or the app on the
+**New website** page, or the engine for a new database server. Refer to [apps.md](apps.md) for
+the install of an app.
 
 This document is the contract between a publisher and Cloudfactory. The example runtime pack
 is in [plugins/packs/golang](../plugins/packs/golang/README.md). The example database pack is
-in [plugins/packs/mysql](../plugins/packs/mysql/README.md). The example app pack is in
+in [plugins/packs/mysql](../plugins/packs/mysql/README.md), and a second one, for MongoDB, is in
+[plugins/packs/mongodb](../plugins/packs/mongodb/README.md). The example app pack is in
 [plugins/packs/example-app](../plugins/packs/example-app/README.md). The packs of
 Cloudfactory for older versions of PHP are in [plugins/packs](../plugins/packs/README.md).
 Refer to [The packs of Cloudfactory](#the-packs-of-cloudfactory).
@@ -202,16 +204,16 @@ The object `app` of an app pack (`cf-pack/3`, kind `app`). The rules are in
 | `databases` | No | A list of 1 to 4 objects: the database engines that the customer can select. Refer to [Keys of a database of an app](#keys-of-a-database-of-an-app). The first engine is the default. With no `databases`, the app has no database: the same as `[{"engine": "none"}]`. |
 | `fields` | No | A list of the values that the panel asks the customer for: `title`, `adminUser`, `adminEmail`, `locale` and `timezone` (`appFields`). Each value is in the list one time only. An empty list is the same as no `fields`. An app with `adminUser` or `adminEmail` must make the administrator in `setup`. Refer to [The commands](#the-commands). |
 | `secrets` | No | A list of up to 8 names of more secrets, for example `["jwt"]`. Each name has 1 to 16 lower-case letters (`appSecretName`) and is in the list one time only. Each name gives a placeholder and a variable. Refer to [Placeholders](#placeholders). |
-| `minMemory` | No | The smallest memory limit of the website, in MiB, for example `"512"`. 10 to 999999 (`appMemory`). The panel refuses the app when the plan of the customer gives less memory. |
-| `minDisk` | No | The smallest disk limit of the website, in MiB, for example `"2048"`. 10 to 9999999 (`appDisk`). The panel refuses the app when the plan of the customer gives less disk space. |
+| `minMemory` | No | The smallest memory limit of the website, in MiB, for example `"512"`. 10 to 999999 (`appMemory`). The panel refuses the app when the plan of the website gives less memory. |
+| `minDisk` | No | The smallest disk limit of the website, in MiB, for example `"2048"`. 10 to 9999999 (`appDisk`). The panel refuses the app when the plan of the website gives less disk space. |
 | `documentRoot` | No | For a PHP runtime only. The directory that the web server serves, for example `public`. The default is `public`. The rule is `appDirectory` (refer to [Keys of an archive](#keys-of-an-archive)). |
-| `phpExtensions` | No | For a PHP runtime only. The PHP extensions that the app needs, for example `["intl"]`: `intl`, `gd`, `zip`, `exif`, `bcmath`, `mysqli`, `pdo_mysql`, `pdo_pgsql`, `redis`, `imagick` or `soap` (`appPhpExtensions`). Each value is in the list one time only. The panel turns them on for the website. It refuses the app when the plan of the customer does not have one of them. Do not give an extension that PHP always has, for example `mbstring`. |
+| `phpExtensions` | No | For a PHP runtime only. The PHP extensions that the app needs, for example `["intl"]`: `intl`, `gd`, `zip`, `exif`, `bcmath`, `mysqli`, `pdo_mysql`, `pdo_pgsql`, `redis`, `imagick` or `soap` (`appPhpExtensions`). Each value is in the list one time only. The panel turns them on for the website. It refuses the app when the plan of the website does not have one of them. Do not give an extension that PHP always has, for example `mbstring`. |
 | `archives` | No | A list of up to 4 objects. Refer to [Keys of an archive](#keys-of-an-archive). |
 | `build` | No | A list of up to 10 commands. The agent runs them in a build container before it starts the app. |
 | `start` | For `node` and `python` | The start command of the website. The customer can change it later on the **Runtime** tab. A PHP app has no `start`. |
 | `environment` | No | An object with up to 30 environment variables of the website: the name and the value of each variable. With the variables of the engine, the website gets at most 30 variables. Refer to [Environment variables](#environment-variables). |
 | `setup` | No | A list of up to 10 commands. The agent runs them in the container of the website after it starts the app. |
-| `cron` | No | A list of up to 5 objects. Each object has the keys `schedule` and `command`. The rule of `schedule` is `appCronSchedule`: the fields of a cron schedule, and a job runs at most one time in 5 minutes. The minute is one number, or a step of 5, 6, 10, 12, 15, 20 or 30, for example `*/5 * * * *`. The panel adds each object as a cron job of the website. |
+| `cron` | No | A list of up to 5 objects. Each object has the keys `schedule` and `command`. The rule of `schedule` is `appCronSchedule`: the fields of a cron schedule, and a job runs at most one time in 5 minutes. The minute is one number, or a step of 5, 6, 10, 12, 15, 20 or 30, for example `*/5 * * * *`. Each value is in the limits of its field. A range goes from the small value to the large value: the panel and the agent refuse a range that goes down, for example `0 22-2 * * *`. The panel adds each object as a cron job of the website. |
 | `backup` | No | A list of up to 5 commands. The agent runs them in the container of the website before each backup of the files. Refer to [Backups](#backups). |
 | `restore` | No | A list of up to 5 commands. The agent runs them in the container of the website after each restore of the files. |
 | `adminPath` | No | The path of the administration page of the app, for example `/administrator/`. The default is `/`. After the install, the panel shows a link to it. |
@@ -247,8 +249,8 @@ app.
 | `engine` | Yes | `mariadb`, `postgresql`, `none` (`appDatabases`), or the name of a database pack, for example `mysql`. Each engine is in the list one time only. With `none`, the app keeps its data in its files, for example with SQLite. |
 | `environment` | No | The environment variables that the website gets with this engine, as the key `environment` of the app. A variable of the engine replaces a variable of the app with the same name. |
 
-The panel offers the engine of a database pack only when the pack is installed and the
-customer can make a database server of it. `none` is never the name of a pack.
+The panel offers the engine of a database pack only when the pack is installed. The server of
+the website must report the engine. `none` is never the name of a pack.
 
 For example, an app that uses PostgreSQL, or SQLite with no database:
 
@@ -420,7 +422,8 @@ Each image must do the same as the built-in image of the runtime
   example `/app/public`.
 - The image has all the extensions of the largest plan: `intl`, `gd`, `zip`, `exif`,
   `bcmath`, `mysqli`, `pdo_mysql`, `pdo_pgsql`, `redis`, `imagick`, `soap` and, before PHP
-  8.5, `opcache`. The image turns none of them on.
+  8.5, `opcache`. The image turns none of them on. The image does not need the ionCube loader
+  (`ioncube`), because the panel refuses it for the images of packs.
 - The agent mounts the php.ini file of the website at
   `/usr/local/etc/php/conf.d/zz-cloudfactory.ini`. Each extension in the file must load. Before
   PHP 8.5, the file has the line `zend_extension=opcache`.
@@ -513,50 +516,69 @@ settings of the app. It has no images.
 ### Install an app
 
 The customer selects the app, a runtime, a version of the runtime and a database engine, and
-types the values of `fields`. The panel checks the plan: the memory, the disk space and the PHP
-extensions. Then:
+types the values of `fields`. The panel checks the plan: the memory, the disk space, the PHP
+extensions and the number of websites with an app (refer to
+[The plan limit](apps.md#the-plan-limit)). Then:
 
 1. The panel makes the website with the runtime, the document root, the PHP extensions and the
    environment variables of the app. From this step, the edge proxy gives each request for the
-   domains of the website the maintenance page with the status 503. A PHP website gets no
-   default page. A Node.js or Python website starts with the welcome page of the image
-   (`CF_WELCOME`) and the usual command of the image.
+   domains of the website the maintenance page with the status 503. A Node.js or Python
+   website starts with the usual start command of the image. While `/app` has no application,
+   the image serves its welcome page.
 2. The panel makes a database and a database user for the website when the engine is not
-   `none`. The database server is on the server of the website.
-3. The panel sends one install job to the agent. The job has the SHA-256 hash of the exact bytes
-   of the manifest. The agent takes the app from the pack that it checked, not from the panel,
-   and refuses the install when the hash of its pack is different.
+   `none`. The database server is a database server of the customer on the server of the
+   website. When the customer has no database server of the engine with space there, the panel
+   makes one.
+3. When the website and the database are ready, the panel sends one install job to the agent.
+   The job has the name of the website and the SHA-256 hash of the exact bytes of the manifest.
+   The customer does not have to verify the domain before the install. The agent takes the app
+   from the pack that it checked, not from the panel, and refuses the install when the hash of
+   its pack is different.
 4. The agent downloads each archive in the sequence of the list, checks its hash and unpacks it
-   in `path`. `/app` is empty at the start. A file of an archive replaces a file or a link of an
-   earlier archive. Refer to [The archives](#the-archives).
+   in `path`. `/app` must be empty at the start, also for an app with no archives. A new PHP
+   website can have the default page of a new website in `public`: the agent removes this page
+   before it checks `/app`. A file of an archive replaces a file or a link of an earlier
+   archive. Refer to [The archives](#the-archives).
 5. The agent runs each command of `build` in a build container.
-6. For `node` and `python`, the agent sets the start command of the app, removes `CF_WELCOME`
-   and starts the website again. The agent then waits until `health` is correct, for at most
-   `startTimeout` seconds.
+6. For `node` and `python`, the agent sets the start command of the app and starts the website
+   again. The agent then waits until `health` is correct, for at most `startTimeout` seconds. A
+   PHP app gets no check before `setup`: for example, a command of `setup` can make the
+   document root.
 7. The agent runs each command of `setup` in the container of the website.
 8. The agent checks `health` again, for at most `startTimeout` seconds.
-9. The panel adds the cron jobs, and the edge proxy serves the website.
-10. The panel shows the password of the administrator one time, with a link to `adminPath`.
+9. The agent removes the files of the install. The panel turns off the maintenance mode, and
+   the edge proxy serves the website. The panel adds the cron jobs. For `node` and `python`,
+   the start command of the app becomes the command of the website.
+
+The panel makes the password of the administrator in step 1. It shows the password one time,
+with a link to `adminPath`, in the answer to the request that makes the website. After the
+install, the panel shows the link with the website.
 
 `health` is correct when the status is from 200 to 399 and, with `healthContains`, the first
-64 KiB of the answer contain the text. The agent connects to the port of the container, with
-the name of the website in the `Host` header. Thus the maintenance page does not change the
-check. The welcome page of the image never passes the check.
+64 KiB of the answer contain the text. The agent sends one request each 2 seconds to the port of
+the container, with the name of the website in the `Host` header and the header
+`X-Forwarded-Proto: https`. It does not follow a redirect. Thus the maintenance page does not
+change the check. With no `healthContains`, each answer with a correct status passes. Give a
+text that only the app gives.
 
-A customer has one install at a time. The whole install has at most 120 minutes, with the
-downloads and the commands (`appInstallMinutes`). The panel refuses a new version or the
-removal of an app pack while an install of it runs.
+The whole install has at most 120 minutes, with the downloads and the commands
+(`appInstallMinutes`). A restart of the agent does not give more time. The panel refuses a new
+version or the removal of an app pack while an install of it runs.
 
 ### When the install fails
 
-When a step fails, the install stops. The agent stops the container of the website, and the
-edge proxy keeps the maintenance page. The panel shows the end of the output of the command. To
-try again, remove the website and install the app again.
+When a step fails, the install stops. When a step of the install job fails, the agent stops the
+container of the website. The edge proxy keeps the maintenance page. The panel shows the error
+of the job. For a command, the error has the exit status and the end of the output of the
+command. To try again after a failed install job, remove the website and install the app
+again. Refer to [When the install fails](apps.md#when-the-install-fails).
 
-The agent writes each step that it completed to a file outside `/app`. When the agent starts
-again during the install, it continues after the last completed step. It never downloads an
-archive again and never runs a command of `build` or `setup` again. When the agent stopped
-during a command, the install fails: the command possibly did a part of its work.
+The agent writes its progress to a file outside `/app`: the archives that it downloaded and
+unpacked, and the commands that it ran. When the agent starts again during the install, the
+job starts again, and each step continues after the work in the file. The agent never
+downloads a complete archive again and never runs a command of `build` or `setup` again. When
+the agent stopped during a command, the install fails: the command possibly did a part of its
+work. When the agent stopped during the unpack of an archive, it unpacks the archive again.
 
 ### The archives
 
@@ -566,11 +588,14 @@ The agent downloads each archive on the server of the website:
   a redirect, so a DNS name that changes to a private address fails. It uses no proxy.
 - It follows at most 5 redirects. Each redirect is an HTTPS address that obeys the rules of
   `url`.
-- A download fails when it gets less than 64 KiB in 60 seconds.
+- A download fails when it gets less than 64 KiB in 60 seconds. It also fails when the server
+  has too little free disk space.
 - The agent keeps the file in a directory that the website user cannot write. It checks the
-  hash of the complete file, then unpacks the file. It removes the file after the install.
+  hash of the complete file, then unpacks the file. It removes the file after the install, and
+  when it removes the website.
 - When a download fails, the panel shows only that the agent could not download the archive,
-  and the HTTP status of the server.
+  and a short reason, for example the HTTP status of the server. It does not show the address
+  of a redirect or the answer of the server.
 
 The agent unpacks each archive as the Unix user of the website, in a unit with the limits of
 the website:
@@ -578,15 +603,20 @@ the website:
 - The agent opens `/app` as a root and writes only below it. It makes the directory `path`. It
   refuses the install when `path`, or a directory above it, is a link or is not a directory.
 - It refuses the archive when a name is absolute, has a `..` part or is empty after `strip`.
-- It refuses a symbolic link whose target is absolute or goes out of `/app`.
+- It refuses a symbolic link whose target is absolute or goes out of `/app`. It also refuses a
+  symbolic link below a link to a directory.
 - A hard link can point only to an earlier regular file of the same archive.
-- It refuses devices, FIFOs and sockets.
+- It refuses a file or a link where a directory is, and a directory where a file or a link is.
+- It refuses devices, FIFOs, sockets and a zip file with a password.
+- It unpacks a zip file from a copy in the home directory of the website user. The unpack fails
+  when the server has too little free disk space for the copy.
 - It ignores the owners of the files. It keeps the permissions of a file or a directory, but
   at most `0755`, so it removes the setuid, setgid and sticky bits and the write permission of
-  the group and of others.
+  the group and of others. The owner can always read and write a file, and open a directory.
 - All the archives give at most 4 GiB of files (`appUnpackedBytes`) and at most 200,000 files,
-  directories and links (`appArchiveEntries`), and no more than the free disk space of the plan.
-  The agent counts them itself, also on a server with no disk quotas.
+  directories and links (`appArchiveEntries`), and no more than the disk limit of the website.
+  The website is new, so its disk limit is its free disk space. The agent counts them itself,
+  also on a server with no disk quotas.
 
 ### The commands
 
@@ -603,9 +633,12 @@ command of a manifest on the host. Each command:
   `restore` has 10 minutes. An exit code that is not 0 is an error.
 
 A build command runs in a build container of the image of the website, as the install command
-of a Node.js website does. A setup command runs in the container of the website, as a cron job
-does. In `setup`, the app answers at `http://127.0.0.1:8080` (`PORT`). The start command runs as
-the start command of each Node.js or Python website.
+of a Node.js website does. The build container has the hosts file of the website, so a build
+command finds the database servers of the customer by their names, as the website does. A setup
+command runs in the container of the website, as a cron job does. In `setup`, the app answers at
+`http://127.0.0.1:8080` (`PORT`). The start command runs as the start command of each Node.js or
+Python website. For `node` and `python`, the build and setup commands run through the start
+script of the image (`/usr/local/bin/cf-app`), as the start command does.
 
 The agent gives these variables to each command of `build` and `setup`:
 
@@ -613,7 +646,7 @@ The agent gives these variables to each command of `build` and `setup`:
 | --- | --- |
 | `CF_APP_URL` | `https://` and the name of the website, for example `https://cloud.example.com`. |
 | `CF_APP_DOMAIN` | The name of the website, for example `cloud.example.com`. |
-| `CF_APP_DOMAINS` | All the names of the website, with one space between them, for example `cloud.example.com www.cloud.example.com`. |
+| `CF_APP_DOMAINS` | All the names of the website, with one space between them, for example `cloud.example.com www.cloud.example.com`. The name of the website is first. A different name is in the list only when the customer verified it. |
 | `CF_APP_SECRET` | 64 hexadecimal digits. The panel makes a new value for each install. |
 | `CF_APP_SECRET_NAME` | For each name in `secrets`, in capital letters, for example `CF_APP_SECRET_JWT`: 64 hexadecimal digits. |
 | `CF_APP_TITLE` | The title of the site (`appTitle`): 1 to 100 characters on one line. It has no control characters, no U+2028, no U+2029 and no bidirectional controls, and it does not start with `-`. |
@@ -649,10 +682,10 @@ Write the commands with these rules:
   `pnpm install --frozen-lockfile`, `composer install` with `composer.lock`, or
   `pip install --require-hashes`. The signature covers the hash of each archive, but not the
   files that a command downloads.
-- Do not write a password in the output. The agent removes the values of `CF_ADMIN_PASSWORD`,
-  `CF_DB_PASSWORD` and each secret from the output before it cuts the output. The app can still
-  write them in other places. When a program can read a password from the environment or from
-  stdin, use that and not an argument.
+- Do not write a password in the output. In the end of the output that the panel shows (at most
+  2000 bytes), the agent replaces the values of `CF_ADMIN_PASSWORD`, `CF_DB_PASSWORD` and each
+  secret with `[hidden]`. The app can still write them in other places. When a program can read
+  a password from the environment or from stdin, use that and not an argument.
 
 The images of the panel have these programs for the commands:
 
@@ -716,17 +749,22 @@ The password of the administrator has no placeholder. The website does not keep 
 
 ### The website after the install
 
-The website is a usual website of the customer. The panel keeps the app, its version and the
-environment of the manifest with the website:
+The website is a usual website of the customer. The panel keeps the app with the website: the
+app pack and its version, the hash of the manifest, the version of the app, the database
+engine, the secrets and the commands of `cron`, `backup` and `restore`:
 
-- The customer can change the runtime version only to a version in `runtimes.versions`. After a
-  change, the agent runs the commands of `build` again. Thus a build command must be correct
-  when it runs on the files of the installed app.
+- While the app pack is installed, the customer can change the runtime and its version only to
+  a runtime and a version of `runtimes`. After a change, the agent runs the commands of `build`
+  again. Thus a build command must be correct when it runs on the files of the installed app.
+  This release does not run the commands of `build` again yet.
 - When the primary domain or the password of the database user changes, the panel replaces the
   placeholders `{url}`, `{domain}` and `{database.*}` again. The secrets stay the same. An app
-  that keeps the domain in its own files does not get the change.
+  that keeps the domain in its own files does not get the change. This release does not replace
+  the placeholders again yet.
 - The panel does not make a staging copy of an app website.
-- The panel does not update the app. Use the updater of the app.
+- The panel does not update the app. Use the updater of the app. A new version of the app pack
+  is for the next installs only.
+- The website keeps its app when the administrator removes the app pack.
 
 #### Backups
 
@@ -741,6 +779,9 @@ runs, for example an SQLite database:
 
 When a command of `backup` fails, the backup fails. When a command of `restore` fails, the
 restore stops after the files, and the panel shows the error.
+
+This release keeps the commands of `backup` and `restore` with the website, but does not run
+them yet. Refer to [status.md](status.md).
 
 ## Make and sign a pack
 
@@ -826,6 +867,25 @@ each pack from the new release. Refer to [Install a new version](#install-a-new-
 
 The panel shows the end of support of each version. Move each website to PHP 8.4 or later
 before that date. Refer to [plugins/packs](../plugins/packs/README.md).
+
+### The app packs of Cloudfactory
+
+The directory `plugins/packs` also has app packs of Cloudfactory. Each one adds an app that
+the panel installs in a new website. Refer to [apps.md](apps.md).
+
+| Pack | App | Runtimes | Database engines |
+| --- | --- | --- | --- |
+| [`joomla`](../plugins/packs/joomla/README.md) | Joomla 6.2.2, a content management system | FrankenPHP and Apache + PHP-FPM, with PHP 8.4 and 8.5 | MariaDB and PostgreSQL |
+
+The release does not publish the app packs yet. To install an app pack:
+
+1. Sign its `pack.json` with your key, with no change. Refer to
+   [Make and sign a pack](#make-and-sign-a-pack).
+2. Add your public key on **Packs > Trusted keys**.
+3. Install the pack. Refer to [Install a pack](#install-a-pack).
+
+An app pack has its own version. A new version of the app pack can have a new version of the
+app. It is for the next installs only: the panel does not update an installed app.
 
 ## Publish a pack
 
@@ -941,7 +1001,8 @@ with one choice for each version:
 
 The panel puts a website of the runtime only on a server that reports the runtime. It puts a
 website with an image of a `cf-php/1` pack only on a server that reports the pack. It installs
-an app only on a server that reports the same version of the app pack. When no
+an app only on a server that reports the same version of the app pack and the agent feature
+`apps`. The agent refuses the install when the hash of its manifest is different. When no
 server has it, the panel refuses the website and tells the user why. The panel also refuses to
 change the runtime of a website to an image that its server does not have yet.
 
@@ -949,6 +1010,9 @@ Customers see the runtime on the **Apps** page and on the **New website** page, 
 choice for each version:
 
 ![The New website form with the Go runtime, its versions and its usual commands](screenshots/packs/4-new-go-website.png)
+
+Customers see the apps of the app packs on the **Apps** page, and install an app on the **New
+website** page. Refer to [apps.md](apps.md).
 
 ## Install a new version
 
@@ -1031,6 +1095,8 @@ When you change a rule of the contract, add a valid case and an invalid case.
   updater of the app. An app cannot change the PHP settings or the limits of the website.
 - A `cf-php/1` pack adds versions of PHP to FrankenPHP or to Apache + PHP-FPM only. It cannot
   add an extension that the largest plan does not have.
+- A website with an image of a `cf-php/1` pack cannot use the ionCube loader (the extension
+  `ioncube`), because the panel cannot know if the image has the loader.
 - A database server of a pack engine cannot move to a different server, and it has no
   Adminer and no access from anywhere. It cannot change its version: make a new database
   server with the new version, then move the data.

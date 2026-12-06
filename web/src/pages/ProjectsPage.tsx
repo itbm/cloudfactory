@@ -7,16 +7,23 @@ import {
   setDatabaseServerProject, setEnvironmentVariables, setProjectVariables, setWebsiteProject, updateProject,
   type Project, type ProjectEnvironment, type VariableChanges,
 } from "../api/projects";
+import { setEnvironmentSecretRefs, setProjectSecretRefs, type SecretRef, type SecretRefChanges, type SecretRefInput } from "../api/secrets";
 import { Topbar } from "../components/Layout";
 import { Card, Empty, Field, FormError, Modal, PageHeader, RowMenu, Status } from "../components/ui";
+import { canChangeSecretRefs, EMPTY_REF, mergeRefs, refChange, refComplete, refErrors, SecretRefFields, SecretRefName, SourceChoice, type ValueSource } from "../features/SecretReferences";
+import { longDate } from "../lib/format";
 import { DATABASE_SERVER_STATUS, engineName, jobActive, WEBSITE_KIND, WEBSITE_STATUS } from "../lib/labels";
+import { SecretManagersCard } from "./SecretManagers";
+import { StackFileDialog, StackForm } from "./StackForm";
 
 type Dialog =
   | { kind: "create" }
   | { kind: "edit"; project: Project }
   | { kind: "remove"; project: Project }
   | { kind: "environment"; project: Project; environment?: ProjectEnvironment }
-  | { kind: "remove-environment"; project: Project; environment: ProjectEnvironment };
+  | { kind: "remove-environment"; project: Project; environment: ProjectEnvironment }
+  | { kind: "stack"; project?: Project; initial?: string; environment?: string }
+  | { kind: "stack-file"; project: Project };
 
 /** The names of the environments in the text of the form: one on each line, or with commas. */
 const environmentNames = (text: string) => text.split(/[\s,]+/).map((n) => n.trim()).filter(Boolean);
@@ -33,6 +40,8 @@ const fieldError = (fields: Record<string, string> | undefined, prefix: string) 
 export function ProjectsPage() {
   const state = useStore();
   const write = state.session.user.scopes.includes("websites:write");
+  // A member with a list of websites cannot use stacks (docs/stacks.md).
+  const stacks = write && !state.session.user.limitedWebsites;
   const list = useLoad(listProjects, [state.session.contextId]);
   const projects = (list.data ?? []).filter((p) => inContext(state, p.customerId));
   const customers = contextCustomers(state);
@@ -63,7 +72,12 @@ export function ProjectsPage() {
         <PageHeader
           title="Projects"
           description="A project groups the websites and the database servers of a customer in environments, for example production, staging and preview. The project and each environment have shared environment variables. A website gets the variables of its project, then the variables of its environment, then its own variables. A later value replaces an earlier value with the same name."
-          actions={write && customers.length > 0 && <button type="button" className="btn btn-primary" onClick={() => setDialog({ kind: "create" })}>New project</button>}
+          actions={write && customers.length > 0 && (
+            <>
+              {stacks && <button type="button" className="btn" onClick={() => setDialog({ kind: "stack" })}>New stack</button>}
+              <button type="button" className="btn btn-primary" onClick={() => setDialog({ kind: "create" })}>New project</button>
+            </>
+          )}
         />
         <FormError error={list.error ?? remove.error ?? removeEnv.error} />
         {list.loading && !list.data ? (
@@ -77,14 +91,20 @@ export function ProjectsPage() {
         ) : (
           <div className="stack">
             {projects.map((p) => (
-              <ProjectSection key={p.id} project={p} customerName={showCustomer ? customer(p.customerId)?.name ?? "Removed customer" : undefined} write={write} open={setDialog} onChanged={changed} />
+              <ProjectSection key={p.id} project={p} customerName={showCustomer ? customer(p.customerId)?.name ?? "Removed customer" : undefined} write={write} stacks={stacks} open={setDialog} onChanged={changed} />
             ))}
           </div>
         )}
+        {/* An administrator has no account page, so the card of the secret manager accounts is here. */}
+        {state.session.user.role === "administrator" && <div className="mt"><SecretManagersCard /></div>}
       </main>
       {dialog?.kind === "create" && <CreateDialog onClose={close} />}
       {dialog?.kind === "edit" && <EditDialog project={dialog.project} onClose={close} />}
       {dialog?.kind === "environment" && <EnvironmentDialog project={dialog.project} environment={dialog.environment} onClose={close} />}
+      {dialog?.kind === "stack" && <StackForm project={dialog.project} initial={dialog.initial} environment={dialog.environment} onClose={close} />}
+      {dialog?.kind === "stack-file" && (
+        <StackFileDialog project={dialog.project} write={stacks} onClose={() => setDialog(null)} onApply={(initial, environment) => setDialog({ kind: "stack", project: dialog.project, initial, environment })} />
+      )}
       {dialog?.kind === "remove" && (
         <Modal
           title={`Remove project ${dialog.project.name}?`}
@@ -109,12 +129,19 @@ export function ProjectsPage() {
   );
 }
 
-function ProjectSection({ project, customerName, write, open, onChanged }: { project: Project; customerName?: string; write: boolean; open: (d: Dialog) => void; onChanged: () => void }) {
+function ProjectSection({ project, customerName, write, stacks, open, onChanged }: { project: Project; customerName?: string; write: boolean; stacks: boolean; open: (d: Dialog) => void; onChanged: () => void }) {
+  const state = useStore();
   const full = project.environments.length >= PROJECT_LIMITS.environments;
-  const variables = useVariables((v) => setProjectVariables(project.id, v));
+  const variables = useVariables((v) => setProjectVariables(project.id, v), (r) => setProjectSecretRefs(project.id, r));
   // The name for the buttons, the lists and the forms. Two customers can have a project with the
   // same name, so the name includes the customer when the page shows the customer.
   const name = customerName ? `${project.name} of ${customerName}` : project.name;
+  // The members of the stack that the panel could not make. The state of the panel has the
+  // latest status.
+  const failed = project.stack ? project.environments.flatMap((e) => [
+    ...e.websites.filter((w) => w.stackMember && (state.websites.find((x) => x.id === w.id)?.status ?? w.status) === "failed"),
+    ...e.databaseServers.filter((d) => d.stackMember && (state.databaseServers.find((x) => x.id === d.id)?.status ?? d.status) === "failed"),
+  ]).length : 0;
   return (
     <Card
       title={project.name}
@@ -122,6 +149,10 @@ function ProjectSection({ project, customerName, write, open, onChanged }: { pro
         <RowMenu label={`Actions for the project ${name}`} actions={[
           { label: "Change name and description", onSelect: () => open({ kind: "edit", project }) },
           { label: "Add environment", disabled: full, onSelect: () => open({ kind: "environment", project }) },
+          ...(project.stack && stacks ? [
+            { label: "Show stack file", onSelect: () => open({ kind: "stack-file", project }) },
+            { label: "Apply stack", onSelect: () => open({ kind: "stack", project }) },
+          ] : []),
           { label: "Remove project", danger: true, onSelect: () => open({ kind: "remove", project }) },
         ]} />
       )}
@@ -129,9 +160,20 @@ function ProjectSection({ project, customerName, write, open, onChanged }: { pro
       <div className="card-body">
         {customerName && <p className="muted small">{customerName}</p>}
         {project.description && <p style={{ marginTop: customerName ? 4 : 0 }}>{project.description}</p>}
+        {project.stack && (
+          <p className="muted small" style={{ marginTop: 4 }}>
+            Made from a stack. Applied on {longDate(project.stack.appliedAt)}.
+            {!stacks && <> <button type="button" className="btn btn-sm btn-ghost" onClick={() => open({ kind: "stack-file", project })}>Show stack file</button></>}
+          </p>
+        )}
+        {failed > 0 && (
+          <div className="alert alert-warning" role="status" style={{ marginTop: 10 }}>
+            <p>The panel could not make {failed === 1 ? "1 member" : `${failed} members`} of the stack. Apply the stack again to make {failed === 1 ? "it" : "them"} again.</p>
+          </div>
+        )}
         <h3 className="section-title">Variables of the project</h3>
         <p className="hint">Each website of the project gets these variables. The panel keeps the values encrypted and does not show them again.</p>
-        <SharedVariables names={project.environment} of={`the project ${name}`} write={write} actions={variables} clearErrors={variables.clear} onSaved={onChanged} />
+        <SharedVariables names={project.environment} refs={project.secretReferences} customerId={project.customerId} of={`the project ${name}`} write={write} actions={variables} clearErrors={variables.clear} onSaved={onChanged} />
         <div className="grid-2" style={{ marginTop: 20 }}>
           {project.environments.map((e) => (
             <EnvironmentSection key={e.id} project={project} projectName={name} environment={e} write={write} open={open} onChanged={onChanged} />
@@ -151,7 +193,7 @@ function EnvironmentSection({ project, projectName, environment, write, open, on
   const removeWebsite = useAction(setWebsiteProject);
   const addServer = useAction(setDatabaseServerProject);
   const removeServer = useAction(setDatabaseServerProject);
-  const variables = useVariables((v) => setEnvironmentVariables(environment.id, v));
+  const variables = useVariables((v) => setEnvironmentVariables(environment.id, v), (r) => setEnvironmentSecretRefs(environment.id, r));
   // The card shows the error of its last action only. The variables of the card have their own
   // error banner, and an action of the card also clears it.
   const clearErrors = () => {
@@ -187,7 +229,7 @@ function EnvironmentSection({ project, projectName, environment, write, open, on
         <FormError error={error} shown={shown} />
         <h4 className="section-title" style={{ marginTop: 0 }}>Variables of the environment</h4>
         <p className="hint">Each website of this environment gets these variables after the variables of the project.</p>
-        <SharedVariables names={environment.environment} of={`the environment ${label}`} write={write} actions={variables} clearErrors={clearErrors} onSaved={onChanged} />
+        <SharedVariables names={environment.environment} refs={environment.secretReferences} customerId={project.customerId} of={`the environment ${label}`} write={write} actions={variables} clearErrors={clearErrors} onSaved={onChanged} />
 
         <h4 className="section-title">Websites</h4>
         {environment.websites.length > 0 ? (
@@ -199,6 +241,7 @@ function EnvironmentSection({ project, projectName, environment, write, open, on
                 <li key={w.id}>
                   <span>
                     <Link to={`/websites/${w.id}`}>{w.name}</Link>
+                    {w.stackMember && <> <StackBadge name={w.stackMember} /></>}
                     <span className="cell-sub">{WEBSITE_KIND[w.kind]} · <Status tone={status.tone}>{status.label}</Status></span>
                     {job && <span className="cell-sub">{job.title}…</span>}
                   </span>
@@ -240,6 +283,7 @@ function EnvironmentSection({ project, projectName, environment, write, open, on
                 <li key={d.id}>
                   <span>
                     <strong>{d.name}</strong>
+                    {d.stackMember && <> <StackBadge name={d.stackMember} /></>}
                     <span className="cell-sub">{engineName(state.databaseEngines, d.engine)} · <Status tone={status.tone}>{status.label}</Status></span>
                   </span>
                   {write && databases && <button type="button" className="btn btn-sm" disabled={removeServer.busy} aria-label={`Remove ${d.name} from the project`} onClick={() => { clearErrors(); void removeServer.run(d.id, null).then(changed); }}>Remove</button>}
@@ -275,36 +319,54 @@ function EnvironmentSection({ project, projectName, environment, write, open, on
   );
 }
 
-/**
- * The actions of the shared variables of a project or of an environment. The card of the
- * variables keeps them, so that an action of the card can clear their errors.
- */
-function useVariables(save: (v: VariableChanges) => Promise<unknown>) {
-  const set = useAction(save);
-  const remove = useAction(save);
-  return { set, remove, clear: () => { set.clear(); remove.clear(); } };
+/** The name of a member in the stack file of the project. */
+function StackBadge({ name }: { name: string }) {
+  return <span className="badge badge-neutral" title="Made by the stack of this project">Stack: {name}</span>;
 }
 
 /**
- * The shared variables of a project or of an environment: the names only. A change starts a new
- * container for each website whose variables change, with no stop. Before each action, the list
- * and the form call clearErrors, which clears the errors of the variables and of the card. Thus
- * the card shows the error of its last action only.
+ * The actions of the shared variables of a project or of an environment, and of their
+ * references to secret managers. The card of the variables keeps them, so that an action of
+ * the card can clear their errors.
  */
-function SharedVariables({ names, of, write, actions, clearErrors, onSaved }: { names: string[]; of: string; write: boolean; actions: ReturnType<typeof useVariables>; clearErrors: () => void; onSaved: () => void }) {
+function useVariables(save: (v: VariableChanges) => Promise<unknown>, saveRefs: (r: SecretRefChanges) => Promise<unknown>) {
+  const set = useAction(save);
+  const remove = useAction(save);
+  const setRef = useAction(saveRefs);
+  const removeRef = useAction(saveRefs);
+  return { set, remove, setRef, removeRef, clear: () => { set.clear(); remove.clear(); setRef.clear(); removeRef.clear(); } };
+}
+
+/**
+ * The shared variables of a project or of an environment: the names only, and where the value
+ * of each reference is. A change starts a new container for each website whose variables
+ * change, with no stop. Before each action, the list and the form call clearErrors, which
+ * clears the errors of the variables and of the card. Thus the card shows the error of its last
+ * action only.
+ */
+function SharedVariables({ names, refs, customerId, of, write, actions, clearErrors, onSaved }: { names: string[]; refs: SecretRef[]; customerId: string; of: string; write: boolean; actions: ReturnType<typeof useVariables>; clearErrors: () => void; onSaved: () => void }) {
+  const state = useStore();
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
-  const { set, remove } = actions;
-  const exists = names.includes(name.trim());
+  const [source, setSource] = useState<ValueSource>("value");
+  const [ref, setRef] = useState<SecretRefInput>(EMPTY_REF);
+  const { set, remove, setRef: saveRef, removeRef } = actions;
+  const items = mergeRefs(names, refs);
+  const exists = items.some((i) => i.name === name.trim());
+  const secret = write && canChangeSecretRefs(state) && source === "secret";
+  const errors = refErrors(saveRef.error);
   return (
     <>
-      <FormError error={remove.error ?? set.error} shown={set.error ? Object.keys(set.error.fields).filter((k) => k === "variables" || k.startsWith("variables.")) : undefined} />
-      {names.length > 0 ? (
+      <FormError error={remove.error ?? removeRef.error ?? set.error} shown={set.error ? Object.keys(set.error.fields).filter((k) => k === "variables" || k.startsWith("variables.")) : undefined} />
+      <FormError error={saveRef.error} shown={errors.shown} />
+      {items.length > 0 ? (
         <ul className="list" aria-label={`Variables of ${of}`}>
-          {names.map((n) => (
+          {items.map(({ name: n, secretRef }) => (
             <li key={n}>
-              <span><code>{n}</code> <span className="muted">= ••••••</span></span>
-              {write && <button type="button" className="btn btn-sm" disabled={remove.busy} aria-label={`Remove ${n} from ${of}`} onClick={async () => { clearErrors(); if ((await remove.run({ [n]: null })).ok) onSaved(); }}>Remove</button>}
+              {secretRef ? <SecretRefName secretRef={secretRef} /> : <span><code>{n}</code> <span className="muted">= ••••••</span></span>}
+              {write && (secretRef
+                ? <button type="button" className="btn btn-sm" disabled={removeRef.busy} aria-label={`Remove ${n} from ${of}`} onClick={async () => { clearErrors(); if ((await removeRef.run({ [n]: null })).ok) onSaved(); }}>Remove</button>
+                : <button type="button" className="btn btn-sm" disabled={remove.busy} aria-label={`Remove ${n} from ${of}`} onClick={async () => { clearErrors(); if ((await remove.run({ [n]: null })).ok) onSaved(); }}>Remove</button>)}
             </li>
           ))}
         </ul>
@@ -312,24 +374,48 @@ function SharedVariables({ names, of, write, actions, clearErrors, onSaved }: { 
         <p className="muted">No variables.</p>
       )}
       {write && (
-        <form className="inline-form" style={{ marginTop: 10 }} noValidate aria-label={`Set a variable of ${of}`} onSubmit={async (e) => {
+        <form style={{ marginTop: 10 }} noValidate aria-label={`Set a variable of ${of}`} onSubmit={async (e) => {
           e.preventDefault();
+          const n = name.trim();
+          if (secret) {
+            if (!n || !refComplete(ref)) return;
+            clearErrors();
+            if ((await saveRef.run(refChange(n, ref))).ok) {
+              setName("");
+              setRef({ ...ref, path: "", key: "" });
+              onSaved();
+            }
+            return;
+          }
           // The API reads an empty value as "remove the variable".
-          if (!name.trim() || value === "") return;
+          if (!n || value === "") return;
           clearErrors();
-          if ((await set.run({ [name.trim()]: value })).ok) {
+          if ((await set.run({ [n]: value })).ok) {
             setName("");
             setValue("");
             onSaved();
           }
         }}>
-          <Field label="Name" error={fieldError(set.error?.fields, "variables")}>
-            {(p) => <input {...p} className="input mono" value={name} onChange={(e) => setName(e.target.value)} placeholder="APP_ENV" spellCheck={false} autoCapitalize="none" autoComplete="off" />}
-          </Field>
-          <Field label="Value">
-            {(p) => <input {...p} className="input mono" value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} autoCapitalize="none" autoComplete="off" />}
-          </Field>
-          <div className="field"><span className="label" aria-hidden="true">&nbsp;</span><button type="submit" className="btn" disabled={set.busy || !name.trim() || value === ""}>{exists ? "Replace value" : "Add variable"}</button></div>
+          {canChangeSecretRefs(state) && <SourceChoice source={source} onChange={(s) => { setSource(s); clearErrors(); }} />}
+          <div className="inline-form">
+            <Field label="Name" error={secret ? errors.name : fieldError(set.error?.fields, "variables")}>
+              {(p) => <input {...p} className="input mono" value={name} onChange={(e) => setName(e.target.value)} placeholder="APP_ENV" spellCheck={false} autoCapitalize="none" autoComplete="off" />}
+            </Field>
+            {!secret && (
+              <>
+                <Field label="Value">
+                  {(p) => <input {...p} className="input mono" value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} autoCapitalize="none" autoComplete="off" />}
+                </Field>
+                <div className="field"><span className="label" aria-hidden="true">&nbsp;</span><button type="submit" className="btn" disabled={set.busy || !name.trim() || value === ""}>{exists ? "Replace value" : "Add variable"}</button></div>
+              </>
+            )}
+          </div>
+          {secret && (
+            <>
+              <SecretRefFields customerId={customerId} value={ref} onChange={setRef} error={saveRef.error} />
+              <button type="submit" className="btn" style={{ marginTop: 12 }} disabled={saveRef.busy || !name.trim() || !refComplete(ref)}>{exists ? "Replace with the reference" : "Add reference"}</button>
+            </>
+          )}
         </form>
       )}
     </>

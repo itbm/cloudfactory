@@ -93,6 +93,7 @@ const (
 	opSiteEnv    = "site.env"
 	opSiteExists = "site.exists"
 	opSiteDisk   = "site.disk"
+	opSiteInodes = "site.inodes"
 	opSiteResize = "site.resize"
 
 	opDumpsReset    = "dumps.reset"
@@ -129,6 +130,9 @@ type (
 		User string
 		// DiskBytes is the disk limit of a new website. 0 means no limit.
 		DiskBytes int64
+		// Inodes is the files limit of a new website with a disk image. 0 is the limit from
+		// DiskBytes.
+		Inodes int64
 	}
 	siteIn struct {
 		User string
@@ -163,7 +167,9 @@ type (
 	sftpIn struct {
 		User    string
 		Enabled bool
-		Keys    []string
+		// Shell gives the user the SSH shell.
+		Shell bool
+		Keys  []string
 	}
 	serverIn struct {
 		Server dbServer
@@ -181,6 +187,9 @@ type (
 		Used, Size int64
 		// Known is true when the kernel gave Used: the helper did not read the directory.
 		Known bool
+		// Inodes is the number of inodes of the file system of a disk image, and 0 when the
+		// helper does not know it. A larger files limit is not applied (limitsNotApplied).
+		Inodes int64
 	}
 	accessIn struct {
 		Elements []accessElement
@@ -406,10 +415,10 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			if err := d.websiteUser(in.User); err != nil {
 				return err
 			}
-			if in.DiskBytes < 0 {
+			if in.DiskBytes < 0 || in.Inodes < 0 {
 				return errors.New("the disk limit is less than 0")
 			}
-			return d.ensureWebsiteUser(ctx, in.User, in.DiskBytes)
+			return d.ensureWebsiteUser(ctx, in.User, in.DiskBytes, in.Inodes)
 		}),
 		opUserStorage: none(func(ctx context.Context, in userIn) error {
 			if err := d.existingWebsiteUser(in.User); err != nil {
@@ -543,7 +552,7 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			if err := errors.Join(errs...); err != nil {
 				return err
 			}
-			return d.setSftpKeys(ctx, in.User, in.Enabled, in.Keys)
+			return d.setSftpKeys(ctx, in.User, in.Enabled, in.Shell, in.Keys)
 		}),
 		opSftpRemove: none(func(ctx context.Context, in userIn) error {
 			if err := d.websiteUser(in.User); err != nil {
@@ -644,6 +653,17 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 				return diskOut{}, err
 			}
 			return d.siteDiskState(ctx, in.User, in.Measure), nil
+		}),
+		// The files limit in the disk image of a website. The worker gives no path: the helper
+		// makes the mount point of the image from the name of the user.
+		opSiteInodes: none(func(ctx context.Context, in quotaIn) error {
+			if err := d.existingWebsiteUser(in.User); err != nil {
+				return err
+			}
+			if in.Bytes < 0 || in.Inodes < 0 {
+				return errors.New("the disk limit is less than 0")
+			}
+			return d.setSiteInodes(ctx, in.User, in.Bytes, in.Inodes)
 		}),
 		// The disk image of a website gets the size of a new disk limit. The helper gives the
 		// worker no path: it makes the image file and the mount point from the name of the user.
@@ -795,6 +815,10 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 	}
 	// The panel backups.
 	for name, op := range d.panelRootOps() {
+		ops[name] = op
+	}
+	// The update of the panel.
+	for name, op := range d.panelUpdateRootOps() {
 		ops[name] = op
 	}
 	// The storage instances.

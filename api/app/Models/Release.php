@@ -28,6 +28,8 @@ use Illuminate\Database\Eloquent\Model;
     'agent_job_id',
     'error',
     'health_error',
+    'github_status_commit',
+    'github_deployment_id',
 ])]
 class Release extends Model
 {
@@ -51,6 +53,7 @@ class Release extends Model
     {
         return [
             'built_image' => 'array',
+            'github_deployment_id' => 'integer',
             'live' => 'boolean',
             'migration' => 'boolean',
         ];

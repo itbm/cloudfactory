@@ -14,6 +14,8 @@
         "plan": {
             "id": "01m7cqzs80tpf66h0000000002",
             "name": "Business",
+            "resellerId": null,
+            "resellerName": null,
             "limits": {
                 "vcpus": 2,
                 "memoryBytes": 2147483648,
@@ -38,7 +40,8 @@
                 "pdo_pgsql",
                 "redis",
                 "imagick",
-                "soap"
+                "soap",
+                "ioncube"
             ],
             "databaseServers": 6,
             "databaseLimits": {
@@ -49,28 +52,42 @@
             "dnsZones": 10,
             "networks": 3,
             "serverGroupId": null,
+            "wordpressDefaults": {
+                "plugins": [
+                    "wordfence",
+                    "redis-cache"
+                ],
+                "theme": "astra"
+            },
             "features": {
+                "apps": 5,
                 "backupsPerDay": 2,
                 "container_images": true,
                 "dns": true,
                 "email": true,
                 "git_deploys": true,
+                "log_forwarders": 3,
                 "page_cache": true,
+                "php_workers": 10,
                 "self_restore": true,
+                "ssh_shell": false,
                 "staging": true,
+                "storage_buckets": 5,
+                "storage_bytes": 26843545600,
                 "terminal": true,
+                "visitor_stats": true,
                 "wordpress": true
             }
         },
         "usage": {
             "websites": 9,
-            "databases": 7,
+            "databases": 8,
             "dnsZones": 3,
-            "networks": 1,
+            "networks": 2,
             "diskBytes": 33491517440,
             "mailboxes": 4,
             "mailStorageBytes": 20401094656,
-            "bandwidthBytes": 142191458382,
+            "bandwidthBytes": 686041692237,
             "customers": null
         },
         "backups": {

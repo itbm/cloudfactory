@@ -1,9 +1,12 @@
 package validate
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // The checks of the sets of an app pack (cf-app/1). The rules and the limits are in
@@ -25,6 +28,28 @@ func IsAppPlaceholder(s string) bool { return slices.Contains(appPlaceholders, s
 // IsAppDatabase reports whether an engine is a built-in engine of an app or "none" (the set
 // "appDatabases").
 func IsAppDatabase(s string) bool { return slices.Contains(appDatabases, s) }
+
+// AppTitleUnicode checks the Unicode rule of the title of an app (cf-app/1). The rule
+// "appTitle" checks only ASCII. The title also has no Unicode control characters, no U+2028,
+// no U+2029 and no bidirectional controls: such a character can change how a terminal or a
+// page shows the title, and the commands of an app get the title. The panel checks the same.
+func AppTitleUnicode(s string) error {
+	if !utf8.ValidString(s) {
+		return errors.New("the title of an app is not valid UTF-8")
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || bidiControl(r) {
+			return fmt.Errorf("the title of an app has the character U+%04X, which is not permitted", r)
+		}
+	}
+	return nil
+}
+
+// bidiControl reports whether a character changes the direction of text: U+061C, U+200E,
+// U+200F, U+202A to U+202E and U+2066 to U+2069.
+func bidiControl(r rune) bool {
+	return r == '\u061c' || r == '\u200e' || r == '\u200f' || (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
+}
 
 // AppRuntimes gives the number of runtimes that an app can have: one of each runtime of the
 // set "appRuntimes".

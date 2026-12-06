@@ -26,6 +26,8 @@ container.
   with the websites of its environment.
 - A project does not change the private networks. A website connects to the members of its
   networks, as before. Refer to [private-networks.md](private-networks.md).
+- A stack file makes or changes the websites, the database servers and the network of a
+  project in one step. Refer to [stacks.md](stacks.md).
 
 ## The order of the variables
 
@@ -54,6 +56,9 @@ the install command also get the shared variables.
 
 The panel never shows the values. The web panel, the API and the CLI show only the names. To
 change a value, set it again.
+
+A shared variable can also get its value from a secret manager, for example HashiCorp Vault.
+Refer to [secret-managers.md](secret-managers.md).
 
 ## The limit of 50 variables
 

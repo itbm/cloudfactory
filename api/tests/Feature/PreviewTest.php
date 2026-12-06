@@ -162,7 +162,9 @@ class PreviewTest extends TestCase
 
     public function test_a_pull_request_makes_a_preview_that_deploys_its_branch_and_goes_when_it_closes(): void
     {
-        $website = $this->site(['environment' => ['APP_KEY' => 'live-key']]);
+        // The website is blocked at its bandwidth limit, and its server does not apply its files
+        // limit. It has SFTP access and the SSH shell.
+        $website = $this->site(['environment' => ['APP_KEY' => 'live-key'], 'bandwidth_blocked' => true, 'limits_not_applied' => ['inodes'], 'sftp_enabled' => true, 'sftp_keys' => ['ssh-ed25519 AAAA test'], 'sftp_shell' => true]);
         $this->actingWith($this->user(Role::Owner, $website->customer));
         $url = $this->previews($website);
         $this->putJson("/api/v1/websites/{$website->id}/deploy/secrets/NPM_TOKEN", ['value' => 's3cret-value'])->assertOk();
@@ -172,10 +174,14 @@ class PreviewTest extends TestCase
         $site = Website::findOrFail($answer['previewWebsiteId']);
         $this->assertSame(['pr-7.preview.acme.example', 'starting', $website->server_id, $website->image_id, $website->plan_id], [$site->name, $site->status->value, $site->server_id, $site->image_id, $site->plan_id]);
         $this->assertSame('Preview of acme.example, pull request #7', $site->application);
+        // The preview is not blocked, and its server did not report it yet.
+        $this->assertSame([false, null], [$site->bandwidth_blocked, $site->limits_not_applied]);
         // The name is verified at once: the customer controls the domain of the previews.
         $this->assertNotNull($site->domains()->first()->verified_at);
         // The preview does not get the variables and the secrets of the website by default.
         $this->assertSame([], $site->variables());
+        // The preview does not get the SFTP access and the SSH shell of the website.
+        $this->assertSame([false, null, false], [$site->sftp_enabled, $site->sftp_keys, $site->sftp_shell]);
         $own = $site->gitSource;
         $this->assertSame(['git@github.com:acme/shop.git', 'feature/csv', 'manual', [], $website->gitSource->public_key], [$own->repository, $own->branch, $own->trigger, $own->secrets, $own->public_key]);
         $create = AgentJob::where(['website_id' => $site->id, 'action' => AgentAction::CreateWebsite])->firstOrFail();

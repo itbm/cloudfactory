@@ -5,7 +5,8 @@ its CI pipeline pushes to GitHub Packages. This document tells you how to add an
 the panel keeps the image safe, and what the operator must know.
 
 The plan switch **Own container images** (`container_images`) permits this feature. It is off
-by default. An administrator turns it on for a plan on the **Plans** page.
+by default. An administrator turns it on for a plan on the **Plans** page. For a customer of a
+reseller, the plan of each reseller above the customer must also have the switch.
 
 When the administrator turns the switch off, the websites keep the image that they run. The
 customer can then only change the name of an image, or remove it.
@@ -189,6 +190,9 @@ a built image. Wait until the job is complete.
   at most 64 GiB, or of the disk limit of the website when that limit is larger. A staging copy
   gets a copy of the image that the source runs. A preview of a pull request runs the image of
   the website until its first deploy builds its own image.
+- The backups do not have the built images. After the recovery of a lost server, the website
+  runs the image of the website until its next deploy builds an image. The releases with a
+  built image are then removed, except the live release.
 - When the plan stops own container images, no deploy builds an image. The website keeps the
   image that it runs. Select **Build commands** to deploy again.
 
