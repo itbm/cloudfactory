@@ -16,7 +16,9 @@ DNS provider, refer to [DNS hosting](installation.md#dns-hosting) in the install
 5. Type the value. Refer to [Record types](#record-types).
 6. For an MX, SRV, HTTPS or SVCB record, type the priority.
 7. Select the TTL.
-8. Select **Add record**.
+8. For an A, AAAA or CNAME record of a zone at Cloudflare, turn the proxy on or off. Refer to
+   [The proxy of Cloudflare](#the-proxy-of-cloudflare).
+9. Select **Add record**.
 
 With the CLI:
 
@@ -198,6 +200,108 @@ example `dohpath`. The panel shows the record as skipped, and the sync does not 
 it. Route 53, PowerDNS and Hetzner keep one record set for each name and type. At these
 providers, the panel cannot have HTTPS or SVCB records with the same name and type: the sync
 fails until you remove the record set at the provider or the records in the panel.
+
+## The proxy of Cloudflare
+
+Cloudflare has a proxy for web traffic. When the proxy of a name is on, Cloudflare gives its
+own addresses for the name in the public DNS. Cloudflare receives the HTTP and HTTPS requests
+of the visitors, and sends them to the value of the record. Visitors do not see the address of
+the server.
+
+The panel keeps the proxy setting of each A, AAAA and CNAME record of a zone at Cloudflare. The
+panel is the source of the setting. When you change the setting at Cloudflare, the next sync of
+the zone sets it back to the setting of the panel.
+
+To turn on the proxy of a record:
+
+1. On the **DNS** page, open the zone.
+2. Open the menu of the record, and select **Change**.
+3. Turn on **Proxy through Cloudflare**.
+4. Select **Save record**.
+
+The list of records shows **Proxied** below the type of a record with the proxy on.
+
+With the CLI:
+
+```sh
+cf dns add example.com A shop 203.0.113.10 --proxied
+cf dns set example.com RECORD_ID --no-proxied
+```
+
+These rules apply:
+
+- Only A, AAAA and CNAME records can use the proxy. The panel refuses the proxy setting for
+  other types.
+- Only a zone at a DNS provider with a proxy can use it. Of the DNS plugins of the panel, only
+  Cloudflare has a proxy. The panel refuses the setting for a zone on the DNS servers of the
+  panel.
+- A new A, AAAA or CNAME record has the proxy off. The records that the panel makes for a
+  website also have the proxy off.
+- A change of only the proxy setting of a record of a website keeps the record of the website.
+  When the website moves to a different server, the panel changes the address and keeps the
+  proxy setting.
+- While the proxy is on, Cloudflare uses an automatic TTL. The panel keeps the TTL of the
+  record, and Cloudflare uses it again when you turn off the proxy.
+- Cloudflare uses the proxy for all the A and AAAA records of a name when one of them has the
+  proxy on. Give the same setting to all the address records of a name.
+- The proxy is only for HTTP and HTTPS. Do not turn it on for a mail server, an SSH host or a
+  different service. Turn it off for the name of an MX record.
+- Set the SSL/TLS encryption mode of the zone at Cloudflare to **Full (strict)**. With the mode
+  **Flexible**, Cloudflare sends HTTP to the server, the server sends the visitor to HTTPS
+  again, and the page does not open. The panel does not change the settings of the zone at
+  Cloudflare.
+
+### Websites behind the proxy
+
+The public DNS gives the addresses of Cloudflare for a name with the proxy on. Thus the server
+does not find its own address for the domain. Also, a certificate with HTTP validation can fail
+through the proxy, for example when Cloudflare sends all requests to HTTPS.
+
+For each domain of a website, the panel looks at the records of the zone of the panel. The
+domain is behind the proxy when these conditions are true:
+
+- The zone has an A, AAAA or CNAME record for the domain with the proxy on.
+- The records lead to an address of the server of the website. The panel follows CNAME records
+  to the zones of the same customer, and it uses a wildcard record when the domain has no
+  records.
+- The public DNS uses each of these zones. Thus the registrar of the domain gives the name
+  servers of Cloudflare. Until then, the public DNS gives the old records of the domain.
+
+For a domain behind the proxy, the panel does these things:
+
+- The panel shows that the domain points to the server. It does this when the server reports
+  the state of its domains, approximately one time each minute.
+- The panel gets a certificate with DNS validation for the domain, when the customer has no
+  certificate for the name. The certificate is on the **Certificates** page, and the panel
+  renews it as it renews the other certificates.
+
+The panel does not get the certificate in these conditions:
+
+- The customer has the maximum number of certificates.
+- The customer is suspended.
+- The panel uses the name for its own certificate.
+
+When the order of the certificate fails, the panel does not try again. Open the certificate on
+the **Certificates** page to see the error, and try again there. When you remove the
+certificate and the proxy is on, the panel gets a new certificate after the next report of the
+server.
+
+When you turn off the proxy, the certificate stays. Remove it on the **Certificates** page when
+you do not need it.
+
+### Moves and imports
+
+- When a zone moves to Cloudflare, the A, AAAA and CNAME records have the proxy off.
+- When a zone moves between two accounts at Cloudflare, each record keeps its setting.
+- When a zone moves to a DNS provider with no proxy, or to the DNS servers of the panel, the
+  records have no proxy setting.
+- When a zone comes from Cloudflare, the panel copies the proxy setting of each record that it
+  adds.
+- When Cloudflare has the proxy on for a record that the zone has already, the panel turns on
+  the proxy of the record. When Cloudflare has the proxy on for a name of a website, the panel
+  turns on the proxy of the records of the website for the name.
+- A move or an import does not turn off the proxy of a record. When the proxy goes off, the
+  public DNS shows the address of the server.
 
 ## Zone files
 

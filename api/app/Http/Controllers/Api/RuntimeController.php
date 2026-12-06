@@ -10,6 +10,7 @@ use App\Http\Resources\WebsiteResource;
 use App\Models\AgentJob;
 use App\Models\Image;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 use App\Services\Apps\Apps;
 use App\Services\Audit;
 use App\Services\ContainerImages;
@@ -46,6 +47,8 @@ class RuntimeController extends Controller
             'extensions' => ['sometimes', 'array'],
             'extensions.*' => ['string', Input::rule('phpExtension')],
             'phpIni' => ['sometimes', 'array'],
+            // The number of PHP workers of the website. Null means the limit of the plan.
+            'phpWorkers' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:'.InputRules::MAX_PHP_WORKERS],
             // Batch 1, finding 11: the directory in /app that the web server serves, for example
             // "web". "." is /app itself.
             'documentRoot' => ['sometimes', 'string', Input::rule('documentRoot')],
@@ -67,7 +70,7 @@ class RuntimeController extends Controller
             'image_id' => $website->image_id, 'image_tag' => $website->image_tag, 'previous_image_id' => $website->previous_image_id,
             'previous_image_tag' => $website->previous_image_tag, 'worker_mode' => $website->worker_mode, 'extensions' => $website->extensions,
             'php_ini' => $website->php_ini, 'document_root' => $website->document_root, 'command' => $website->command,
-            'install_command' => $website->install_command,
+            'install_command' => $website->install_command, 'php_workers' => $website->php_workers,
         ];
         // Batch 3, finding 6: worker mode is checked against the image after the change.
         $newImage = $website->image;
@@ -142,6 +145,16 @@ class RuntimeController extends Controller
                 throw ValidationException::withMessages($errors);
             }
             $changes['php_ini'] = array_map(fn ($v) => (string) $v, $data['phpIni']);
+        }
+        if (array_key_exists('phpWorkers', $data) && $data['phpWorkers'] !== $website->php_workers) {
+            if (! $newImage->isPhp() || $website->isWorker()) {
+                throw ValidationException::withMessages(['phpWorkers' => $website->isWorker() ? 'A background worker answers no requests, so it has no PHP workers.' : 'Only a PHP website has PHP workers.']);
+            }
+            $limit = PhpWorkers::limitOf($plan);
+            if ($data['phpWorkers'] !== null && $data['phpWorkers'] > $limit) {
+                throw ValidationException::withMessages(['phpWorkers' => "The {$plan->name} plan permits at most {$limit} PHP workers."]);
+            }
+            $changes['php_workers'] = $data['phpWorkers'];
         }
         if (! $changes) {
             return response()->json(['website' => new WebsiteResource($website), 'job' => null]);
