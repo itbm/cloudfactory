@@ -376,12 +376,14 @@ table of the database with the same name.
 The panel keeps the files in the directory of the account exports (`CF_EXPORT_PATH`), in
 `database-dumps/`. These rules apply:
 
-- The panel keeps the file of an export for 7 days (`CF_EXPORT_DAYS`).
+- The panel keeps the file of an export for 7 days (`CF_EXPORT_DAYS`). Then the export has the
+  status **Expired**.
 - The panel keeps the file of an import that did not start until 1 day after the last part.
   Each part that the panel gets moves this time. Then the import has the status **Expired**.
   Send the file again.
-- The panel keeps the files of the last 3 dumps of each database (`CF_EXPORT_KEEP`). A new
-  dump removes the older dumps.
+- The panel keeps the last 3 dumps of each database (`CF_EXPORT_KEEP`). A new dump removes the
+  older dumps and their files. A removed dump is not in **Recent dumps**, and it does not get
+  the status **Expired**.
 - The panel removes the file of an import when the job of the import ends. After a failed
   import, send the file again.
 - The command `php artisan cloudfactory:expire-database-dumps` removes the files that
@@ -389,4 +391,5 @@ The panel keeps the files in the directory of the account exports (`CF_EXPORT_PA
 
 To remove a dump and its file, select **Remove** in **Recent dumps**. The database does not
 change. With the API, send `DELETE /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}`.
-While the job of a dump operates, the panel does not remove it.
+While the job of a dump operates, the panel does not remove it. While the dialog sends the file
+of an import, it does not show **Remove** for that import.
