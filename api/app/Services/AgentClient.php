@@ -13,6 +13,7 @@ use App\Services\Certificates\Certificates;
 use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
 use App\Services\Packs\Packs;
+use App\Services\Projects\Variables;
 use App\Services\Storage\StorageKeys;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -101,7 +102,8 @@ class AgentClient
             return $payload;
         }
         $website = Website::whereKey($job->website_id)->first();
-        $variables = $website?->variables() ?? [];
+        // The variables of the project of the website, of its environment and of the website.
+        $variables = $website ? Variables::forWebsite($website) : [];
         if ($variables) {
             $payload['website']['environment'] = (object) $variables;
         }

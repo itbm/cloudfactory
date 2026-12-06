@@ -454,10 +454,46 @@ deleted data for a set time, do one of these steps at the storage provider:
 
 Give no key the permission to change the settings of the bucket.
 
+#### Backup schedule and excluded paths
+
+Each website has one scheduled backup each day, at the time of the backup policy. A plan can
+have more backups each day:
+
+1. Open **Plans** and edit the plan.
+2. In **Backups each day**, type 1, 2, 3, 4, 6, 8, 12 or 24.
+3. Select **Save plan**.
+
+The first backup is at the time of the policy. The other backups are at the same interval
+after it. For example, with 4 backups each day and the time 03:00, the backups are at 03:00,
+09:00, 15:00 and 21:00 UTC. A website with a backup in progress gets its next backup at the
+next time.
+
+The retention policy keeps all backups of the last 24 hours of a website with more than one
+backup each day. After that time, the daily, weekly and monthly numbers apply. To change the
+number of hours, type it in **Keep hourly backups (hours)**, or use
+`cf backups policy set --hourly HOURS`. 0 keeps only the daily, weekly and monthly backups.
+
+A website can leave paths out of its backups, for example a cache:
+
+1. Open the website, and then open **Backups**.
+2. In **Paths to leave out of the backups**, type one path on each line, for example
+   `/public/wp-content/cache`. A path includes all its files and folders.
+3. Select **Save settings**.
+
+With the CLI, use `cf backups settings WEBSITE --exclude PATH`. A website can have up to 20
+paths. A restore keeps the files in an excluded path. With **Remove files that are not in the
+backup**, the restore deletes them.
+
+An administrator or a reseller can turn off the scheduled backups of a website: clear
+**Make scheduled backups of this website**, or use `cf backups settings WEBSITE --off`. A user
+can still make a backup of the website. The retention policy removes the scheduled backups
+of the website in time.
+
 #### What the panel keeps
 
-- **Nightly backups.** The retention policy on the **Backups** page gives the number of daily,
-  weekly and monthly backups of each website and of each mailbox.
+- **Scheduled backups.** The retention policy on the **Backups** page gives the number of
+  daily, weekly and monthly backups of each website and of each mailbox, and the hours in
+  which the panel keeps all backups of a website with more than one backup each day.
 - **Manual backups.** The panel keeps the 10 newest manual backups of each website and of each
   mailbox. The retention policy does not remove them. To change the number, set
   `CF_MANUAL_BACKUPS` in `/var/lib/cloudfactory/panel/panel.env` and restart the panel

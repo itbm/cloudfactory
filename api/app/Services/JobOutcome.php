@@ -144,6 +144,8 @@ class JobOutcome
             WordPress::jobFinished($job, $state === JobState::Succeeded, $result);
             // A change of the files or the database of a website empties its page cache.
             WebsiteCache::jobFinished($job, $state === JobState::Succeeded);
+            // A new static copy of a WordPress site.
+            WebsiteStatic::jobFinished($job, $state === JobState::Succeeded, $result);
             // A part of an account export is complete, or the export failed.
             if ($job->action === AgentAction::ExportWebsite) {
                 AccountExports::jobFinished($job, $state === JobState::Succeeded, $error, $result);

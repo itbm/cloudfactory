@@ -45,6 +45,7 @@ enum AgentAction: string
     case OpenTerminal = 'OpenTerminal';
     case PrepareMailNode = 'PrepareMailNode';
     case PruneBackups = 'PruneBackups';
+    case PublishStaticCopy = 'PublishStaticCopy';
     case PurgeWebsiteCache = 'PurgeWebsiteCache';
     case Reboot = 'Reboot';
     case ReceiveDatabaseServer = 'ReceiveDatabaseServer';
@@ -134,6 +135,7 @@ enum AgentAction: string
             self::OpenTerminal => ['Open the terminal'],
             self::PrepareMailNode => ['Make keys'],
             self::PruneBackups => ['Remove backups of deleted and moved websites, and of deleted mailboxes', 'Remove unused data'],
+            self::PublishStaticCopy => ['Install Staatic', 'Publish static copy', 'Purge page cache'],
             self::PurgeWebsiteCache => ['Purge the page cache'],
             self::Reboot => ['Drain the edge proxy', 'Stop containers', 'Reboot', 'Start containers', 'Check all services'],
             self::ReceiveDatabaseServer => ['Prepare database server', 'Receive data', 'Start database server'],
