@@ -10,7 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One record of a DNS zone. "name" is the name in the zone, without the name of the zone:
  * "@" is the zone itself. "value" has the form of its type, for example an address for an A
- * record. An MX record and an SRV record also have a priority.
+ * record (docs/dns.md). A record of a type of Records::WITH_PRIORITY, for example MX, also
+ * has a priority.
  */
 #[Fillable(['dns_zone_id', 'name', 'type', 'ttl', 'value', 'priority', 'managed'])]
 class DnsRecord extends Model

@@ -148,13 +148,24 @@ function WebsiteList() {
   const state = useStore();
   const [filter, setFilter] = useState<Filter>("all");
   const [runtime, setRuntime] = useState<RuntimeKind | "any">("any");
+  const [project, setProject] = useState("all");
   const [page, setPage] = useState(0);
 
   const all = visibleWebsites(state);
+  // The projects of the websites in the list, by name. Two customers can have a project with the
+  // same name, so the name includes the customer when the list has the websites of more than one
+  // customer.
+  const showCustomer = new Set(all.map((w) => w.customerId)).size > 1;
+  const projectName = (name: string, customerId: string) =>
+    showCustomer ? `${name} of ${state.customers.find((c) => c.id === customerId)?.name ?? "Removed customer"}` : name;
+  const projects = [...new Map(all.flatMap((w) => (w.project ? [[w.project.id, projectName(w.project.name, w.customerId)] as const] : []))).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  // A project with no website in the list now stops the filter, for example after the removal of
+  // its last website. The select then shows "All projects", and the list shows all websites.
+  if (project !== "all" && !projects.some(([id]) => id === project)) setProject("all");
   const filtered = useMemo(() => {
     const test = FILTERS.find((f) => f.id === filter)!.test;
-    return all.filter((w) => test(state, w) && (runtime === "any" || w.runtime.kind === runtime));
-  }, [state, all, filter, runtime]);
+    return all.filter((w) => test(state, w) && (runtime === "any" || w.runtime.kind === runtime) && (project === "all" || w.project?.id === project));
+  }, [state, all, filter, runtime, project]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
   const shown = filtered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
@@ -193,6 +204,15 @@ function WebsiteList() {
               <option key={id} value={id}>{label}</option>
             ))}
           </select>
+          {projects.length > 0 && (
+            <>
+              <label className="visually-hidden" htmlFor="project-filter">Project</label>
+              <select id="project-filter" className="select" value={project} onChange={(e) => { setProject(e.target.value); setPage(0); }}>
+                <option value="all">All projects</option>
+                {projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </>
+          )}
         </div>
       }
     >
