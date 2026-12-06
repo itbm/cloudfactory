@@ -168,6 +168,12 @@ The product specification, section 6.4, gives the requirements.
 - The search of the container log runs as the website user, with the same limits as the file
   manager. The agent removes the control characters from each entry (finding G5-09), and the
   CLI removes them again before it writes to a terminal.
+- The visitor statistics are off by default. When they are on, the agent keeps no IP address
+  and no full user agent: it keeps the path with no query, the host of the referrer, the
+  country, the family of the browser and the name of a robot. The hash of a visitor uses a
+  random salt of the day. The salt is in a file of mode `0600`, and the agent deletes it at
+  the end of the day. The agent deletes the statistics of a website when they go off or when
+  the website goes. Refer to [visitor-statistics.md](visitor-statistics.md#privacy).
 
 ## WordPress
 
@@ -1122,7 +1128,8 @@ Obey these rules:
   session of the user also has. A plugin does not give a member more access than its team
   role.
 - The settings that apply to all customers need the scope `platform`: the plans, the default
-  brand, the backup policy, the secondary DNS servers and the single sign-on providers.
+  brand and its DNS template, the backup policy, the secondary DNS servers and the single
+  sign-on providers.
 - A request that shows a secret needs the write scope, also when the request is a `GET`: the
   password of the backup repository (`platform:write`), the TSIG key of a secondary DNS server
   (`platform:write`) and the TSIG key of the zone transfers (`dns:write`).

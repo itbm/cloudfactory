@@ -173,6 +173,11 @@ func (a *app) changeZone(ctx context.Context, method, path string, body any) err
 		json.Unmarshal(raw, &zone)
 		a.printZone(zone)
 	}
+	if raw, ok := out["template"]; ok && string(raw) != "null" {
+		var r dnsTemplateResult
+		json.Unmarshal(raw, &r)
+		a.printTemplateResult(r)
+	}
 	var jobs []client.Job
 	json.Unmarshal(out["jobs"], &jobs)
 	if len(jobs) == 0 {
@@ -260,12 +265,16 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		customer := fs.String("customer", "", "the customer ID. With none, it is your customer.")
 		account := fs.String("account", "", "a DNS account at an external DNS provider. With none, the zone uses the name servers of the panel.")
 		noImport := fs.Bool("no-import", false, "do not copy the records that the provider has for the domain now")
+		noTemplate := fs.Bool("no-template", false, "do not add the records of the DNS template")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		body := map[string]any{"name": strings.ToLower(strings.TrimSuffix(args[0], "."))}
 		if *customer != "" {
 			body["customerId"] = *customer
+		}
+		if *noTemplate {
+			body["applyTemplate"] = false
 		}
 		if *account != "" {
 			acc, _, err := a.findDnsAccount(ctx, *account)
@@ -280,6 +289,8 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		return a.dnsAccountsCommand(ctx, args)
 	case "secondaries":
 		return a.dnsSecondariesCommand(ctx, args)
+	case "template":
+		return a.dnsTemplateCommand(ctx, args)
 	}
 	if err := need(args, 1, "a DNS zone"); err != nil {
 		return err

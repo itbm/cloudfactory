@@ -37,6 +37,8 @@ class Fixtures
         '/account',
         '/audit?perPage=100',
         '/backup-policy',
+        '/brand/default/dns-template',
+        '/brand/dns-template',
         '/certificates',
         '/container-images',
         '/customers',
@@ -129,6 +131,7 @@ class Fixtures
         '/websites/{id}/static-copy',
         '/websites/{id}/terminal-sessions',
         '/websites/{id}/uptime-checks',
+        '/websites/{id}/visitor-stats',
         '/websites/{id}/wordpress',
         '/websites/{id}/wordpress/users',
     ];

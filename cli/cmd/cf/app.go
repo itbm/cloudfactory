@@ -118,6 +118,10 @@ Usage:
                                                        Turn a forwarder on or off. A forwarder that is off sends nothing.
   cf logs forwarders remove WEBSITE FORWARDER_ID
   cf logs forwarders test WEBSITE FORWARDER_ID         Send one test entry now.
+  cf stats WEBSITE [--days N]                          The visitor statistics of the website: page views, unique visitors,
+                                                       requests, the top pages, referrers, countries, browsers, status codes
+                                                       and robots. The default is the last 30 days (UTC), at most 400.
+  cf stats on|off WEBSITE                              Turn the visitor statistics on or off. Off deletes them on the server.
   cf cron list WEBSITE
   cf cron add WEBSITE --schedule "M H DOM MON DOW" --command COMMAND [--off]
                                                        The command runs in the container of the website, in /app. The time is UTC.
@@ -357,10 +361,11 @@ Usage:
   cf mail clusters get CLUSTER             Show the step of the setup, the members and the DNS records.
   cf mail clusters retry CLUSTER           Start a step that failed again.
   cf dns list [--customer ID]                          The DNS zones, and the name servers of the panel.
-  cf dns create DOMAIN [--customer ID] [--account ACCOUNT [--no-import]]
+  cf dns create DOMAIN [--customer ID] [--account ACCOUNT [--no-import]] [--no-template]
                                                        Then give the name servers to the registrar of the domain. With
                                                        --account, the zone is at an external DNS provider, and first gets
-                                                       the records that the provider has for the domain.
+                                                       the records that the provider has for the domain. A zone that gets
+                                                       no records from the provider gets the records of the DNS template.
   cf dns get ZONE                                      The state of the zone, and the DS record when DNSSEC is on.
   cf dns records ZONE [--type TYPE]
   cf dns add ZONE TYPE NAME VALUE [--ttl SECONDS] [--priority N] [--proxied | --no-proxied]
@@ -409,6 +414,10 @@ Usage:
                          [--own-secret | --new-secret]
   cf dns secondaries remove SECONDARY                  Before this, remove its name server at the registrar of each domain.
   cf dns secondaries secret SECONDARY                  The TSIG key with its secret, also in the format of BIND.
+  cf dns template [--default] [--file FILE]            The DNS template: the records that each new zone gets. A reseller has
+                                                       the template of its brand. --default is the default template
+                                                       (administrators). --file sets the records of a JSON file ("-" reads
+                                                       stdin). An empty list removes the template.
   cf certificates list [--customer ID]                 The certificates of the customers, and the domains that use them.
   cf certificates get CERTIFICATE [--pem]              CERTIFICATE is the ID or the first name. --pem shows only the chain.
   cf certificates upload --cert FILE --key FILE [--customer ID]
@@ -860,6 +869,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 	case "logs":
 		// "cf logs WEBSITE": the command has no second word.
 		return a.logs(ctx, sub, rest)
+	case "stats":
+		return a.stats(ctx, sub, rest)
 	case "cron":
 		return a.cron(ctx, sub, rest)
 	case "wordpress", "wp":

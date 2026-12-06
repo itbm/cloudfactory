@@ -70,6 +70,7 @@
                 "storage_buckets": 5,
                 "storage_bytes": 26843545600,
                 "terminal": true,
+                "visitor_stats": true,
                 "wordpress": true
             }
         },

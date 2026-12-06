@@ -131,6 +131,8 @@ class JobOutcome
             Previews::jobFinished($job, $state === JobState::Succeeded);
             // The storage servers and the storage instances of the customers.
             StorageOutcome::jobFinished($job, $state === JobState::Succeeded, $result);
+            // The visitor statistics of a website are on or off.
+            VisitorStats::jobFinished($job, $state === JobState::Succeeded);
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
                 Zones::jobFinished($job, $state === JobState::Succeeded);
             }
@@ -578,6 +580,7 @@ class JobOutcome
             $website->domains()->where('name', $website->name)->update(['dns_points_here' => (bool) $result['dnsPointsHere']]);
         }
         app(LogForwarding::class)->websiteMoved($website);
+        app(VisitorStats::class)->websiteMoved($website);
         app(Zones::class)->websiteMoved($website);
         $jobs = app(JobDispatcher::class);
         // The databases stay: the job has no databases to remove.
