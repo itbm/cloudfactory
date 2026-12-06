@@ -96,6 +96,22 @@ class ResellerPlansTest extends TestCase
             ->assertJsonPath('website.serverId', $inside->id);
     }
 
+    public function test_only_an_administrator_sees_the_server_group_of_a_plan(): void
+    {
+        $group = ServerGroup::create(['name' => 'Northwind servers', 'reserved' => true]);
+        $customer = $this->northwind(['server_group_id' => $group->id]);
+        $agency = $this->reseller->plan_id;
+
+        $this->actingWith($this->user());
+        $this->assertSame([$group->id], collect($this->getJson('/api/v1/plans')->assertOk()->json('data'))->where('id', $agency)->pluck('serverGroupId')->all());
+        // The resellers and the owners do not see the server groups (docs/server-groups.md).
+        foreach ([[Role::Reseller, $this->reseller], [Role::Owner, $customer]] as [$role, $of]) {
+            $this->actingWith($this->user($role, $of));
+            $this->assertSame([null], collect($this->getJson('/api/v1/plans')->assertOk()->json('data'))->where('id', $agency)->pluck('serverGroupId')->all(), $role->value);
+            $this->getJson('/api/v1/account')->assertOk()->assertJsonPath('plan.id', $agency)->assertJsonPath('plan.serverGroupId', null);
+        }
+    }
+
     public function test_a_plan_of_a_reseller_has_no_server_group_of_its_own(): void
     {
         $group = ServerGroup::create(['name' => 'Europe']);

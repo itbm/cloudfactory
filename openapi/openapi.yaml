@@ -11642,7 +11642,9 @@ components:
             The server group of the new websites of the plan. Null: each server that is not in
             a reserved group. A request with no value keeps the group of the plan. A plan of a
             reseller has no group: its new websites go to the server group of the plan of the
-            reseller. The response is 422 for a group on a plan of a reseller.
+            reseller. The response is 422 for a group on a plan of a reseller. In an answer to a
+            user that is not an administrator, the value is null: the resellers and the owners
+            do not see the server groups.
         databaseLimits:
           $ref: '#/components/schemas/DatabaseLimits'
           description: >-

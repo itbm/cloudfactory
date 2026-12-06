@@ -116,6 +116,23 @@ final class PlanAccess
     }
 
     /**
+     * Removes the server group of a plan from the answer for a user that is not an
+     * administrator. The resellers and the owners do not see the server groups
+     * (docs/server-groups.md).
+     *
+     * @param  array<string, mixed>  $presented  The plan of PlanController::present().
+     * @return array<string, mixed>
+     */
+    public static function hideServerGroup(array $presented, User $user): array
+    {
+        if (! $user->isAdministrator()) {
+            $presented['serverGroupId'] = null;
+        }
+
+        return $presented;
+    }
+
+    /**
      * True when a customer below the reseller $resellerId can have the plan, or a website or a
      * database server of that customer: a plan of the provider, or a plan of that reseller or of
      * a reseller above it. $resellerId is null for a customer of the provider.

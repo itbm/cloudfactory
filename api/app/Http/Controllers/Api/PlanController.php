@@ -32,14 +32,18 @@ class PlanController extends Controller
 {
     public function __construct(private JobDispatcher $jobs) {}
 
-    /** The plans that the user sees (PlanAccess::visibleIds), each with the maker that the user can know. */
+    /**
+     * The plans that the user sees (PlanAccess::visibleIds), each with the maker that the user
+     * can know. Only an administrator sees the server group of a plan.
+     */
     public function index(Request $request): JsonResponse
     {
-        $ids = PlanAccess::visibleIds($request->user());
-        $makers = PlanAccess::knownMakers($request->user());
+        $user = $request->user();
+        $ids = PlanAccess::visibleIds($user);
+        $makers = PlanAccess::knownMakers($user);
         $plans = Plan::with('reseller')->orderBy('name')->when($ids !== null, fn ($q) => $q->whereIn('id', $ids));
 
-        return response()->json(['data' => $plans->get()->map(fn (Plan $p) => PlanAccess::hideMaker(self::present($p), $makers))]);
+        return response()->json(['data' => $plans->get()->map(fn (Plan $p) => PlanAccess::hideServerGroup(PlanAccess::hideMaker(self::present($p), $makers), $user))]);
     }
 
     /** The switches and limits that a plan can set (app/Plans/Features). */
