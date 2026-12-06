@@ -12,6 +12,7 @@ syntax = "proto3";
 package cloudfactory.agent.v1;
 
 import "cloudfactory/agent/v1/mail_logs.proto";
+import "cloudfactory/agent/v1/mail_policy.proto";
 
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
 
@@ -122,6 +123,8 @@ service AgentService {
   rpc SetLimits(SetLimitsRequest) returns (JobAccepted);
   rpc SetMailAlias(SetMailAliasRequest) returns (JobAccepted);
   rpc SetMailDomain(MailDomainRequest) returns (JobAccepted);
+  // Sets the catch-all address and the sender rules of a mail domain.
+  rpc SetMailDomainPolicy(SetMailDomainPolicyRequest) returns (JobAccepted);
   rpc SetMailNode(SetMailNodeRequest) returns (JobAccepted);
   rpc SetMailServer(SetMailServerRequest) returns (JobAccepted);
   rpc SetMailSettings(SetMailSettingsRequest) returns (JobAccepted);
