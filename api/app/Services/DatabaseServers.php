@@ -46,10 +46,10 @@ class DatabaseServers
         $version = DatabaseEngines::versionFor($engine, $version);
 
         return DB::transaction(function () use ($customer, $server, $engine, $plan, $name, $limits, $field, $version) {
-            // The count, the port and the new record are in one transaction. The lock on the
-            // customer row stops two requests from passing the limit, or from getting the same
-            // port, at the same time.
-            $customer = Customer::with('plan')->lockForUpdate()->findOrFail($customer->id);
+            // The count, the port and the new record are in one transaction. The locks on the
+            // rows of the customer and of the resellers above it stop two requests from passing
+            // the limit, or from getting the same port, at the same time.
+            $customer = Customer::lockForLimits($customer->id);
             self::checkLimit($customer, $field);
             $port = self::freePort($customer->id, $server->id, $engine);
             if ($port === null) {
@@ -88,7 +88,7 @@ class DatabaseServers
 
     /**
      * The plan of a customer limits the number of its database servers, as it limits the
-     * number of its websites. The caller holds the lock on the customer row.
+     * number of its websites. The caller holds the locks of Customer::lockForLimits().
      *
      * @throws ValidationException
      */
@@ -98,32 +98,30 @@ class DatabaseServers
         if ($customer->databaseServers()->count() >= $allowed) {
             throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} ".self::plural($allowed).'.']);
         }
-        // As for websites, the database servers of the customers of a reseller count against
+        // As for websites, the database servers of the customers below a reseller count against
         // the plan of the reseller, with the database servers of the reseller itself.
-        if ($customer->reseller_id || $customer->role === 'reseller') {
-            $reseller = $customer->reseller_id ? Customer::with('plan')->lockForUpdate()->findOrFail($customer->reseller_id) : $customer;
+        if ($customer->role === 'reseller' && self::countFor($customer) >= $allowed) {
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} ".self::plural($allowed).' in total, for you and your customers.']);
+        }
+        // Only the direct reseller is the provider of the customer. The message does not show the
+        // plan of a reseller above it.
+        foreach ($customer->ancestors()->load('plan') as $reseller) {
             $total = $reseller->plan->database_servers;
-            if (DatabaseServer::whereIn('customer_id', self::resellerCustomerIds($reseller))->count() >= $total) {
-                throw ValidationException::withMessages([$field => $customer->reseller_id
+            if (DatabaseServer::whereIn('customer_id', $reseller->treeIds())->count() >= $total) {
+                throw ValidationException::withMessages([$field => $reseller->id === $customer->reseller_id
                     ? "The {$reseller->plan->name} plan of your provider allows {$total} ".self::plural($total).' in total.'
-                    : "The {$reseller->plan->name} plan allows {$total} ".self::plural($total).' in total, for you and your customers.']);
+                    : 'Your provider has no space for more database servers.']);
             }
         }
     }
 
     /**
      * The number of database servers that count against the plan of a customer: its own, and
-     * for a reseller also those of its customers.
+     * for a reseller also those of the customers below it.
      */
     public static function countFor(Customer $customer): int
     {
-        return DatabaseServer::whereIn('customer_id', $customer->role === 'reseller' ? self::resellerCustomerIds($customer) : [$customer->id])->count();
-    }
-
-    /** @return list<string> */
-    private static function resellerCustomerIds(Customer $reseller): array
-    {
-        return Customer::where('id', $reseller->id)->orWhere('reseller_id', $reseller->id)->pluck('id')->all();
+        return DatabaseServer::whereIn('customer_id', $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id])->count();
     }
 
     /**

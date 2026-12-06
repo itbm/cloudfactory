@@ -8,6 +8,7 @@ use App\Models\AgentJob;
 use App\Models\GitSource;
 use App\Models\Server;
 use App\Models\Website;
+use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
@@ -42,6 +43,8 @@ class AgentClient
             ->post('/'.self::SERVICE.'/'.$job->action->value, [
                 'jobId' => $job->id,
                 ...self::withWebsiteValues($job, $payload),
+                // The pages of the brand and the maintenance mode, with their current values.
+                ...WebsiteEdge::forJob($job),
                 // The secrets of a mail cluster are not in the job.
                 ...MailClusters::secretsFor($job),
                 ...Mail::keyFileFor($job),
@@ -65,6 +68,8 @@ class AgentClient
                     ...BackupController::credentialsFor($server),
                     'RESTIC_PASSWORD' => $server->backupPassword(),
                 ]] : []),
+                // G05: a backup of the panel gets the shared key, and no password.
+                ...PanelBackups::credentialsFor($job),
                 ...($job->action === AgentAction::Deploy ? self::deploySecrets($job) : []),
                 // The ticket of the terminal relay is not in the job either.
                 ...($job->action === AgentAction::OpenTerminal ? TerminalTickets::forAgent($job, $server) : []),
@@ -101,6 +106,11 @@ class AgentClient
         if ($security !== null) {
             $payload['website']['security'] = $security;
         }
+        if ($website) {
+            $payload['website']['edge'] = WebsiteEdge::forAgent($website);
+        }
+        // The sign-in to the registry of a container image of the customer.
+        $payload['website'] = ContainerImages::withLogin($website, $payload['website']);
 
         return $payload;
     }

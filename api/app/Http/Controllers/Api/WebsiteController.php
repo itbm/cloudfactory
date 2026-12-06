@@ -26,6 +26,7 @@ use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
@@ -34,6 +35,7 @@ use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
 use App\Services\Mesh;
 use App\Services\Networks;
+use App\Services\Placement;
 use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\WebsiteRemoval;
@@ -135,24 +137,20 @@ class WebsiteController extends Controller
         if ($image->family === 'edge') {
             throw ValidationException::withMessages(['imageId' => 'Select an image for websites.']);
         }
-        if (! $user->isAdministrator() && ($image->custom || isset($data['serverId']))) {
+        ContainerImages::refuseUse($image, $customer, $user, 'imageId');
+        if (! $user->isAdministrator() && (($image->custom && ! $image->ofCustomer()) || isset($data['serverId']))) {
             throw ValidationException::withMessages($image->custom
                 ? ['imageId' => 'Select an official image.']
                 : ['serverId' => 'Only an administrator can select the server.']);
         }
         $plan = Plan::findOrFail($planId);
-        if (isset($data['serverId'])) {
-            $server = Server::findOrFail($data['serverId']);
-        } else {
-            // A healthy server first. A degraded server can also get a website: its agent
-            // answers. A server that the panel cannot connect to comes last: its jobs fail. The
-            // image of a pack goes only to a server whose agent loaded the pack.
-            $servers = Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->withCount('websites')
-                ->orderByRaw('case when connection_error is null then 0 else 1 end')
-                ->orderByRaw("case when state = 'healthy' then 0 else 1 end")->orderBy('websites_count')->get();
-            $server = $servers->first(fn (Server $s) => $s->canRun($image)) ?? $servers->first();
+        // An administrator can select each server with the web role, also a server that does
+        // not accept new websites. Placement uses the server group of the plan.
+        $server = isset($data['serverId']) ? Server::findOrFail($data['serverId']) : Placement::forWebsite($plan, $image, $user->isAdministrator());
+        if (! $server) {
+            throw ValidationException::withMessages(['serverId' => 'No server can get a new website now. An administrator must add a server with the web role, or turn on "Accept new websites" for a server.']);
         }
-        if (! $server || ! in_array('web', $server->roles, true)) {
+        if (! in_array('web', $server->roles, true)) {
             throw ValidationException::withMessages(['serverId' => 'Select a server with the web role.']);
         }
         self::refuseImageOnServer($image, $server, isset($data['serverId']) ? 'serverId' : 'imageId');
@@ -192,7 +190,7 @@ class WebsiteController extends Controller
         ], $user);
 
         $admin = null;
-        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, &$admin) {
+        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, $user, &$admin) {
             self::checkWebsiteLimit($customer);
             // The usual commands of the family, when the user gave none.
             $defaults = $image->appDefaults();
@@ -222,7 +220,7 @@ class WebsiteController extends Controller
             }
             // The database and the install request. The install starts when the website runs.
             if ($wordpress !== null) {
-                [$site, $password] = WordPress::prepare($website, $wordpress);
+                [$site, $password] = WordPress::prepare($website, $wordpress, $user);
                 $admin = WordPressController::admin($website, $site, $password);
             }
 
@@ -284,6 +282,7 @@ class WebsiteController extends Controller
         if (isset($data['limits'])) {
             $changes['limits'] = $data['limits'];
         }
+        $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update($changes);
 
         $job = null;
@@ -294,6 +293,7 @@ class WebsiteController extends Controller
         }
         if (isset($data['limits'])) {
             $job = $this->jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
+            PlanController::applyMemoryToPhpIni($this->jobs, $website, $oldMemory);
         }
         Audit::record($request, 'Changed website', $website->name, $website->customer_id);
 
@@ -344,7 +344,8 @@ class WebsiteController extends Controller
             // does not keep.
             throw ValidationException::withMessages(['website' => 'The panel could not make this staging copy. Delete it, and make the staging copy again.']);
         }
-        $website->update(['status' => WebsiteStatus::Starting]);
+        // The website gets the current version of its own container image (docs/container-images.md).
+        $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
 
         return $jobs->dispatch($website->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($website->fresh(['image', 'domains'])), "Create website {$website->name}", $website);
     }
@@ -624,26 +625,30 @@ class WebsiteController extends Controller
 
     /**
      * CF-09: the plan limits the number of websites of a customer. The caller runs this in a
-     * transaction. The lock on the customer row stops two requests from passing at the same time.
-     * A staging copy and a preview are websites of the plan too.
+     * transaction. The locks on the rows of the customer and of the resellers above it stop two
+     * requests from passing at the same time. A staging copy and a preview are websites of the
+     * plan too.
      *
      * @throws ValidationException
      */
     public static function checkWebsiteLimit(Customer $customer): void
     {
-        $customer = Customer::with('plan')->lockForUpdate()->findOrFail($customer->id);
+        $customer = Customer::lockForLimits($customer->id);
         if ($customer->websites()->count() >= $customer->plan->websites) {
             throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites."]);
         }
-        // R-07: the websites of the customers of a reseller count against the plan of the reseller.
-        // Audit finding R6: the same total applies when the reseller makes a website for itself.
-        if ($customer->reseller_id || $customer->role === 'reseller') {
-            $reseller = $customer->reseller_id ? Customer::with('plan')->lockForUpdate()->findOrFail($customer->reseller_id) : $customer;
-            $ids = Customer::where('id', $reseller->id)->orWhere('reseller_id', $reseller->id)->pluck('id');
-            if (Website::whereIn('customer_id', $ids)->count() >= $reseller->plan->websites) {
-                throw ValidationException::withMessages(['name' => $customer->reseller_id
+        // Audit finding R6: the total of a reseller applies when the reseller makes a website for itself.
+        if ($customer->role === 'reseller' && Website::whereIn('customer_id', $customer->treeIds())->count() >= $customer->plan->websites) {
+            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites in total, for you and your customers."]);
+        }
+        // R-07: the websites of the customers below a reseller count against the plan of the reseller.
+        // Only the direct reseller is the provider of the customer. The message does not show the
+        // plan of a reseller above it.
+        foreach ($customer->ancestors()->load('plan') as $reseller) {
+            if (Website::whereIn('customer_id', $reseller->treeIds())->count() >= $reseller->plan->websites) {
+                throw ValidationException::withMessages(['name' => $reseller->id === $customer->reseller_id
                     ? "The {$reseller->plan->name} plan of your provider allows {$reseller->plan->websites} websites in total."
-                    : "The {$reseller->plan->name} plan allows {$reseller->plan->websites} websites in total, for you and your customers."]);
+                    : 'Your provider has no space for more websites.']);
             }
         }
     }

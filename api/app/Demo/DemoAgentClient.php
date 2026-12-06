@@ -45,6 +45,10 @@ class DemoAgentClient extends AgentClient
             return DemoLogForwarding::call($method, $payload);
         }
 
+        if ($method === 'SearchMailLogs') {
+            return DemoMailLogs::search($server, $payload);
+        }
+
         return str_ends_with($method, 'Autoresponder') ? DemoMail::call($method, $payload) : DemoSite::call($method, $payload);
     }
 
