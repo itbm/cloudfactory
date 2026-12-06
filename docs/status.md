@@ -566,6 +566,14 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/apps.go`
   - [apps.md](apps.md)
 
+- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla makes the tables, the first administrator and a public directory with only the entry files, and a cron job runs the scheduled tasks of Joomla. The tests of the agent and of the panel read each app pack of Cloudfactory. The install of Joomla with PHP 8.4 and PostgreSQL 16 was tested outside a container. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: the install with MariaDB, and the install in a gVisor container (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
+
+  Where:
+
+  - `plugins/packs/joomla`
+  - `agent/internal/packs/cloudfactory_apps_test.go`
+  - `api/tests/Feature/AppPacksOfCloudfactoryTest.php`
+
 - WooCommerce on install: for the application WooCommerce on the **New website** page, the panel installs WordPress and the WooCommerce plugin from WordPress.org. The install request has a list of up to 10 plugins (`wordpress.plugins`). A plugin that does not install does not stop the install: the site is ready and shows the error. Not tested on a real server: the download of a plugin from WordPress.org in a gVisor container
 
   Where:
