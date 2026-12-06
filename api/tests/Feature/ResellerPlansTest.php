@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Enums\JobState;
 use App\Enums\Role;
+use App\Models\AgentJob;
 use App\Models\AuditEntry;
 use App\Models\Customer;
 use App\Models\Import;
@@ -14,6 +16,7 @@ use App\Models\ServerGroup;
 use App\Plans\PlanFeatures;
 use App\Plans\PlanLimit;
 use App\Services\Imports\Planner;
+use App\Services\JobOutcome;
 use Tests\TestCase;
 
 /**
@@ -443,6 +446,26 @@ class ResellerPlansTest extends TestCase
         $this->reseller->update(['plan_ids' => [$starter->id]]);
         $this->actingWith($this->user());
         $this->deleteJson("/api/v1/plans/{$starter->id}")->assertJsonValidationErrors(['plan' => 'The Starter plan has 1 user: 1 reseller can give it. Give them a different plan, and then delete this plan.']);
+    }
+
+    public function test_a_plan_that_an_open_change_of_a_database_server_needs_cannot_be_deleted(): void
+    {
+        $customer = $this->northwind();
+        $one = $this->planOf($this->reseller, 'Northwind One');
+        $two = $this->planOf($this->reseller, 'Northwind Two');
+        $two->update(['database_limits' => ['vcpus' => 0.5, 'memoryBytes' => 512 * self::MB, 'diskBytes' => 2 * self::GB]]);
+        $server = $this->databaseServerOf($this->website($customer, $this->server(), $this->image()), 'mariadb', ['plan_id' => $one->id]);
+        $this->actingWith($this->user(Role::Reseller, $this->reseller));
+
+        // When the job of the change fails, the database server goes back to the plan One.
+        $jobId = $this->patchJson("/api/v1/database-servers/{$server->id}", ['planId' => $two->id])->assertOk()->json('job.id');
+        $this->deleteJson("/api/v1/plans/{$one->id}")->assertJsonValidationErrors(['plan' => 'A change of the database server mariadb-1 from the Northwind One plan is in progress. Wait until it is complete, and then delete this plan.']);
+        $this->assertNotNull($one->fresh());
+
+        // A plan that the panel deleted before the job failed: the database server keeps its plan.
+        $one->delete();
+        app(JobOutcome::class)->finish(AgentJob::findOrFail($jobId), JobState::Failed, 'The data does not fit on the smaller disk.');
+        $this->assertSame([JobState::Failed, $two->id], [AgentJob::findOrFail($jobId)->state, $server->fresh()->plan_id]);
     }
 
     /** Top (reseller) > Middle (reseller) > Bottom (owner), and Top > Sibling (owner), each with a mail domain. */
