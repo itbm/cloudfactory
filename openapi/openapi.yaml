@@ -5795,6 +5795,60 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
 
+  /v1/websites/{websiteId}/backup-downloads:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Backups]
+      summary: List the downloads of the backups of a website
+      description: >-
+        G18. The downloads that the panel prepared from the snapshots of the website, the newest
+        first. The token needs the scopes exports:read and backups:read.
+      responses:
+        '200':
+          description: The downloads.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/AccountExport' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/websites/{websiteId}/snapshots/{snapshotId}/download:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: snapshotId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Backups]
+      summary: Prepare the download of a snapshot
+      description: >-
+        G18. The panel prepares an archive of the snapshot in the format of an account export
+        (`cf-export/1`), with only this website. The agent of the server of the snapshot sends
+        the files and a dump of each MariaDB and PostgreSQL database from the snapshot. The
+        description has the settings that the website has now. When the state is `ready`, get
+        the archive with /v1/exports/{id}/download-link. To load the archive into a panel, use
+        an import. A second request for the same snapshot gives the download that is in
+        progress or ready. The panel keeps the newest 3 downloads of each website, for 7 days.
+        The token needs the scopes exports:write and backups:read. A plugin, and a team member
+        with a list of websites, cannot download a backup.
+      responses:
+        '202':
+          description: The download is in progress or ready.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountExport' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: >-
+            The snapshot has no files and no SQL database, its server does not exist now, no
+            backup target is set, or the disk of the panel does not have sufficient free space.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+
   /v1/websites/{websiteId}/snapshots/{snapshotId}/restore:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -5962,7 +6016,7 @@ paths:
                 required: [url, fileName, sizeBytes, expiresAt]
                 properties:
                   url: { type: string, description: 'A path on the panel, for example "/api/v1/export-downloads/{id}?expires=...&signature=...".' }
-                  fileName: { type: string, description: 'For example "acme-ltd-export-20261122-2103.tar".' }
+                  fileName: { type: string, description: 'For example "acme-ltd-export-20261122-2103.tar", or "shop-example-com-backup-20261129-0300.tar" for the download of a backup.' }
                   sizeBytes: { type: integer }
                   expiresAt: { type: string, format: date-time }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -11553,6 +11607,14 @@ components:
         id: { type: string }
         customerId: { type: string }
         customerName: { type: [string, 'null'] }
+        backup:
+          type: [object, 'null']
+          description: 'G18: the snapshot of the download of a backup. Null for an export of the account.'
+          properties:
+            websiteId: { type: string }
+            websiteName: { type: [string, 'null'] }
+            snapshotId: { type: string }
+            createdAt: { type: [string, 'null'], format: date-time, description: The time of the snapshot. }
         state:
           type: string
           enum: [running, ready, failed]
