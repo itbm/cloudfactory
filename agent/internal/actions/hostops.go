@@ -174,7 +174,10 @@ func (d *Deps) UpdateAgent(req *agentv1.UpdateAgentRequest) (jobs.Job, error) {
 			// The restart waits for all jobs, and the agent port is closed in that time. A
 			// backup can take hours, and the server then had no agent for hours
 			// (adversarial review, finding G1-06).
-			if d.OtherJobs != nil && d.OtherJobs() > 1 {
+			if err := d.refuseWhileRestarting(); err != nil {
+				return err
+			}
+			if d.OtherJobs != nil && d.OtherJobs(req.GetJobId()) > 0 {
 				return errors.New("the server runs other jobs now, for example a backup. Update the agent when they are complete")
 			}
 			rel, err = d.Updater.Fetch(ctx, req.GetVersion(), d.Arch)

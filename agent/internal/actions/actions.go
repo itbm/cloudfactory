@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
@@ -39,6 +40,9 @@ type Edge interface {
 	// PanelCertificate gives the certificate method of the panel domain, or "" with no panel.
 	PanelCertificate(ctx context.Context, domain string) (string, error)
 	SetPanelCertificate(ctx context.Context, domain, method string) error
+	// ApplyPanel sets the route of the panel domain with its certificate method (G20: after an
+	// update of the panel from the panel).
+	ApplyPanel(ctx context.Context, domain, method string, apiPort, webPort, terminalPort int) error
 	// SetPanelBrands sets the panel domains of the resellers (white label).
 	SetPanelBrands(ctx context.Context, domain string, brands []string) error
 	// PanelCARoot gives the root certificate of the CA of the panel in PEM format.
@@ -56,8 +60,8 @@ type Deps struct {
 	Edge    Edge
 	Apt     hostupdate.Apt
 	Updater *selfupdate.Updater
-	// OtherJobs gives the number of jobs that run or wait now, with the job that asks.
-	OtherJobs func() int
+	// OtherJobs gives the number of jobs that run or wait now, apart from the job with the ID.
+	OtherJobs func(id string) int
 	// DowngradeFile is the file with which an administrator allows one update of the agent
 	// to an older version, for example "/etc/cloudfactory/allow-agent-downgrade". Only the
 	// root helper reads it. Empty: the root helper refuses each older version.
@@ -252,6 +256,15 @@ type Deps struct {
 	SavePanelCA func(fingerprint string) error
 	// EdgeImage is the image of the edge proxy of this agent version.
 	EdgeImage string
+	// Registry is the registry of the images of the release, for example "ghcr.io/itbm". The
+	// update of the panel pulls the panel images from it (panelupdate.go).
+	Registry string
+	// PanelEvent sends a "running" event of a job to the panel. The update of the panel uses
+	// it to check that the new panel API answers. Nil means no check.
+	PanelEvent func(ctx context.Context, jobID string, step int) error
+	// PanelUpdatePoll is the time between two checks of the panel after an update. The default
+	// is 5 seconds.
+	PanelUpdatePoll time.Duration
 	// AgentBinary is the path of the program of the agent. The file manager and the search of
 	// the logs start it as the Unix user of a website. The default is "/usr/local/bin/cf-agent".
 	AgentBinary string
@@ -317,6 +330,14 @@ type Deps struct {
 	// protects the two.
 	networkLoaded string
 	networkWarned bool
+	// agentRestarting is true when the previous agent binary is in place and the agent waits for
+	// the other jobs before it starts again (G20). The jobs that change the agent or the panel
+	// refuse to start in that time: they ran with this agent, and the agent then started again
+	// with the previous binary.
+	agentRestarting atomic.Bool
+	// panelMu makes each change of the panel containers and each dump of the panel database
+	// one step in the root helper (panelupdate.go).
+	panelMu sync.Mutex
 	// backupSlots limits the backups that operate at the same time (BackupSlots).
 	backupSlots chan struct{}
 	// packsMu protects packs: the packs whose runtimes the agent has loaded.
