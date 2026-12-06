@@ -118,6 +118,10 @@ Usage:
                                                        Turn a forwarder on or off. A forwarder that is off sends nothing.
   cf logs forwarders remove WEBSITE FORWARDER_ID
   cf logs forwarders test WEBSITE FORWARDER_ID         Send one test entry now.
+  cf stats WEBSITE [--days N]                          The visitor statistics of the website: page views, unique visitors,
+                                                       requests, the top pages, referrers, countries, browsers, status codes
+                                                       and robots. The default is the last 30 days (UTC), at most 400.
+  cf stats on|off WEBSITE                              Turn the visitor statistics on or off. Off deletes them on the server.
   cf cron list WEBSITE
   cf cron add WEBSITE --schedule "M H DOM MON DOW" --command COMMAND [--off]
                                                        The command runs in the container of the website, in /app. The time is UTC.
@@ -839,6 +843,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 	case "logs":
 		// "cf logs WEBSITE": the command has no second word.
 		return a.logs(ctx, sub, rest)
+	case "stats":
+		return a.stats(ctx, sub, rest)
 	case "cron":
 		return a.cron(ctx, sub, rest)
 	case "wordpress", "wp":

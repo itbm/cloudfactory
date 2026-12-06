@@ -283,6 +283,18 @@ one feature. In the list **Where**, put one path on each line.
   - `docs/log-forwarding.md`
   - `web/src/features/LogForwarders.tsx`
 
+- Visitor statistics: an opt-in report for each website, which the agent makes from the access log of the edge proxy while it receives it: requests, page views, unique visitors, bytes, status codes, and the top pages, referrers, countries, browsers and robots, for each day in UTC. No IP address and no full user agent: pages with no query string, referrers as the host only, and unique visitors from a HyperLogLog sketch (16,384 registers) of SHA-256 of a daily salt, the address and the user agent. The salt is deleted at the end of the day, so the visitors of a range are the sum of the days. Robots are counted apart and are not in the page views, the visitors and the lists. The top lists use the space-saving algorithm (1,000 items, 100 kept). The agent keeps 400 days and deletes the files when the statistics go off or the website goes. Countries come from the DB-IP Country Lite database (CC BY 4.0), which the agent downloads each month while a website has statistics on, or from a local MaxMind DB file (the agent setting `geoip`). A queue of 20,000 entries drops and counts entries when it is full, so the edge proxy never waits. A plan switch (`visitor_stats`, default on). The **Statistics** tab of a website (7 days, 30 days, 90 days or 12 months), `cf stats` and `/v1/websites/{id}/visitor-stats`. After a move, the new server counts from the move. Not tested on a real server: the CPU cost and the memory use with real traffic volume, and the monthly download of the DB-IP database
+
+  Where:
+
+  - `agent/internal/visitorstats`
+  - `agent/internal/actions/visitorstats.go`
+  - `api/app/Http/Controllers/Api/VisitorStatsController.php`
+  - `api/app/Services/VisitorStats.php`
+  - `cli/cmd/cf/stats.go`
+  - `docs/visitor-statistics.md`
+  - `web/src/pages/website/StatisticsTab.tsx`
+
 - File manager, logs, cron jobs and deploys from Git for each website, in the API, the agent, the web panel and the CLI. The file manager makes and extracts archives (zip, tar, tar.gz and tar.bz2) as jobs, and changes permissions, also for a full directory. The agent does all of this work as the Unix user of the website, and the root helper has no new operation for it
 
   Where: `api/app/Http/Controllers/Api/FileController.php`, `LogController.php`, `CronJobController.php`, `DeployController.php`, `agent/internal/actions/files.go`, `cron.go`, `deploy.go`, `agent/internal/sitefiles`, `web/src/features/FileManager.tsx`, `web/src/pages/website/`, `cli/cmd/cf/sitetools.go`

@@ -54,6 +54,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'stopped_by_suspension',
     'unix_user',
     'usage',
+    'visitor_stats',
     'worker_mode',
 ])]
 // The API never gives the values of the environment variables, or the password hashes of the
@@ -136,6 +137,7 @@ class Website extends Model
             'sftp_closed_by_suspension' => 'boolean',
             'environment' => 'encrypted:array',
             'security' => 'array',
+            'visitor_stats' => 'boolean',
         ];
     }
 
