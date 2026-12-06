@@ -58,7 +58,10 @@ export function PlansPage() {
   const reseller = state.session.user.role === "reseller";
   const me = state.session.contextId;
   const ownPlan = reseller ? parentPlan(state, { resellerId: me }) : undefined;
-  const canEdit = (p: Plan) => admin || (reseller && p.resellerId === me);
+  // The API needs both scopes to make, change and delete a plan. A Support or Viewer member has no platform:write.
+  const scopes = state.session.user.scopes;
+  const canWrite = (admin || reseller) && scopes.includes("customers:write") && scopes.includes("platform:write");
+  const canEdit = (p: Plan) => canWrite && (admin || p.resellerId === me);
   // A new plan of a reseller starts with the values of its own plan, so that it fits.
   const newPlan = (): Plan => ownPlan ? { ...ownPlan, id: "", name: "", resellerId: me, resellerName: null } : { ...EMPTY_PLAN, resellerId: reseller ? me : null };
   // For a reseller: a plan of a reseller below it has the name of that reseller. Each other plan is from its provider.
@@ -69,7 +72,7 @@ export function PlansPage() {
   const fitHint = (p: Plan) => {
     if (!p.resellerId) return undefined;
     const parent = parentPlan(state, p)?.name;
-    return p.resellerId === me
+    return reseller && p.resellerId === me
       ? `Each value must fit in your own plan${parent ? `, ${parent}` : ""}.`
       : `${p.resellerName ?? "A reseller"} made this plan. Each value must fit in the ${parent ? `${parent} plan` : "plan"} of the reseller.`;
   };
@@ -81,12 +84,12 @@ export function PlansPage() {
           title="Plans"
           description={admin
             ? "A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server."
-            : `The plans that you can give to your customers. A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server. You can make plans for your customers. Each plan that you make must fit in your own plan${ownPlan ? `, ${ownPlan.name}` : ""}.`}
+            : `The plans that you can give to your customers. A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server.${canWrite ? ` You can make plans for your customers. Each plan that you make must fit in your own plan${ownPlan ? `, ${ownPlan.name}` : ""}.` : ""}`}
         />
-    <Card title="Plans" actions={(admin || reseller) && <button type="button" className="btn btn-primary" onClick={() => setEditing(newPlan())}>New plan</button>}>
+    <Card title="Plans" actions={canWrite && <button type="button" className="btn btn-primary" onClick={() => setEditing(newPlan())}>New plan</button>}>
       <TableWrap>
         <table>
-          <thead><tr><th scope="col">Plan</th><th scope="col">Customers</th><th scope="col">Websites</th><th scope="col">Limits of each website</th><th scope="col">Database servers</th><th scope="col">Limits of each database server</th><th scope="col">Email</th><th scope="col">DNS zones</th><th scope="col">Named networks</th>{(admin || reseller) && <th scope="col"><span className="visually-hidden">Actions</span></th>}</tr></thead>
+          <thead><tr><th scope="col">Plan</th><th scope="col">Customers</th><th scope="col">Websites</th><th scope="col">Limits of each website</th><th scope="col">Database servers</th><th scope="col">Limits of each database server</th><th scope="col">Email</th><th scope="col">DNS zones</th><th scope="col">Named networks</th>{canWrite && <th scope="col"><span className="visually-hidden">Actions</span></th>}</tr></thead>
           <tbody>
             {state.plans.map((p) => (
               <tr key={p.id}>
@@ -99,7 +102,7 @@ export function PlansPage() {
                 <td>{p.mailboxes} {p.mailboxes === 1 ? "mailbox" : "mailboxes"}<span className="cell-sub">{bytes(p.mailStorageBytes)} of mail storage</span></td>
                 <td>{p.dnsZones}</td>
                 <td>{p.networks ? p.networks : <span className="muted">Off</span>}</td>
-                {(admin || reseller) && <td className="cell-actions" style={{ width: 100 }}>{canEdit(p) && <button type="button" className="btn btn-sm" onClick={() => setEditing(p)}>Edit</button>}</td>}
+                {canWrite && <td className="cell-actions" style={{ width: 100 }}>{canEdit(p) && <button type="button" className="btn btn-sm" onClick={() => setEditing(p)}>Edit</button>}</td>}
               </tr>
             ))}
           </tbody>

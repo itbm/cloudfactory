@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { plansUnder } from "../api/resellerPlans";
-import { getState, signIn } from "../api/store";
+import { getState, setContext, signIn } from "../api/store";
 import type { Plan, Role } from "../api/types";
 import { EMAIL, panelApi, reset, signedIn, type PanelApi } from "../test/panelApi";
 
@@ -108,6 +108,28 @@ describe("the plans of a reseller", () => {
     // A plan of the provider has a server group.
     fireEvent.click(within(row("Agency")).getByRole("button", { name: "Edit" }));
     expect(within(screen.getByRole("dialog")).getByLabelText("Server group")).toBeTruthy();
+  });
+
+  it("gives an administrator in the account of a reseller the hint of the reseller", async () => {
+    await open("administrator");
+    const northwind = getState().customers.find((c) => c.name === "Northwind Agency")!;
+    act(() => setContext(northwind.id));
+    fireEvent.click(within(row("Northwind Small")).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Northwind Agency made this plan. Each value must fit in the Agency plan of the reseller.");
+    expect(dialog.textContent).not.toContain("your own plan");
+  });
+
+  it("does not offer the changes of the plans to a member without the platform scope", async () => {
+    const api = panelApi("reseller");
+    api.change<{ scopes: string[]; teamRole: string }>("/me", (me) => { me.teamRole = "support"; me.scopes = me.scopes.filter((s) => s !== "platform:write"); });
+    await signIn(EMAIL.reseller, "password");
+    render(<MemoryRouter initialEntries={["/plans"]}><App /></MemoryRouter>);
+    const main = screen.getByRole("main");
+    expect(row("Northwind Small").textContent).toContain("Your plan");
+    expect(within(main).queryByRole("button", { name: "New plan" })).toBeNull();
+    expect(within(main).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(main.textContent).not.toContain("You can make plans for your customers.");
   });
 
   it("offers a plan of a reseller only for the customers of that reseller", async () => {
