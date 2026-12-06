@@ -2007,7 +2007,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '200': { description: Nothing changed. `job` is null. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '409': { description: 'The visitors get the static copy of the website, the customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker).' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/access/sign-out:
@@ -2039,7 +2039,8 @@ paths:
       tags: [Websites]
       summary: Open a website for panel users only
       description: >-
-        Gives the address that signs the user in to the website: the path
+        Also for WordPress behind the static copy of the website (`/static-copy`). Gives the
+        address that signs the user in to the website: the path
         `/.cloudfactory/sign-in` on a domain of the website, with a one-time ticket for 60
         seconds. Send the browser there at once. The agent sets the access cookie and sends the
         browser to the path of `to`. An address on a host that is not a domain of the website
@@ -2217,6 +2218,87 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/EdgePageHtml' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/websites/{websiteId}/static-copy:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the static copy of a WordPress site
+      description: >-
+        The static copy of the website, whether the website has a WordPress site that is ready,
+        and whether only panel users can open the website.
+      responses:
+        '200':
+          description: The static copy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  staticCopy: { $ref: '#/components/schemas/WebsiteStaticCopy' }
+                  wordpress: { type: boolean, description: True when the website has a WordPress site that is ready. }
+                  panelOnly: { type: boolean, description: True when only panel users can open the website. The visitors then do not get the copy. }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change who gets the static copy
+      description: >-
+        With `serving` true, the edge proxy gives the static copy to each visitor, with no PHP
+        and from the page cache. A user of the panel opens WordPress from the panel with a
+        one-time ticket (`/access/ticket`), and gets the access cookie for 12 hours. The agent
+        changes only the route of the website in the edge proxy (a job `SetWebsiteEdge`), and
+        empties the page cache. The container does not restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serving]
+              properties:
+                serving: { type: boolean }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  staticCopy: { $ref: '#/components/schemas/WebsiteStaticCopy' }
+                  wordpress: { type: boolean }
+                  panelOnly: { type: boolean }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'For serving true, there is no copy yet, only panel users can open the website, or the website has no WordPress site that is ready. For each change, the customer is suspended, the panel could not make the website, or the website has no domains.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/static-copy/publish:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Publish the static copy of a WordPress site
+      description: >-
+        Makes the static copy again (a job `PublishStaticCopy`). The agent installs and activates
+        the plugin Staatic when necessary, crawls the website in its container, writes the copy to
+        `/app/static-copy`, and empties the page cache. The links of the copy go to
+        `destinationUrl`. A crawl can take up to 60 minutes. The copy does not change when the
+        content of WordPress changes, so publish it again after each change.
+      responses:
+        '202':
+          description: The job makes the copy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The website does not run, the website has no WordPress site that is ready, the customer is suspended, the panel could not make the website, or the website has no domains.' }
+        '429': { description: Too many publications. Try again after one minute. }
 
   /v1/websites/{websiteId}/malware-scans:
     parameters:
@@ -5640,6 +5722,50 @@ paths:
       summary: Remove an alias or a forwarder
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/backup-settings:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Backups]
+      summary: Show the backup settings of a website
+      responses:
+        '200':
+          description: The settings, and the times of the scheduled backups of the plan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupSettings' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Backups]
+      summary: Change the backup settings of a website
+      description: >-
+        Sets the paths that the backups of the website leave out, and turns the scheduled
+        backups of the website on or off. Only an administrator or a reseller can turn the
+        scheduled backups on or off. With the scheduled backups off, a user can still make a
+        backup.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                excludes:
+                  type: array
+                  maxItems: 20
+                  uniqueItems: true
+                  items: { type: string, maxLength: 4096, description: 'A path in the website, as the path of a restore of one file (the input rule "restorePath"). Not "/".' }
+      responses:
+        '200':
+          description: The new settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupSettings' }
+        '403': { description: Only an administrator or a reseller can turn the scheduled backups on or off. }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
@@ -10754,6 +10880,14 @@ components:
         enabled: true
         ttlSeconds: 600
         exclude: [/members/]
+    WebsiteStaticCopy:
+      type: object
+      description: The static copy of a WordPress site (docs/edge.md#static-copy).
+      properties:
+        serving: { type: boolean, description: True when the edge proxy gives the copy to the visitors. }
+        publishedAt: { type: [string, 'null'], format: date-time, description: The end of the last publication. Null when there is no copy. }
+        files: { type: [integer, 'null'], description: The number of files of the copy. }
+        destinationUrl: { type: string, format: uri, description: 'The address of the copy: the primary domain with https. The links of the copy go to it.' }
     WebsiteMaintenance:
       type: object
       description: The maintenance mode of a website in the edge proxy.
@@ -11404,6 +11538,14 @@ components:
         createdAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
         expiresAt: { type: [string, 'null'], format: date-time, description: The panel removes the export at this time. }
+    BackupSettings:
+      type: object
+      required: [enabled, excludes, backupsPerDay, times]
+      properties:
+        enabled: { type: boolean, description: False when the panel makes no scheduled backups of the website. }
+        excludes: { type: array, items: { type: string }, description: The paths in the website that the backups leave out. }
+        backupsPerDay: { type: integer, readOnly: true, description: The number of scheduled backups each day (the plan limit backupsPerDay). }
+        times: { type: array, readOnly: true, items: { type: string }, description: 'The times of the scheduled backups, in UTC, for example ["03:00", "15:00"].' }
     BackupPolicy:
       type: object
       required: [daily, weekly, monthly, time, target]
@@ -11411,7 +11553,8 @@ components:
         daily: { type: integer, minimum: 0, maximum: 365 }
         weekly: { type: integer, minimum: 0, maximum: 520 }
         monthly: { type: integer, minimum: 0, maximum: 240 }
-        time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. }
+        hourly: { type: integer, minimum: 0, maximum: 168, description: 'The hours in which the panel keeps each scheduled backup of a website with more than one backup each day. An earlier backup follows the daily, weekly and monthly policy. Leave out to keep the value. The default is 24.' }
+        time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. A plan with more than one backup each day also has a backup at each interval after this time. }
         manual: { type: integer, readOnly: true, description: The number of manual backups that the panel keeps for each website and each mailbox. The operator sets it with CF_MANUAL_BACKUPS. }
         target:
           type: string

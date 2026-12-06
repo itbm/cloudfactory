@@ -101,6 +101,7 @@ class Fixtures
      */
     public const WEBSITE_PATHS = [
         '/websites/{id}/access',
+        '/websites/{id}/backup-settings',
         '/websites/{id}/cache',
         '/websites/{id}/commands',
         '/websites/{id}/cron-jobs',
@@ -117,6 +118,7 @@ class Fixtures
         '/websites/{id}/security',
         '/websites/{id}/security/events',
         '/websites/{id}/snapshots',
+        '/websites/{id}/static-copy',
         '/websites/{id}/terminal-sessions',
         '/websites/{id}/uptime-checks',
         '/websites/{id}/wordpress',

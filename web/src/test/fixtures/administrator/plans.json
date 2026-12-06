@@ -43,6 +43,7 @@
                 "serverGroupId": null,
                 "features": {
                     "apps": 5,
+                    "backupsPerDay": 4,
                     "container_images": true,
                     "dns": true,
                     "email": true,
@@ -94,6 +95,7 @@
                 "serverGroupId": null,
                 "features": {
                     "apps": 5,
+                    "backupsPerDay": 2,
                     "container_images": true,
                     "dns": true,
                     "email": true,
@@ -141,6 +143,7 @@
                 "serverGroupId": null,
                 "features": {
                     "apps": 5,
+                    "backupsPerDay": 1,
                     "container_images": false,
                     "dns": true,
                     "email": true,

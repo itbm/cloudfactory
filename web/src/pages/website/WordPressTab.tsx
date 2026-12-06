@@ -19,6 +19,7 @@ import { jobActive } from "../../lib/labels";
 import { CopyField } from "./AccessTab";
 import { MaintenanceCard } from "./MaintenanceCard";
 import { PanelOnlyCard } from "./PanelOnlyCard";
+import { StaticCopyCard } from "./StaticCopyCard";
 
 /** The languages of a new WordPress site. WordPress has more: the API takes each WordPress locale. */
 export const LOCALES: [string, string][] = [
@@ -126,6 +127,7 @@ export function WordPressTab({ website }: { website: Website }) {
       {site?.status === "ready" && <WpCliCard website={website} commands={commands} disabled={!running} reload={load.reload} />}
       {site?.status === "ready" && <MaintenanceCard website={website} />}
       {site?.status === "ready" && <PanelOnlyCard website={website} />}
+      {site?.status === "ready" && <StaticCopyCard website={website} />}
       {admin && <AdminCredentials admin={admin} onClose={() => setAdmin(null)} />}
     </div>
   );

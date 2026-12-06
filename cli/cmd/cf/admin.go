@@ -103,14 +103,15 @@ func (a *app) backupPolicy(ctx context.Context, args []string) error {
 		if a.json {
 			return a.printJSON(policy)
 		}
-		fmt.Fprintf(a.out, "Keep:        %s daily, %s weekly, %s monthly\nTime (UTC):  %s\nTarget:      %s\nCredentials: %s\n",
-			cell(policy["daily"]), cell(policy["weekly"]), cell(policy["monthly"]), cell(policy["time"]), cell(policy["target"]), cell(policy["credentialNames"]))
+		fmt.Fprintf(a.out, "Keep:        %s daily, %s weekly, %s monthly, and all backups of the last %s hours\nTime (UTC):  %s\nTarget:      %s\nCredentials: %s\n",
+			cell(policy["daily"]), cell(policy["weekly"]), cell(policy["monthly"]), cell(policy["hourly"]), cell(policy["time"]), cell(policy["target"]), cell(policy["credentialNames"]))
 		return nil
 	}
 	fs := flag.NewFlagSet("policy set", flag.ContinueOnError)
 	daily := fs.Int("daily", -1, "the number of daily snapshots to keep")
 	weekly := fs.Int("weekly", -1, "the number of weekly snapshots to keep")
 	monthly := fs.Int("monthly", -1, "the number of monthly snapshots to keep")
+	hourly := fs.Int("hourly", -1, "for the plans with more than one backup each day: keep all backups of this number of last hours")
 	at := fs.String("time", "", "the time of the nightly backups, in UTC, as HH:MM")
 	target := fs.String("target", "", `the restic repository, for example "s3:s3.amazonaws.com/bucket/path" or "sftp:user@host:/path"`)
 	fromEnv := fs.Bool("credentials-from-env", false, "send the credentials from the environment, for example AWS_ACCESS_KEY_ID")
@@ -124,10 +125,10 @@ func (a *app) backupPolicy(ctx context.Context, args []string) error {
 		return errors.New("give --ssh-key and --known-hosts together")
 	}
 	body := map[string]any{}
-	for _, k := range []string{"daily", "weekly", "monthly", "time", "target"} {
+	for _, k := range []string{"daily", "weekly", "monthly", "hourly", "time", "target"} {
 		body[k] = policy[k]
 	}
-	for k, v := range map[string]int{"daily": *daily, "weekly": *weekly, "monthly": *monthly} {
+	for k, v := range map[string]int{"daily": *daily, "weekly": *weekly, "monthly": *monthly, "hourly": *hourly} {
 		if v >= 0 {
 			body[k] = v
 		}
