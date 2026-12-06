@@ -31,7 +31,9 @@ The rules:
   When WordPress does not load, the agent runs the undo commands: it deactivates the plugin,
   or activates the theme that was active just before the change. The job fails with the error
   of PHP and the words "the agent undid the change". When the undo fails too, the error has
-  the words "the agent could not undo the change".
+  the words "the agent could not undo the change". The error has these words also when the
+  agent does not know the theme that was active before the change, for example when the job
+  runs again after a restart of the agent.
 - A job that fails keeps the output of its commands, and the panel reads the plugins, the
   themes and the users again.
 - The panel refuses a change while a different WordPress job of the site runs (status 409).

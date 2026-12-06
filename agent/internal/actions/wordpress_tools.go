@@ -154,6 +154,21 @@ func checkSignIn(s *agentv1.WordPressSignIn) error {
 	return errors.Join(errs...)
 }
 
+// themeName reports whether name is the stylesheet of a theme: the name of its directory in
+// wp-content/themes, or of a directory one level down, for example agency/client.
+func themeName(name string) bool {
+	parts := strings.Split(name, "/")
+	if name == "" || strings.HasPrefix(name, "-") || len(parts) > 2 || strings.ContainsAny(name, "\\\r\n") {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" || p == "." || p == ".." {
+			return false
+		}
+	}
+	return checkWpCli([]string{"theme", "activate", name}) == nil
+}
+
 // checkConfigureWordPress checks a request to change a WordPress site.
 func checkConfigureWordPress(req *agentv1.ConfigureWordPressRequest) error {
 	errs := []error{validate.ID(req.GetWebsiteId())}
@@ -166,8 +181,11 @@ func checkConfigureWordPress(req *agentv1.ConfigureWordPressRequest) error {
 	if len(req.GetUndo()) > validate.MaxWordpressSteps {
 		errs = append(errs, fmt.Errorf("the undo of a change can have %d WP-CLI commands", validate.MaxWordpressSteps))
 	}
-	if (len(req.GetUndo()) > 0 || req.GetUndoTheme()) && !req.GetCheckLoads() {
+	if (len(req.GetUndo()) > 0 || req.GetActivatesTheme() != "") && !req.GetCheckLoads() {
 		errs = append(errs, errors.New("a change with undo commands needs the check that WordPress loads"))
+	}
+	if t := req.GetActivatesTheme(); t != "" && !themeName(t) {
+		errs = append(errs, errors.New("the theme of the change is not the name of a theme directory"))
 	}
 	for _, s := range append(append([]*agentv1.WpCliStep{}, req.GetSteps()...), req.GetUndo()...) {
 		errs = append(errs, checkWpCliStep(s))
@@ -251,12 +269,14 @@ func (d *Deps) ConfigureWordPress(req *agentv1.ConfigureWordPressRequest) (jobs.
 					return err
 				}
 			}
-			theme := ""
-			if req.GetUndoTheme() {
+			// The theme that was active before the change. A job that runs again after the
+			// activation reads the new theme, so that value is not the previous theme.
+			theme, themeUnknown := "", false
+			if t := req.GetActivatesTheme(); t != "" {
 				out, err := d.wp(ctx, site, "", append([]string{"option", "get", "stylesheet"}, wpMaintenance...)...)
 				theme = strings.TrimSpace(out)
-				if err != nil || theme == "" || strings.HasPrefix(theme, "-") || strings.ContainsAny(theme, "/\\\n") || checkWpCli([]string{"theme", "activate", theme}) != nil {
-					theme = ""
+				if err != nil || theme == t || !themeName(theme) {
+					theme, themeUnknown = "", true
 				}
 			}
 			var stepErr error
@@ -293,6 +313,9 @@ func (d *Deps) ConfigureWordPress(req *agentv1.ConfigureWordPressRequest) (jobs.
 				out, err := d.wp(context.WithoutCancel(ctx), site, s.GetStdin(), s.GetArgs()...)
 				output.add(s.GetArgs(), out, err)
 				undoErrs = append(undoErrs, err)
+			}
+			if themeUnknown {
+				undoErrs = append(undoErrs, errors.New("the theme that was active before the change is not known"))
 			}
 			if err := errors.Join(undoErrs...); err != nil {
 				return fmt.Errorf("%w; the agent could not undo the change: %v", loadErr, err)

@@ -49,7 +49,10 @@ message ConfigureWordPressRequest {
   // True when the agent does not read the inventory again after the commands, for a change
   // that does not change it, for example a sign-in link. Then the result has no inventory.
   bool no_check = 7;
-  // Before the commands, the agent reads the active theme. When WordPress does not load, it
-  // activates that theme again, after the commands of undo. It needs check_loads.
-  bool undo_theme = 8;
+  // The theme that the commands activate. Before the commands, the agent reads the active
+  // theme. When WordPress does not load, it activates that theme again, after the commands of
+  // undo. When the active theme is already this theme, for example in a job that runs again
+  // after the activation, the agent does not know the previous theme and does not undo. It
+  // needs check_loads.
+  string activates_theme = 8;
 }

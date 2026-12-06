@@ -259,7 +259,7 @@ func TestConfigureWordPressActivatesThePreviousTheme(t *testing.T) {
 		{Prefix: wpCmd + "eval", Err: errors.New("runuser: exit status 255: PHP Fatal error:  x")},
 	}, f.Rules...)
 	req := configureRequest(wpStep("theme", "activate", "broken"))
-	req.CheckLoads, req.UndoTheme = true, true
+	req.CheckLoads, req.ActivatesTheme = true, "broken"
 	err := run(t)(d.ConfigureWordPress(req))
 	if err == nil || !strings.HasSuffix(err.Error(), "; the agent undid the change") {
 		t.Fatalf("err = %v", err)
@@ -271,14 +271,28 @@ func TestConfigureWordPressActivatesThePreviousTheme(t *testing.T) {
 		t.Errorf("read %d, activate %d, undo %d: %v", read, activate, undo, f.Calls)
 	}
 
-	// With no active theme that the agent can read, the job fails with no undo.
+	// A theme in a subdirectory of wp-content/themes.
 	d, f = withWordPressTools(t)
 	f.Rules = append([]execx.Rule{
-		{Prefix: wpCmd + "option get stylesheet", Output: "--evil\n"},
+		{Prefix: wpCmd + "option get stylesheet", Output: "agency/client\n"},
 		{Prefix: wpCmd + "eval", Err: errors.New("runuser: exit status 255: PHP Fatal error:  x")},
 	}, f.Rules...)
-	if err := run(t)(d.ConfigureWordPress(req)); err == nil || strings.Contains(err.Error(), "undid") || f.Called(wpCmd+"theme activate --evil") {
+	if err := run(t)(d.ConfigureWordPress(req)); err == nil || !strings.HasSuffix(err.Error(), "; the agent undid the change") || !f.Called(wpCmd+"theme activate agency/client --skip-plugins --skip-themes") {
 		t.Errorf("err = %v, calls = %v", err, f.Calls)
+	}
+
+	// With no previous theme that the agent can use, the error says that the agent did not
+	// undo the change. A job that runs again after the activation reads the new theme.
+	for _, active := range []string{"--evil", "broken", "a/b/c", "../x"} {
+		d, f = withWordPressTools(t)
+		f.Rules = append([]execx.Rule{
+			{Prefix: wpCmd + "option get stylesheet", Output: active + "\n"},
+			{Prefix: wpCmd + "eval", Err: errors.New("runuser: exit status 255: PHP Fatal error:  x")},
+		}, f.Rules...)
+		err := run(t)(d.ConfigureWordPress(req))
+		if err == nil || !strings.HasSuffix(err.Error(), "; the agent could not undo the change: the theme that was active before the change is not known") || f.Called(wpCmd+"theme activate "+active+" --skip-plugins") {
+			t.Errorf("%s: err = %v, calls = %v", active, err, f.Calls)
+		}
 	}
 }
 
@@ -319,7 +333,8 @@ func TestConfigureWordPressRefusesBadInput(t *testing.T) {
 		"NUL on stdin":             configureRequest(&agentv1.WpCliStep{Args: []string{"option", "update", "x"}, Stdin: "a\x00b"}),
 		"large stdin":              configureRequest(&agentv1.WpCliStep{Args: []string{"option", "update", "x"}, Stdin: strings.Repeat("a", 64<<10+1)}),
 		"undo with no check":       {JobId: jobID2, WebsiteId: websiteID, Steps: []*agentv1.WpCliStep{wpStep("plugin", "list")}, Undo: []*agentv1.WpCliStep{wpStep("plugin", "list")}},
-		"theme undo with no check": {JobId: jobID2, WebsiteId: websiteID, Steps: []*agentv1.WpCliStep{wpStep("theme", "activate", "x")}, UndoTheme: true},
+		"theme undo with no check": {JobId: jobID2, WebsiteId: websiteID, Steps: []*agentv1.WpCliStep{wpStep("theme", "activate", "x")}, ActivatesTheme: "x"},
+		"bad theme name":           {JobId: jobID2, WebsiteId: websiteID, Steps: []*agentv1.WpCliStep{wpStep("theme", "activate", "x")}, CheckLoads: true, ActivatesTheme: "../x"},
 		"sign-in bad hash":         {JobId: jobID2, WebsiteId: websiteID, SignIn: &agentv1.WordPressSignIn{TokenHash: "AB", UserId: 1, Seconds: 300}},
 		"sign-in no user":          {JobId: jobID2, WebsiteId: websiteID, SignIn: &agentv1.WordPressSignIn{TokenHash: strings.Repeat("ab", 32), Seconds: 300}},
 		"sign-in two users":        {JobId: jobID2, WebsiteId: websiteID, SignIn: &agentv1.WordPressSignIn{TokenHash: strings.Repeat("ab", 32), UserId: 1, UserLogin: "a", Seconds: 300}},

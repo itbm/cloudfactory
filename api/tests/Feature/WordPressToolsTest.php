@@ -141,7 +141,7 @@ class WordPressToolsTest extends TestCase
         $website->wordpress->update(['plugins' => self::PLUGINS]);
         $p = $steps('PATCH', '/themes/astra', ['active' => true]);
         $this->assertSame([['args' => ['theme', 'activate', 'astra']]], $p['steps']);
-        $this->assertTrue($p['undoTheme']);
+        $this->assertSame('astra', $p['activatesTheme']);
         $this->assertTrue($p['checkLoads']);
         $this->assertArrayNotHasKey('undo', $p);
         $p = $steps('DELETE', '/themes/astra');

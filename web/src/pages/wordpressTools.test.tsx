@@ -58,6 +58,19 @@ describe("the WordPress tools", () => {
     expect((within(dialog).getByLabelText("Plugin") as HTMLInputElement).value).toBe("not a slug");
   });
 
+  it("shows on the card an error of the wait for an install", async () => {
+    const { api, id } = await open();
+    api.on(`POST /websites/${id}/wordpress/plugins`, () => [202, job({ state: "running" })]);
+    api.on("GET /jobs/job-wp", () => [500, { message: "The panel cannot read the job." }]);
+
+    fireEvent.click(within(card("Plugins")).getByRole("button", { name: "Add plugin" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Plugin"), { target: { value: "classic-editor" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Install plugin" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await within(card("Plugins")).findByText(/The panel cannot read the job/, {}, { timeout: 4000 })).toBeTruthy();
+  });
+
   it("activates, deactivates and deletes plugins and themes", async () => {
     const { api, id } = await open();
     api.on(`PATCH /websites/${id}/wordpress/*`, () => [202, job()]);

@@ -2,7 +2,7 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { readMaintenance } from "../../api/edge";
 import { useAction, useLoad } from "../../api/hooks";
-import { readSecurity, type ApiError } from "../../api/store";
+import { ApiError, readSecurity } from "../../api/store";
 import type { Job, WordPressItem, WordPressSite, Website } from "../../api/types";
 import {
   FIXED_STATUSES,
@@ -40,6 +40,15 @@ function useJob<A extends unknown[]>(fn: (...args: A) => Promise<Job>) {
 
 function FailedJob({ job }: { job: Job | null }) {
   return job ? <ul className="job-list" style={{ margin: "12px 0" }}><JobRow job={job} /></ul> : null;
+}
+
+/** A change that failed: the job with its error, or the error of the wait for the job. */
+export type Failure = Job | ApiError;
+
+/** The last change of a card that failed. */
+export function FailureNotice({ failure }: { failure: Failure | null }) {
+  if (!failure) return null;
+  return <div className="card-body">{failure instanceof ApiError ? <FormError error={failure} /> : <ul className="job-list"><JobRow job={failure} /></ul>}</div>;
 }
 
 const isActive = (item: WordPressItem) => item.status === "active";
@@ -111,7 +120,7 @@ export function ItemActions({ website, kind, item, disabled, onFailed }: {
   kind: WordPressItemKind;
   item: WordPressItem;
   disabled: boolean;
-  onFailed: (job: Job | null) => void;
+  onFailed: (failure: Failure | null) => void;
 }) {
   const change = useAction(async (fn: () => Promise<Job>) => {
     onFailed(null);
@@ -158,7 +167,7 @@ export function AddItemButton({ website, kind, disabled, onFailed }: {
   website: Website;
   kind: WordPressItemKind;
   disabled: boolean;
-  onFailed: (job: Job | null) => void;
+  onFailed: (failure: Failure | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState("");
@@ -171,7 +180,10 @@ export function AddItemButton({ website, kind, disabled, onFailed }: {
     const { job } = await installItem(website.id, kind, source, activate && !url);
     setOpen(false);
     setSource("");
-    void job.then((done) => done.state === "failed" && onFailed(done), () => undefined);
+    void job.then(
+      (done) => done.state === "failed" && onFailed(done),
+      (e: unknown) => onFailed(e instanceof ApiError ? e : new ApiError(e instanceof Error ? e.message : String(e))),
+    );
   });
   const errors = install.error?.fields ?? {};
   const noun = kind === "plugin" ? "plugin" : "theme";

@@ -265,7 +265,7 @@ final class WordPressTools
      * Sends the job. The history of the WP-CLI commands gets the commands with no stdin.
      *
      * @param  list<array{args: list<string>, stdin?: string, optional?: bool}>  $steps
-     * @param  array<string, mixed>  $options  checkLoads, undo, undoTheme, signIn, noCheck, purgeCache and history.
+     * @param  array<string, mixed>  $options  checkLoads, undo, activatesTheme, signIn, noCheck, purgeCache and history.
      */
     private static function dispatch(WordPressSite $site, string $title, array $steps, array $options, ?int $userId): AgentJob
     {
@@ -297,13 +297,13 @@ final class WordPressTools
      * The check that WordPress loads after an activation, with the undo: the plugin goes
      * inactive, or the agent activates the theme that was active just before the change.
      *
-     * @return array{checkLoads: true, undo?: list<array{args: list<string>}>, undoTheme?: true}
+     * @return array{checkLoads: true, undo?: list<array{args: list<string>}>, activatesTheme?: string}
      */
     private static function undoActivation(string $kind, string $name): array
     {
         return ['checkLoads' => true] + ($kind === 'plugin'
             ? ['undo' => [self::step(['plugin', 'deactivate', $name, ...self::SAFE])]]
-            : ['undoTheme' => true]);
+            : ['activatesTheme' => $name]);
     }
 
     /**

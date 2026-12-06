@@ -11,13 +11,13 @@ import {
   type WordPressInstall,
   type WordPressUpdateInput,
 } from "../../api/store";
-import type { Job, WordPressAdmin, WordPressCorePolicy, WordPressItem, WordPressSite, WpCliCommand, Website } from "../../api/types";
-import { Card, ConfirmButton, Empty, Field, FormError, JobRow, Live, Modal, Status, TableWrap, Toggle } from "../../components/ui";
+import type { WordPressAdmin, WordPressCorePolicy, WordPressItem, WordPressSite, WpCliCommand, Website } from "../../api/types";
+import { Card, ConfirmButton, Empty, Field, FormError, Live, Modal, Status, TableWrap, Toggle } from "../../components/ui";
 import { longDate, relativeTime } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
 import { CopyField } from "./AccessTab";
 import { MaintenanceCard } from "./MaintenanceCard";
-import { AddItemButton, AdminAccessCard, DebugCard, ItemActions, SignInButton, UsersCard } from "./WordPressTools";
+import { AddItemButton, AdminAccessCard, DebugCard, FailureNotice, ItemActions, SignInButton, UsersCard, type Failure } from "./WordPressTools";
 
 /** The languages of a new WordPress site. WordPress has more: the API takes each WordPress locale. */
 export const LOCALES: [string, string][] = [
@@ -340,10 +340,10 @@ function ItemsCard({ website, title, kind, items, selected, setSelected, disable
 }) {
   const toggle = (name: string, on: boolean) => setSelected(on ? [...selected, name] : selected.filter((n) => n !== name));
   // The last change that failed, with its error.
-  const [failed, setFailed] = useState<Job | null>(null);
+  const [failed, setFailed] = useState<Failure | null>(null);
   return (
     <Card title={title} actions={<AddItemButton website={website} kind={kind} disabled={disabled} onFailed={setFailed} />}>
-      {failed && <div className="card-body"><ul className="job-list"><JobRow job={failed} /></ul></div>}
+      <FailureNotice failure={failed} />
       <TableWrap>
         <table>
           <thead>
