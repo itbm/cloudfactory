@@ -21,6 +21,7 @@ import (
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
 	"github.com/itbm/cloudfactory/agent/internal/caddy"
 	"github.com/itbm/cloudfactory/agent/internal/execx"
+	"github.com/itbm/cloudfactory/agent/internal/gate"
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/panel"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
@@ -606,8 +607,8 @@ func TestAFailedTurnOffStartsTheScannerAgain(t *testing.T) {
 
 // The removal after a first start that failed removes the flag as soon as the scanner stops,
 // also when the firewall does not load. Then RefreshMail does not turn on the virus scan, and
-// the next start is a first start again. When the scanner does not stop, the flag stays, and
-// the error tells the administrator.
+// the next start is a first start again. When the scanner does not stop or its unit does not
+// go, the flag stays, and the error tells the administrator.
 func TestAFailedFirstStartRemovesTheFlagWhenTheScannerStops(t *testing.T) {
 	d, f, server, events := mailScanDeps(t)
 	ctx := context.Background()
@@ -661,6 +662,28 @@ func TestAFailedFirstStartRemovesTheFlagWhenTheScannerStops(t *testing.T) {
 	}
 	if len(server.milters()) != 0 {
 		t.Errorf("stop: milters = %v", server.milters())
+	}
+
+	// The unit cannot go. The flag stays, so that the firewall keeps the rules of the scanner,
+	// which systemd can start at the next boot.
+	f.Rules = rules
+	if err := virusScanStep(t, d, false)(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := root.Host.UnitDir(host.MailScanUser)
+	unit := filepath.Join(dir, mailScanUnit)
+	f.Rules = append([]execx.Rule{{Prefix: "systemctl --user --machine=cf-mail-scan@ stop " + mailScanService, Do: func() error {
+		// A directory that is not empty in place of the unit file: its removal fails.
+		if err := os.Remove(unit); err != nil {
+			return err
+		}
+		return os.MkdirAll(filepath.Join(unit, "x"), 0o755)
+	}}}, rules...)
+	if err := virusScanStep(t, d, true)(ctx); !errors.Is(err, errMailScanNotStopped) {
+		t.Fatalf("unit: err = %v", err)
+	}
+	if _, err := os.Stat(root.mailScanFlag()); err != nil {
+		t.Errorf("unit: the flag: %v", err)
 	}
 }
 
@@ -913,19 +936,29 @@ func TestTheReportHasTheVirusScanner(t *testing.T) {
 	if !slices.Contains(r.Services, panel.Service{Name: "mail-virus-scan", State: "running"}) {
 		t.Errorf("services = %+v", r.Services)
 	}
-	var limit time.Duration
-	mailScanProbe = func(ctx context.Context, _ *Deps) error {
-		if deadline, ok := ctx.Deadline(); ok {
-			limit = time.Until(deadline)
-		}
-		return errors.New("connection reset by peer")
-	}
+	// A connection that does not answer, as from a scanner that hangs: the report waits
+	// at most mailScanReportWait for the milter.
+	mailScanProbe = func(ctx context.Context, d *Deps) error { return d.milterAnswers(ctx) }
+	d.Gate = silentGate{Gate: d.Gate}
+	start := time.Now()
 	if s, ok := d.mailScanService(ctx); !ok || s.State != "stopped" || !strings.Contains(s.Detail, "journalctl") {
 		t.Errorf("active with no answer: %+v, %v", s, ok)
 	}
-	if limit <= 0 || limit > mailScanReportWait {
-		t.Errorf("the probe has the time limit %v", limit)
+	if took := time.Since(start); took > mailScanReportWait+time.Second {
+		t.Errorf("the report waited %v for the milter", took)
 	}
+}
+
+// silentGate is a root helper that gives a connection that accepts each message and never
+// answers.
+type silentGate struct {
+	gate.Gate
+}
+
+func (g silentGate) Dial(context.Context, string) (net.Conn, error) {
+	a, b := net.Pipe()
+	go func() { _, _ = io.Copy(io.Discard, b) }()
+	return a, nil
 }
 
 // The signatures update every 3 hours only while the virus scan is on.

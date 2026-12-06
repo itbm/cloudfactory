@@ -48,6 +48,9 @@ const (
 	// mailScanReportWait is the longest time that the status report waits for the answer of
 	// the milter (mailScanService).
 	mailScanReportWait = 3 * time.Second
+	// mailScanCheckWait is the longest time for the check of the flag after an undo that
+	// failed (addVirusScan).
+	mailScanCheckWait = 10 * time.Second
 )
 
 type mailScanIn struct {
@@ -200,7 +203,8 @@ func (d *Deps) stopMailScan(ctx context.Context) error {
 //
 // With undo, the removal is after a first start that failed (addVirusScan). The mail server has
 // no milter, and the panel shows the virus scan as off. Thus the flag goes as soon as the
-// scanner stops: with no flag, RefreshMail does not turn on the virus scan again. Rules of the
+// scanner stops and its unit is gone: with no flag, RefreshMail does not turn on the virus scan
+// again, and with no unit, systemd does not start the scanner at the next boot. Rules of the
 // scanner that stay in the firewall do no harm, and the next load of the firewall removes them.
 func (d *Deps) removeMailScan(ctx context.Context, undo bool) error {
 	dir, err := d.Host.UnitDir(host.MailScanUser)
@@ -214,15 +218,19 @@ func (d *Deps) removeMailScan(ctx context.Context, undo bool) error {
 		if err := d.stopMailScan(ctx); err != nil {
 			return err
 		}
+		_, err := os.Stat(filepath.Join(dir, mailScanUnit))
+		unit := err == nil
+		if unit {
+			if err := d.Host.RemoveUnit(host.MailScanUser, mailScanUnit); err != nil {
+				return err
+			}
+		}
 		if undo {
 			if err := d.removeMailScanFlag(); err != nil {
 				return err
 			}
 		}
-		if _, err := os.Stat(filepath.Join(dir, mailScanUnit)); err == nil {
-			if err := d.Host.RemoveUnit(host.MailScanUser, mailScanUnit); err != nil {
-				return err
-			}
+		if unit {
 			if _, err := d.Host.Systemctl(ctx, host.MailScanUser, "daemon-reload"); err != nil {
 				return err
 			}
@@ -319,7 +327,11 @@ func (d *Deps) addVirusScan(ctx context.Context, c *stalwart.Client) error {
 	}
 	removeErr := d.undoMailScan(undo)
 	if removeErr != nil {
-		if info, infoErr := d.mailInfo(undo); infoErr != nil || info.VirusScan {
+		// The time of the undo context can be over. Thus the flag check has its own time.
+		check, cancelCheck := context.WithTimeout(context.WithoutCancel(ctx), mailScanCheckWait)
+		info, infoErr := d.mailInfo(check)
+		cancelCheck()
+		if infoErr != nil || info.VirusScan {
 			return errors.Join(err, removeErr, infoErr, errMailScanNotStopped)
 		}
 	}
@@ -449,7 +461,10 @@ func (d *Deps) milterAnswers(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	// The time limit of the caller also applies to the session, for example the limit of the
+	// status report (mailScanReportWait).
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
 	return milterHandshake(conn)
 }
 
