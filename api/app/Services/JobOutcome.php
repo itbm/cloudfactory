@@ -127,6 +127,8 @@ class JobOutcome
             Previews::jobFinished($job, $state === JobState::Succeeded);
             // The storage servers and the storage instances of the customers.
             StorageOutcome::jobFinished($job, $state === JobState::Succeeded);
+            // G20: the next stage of an update of the panel.
+            PanelUpdates::jobFinished($job, $state === JobState::Succeeded, $error);
             // The visitor statistics of a website are on or off.
             VisitorStats::jobFinished($job, $state === JobState::Succeeded);
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
