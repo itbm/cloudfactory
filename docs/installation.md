@@ -210,6 +210,7 @@ The backups of the websites that the server had stay in the object storage, in t
 | `--allow-website-smtp` | Let the websites connect to port 25 (SMTP) of other servers. Refer to [Connections from the websites](#connections-from-the-websites). |
 | `--allow-website-network NETWORK` | Let the websites connect to this private address or network, for example `10.0.5.0/24`. You can use this option more than one time. |
 | `--no-disk-quotas` | Do not turn on the user quotas of the file systems. Without user quotas, each new website and each new database server with a disk limit gets a disk image. Refer to [Disk quotas](#disk-quotas). |
+| `--skip-panel-backup` | On an update of a panel, do not make a backup of the panel first. Refer to [Update to a new release](#update-to-a-new-release). |
 | `--check`          | Do only the checks. Do not change the system.                            |
 
 ## What the script does
@@ -510,6 +511,64 @@ does not change or remove a message of the mailbox, so you can restore the same 
 A message that is larger than the mail server accepts stays in the backup. The list of backups
 shows the result of the last restore of each backup.
 
+#### Back up and restore the panel
+
+Each night, the agent of the panel server makes an encrypted backup of the panel. The backup
+has:
+
+- the panel database,
+- the settings of the panel (`panel.env`, with the key that encrypts the secrets in the
+  database),
+- the certificates of the panel, and the certificate authority of the panel,
+- the settings and the certificate of the agent of the panel server.
+
+The backups go to the repository `panel` below the backup target, with the shared key of the
+backup storage. The installer also makes a backup before an update of the panel. To make a
+backup now, select **Back up now** in **Panel backups** on the **Backups** page, or run
+`cf backups panel create`.
+
+The recovery key of the panel server encrypts the backups. Only root on the panel server can
+read the key, and the panel does not have it. A person who gets a copy of the panel database or
+the storage key thus cannot read the panel backups. The installer shows the key one time, when
+it makes it. To show the key again, run this command as root on the panel server:
+
+```sh
+cf-agent panel recovery-key
+```
+
+Keep a copy of the key in a safe place, away from the panel server. Without the key, nobody
+can restore the panel.
+
+To restore the panel on the same server:
+
+1. Write the recovery key to a file that only root can read, for example
+   `/root/panel-recovery.key`.
+2. Set the credentials of the backup storage in the environment, for example
+   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+3. Run this command as root. Use the repository that **Panel backups** shows:
+
+   ```sh
+   cf-agent panel restore --target s3:s3.amazonaws.com/bucket/path/panel \
+     --recovery-key-file /root/panel-recovery.key
+   ```
+
+The restore uses the newest backup. To use a different backup, add `--snapshot ID` with the
+snapshot ID from **Panel backups** or `cf backups panel`. For an SFTP server, add
+`--ssh-key FILE` and `--known-hosts FILE`. The restore stops the panel, puts back the files and
+the database, and starts the panel again. The panel server then keeps the recovery key of the
+backup, so the next backups go to the same repository.
+
+To restore the panel on a new server:
+
+1. Install a new panel with the same domain and the same release, or a later release. Refer to
+   [Install the panel](#install-the-panel).
+2. Do the steps of the restore on the new server.
+3. Point the DNS of the panel domain to the new server.
+
+The other servers then connect to the restored panel, because the panel has the same
+certificates. If the new server has a different IP address, also change `--panel-ip` on the
+other servers. The restore refuses a backup of a panel with a different domain.
+
 ### Users
 
 The panel does not send email. A new user gets a temporary password, which the panel shows
@@ -608,8 +667,9 @@ the redirect URI, the entity ID and the ACS URL at each provider.
 1. Download and verify the `install.sh` of the new release (refer to
    [Verify the script](#verify-the-script)).
 2. Run the script as root on the panel server, with the same options as for the installation.
-   The script installs the new agent. The agent then changes the panel containers and the
-   edge proxy to the images of the new release. The data of the panel stays.
+   The script makes a backup of the panel, and installs the new agent. The agent then changes
+   the panel containers and the edge proxy to the images of the new release. The data of the
+   panel stays.
 3. In the panel, go to **Servers**. For each other server, open the server and select
    **Update agent**. With the CLI: `cf servers update-agent SERVER`. The agent checks the
    signature of the new binary, and the previous binary comes back if the new agent does not
@@ -617,6 +677,11 @@ the redirect URI, the entity ID and the ACS URL at each provider.
 
 If you updated the agent on the panel server in a different way, run `cf-agent panel update`
 as root there. This command changes the panel to the version of the agent.
+
+If the backup of the panel fails, the script stops before it changes the panel. Correct the
+cause, or run the script again with `--skip-panel-backup`. If the update fails after the
+backup, restore the backup of the kind "Before an update". Refer to
+[Back up and restore the panel](#back-up-and-restore-the-panel).
 
 Release 0.1.9 and the earlier releases had one shared MariaDB container and one shared
 PostgreSQL container on each server. This release does not have them, and the update removes

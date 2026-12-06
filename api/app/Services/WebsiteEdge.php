@@ -14,7 +14,8 @@ use Illuminate\Validation\ValidationException;
  *
  * - the maintenance mode: the edge proxy gives the maintenance page with the status 503 to each
  *   visitor, and lets the allowed IP addresses see the website;
- * - the page cache (WebsiteCache).
+ * - the page cache (WebsiteCache);
+ * - the panel-only mode (WebsiteAccess).
  *
  * The panel keeps the value in the column "edge" of the website, and adds it to each job with
  * the website (AgentClient), with the pages that the panel makes with the brand of the customer
@@ -25,7 +26,7 @@ final class WebsiteEdge
     /**
      * The stored value of a website, with all keys.
      *
-     * @return array{maintenance: array{enabled: bool, allow: list<string>, message: ?string, since: ?string}, cache: array{enabled: bool, ttlSeconds: int, exclude: list<string>}}
+     * @return array{maintenance: array{enabled: bool, allow: list<string>, message: ?string, since: ?string}, cache: array{enabled: bool, ttlSeconds: int, exclude: list<string>}, access: array{panelOnly: bool, key: ?string}}
      */
     public static function of(Website $website): array
     {
@@ -39,6 +40,7 @@ final class WebsiteEdge
                 'since' => is_string($m['since'] ?? null) ? $m['since'] : null,
             ],
             'cache' => WebsiteCache::of($website),
+            'access' => WebsiteAccess::of($website),
         ];
     }
 
@@ -74,6 +76,10 @@ final class WebsiteEdge
         $cache = WebsiteCache::forAgent($website);
         if ($cache !== null) {
             $out['cache'] = $cache;
+        }
+        $access = WebsiteAccess::forAgent($website);
+        if ($access !== null) {
+            $out['access'] = $access;
         }
 
         return $out;

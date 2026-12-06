@@ -14,6 +14,7 @@ enum AgentAction: string
     case AddDomain = 'AddDomain';
     case Backup = 'Backup';
     case BackupMailbox = 'BackupMailbox';
+    case BackupPanel = 'BackupPanel';
     case CheckWordPress = 'CheckWordPress';
     case ConfigureHost = 'ConfigureHost';
     case CreateDatabase = 'CreateDatabase';
@@ -97,6 +98,7 @@ enum AgentAction: string
             self::AddDomain => ['Add edge proxy route', 'Check DNS', 'Get TLS certificate'],
             self::Backup => ['Snapshot files', 'Dump databases', 'Upload to object storage', 'Apply retention'],
             self::BackupMailbox => ['Export and upload the messages', 'Apply retention'],
+            self::BackupPanel => ['Dump the panel database', 'Upload to backup storage', 'Apply retention'],
             self::CheckWordPress => ['Check WordPress'],
             self::ConfigureHost => ['Save settings', 'Restart websites', 'Restart services'],
             self::CreateDatabase => ['Create database', 'Create user', 'Allow the website container only'],
@@ -127,7 +129,7 @@ enum AgentAction: string
             // again with no stop.
             self::InstallDependencies => ['Install dependencies', ...self::SetRuntime->steps()],
             self::InstallHostUpdates => ['Download packages', 'Install packages', 'Restart changed services only'],
-            self::InstallWordPress => ['Check the website', 'Create database', 'Download WordPress', 'Install WordPress', 'Check WordPress'],
+            self::InstallWordPress => ['Check the website', 'Create database', 'Download WordPress', 'Install WordPress', 'Install plugins', 'Check WordPress'],
             self::MakeArchive => ['Make the archive'],
             self::OpenTerminal => ['Open the terminal'],
             self::PrepareMailNode => ['Make keys'],

@@ -17,6 +17,8 @@ export interface CacheAnswer {
   cache: WebsiteCache;
   /** True when the plan of the website permits a page cache. */
   planAllows: boolean;
+  /** True when only panel users can open the website. Such a website has no page cache. */
+  panelOnly: boolean;
 }
 
 export type CacheChange = Partial<WebsiteCache>;
@@ -49,7 +51,7 @@ export const readCache = (websiteId: string) => call(() => live.request<CacheAns
 export const setCache = (websiteId: string, change: CacheChange) =>
   call(() => live.request<CacheAnswer & { job: live.ApiJob | null }>("PATCH", base(websiteId), change)).then((r) => {
     void track(r.job);
-    return { cache: r.cache, planAllows: r.planAllows };
+    return { cache: r.cache, planAllows: r.planAllows, panelOnly: r.panelOnly };
   });
 
 /** Removes the pages of the website from the cache. A job removes them. */

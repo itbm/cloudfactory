@@ -8,6 +8,7 @@ use App\Models\AgentJob;
 use App\Models\GitSource;
 use App\Models\Server;
 use App\Models\Website;
+use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
@@ -70,6 +71,8 @@ class AgentClient
                     ...BackupController::credentialsFor($server),
                     'RESTIC_PASSWORD' => $server->backupPassword(),
                 ]] : []),
+                // G05: a backup of the panel gets the shared key, and no password.
+                ...PanelBackups::credentialsFor($job),
                 ...($job->action === AgentAction::Deploy ? self::deploySecrets($job) : []),
                 // The ticket of the terminal relay is not in the job either.
                 ...($job->action === AgentAction::OpenTerminal ? TerminalTickets::forAgent($job, $server) : []),

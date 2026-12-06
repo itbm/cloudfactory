@@ -648,6 +648,9 @@ type repo struct {
 	ssh *sftpKey
 	// sshDir is the directory of the SSH files of one restic command, or "".
 	sshDir string
+	// passwordFile is the file of the password of a repository with no RESTIC_PASSWORD: the
+	// recovery key of the panel backups (panelbackup.go). Empty means the key file of the agent.
+	passwordFile string
 }
 
 func newRepo(target string, creds map[string]string) (repo, error) {
@@ -706,7 +709,9 @@ func (d *Deps) restic(ctx context.Context, r repo, args ...string) (string, erro
 			}
 			j.ReadOnly = append(j.ReadOnly, a)
 		}
-		if r.creds["RESTIC_PASSWORD"] == "" && d.ResticPasswordFile != "" {
+		if r.passwordFile != "" {
+			j.ReadOnly = append(j.ReadOnly, r.passwordFile)
+		} else if r.creds["RESTIC_PASSWORD"] == "" && d.ResticPasswordFile != "" {
 			j.ReadOnly = append(j.ReadOnly, d.ResticPasswordFile)
 		}
 		// ssh reads the key and the known hosts of an SFTP target in the jail.
@@ -721,7 +726,9 @@ func (d *Deps) restic(ctx context.Context, r repo, args ...string) (string, erro
 // resticCommand gives the command line and the environment of a restic command.
 func (d *Deps) resticCommand(r repo, args []string) (argv, env []string) {
 	argv = []string{"restic", "--repo", r.target}
-	if r.creds["RESTIC_PASSWORD"] == "" {
+	if r.passwordFile != "" {
+		argv = append(argv, "--password-file", r.passwordFile)
+	} else if r.creds["RESTIC_PASSWORD"] == "" {
 		// The panel sends the password of the repository of this server (RESTIC_PASSWORD).
 		// A local key file is only for a manual set-up.
 		argv = append(argv, "--password-file", d.ResticPasswordFile)

@@ -6,10 +6,8 @@ package quadlet
 
 import (
 	"fmt"
-	"maps"
 	"math"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -346,28 +344,6 @@ func execLine(args []string) string {
 		q[i] = `"` + a + `"`
 	}
 	return strings.Join(q, " ")
-}
-
-// PHPIni gives the php.ini file for a website: the extensions and the values of the plan.
-// The caller must check the keys and values with the validate package first.
-// From PHP 8.5, OPcache is always part of PHP, so the file does not load it.
-func PHPIni(phpVersion string, extensions []string, values map[string]string) string {
-	var b strings.Builder
-	b.WriteString("; Managed by the Cloudfactory agent. Change these values in the panel.\n")
-	builtinOpcache := phpAtLeast(phpVersion, 8, 5)
-	for _, ext := range slices.Sorted(slices.Values(extensions)) {
-		if ext == "opcache" {
-			if !builtinOpcache {
-				b.WriteString("zend_extension=opcache\n")
-			}
-			continue
-		}
-		fmt.Fprintf(&b, "extension=%s\n", ext)
-	}
-	for _, k := range slices.Sorted(maps.Keys(values)) {
-		fmt.Fprintf(&b, "%s = \"%s\"\n", k, values[k])
-	}
-	return b.String()
 }
 
 // Edge is the input for the unit of the edge proxy.

@@ -9,6 +9,7 @@
                 "/members/"
             ]
         },
-        "planAllows": true
+        "planAllows": true,
+        "panelOnly": false
     }
 }

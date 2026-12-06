@@ -51,9 +51,11 @@ Usage:
   cf runtime set WEBSITE [--image ID] [--worker-mode on|off] [--extensions a,b] [--ini key=value]...
                          [--document-root DIR] [--command COMMAND] [--install COMMAND]
                                                        --command: the start command of a worker or of a Node.js or
-                                                       Python website. --install "": no install step.
+                                                       Python website. --install "": no install step. --ini: the
+                                                       values replace all php.ini values, so give each value.
   cf runtime install WEBSITE                           Run the install command, for example npm ci, then start the
                                                        Node.js or Python website again with no stop.
+  cf runtime ini-settings                              The php.ini settings that --ini accepts, with their values.
   cf env list WEBSITE                                  The names of the environment variables. The panel does not show values.
   cf env set WEBSITE NAME                              The value is read from CF_VALUE or stdin. The website starts again with no stop.
   cf env unset WEBSITE NAME...
@@ -86,7 +88,7 @@ Usage:
   cf cron run WEBSITE CRON_ID                          Run the command now. The command fails when its exit code is not 0.
   cf cron delete WEBSITE CRON_ID
   cf wordpress show WEBSITE                            The versions, the updates, the plugins, the themes and the restore point.
-  cf wordpress install WEBSITE --title TITLE --admin-user USER --admin-email EMAIL [--locale en_GB]
+  cf wordpress install WEBSITE --title TITLE --admin-user USER --admin-email EMAIL [--locale en_GB] [--plugins woocommerce]
                                                        Install WordPress with a new MariaDB database. The document root must be
                                                        empty. The command shows the password of the administrator once.
   cf wordpress check WEBSITE                           Read the versions and the updates. On a website with no WordPress record,
@@ -167,6 +169,12 @@ Usage:
   cf maintenance off WEBSITE
   cf maintenance allow WEBSITE [--add RANGE]... [--remove RANGE]... [--me] [--none]
   cf maintenance message WEBSITE TEXT | --brand        The message on the page. --brand: the message of the brand.
+  cf panel-only show WEBSITE                           Who can open the website: all visitors, or only the users of the panel.
+  cf panel-only on WEBSITE                             Only the users of the panel who can see the website can open it. The
+                                                       edge proxy sends each other visitor to the sign-in page of the panel.
+  cf panel-only off WEBSITE                            All visitors can open the website again.
+  cf panel-only open WEBSITE [PATH]                    An address that signs you in to the website, for 60 seconds.
+  cf panel-only sign-out WEBSITE                       Sign out all users of the website. They open it from the panel again.
   cf previews list WEBSITE                             The settings and the preview websites of the pull requests.
   cf previews set WEBSITE [--on | --off] [--domain DOMAIN] [--limit N] [--copy-environment | --no-copy-environment]
                                                        Each preview is a website pr-NUMBER.DOMAIN. Use a sub-domain of a
@@ -367,6 +375,7 @@ Usage:
   cf backups restore WEBSITE SNAPSHOT [--scope website|database|file] [--item ITEM] [--remove-new-files] [--no-databases]
                        A full website includes its databases. --no-databases restores the files only.
                        --remove-new-files is for a full website. It deletes the files that are not in the backup.
+  cf backups panel [list|create]   The encrypted backups of the panel. "sudo cf-agent panel restore" restores one.
   cf backups policy
   cf backups policy password   Show the restic repository and its password for each server. Keep a copy in a safe place.
   cf backups policy set [--daily N] [--weekly N] [--monthly N] [--time HH:MM] [--target REPOSITORY]
@@ -383,7 +392,9 @@ Usage:
   cf servers get SERVER
   cf servers set SERVER [--update-policy security|all|manual] [--window HH:MM-HH:MM] [--gvisor-platform systrap|kvm]
                         [--roles web,database,dns] [--dns-name HOST | --no-dns-name]
+                        [--group GROUP | --no-group] [--accept-websites=true|false]
                        A server with the role dns and a name server host name answers for all DNS zones.
+                       With --accept-websites=false, the panel puts no new website on the server.
   cf servers update SERVER [--policy security|all|tools]   "tools" updates the held container tools.
   cf servers mail SERVER --hostname NAME   Turn on email for a server, or change the host name of its mail server.
                                            The name needs an A or AAAA record with the address of the server.
@@ -397,13 +408,21 @@ Usage:
                                            domain of --domain. The oldest entry comes first.
   cf servers reboot SERVER
   cf servers update-agent SERVER [--version VERSION] [--allow-downgrade]
-  cf servers join-token
+  cf servers join-token [--group GROUP] [--location LOCATION]   The new server gets the group and the location.
   cf servers check SERVER                  Tests the connection from the panel to the server.
   cf servers remove SERVER                 Removes a server that has no websites from the panel.
   cf servers access-log SERVER [--search WORDS] [--status CODES] [--method METHODS] [--client IP|NETWORK]
                               [--since 15m|2h|7d|TIME] [--until TIME] [--limit N] [--summary]
                                            The requests that are not for a website: the panel, the webmail
                                            and the host names that have no website.
+  cf server-groups list                    The server groups, and the policy of the plans with no group.
+  cf server-groups create NAME [--description TEXT] [--placement fewest-websites|least-load|random] [--reserved]
+                       A plan with a group puts its new websites only on the servers of the group. Only the
+                       plans with a reserved group can use its servers.
+  cf server-groups set GROUP [--name NAME] [--description TEXT | --no-description] [--placement POLICY]
+                       [--reserved=true|false]
+  cf server-groups delete GROUP            Removes a group with no servers and no plans.
+  cf server-groups placement [POLICY]      Shows or sets the policy of the plans with no group.
   cf mesh show                             The encrypted tunnels between the servers, with their state.
   cf mesh connect SERVER SERVER            Makes a tunnel between two servers.
   cf mesh repair SERVER SERVER             Sends the tunnel state to the two servers again and tests the tunnel.
@@ -690,6 +709,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.exports(ctx, sub, rest)
 	case "jobs", "job":
 		return a.jobs(ctx, sub, rest)
+	case "server-groups", "server-group":
+		return a.serverGroups(ctx, sub, rest)
 	case "servers", "server":
 		return a.servers(ctx, sub, rest)
 	case "mesh":
@@ -741,6 +762,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.cache(ctx, sub, rest)
 	case "maintenance":
 		return a.maintenance(ctx, sub, rest)
+	case "panel-only":
+		return a.panelOnly(ctx, sub, rest)
 	case "previews", "preview":
 		return a.previews(ctx, sub, rest)
 	case "plugins", "plugin":
@@ -1215,6 +1238,9 @@ func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 func (a *app) runtime(ctx context.Context, sub string, args []string) error {
+	if sub == "ini-settings" {
+		return a.phpIniSettings(ctx)
+	}
 	if err := need(args, 1, "a website"); err != nil {
 		return err
 	}
@@ -1685,6 +1711,9 @@ func (a *app) backups(ctx context.Context, sub string, args []string) error {
 	if sub == "policy" {
 		return a.backupPolicy(ctx, args)
 	}
+	if sub == "panel" {
+		return a.panelBackups(ctx, args)
+	}
 	if err := need(args, 1, "a website"); err != nil {
 		return err
 	}
@@ -1794,7 +1823,11 @@ func (a *app) servers(ctx context.Context, sub string, args []string) error {
 			Command   string `json:"command"`
 			ExpiresAt string `json:"expiresAt"`
 		}
-		if err := a.api.Do(ctx, http.MethodPost, "/servers/join-tokens", nil, nil, &out); err != nil {
+		body, err := a.joinTokenBody(ctx, args)
+		if err != nil {
+			return err
+		}
+		if err := a.api.Do(ctx, http.MethodPost, "/servers/join-tokens", nil, body, &out); err != nil {
 			return err
 		}
 		if a.json {
