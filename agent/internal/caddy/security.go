@@ -79,13 +79,14 @@ type Security struct {
 // wordPressAdminOpen are the scripts in it that the pages of a site use, so they stay open:
 // the Ajax requests and the forms of the visitors. A path with two ".php"
 // (wordPressScriptInPath) does not stay open, because PHP runs the first script, for example
-// /wp-admin/options.php/wp-admin/admin-ajax.php runs options.php. The password form of a
+// /wp-admin/options.php/wp-admin/admin-ajax.php runs options.php. The flag "s" lets ".*" also
+// match a new line, for example %0a in /wp-admin/options.php/%0a/wp-admin/admin-ajax.php. The password form of a
 // post (wp-login.php?action=postpass) is not open, so the visitors from other addresses
 // cannot open a post with a password.
 var (
 	wordPressAdminPaths   = []string{"*/wp-admin", "*/wp-admin/*", "*/wp-login.php*"}
 	wordPressAdminOpen    = []string{"*/wp-admin/admin-ajax.php", "*/wp-admin/admin-post.php"}
-	wordPressScriptInPath = `(?i)\.php.*\.php`
+	wordPressScriptInPath = `(?is)\.php.*\.php`
 )
 
 // ProtectedPath is a path with HTTP basic authentication.
@@ -154,7 +155,8 @@ func pathPatterns(paths []string) []string {
 func scriptPatterns(paths []string) []string {
 	out := pathPatterns(paths)
 	for _, p := range out {
-		if strings.HasSuffix(p, ".php") && !strings.Contains(p, "*") {
+		// Caddy and FrankenPHP compare the paths with no difference between the letter cases.
+		if strings.HasSuffix(strings.ToLower(p), ".php") && !strings.Contains(p, "*") {
 			out = append(out, p+"*")
 		}
 	}
