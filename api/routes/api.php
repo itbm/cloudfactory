@@ -20,6 +20,8 @@ use App\Http\Controllers\Api\DatabaseEngineController;
 use App\Http\Controllers\Api\DatabaseServerController;
 use App\Http\Controllers\Api\DatabaseToolController;
 use App\Http\Controllers\Api\DatabaseUserController;
+use App\Http\Controllers\Api\DeletedMailboxController;
+use App\Http\Controllers\Api\DeletedWebsiteController;
 use App\Http\Controllers\Api\DeployController;
 use App\Http\Controllers\Api\DnsAccountController;
 use App\Http\Controllers\Api\DnsSecondaryController;
@@ -353,6 +355,12 @@ Route::prefix('v1')->group(function () {
             Route::get('mail/mailboxes/{id}/backups', [MailBackupController::class, 'index']);
             Route::post('mail/mailboxes/{id}/backups', [MailBackupController::class, 'store'])->middleware('throttle:20,1,post-mailbox-backups');
             Route::post('mail/mailboxes/{id}/backups/{snapshotId}/restore', [MailBackupController::class, 'restore'])->middleware('throttle:20,1,post-mailbox-restore');
+            // G15: the deleted websites and mailboxes that a user can restore. A restore also
+            // needs the scopes of the website or of the mail.
+            Route::get('deleted-mailboxes', [DeletedMailboxController::class, 'index']);
+            Route::post('deleted-mailboxes/{id}/restore', [DeletedMailboxController::class, 'restore'])->middleware('throttle:20,1,post-deleted-mailbox-restore');
+            Route::get('deleted-websites', [DeletedWebsiteController::class, 'index']);
+            Route::post('deleted-websites/{id}/restore', [DeletedWebsiteController::class, 'restore'])->middleware('throttle:20,1,post-deleted-website-restore');
             Route::get('backup-policy', [BackupController::class, 'showPolicy']);
             Route::put('backup-policy', [BackupController::class, 'updatePolicy'])->middleware(['admin', 'scope:platform']);
             Route::get('backup-policy/repository-password', [BackupController::class, 'showRepositoryPassword'])->middleware(['admin', 'throttle:10,1,get-repository-password', 'scope:platform:write']);

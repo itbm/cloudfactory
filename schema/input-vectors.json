@@ -359,6 +359,20 @@
         "abcdefghijklmnop\\"
       ]
     },
+    "databasePasswordHash": {
+      "valid": [
+        "*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9",
+        "SCRAM-SHA-256$4096:c2FsdHNhbHRzYWx0c2FsdA==$dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=:dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=",
+        "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"
+      ],
+      "invalid": [
+        "",
+        "*6bb4837eb74329105ee4568dda7dc67ed2ca2ad9",
+        "md5c0b41b1bfd2ffd02c2a4a4d3c3b7f0a1",
+        "5E884898DA28047151D0E56F8DC6292773603D0D6AABBDD62A11EF721D1542D8",
+        "x'; DROP USER root; --"
+      ]
+    },
     "digest": {
       "valid": [
         "",

@@ -498,11 +498,16 @@ of the website in time.
   mailbox. The retention policy does not remove them. To change the number, set
   `CF_MANUAL_BACKUPS` in `/var/lib/cloudfactory/panel/panel.env` and restart the panel
   services.
-- **Deleted websites.** The backups of a deleted website stay in the repository for 30 days.
-  In this time, you can restore them with restic. To change the time, set
-  `CF_DELETED_WEBSITE_BACKUP_DAYS`.
-- **Deleted mailboxes.** The backups of a deleted mailbox stay in the repository for 30 days.
-  To change the time, set `CF_DELETED_MAILBOX_BACKUP_DAYS`.
+- **Deleted websites.** Before the agent removes a website, it makes a last backup of the
+  website. The backups of a deleted website stay in the repository for 30 days. In this time,
+  a user can restore the website. Refer to
+  [Restore a deleted website](#restore-a-deleted-website). To change the time, set
+  `CF_DELETED_WEBSITE_BACKUP_DAYS`. With 0, the panel keeps no record of a deleted website.
+- **Deleted mailboxes.** Before the mail server removes a mailbox, it makes a last backup of
+  the mailbox. The backups of a deleted mailbox stay in the repository for 30 days. In this
+  time, a user can restore the mailbox. Refer to
+  [Restore a deleted mailbox](#restore-a-deleted-mailbox). To change the time, set
+  `CF_DELETED_MAILBOX_BACKUP_DAYS`.
 
 Each Sunday, each server removes the backups of the websites and the mailboxes that were
 deleted more than 30 days ago, and the data that no snapshot uses. A server that is offline
@@ -557,6 +562,76 @@ The restore adds each message of the backup that the mailbox does not have, in i
 does not change or remove a message of the mailbox, so you can restore the same backup again.
 A message that is larger than the mail server accepts stays in the backup. The list of backups
 shows the result of the last restore of each backup.
+
+#### Restore a deleted website
+
+The panel keeps the record of a deleted website while its backups stay. The record has the
+settings of the website, its domains, databases, database users, cron jobs and SFTP access.
+To restore a deleted website:
+
+1. Open **Websites**.
+2. In **Recently deleted websites**, select **Restore…** in the row of the website.
+3. Select **Restore website**.
+
+With the CLI, run `cf websites deleted` to show the deleted websites, and
+`cf websites undelete WEBSITE` to restore one.
+
+The website gets the same ID and the same Unix user on its server. The restore has these
+steps:
+
+1. The agent makes the website.
+2. The agents make the databases, each in the database server that it was in.
+3. The agents make the database users, with the password hash from the newest backup. The
+   application then connects with the password in its configuration.
+4. The agents restore the files and the databases from the newest backup of each server.
+5. The agent restores the cron jobs and SFTP access.
+
+When a step fails, the restore stops, and the list shows the error. Correct the cause, and
+then select **Try again**, or run `cf websites undelete WEBSITE` again. Only the jobs that
+failed run again.
+
+Before the restore starts, the panel checks these conditions:
+
+- The server of the website operates. The panel restores the website only on its server.
+- The server has a backup of the files of the website.
+- No different website has the name, the Unix user or a domain of the website.
+- Each database server of the website operates, and no different website has the name of a
+  database or of a database user.
+- The plan of the customer has space for the website and its databases.
+
+Some parts do not come back as they were:
+
+- A PostgreSQL user, or a user of a database server of a pack, gets a new password when the
+  backup has no password hash of it. Set its password again in **Databases**.
+- A Valkey database can get a different number. Check the number in **Databases**.
+- The website is a member of the network `default` of the customer. Add it to the other
+  networks again.
+- A team member with a list of websites does not get the website in the list again.
+
+An administrator and a reseller can restore a deleted website. An owner can restore a deleted
+website only when the plan has the switch `self_restore`. With an API token, a restore needs
+the scope `websites:write`, and also `databases:write` when the website has databases.
+
+#### Restore a deleted mailbox
+
+The panel keeps the record of a deleted mailbox while its backups stay. To restore a deleted
+mailbox:
+
+1. Open **Email**.
+2. In **Recently deleted mailboxes**, select **Restore…** in the row of the mailbox.
+3. Select **Restore mailbox**.
+4. Copy the new password. The panel shows it one time.
+
+With the CLI, run `cf mail mailboxes deleted` to show the deleted mailboxes, and
+`cf mail mailboxes undelete ADDRESS` to restore one.
+
+The mailbox gets the same ID, the same size and the same encryption keys, and a new password.
+When the mail server has the mailbox, it restores the messages of the newest backup. The
+private key of an encrypted mailbox keeps the password from before the removal. The aliases
+and the forwarders of the mailbox do not come back. Add them again.
+
+An owner can restore a deleted mailbox only when the plan has the switch `self_restore`.
+With an API token, a restore needs the scope `mail:write`.
 
 #### Back up and restore the panel
 
