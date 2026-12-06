@@ -99,9 +99,10 @@ tags:
     description: Signed manifests that add a website runtime, for example Go. Only an administrator. Refer to docs/packs.md.
   - name: Notifications
     description: >-
-      Email notifications. Each user chooses the events that give an email. An administrator sets
-      the SMTP server and the templates of the panel. A reseller can set its own SMTP server and
-      templates for the emails to its customers. These routes need the notifications scope.
+      Email notifications, and chat and webhook channels. Each user chooses the events that give an
+      email. An administrator sets the SMTP server and the templates of the panel. A reseller can
+      set its own SMTP server and templates for the emails to its customers. These routes need the
+      notifications scope.
   - name: Agent
     description: Only the agent on a server uses these routes. They use the agent token, not a user token.
 
@@ -5721,6 +5722,45 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/mail/domains/{id}/catch-all:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Email]
+      summary: Set the catch-all address of a mail domain
+      description: >-
+        The catch-all address gets the mail for each address of the domain that does not
+        exist. Without it, the mail server refuses that mail. The catch-all address also gets
+        more spam. It must be an active mailbox or an active alias of the same domain. A
+        forwarder cannot be the catch-all address, because it would send spam to other mail
+        servers. `localPart: null` turns off the catch-all address. A mailbox or an alias that
+        is the catch-all address cannot be removed.
+
+
+        The domain must be active, with no other change in progress. The job sends all of the
+        policy of the domain to the mail server. The same address again also starts a job: it
+        sends the policy again, for example after a job that failed. When the job fails at the
+        first step, the panel puts back the catch-all address from before the change. After the
+        first step, the mail server has the new address, and the panel keeps it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [localPart]
+              properties:
+                localPart: { type: [string, 'null'], maxLength: 64, example: info, description: The local part of the address. Null turns off the catch-all address. }
+      responses:
+        '202':
+          description: The job sets the catch-all address on the mail server.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailDomainPolicyChange' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/mail/domains/{id}/check:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -5792,6 +5832,94 @@ paths:
                 properties:
                   mailDomain: { $ref: '#/components/schemas/MailDomain' }
                   job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/mail/domains/{id}/sender-rules:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Email]
+      summary: List the sender rules of a mail domain
+      description: >-
+        The rules of the domain come first, then the rules of each mailbox by its address. The
+        rules of one address are in the order of the sender.
+      responses:
+        '200':
+          description: The sender rules of the domain and of its mailboxes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/MailSenderRule' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Email]
+      summary: Add sender rules to a mail domain
+      description: >-
+        Adds one rule for each sender, with the same action. A sender is a mail address, or an
+        @ sign and a domain for all addresses of that domain, in lower-case letters. `block`:
+        the mail server refuses the mail of the sender. `allow`: the spam filter does not check
+        the mail of the sender. Other mail servers can send a false sender address, so add an
+        allow rule only for a sender that you trust.
+
+
+        A block rule with `mailboxId` is for the address of that mailbox, also with a tag (for
+        example `info+tag@`), but not for its aliases or the catch-all address. An allow rule
+        with `mailboxId` also applies to the mail that goes to the mailbox through an alias or
+        the catch-all address. A rule with no mailbox is for all addresses of the domain. A rule of a mailbox comes before a rule of
+        the domain. For one mailbox or the domain, a rule for the address of the sender comes
+        before a rule for the domain of the sender. An allow rule applies only when each
+        recipient of the message allows the sender, for at most 10 recipients.
+
+
+        A mail domain has at most 500 rules, and a request has at most 100 senders. A mailbox
+        or the domain has one rule for each sender: remove a rule before you add a different
+        rule for the same sender. The address and the sender have at most 254 characters
+        together. The domain must be active, with no other change in progress. When the job
+        fails, the panel removes the new rules.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [senders, action]
+              properties:
+                senders:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, maxLength: 254 }
+                  example: ['news@shop.example', '@spam.example']
+                action: { type: string, enum: [block, allow] }
+                mailboxId: { type: [string, 'null'], description: A mailbox of the domain. Null for all addresses of the domain. }
+      responses:
+        '202':
+          description: The job sets the sender rules on the mail server.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  senderRules: { type: array, items: { $ref: '#/components/schemas/MailSenderRule' } }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/mail/sender-rules/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      tags: [Email]
+      summary: Remove a sender rule
+      description: >-
+        The domain must be active, with no other change in progress. When the job fails, the
+        panel puts back the rule. A suspended customer can remove a rule.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
@@ -5908,9 +6036,14 @@ paths:
     delete:
       tags: [Email]
       summary: Remove a mailbox and its messages
+      description: >-
+        The aliases of the mailbox go with it. The response is 422 when the mailbox, or one of
+        its aliases, is the catch-all address of its domain, and when the mailbox has sender
+        rules and a change of the sender rules of its domain is in progress.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/mail/mailboxes/{id}/private-key:
     parameters:
@@ -6066,6 +6199,7 @@ paths:
     delete:
       tags: [Email]
       summary: Remove an alias or a forwarder
+      description: The response is 422 when the alias is the catch-all address of its domain.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -6472,6 +6606,115 @@ paths:
         '202': { $ref: '#/components/responses/JobOnly' }
         '403': { description: The token does not have the scope mail:write. }
         '404': { description: The mailbox or the backup is not there. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/deleted-mailboxes:
+    get:
+      tags: [Backups]
+      summary: List the deleted mailboxes
+      description: >-
+        The mailboxes that the panel removed while their backups stay
+        (`deleted_mailbox_backup_days`, 30 days by default). Before the mail server removes a
+        mailbox, it makes a last backup of the mailbox. A mailbox with no backup is not in the
+        list. The newest removal is first. The answer has up to 200 mailboxes.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string }, description: Only the mailboxes of this customer. }
+        - { name: domainId, in: query, schema: { type: string }, description: Only the mailboxes of this mail domain. }
+      responses:
+        '200':
+          description: The deleted mailboxes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DeletedMailbox' } }
+
+  /v1/deleted-mailboxes/{id}/restore:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Backups]
+      summary: Restore a deleted mailbox
+      description: >-
+        Makes the mailbox again with the same ID, the same size and the same encryption keys,
+        and a new password. When the mail server has the mailbox, the panel restores the
+        newest backup of the mailbox into it. The answer has the new password only one time.
+        The aliases and the forwarders of the mailbox do not come back. An owner can restore a
+        mailbox only when the plan has the switch `self_restore`. The token needs the scope
+        `mail:write` too.
+      responses:
+        '202':
+          description: The mailbox, its new password and the job that makes it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mailbox, password, job]
+                properties:
+                  mailbox: { $ref: '#/components/schemas/Mailbox' }
+                  password: { type: string }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { description: The token does not have the scope mail:write. }
+        '404': { description: The deleted mailbox is not there. }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/deleted-websites:
+    get:
+      tags: [Backups]
+      summary: List the deleted websites
+      description: >-
+        The websites that the panel removed while their backups stay
+        (`deleted_website_backup_days`, 30 days by default). Before the agent removes a
+        website, it makes a last backup of the website. A website with no backup of its files
+        is not in the list. The newest removal is first. The answer has up to 200 websites.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string }, description: Only the websites of this customer. }
+      responses:
+        '200':
+          description: The deleted websites.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DeletedWebsite' } }
+
+  /v1/deleted-websites/{id}/restore:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Backups]
+      summary: Restore a deleted website
+      description: >-
+        Makes the website again on its server with the same ID, then its databases, its
+        database users, its files and databases from the newest backups, its cron jobs and SFTP
+        access. The database users get the password hashes from the newest backup. When a step
+        fails, the restore stops and `restore.error` tells why. Send this request again to try
+        the jobs that failed again. An owner can restore a website only when the plan has the
+        switch `self_restore`. The token needs the scope `websites:write` too, and
+        `databases:write` when the website has databases.
+      responses:
+        '202':
+          description: The website, the first job and the parts that the restore cannot keep as they were.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [website, job, notes]
+                properties:
+                  website: { $ref: '#/components/schemas/Website' }
+                  job:
+                    oneOf:
+                      - { $ref: '#/components/schemas/Job' }
+                      - { type: 'null' }
+                  notes: { type: array, items: { type: string } }
+        '403': { description: The token does not have the scopes. }
+        '404': { description: The deleted website is not there. }
+        '409': { description: The customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/backup-policy:
@@ -8635,18 +8878,147 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/NotificationPreference' } }
         '422': { $ref: '#/components/responses/Invalid' }
+  /v1/notification-channels:
+    get:
+      tags: [Notifications]
+      summary: List the chat and webhook channels
+      description: >-
+        The personal channels of the user, the channels of the account of the user (with the
+        scope notifications:read), and for administrators the channels of the panel. A member
+        with a list of websites has only personal channels. A channel gets the same events as
+        the email (docs/notification-channels.md). The API never shows the address or the token
+        of a channel: "target" is a hint only. "scopes" gives the scopes in which the user can
+        add a channel, with the events of each scope.
+      responses:
+        '200':
+          description: The channels, the oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/NotificationChannel' } }
+                  scopes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        scope: { $ref: '#/components/schemas/NotificationChannelScope' }
+                        events:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              event: { $ref: '#/components/schemas/NotificationEvent' }
+                              label: { type: string }
+                              description: { type: string }
+                  limit: { type: integer, description: The largest number of channels of one user, one account or the panel. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Notifications]
+      summary: Add a chat or webhook channel
+      description: >-
+        A personal channel needs the scope notifications:write or tokens:write. An account or
+        panel channel needs notifications:write. Slack, Teams and Discord need an address of
+        their own host. A webhook needs an HTTPS address with a public host. Each owner has 10
+        channels at most. The answer of a webhook has the signing secret, one time only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/NotificationChannelInput' }
+                - type: object
+                  required: [scope, type, name, events]
+                  properties:
+                    scope: { $ref: '#/components/schemas/NotificationChannelScope' }
+                    type: { $ref: '#/components/schemas/NotificationChannelType' }
+      responses:
+        '201':
+          description: The channel. A webhook also has "secret".
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/NotificationChannel' }
+                  - { type: object, properties: { secret: { type: string, description: Webhooks only. The panel shows it one time only. } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+  /v1/notification-channels/{id}:
+    patch:
+      tags: [Notifications]
+      summary: Change a chat or webhook channel
+      description: >-
+        Give only the fields to change. A new address or token removes the last error.
+        "newSecret" makes a new signing secret for a webhook: the answer has it, one time only.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/NotificationChannelInput' }
+                - { type: object, properties: { newSecret: { type: boolean } } }
+      responses:
+        '200':
+          description: The channel. With newSecret, it also has "secret".
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/NotificationChannel' }
+                  - { type: object, properties: { secret: { type: string } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Notifications]
+      summary: Remove a chat or webhook channel
+      description: The panel also removes the records of the messages to the channel.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/notification-channels/{id}/test:
+    post:
+      tags: [Notifications]
+      summary: Send a test message to a channel
+      description: >-
+        The panel sends the message at once, with the same rules as an event: it connects only to
+        public addresses that it checked, and does not follow a redirect. The channel keeps the
+        time or the error. 10 requests in a minute at most.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: The channel accepted the message.
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean, const: true } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: The channel did not accept the message. "message" is the error, with no address and no token.
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean, const: false }, message: { type: string } } }
   /v1/notifications:
     get:
       tags: [Notifications]
-      summary: List the emails that the panel sent
+      summary: List the emails and the channel messages that the panel sent
       description: >-
         An administrator sees all emails. A reseller sees the emails to its users and to the
         users of its customers. A customer sees the emails to the users of its account. A sign-in
         email has the IP address of the person who signed in, so only that user and the
-        administrators see it.
+        administrators see it. The messages to chat and webhook channels have the same rules:
+        the customer of a personal channel is the customer of its user, and only the
+        administrators see the messages to a panel channel.
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [queued, sent, failed, skipped] } }
         - { name: event, in: query, schema: { $ref: '#/components/schemas/NotificationEvent' } }
+        - { name: via, in: query, description: Only the emails, or only the messages to channels., schema: { type: string, enum: [email, channel] } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
       responses:
@@ -8695,7 +9067,7 @@ paths:
               schema: { $ref: '#/components/schemas/NotificationDelivery' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The email is not failed or skipped, or no SMTP server is set.' }
+        '409': { description: 'The email is not failed or skipped, no SMTP server is set, or the delivery is a message to a channel. Send a test message to the channel instead.' }
   /v1/mail-server:
     get:
       tags: [Notifications]
@@ -11799,6 +12171,47 @@ components:
             of each part.
         serverId: { type: string, description: The server whose repository has the snapshot. }
         createdAt: { type: string, format: date-time }
+    DeletedMailbox:
+      type: object
+      required: [id, address, domainId, customerId, quotaBytes, encrypted, deletedAt, removeAfter, canRestore]
+      properties:
+        id: { type: string }
+        address: { type: string }
+        domainId: { type: string }
+        customerId: { type: string }
+        customerName: { type: [string, 'null'] }
+        quotaBytes: { type: integer }
+        encrypted: { type: boolean, description: The mailbox had encryption. After a restore, its private key keeps the password from before the removal. }
+        backupAt: { type: [string, 'null'], format: date-time, description: The time of the newest backup. A restore has its messages. }
+        messages: { type: [integer, 'null'], description: The number of messages in the newest backup. }
+        deletedAt: { type: string, format: date-time }
+        removeAfter: { type: string, format: date-time, description: After this time, the panel removes the backups, and the mailbox cannot come back. }
+        canRestore: { type: boolean, description: False for an owner when the plan does not have the switch self_restore. }
+    DeletedWebsite:
+      type: object
+      required: [id, name, kind, customerId, serverId, domains, databases, deletedAt, removeAfter, restore, canRestore]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { $ref: '#/components/schemas/WebsiteKind' }
+        customerId: { type: string }
+        customerName: { type: [string, 'null'] }
+        serverId: { type: string }
+        domains: { type: array, items: { type: string } }
+        databases: { type: array, items: { type: string } }
+        backupAt: { type: [string, 'null'], format: date-time, description: The time of the newest backup of the files. }
+        deletedAt: { type: string, format: date-time }
+        removeAfter: { type: string, format: date-time, description: After this time, the panel removes the backups, and the website cannot come back. }
+        restore:
+          description: The restore that is in progress or that failed. Null when no restore started.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [step, error]
+              properties:
+                step: { type: string, enum: [website, databases, users, data, settings] }
+                error: { type: [string, 'null'], description: The job that failed and why. Send the restore again to try again. }
+        canRestore: { type: boolean, description: False for an owner when the plan does not have the switch self_restore. }
     MailboxBackup:
       type: object
       required: [id, kind, sizeBytes, messages, serverId, createdAt, lastRestore]
@@ -12354,7 +12767,7 @@ components:
         createdAt: { type: string, format: date-time }
     MailDomain:
       type: object
-      required: [id, name, customerId, serverId, status, records, dnsReady]
+      required: [id, name, customerId, serverId, status, records, dnsReady, catchAll]
       properties:
         id: { type: string }
         name: { type: string }
@@ -12378,6 +12791,29 @@ components:
         dnsCheckedAt: { type: [string, 'null'], format: date-time }
         mailboxes: { type: integer }
         aliases: { type: integer, description: The number of aliases and forwarders. }
+        catchAll:
+          type: [string, 'null']
+          example: info
+          description: >-
+            The local part of the mailbox or the alias that gets the mail for each address of
+            the domain that does not exist. Null: the mail server refuses that mail.
+        createdAt: { type: string, format: date-time }
+    MailDomainPolicyChange:
+      type: object
+      required: [mailDomain, job]
+      properties:
+        mailDomain: { $ref: '#/components/schemas/MailDomain' }
+        job: { $ref: '#/components/schemas/Job' }
+    MailSenderRule:
+      type: object
+      required: [id, mailDomainId, mailboxId, address, sender, action]
+      properties:
+        id: { type: string }
+        mailDomainId: { type: string }
+        mailboxId: { type: [string, 'null'], description: Null for a rule of all addresses of the domain. }
+        address: { type: string, example: '@acme.example.com', description: The address of the mailbox, or an @ sign and the domain for a rule of the domain. }
+        sender: { type: string, example: '@spam.example', description: A mail address, or an @ sign and a domain for all addresses of that domain. }
+        action: { type: string, enum: [block, allow], description: '`block`: the mail server refuses the mail of the sender. `allow`: the spam filter does not check the mail of the sender.' }
         createdAt: { type: string, format: date-time }
     MailStatus:
       type: string
@@ -12909,6 +13345,45 @@ components:
         sentBy: { type: string, enum: [panel, reseller], description: The SMTP server that sends the email. }
         createdAt: { type: string, format: date-time }
         sentAt: { type: [string, 'null'], format: date-time }
+        channel:
+          description: The chat or webhook channel of the message. Null for an email. "recipient" is then the name of the channel.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              properties:
+                id: { type: string }
+                type: { $ref: '#/components/schemas/NotificationChannelType' }
+                name: { type: string }
+    NotificationChannelScope:
+      type: string
+      enum: [personal, account, panel]
+      description: '"personal": the user only. "account": the account of an owner or a reseller. "panel": the administrators.'
+    NotificationChannelType:
+      type: string
+      enum: [slack, teams, discord, telegram, webhook]
+    NotificationChannel:
+      type: object
+      properties:
+        id: { type: string }
+        scope: { $ref: '#/components/schemas/NotificationChannelScope' }
+        type: { $ref: '#/components/schemas/NotificationChannelType' }
+        name: { type: string }
+        events: { type: array, items: { $ref: '#/components/schemas/NotificationEvent' } }
+        enabled: { type: boolean }
+        target: { type: string, description: 'A hint of the target, for example "hooks.slack.com/…/a1B2" or "chat -100123…89". Never the token or the full address.' }
+        lastError: { type: [string, 'null'], description: 'The error of the last message that failed. It has no address, no token and no IP address. After 5 failed messages in a row, the panel stops the messages to the channel and the error says so. A test message that succeeds, or a new address or token, starts them again.' }
+        lastSentAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        canEdit: { type: boolean, description: True when the user can change, test and remove the channel. }
+    NotificationChannelInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+        events: { type: array, minItems: 1, items: { $ref: '#/components/schemas/NotificationEvent' }, description: 'The events of the scope only. No channel gets password.reset. Only a personal channel gets signin.new_device and signin.support.' }
+        enabled: { type: boolean, default: true }
+        url: { type: string, maxLength: 2048, description: 'Slack, Teams, Discord and webhook. Slack: https://hooks.slack.com/services/…. Teams: a Workflows address on *.logic.azure.com or *.api.powerplatform.com. Discord: https://discord.com/api/webhooks/…. Webhook: an HTTPS address with a public host.' }
+        botToken: { type: string, maxLength: 100, description: Telegram only. The token from BotFather. }
+        chatId: { type: string, maxLength: 40, description: 'Telegram only. A chat ID, for example -1001234567890, or @channelname.' }
     MailServer:
       type: object
       properties:

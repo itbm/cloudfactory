@@ -12,6 +12,7 @@ syntax = "proto3";
 package cloudfactory.agent.v1;
 
 import "cloudfactory/agent/v1/mail_logs.proto";
+import "cloudfactory/agent/v1/mail_policy.proto";
 
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
 
@@ -122,6 +123,8 @@ service AgentService {
   rpc SetLimits(SetLimitsRequest) returns (JobAccepted);
   rpc SetMailAlias(SetMailAliasRequest) returns (JobAccepted);
   rpc SetMailDomain(MailDomainRequest) returns (JobAccepted);
+  // Sets the catch-all address and the sender rules of a mail domain.
+  rpc SetMailDomainPolicy(SetMailDomainPolicyRequest) returns (JobAccepted);
   rpc SetMailNode(SetMailNodeRequest) returns (JobAccepted);
   rpc SetMailServer(SetMailServerRequest) returns (JobAccepted);
   rpc SetMailSettings(SetMailSettingsRequest) returns (JobAccepted);
@@ -694,6 +697,9 @@ message SetDatabaseUserRequest {
   // to the others.
   repeated string website_databases = 10;
   DatabaseServer database_server = 11;
+  // G15: the password hash from a backup, in place of a password. The user then has the
+  // password that it had at the time of the backup.
+  string password_hash = 12;
 }
 
 message DeleteDatabaseUserRequest {
@@ -740,6 +746,10 @@ message BackupRequest {
   // The paths in the website that the backup leaves out, for example "/wp-content/cache".
   // Each path starts with "/".
   repeated string excludes = 11;
+  // G15: the database users of the website in the database servers of the backup. The
+  // result of the job has the password hash of each user, so that the panel can make the
+  // user again with the same password.
+  repeated DatabaseRef users = 12;
 }
 
 // The snapshots of a website or a mailbox that the agent keeps. The policy applies to the

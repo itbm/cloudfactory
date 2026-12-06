@@ -306,6 +306,16 @@ var ruleDatabasePassword = rule{
 // The password of a database user. The panel makes it. It has only letters and digits, so that it needs no quotation marks in a command, in SQL or in a connection address.
 func DatabasePassword(s string) error { return ruleDatabasePassword.check(s) }
 
+var ruleDatabasePasswordHash = rule{
+	what:    "database password hash",
+	pattern: regexp.MustCompile(`^(\*[0-9A-F]{40}|SCRAM-SHA-256\$[0-9]{1,7}:[A-Za-z0-9+/]{4,88}={0,2}\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=|[0-9a-f]{64})$`),
+}
+
+// DatabasePasswordHash checks a value with the rule "databasePasswordHash" of schema/input-rules.json.
+//
+// The password hash of a database user from a backup: mysql_native_password for MariaDB, SCRAM-SHA-256 for PostgreSQL, or SHA-256 in hexadecimal for Valkey. The agent reads it during a backup. The panel gives it back to the agent when it makes the user again.
+func DatabasePasswordHash(s string) error { return ruleDatabasePasswordHash.check(s) }
+
 var ruleDigest = rule{
 	what:    "digest",
 	pattern: regexp.MustCompile(`^sha256:[0-9a-f]{64}$`),
@@ -740,6 +750,19 @@ var ruleMailPasswordHash = rule{
 // The hash of a mailbox password: bcrypt, which the panel makes, or SHA-512-crypt, SHA-256-crypt or MD5-crypt from the import of a different panel. The agent gives it to the mail server. The agent never gets the password.
 func MailPasswordHash(s string) error { return ruleMailPasswordHash.check(s) }
 
+var ruleMailSender = rule{
+	what:      "sender",
+	pattern:   regexp.MustCompile(`^([a-z0-9]([a-z0-9._+-]{0,62}[a-z0-9])?)?@([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`\.\.`), regexp.MustCompile(`\.[0-9]+$`)},
+	maxLength: 254,
+	echo:      true,
+}
+
+// MailSender checks a value with the rule "mailSender" of schema/input-rules.json.
+//
+// The sender of a sender rule of a mail domain: a mail address in lower case, or an @ sign and a domain for all addresses of that domain.
+func MailSender(s string) error { return ruleMailSender.check(s) }
+
 var rulePackDataDir = rule{
 	what:    "data directory of a database pack",
 	pattern: regexp.MustCompile(`^(/[a-z0-9][a-z0-9._-]{0,63}){1,8}$`),
@@ -1111,6 +1134,7 @@ func init() {
 	rules["databaseName"] = &ruleDatabaseName
 	rules["databaseNameSuffix"] = &ruleDatabaseNameSuffix
 	rules["databasePassword"] = &ruleDatabasePassword
+	rules["databasePasswordHash"] = &ruleDatabasePasswordHash
 	rules["digest"] = &ruleDigest
 	rules["dnsCaa"] = &ruleDNSCaa
 	rules["dnsDs"] = &ruleDNSDs
@@ -1148,6 +1172,7 @@ func init() {
 	rules["mailAddress"] = &ruleMailAddress
 	rules["mailLocalPart"] = &ruleMailLocalPart
 	rules["mailPasswordHash"] = &ruleMailPasswordHash
+	rules["mailSender"] = &ruleMailSender
 	rules["packDataDir"] = &rulePackDataDir
 	rules["packImageVersion"] = &rulePackImageVersion
 	rules["packPort"] = &rulePackPort
