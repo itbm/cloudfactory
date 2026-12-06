@@ -17,11 +17,15 @@
                     "A",
                     "AAAA",
                     "CNAME",
+                    "HTTPS",
+                    "SVCB",
                     "MX",
                     "TXT",
                     "SRV",
                     "CAA",
-                    "NS"
+                    "TLSA",
+                    "NS",
+                    "DS"
                 ],
                 "credentials": {
                     "apiToken": null,
@@ -45,11 +49,15 @@
                     "A",
                     "AAAA",
                     "CNAME",
+                    "HTTPS",
+                    "SVCB",
                     "MX",
                     "TXT",
                     "SRV",
                     "CAA",
-                    "NS"
+                    "TLSA",
+                    "NS",
+                    "DS"
                 ],
                 "credentials": [],
                 "zones": 0,
@@ -68,11 +76,15 @@
                     "A",
                     "AAAA",
                     "CNAME",
+                    "HTTPS",
+                    "SVCB",
                     "MX",
                     "TXT",
                     "SRV",
                     "CAA",
-                    "NS"
+                    "TLSA",
+                    "NS",
+                    "DS"
                 ],
                 "credentials": [
                     {
