@@ -11,6 +11,7 @@ use App\Models\Rollout;
 use App\Models\Website;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
+use App\Services\RolloutEngine;
 use Tests\TestCase;
 
 class RolloutTest extends TestCase
@@ -174,7 +175,8 @@ class RolloutTest extends TestCase
         $this->assertSame(['8.4.0-2', ['digest' => $new]], [$canary->fresh()->image_tag, $canary->fresh()->image_pin]);
         $again = AgentJob::where('website_id', $canary->id)->where('title', 'Update FrankenPHP · PHP 8.4 to 8.4.0-2')->whereNull('rollout_id')->sole();
         $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-2', $new], self::version($again));
-        // When that change fails, the website keeps the version of the update.
+        // When that change fails, the panel finds the version that the container runs.
+        $this->assertTrue($again->payload[RolloutEngine::FROM_CONTAINER]);
         $this->assertArrayNotHasKey('revert', $again->payload);
         $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-2', $new], self::next($canary));
         $stopped = AgentJob::where('rollout_id', $id)->where('state', 'queued')->sole();
@@ -253,6 +255,50 @@ class RolloutTest extends TestCase
         $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1', self::OLD], self::next($canary));
     }
 
+    public function test_a_failed_change_after_the_update_puts_back_the_version_of_the_later_job(): void
+    {
+        $new = 'sha256:'.str_repeat('a', 64);
+        $this->image->update(['digest' => self::OLD]);
+        $id = $this->postJson('/api/v1/rollouts', ['imageId' => $this->image->id])->json('id');
+        $canary = Website::findOrFail(AgentJob::where('rollout_id', $id)->sole()->website_id);
+        $later = $this->laterJob($canary);
+        $this->finishOpenJobs(Rollout::findOrFail($id), JobState::Succeeded);
+        $again = AgentJob::where('website_id', $canary->id)->where('title', 'Update FrankenPHP · PHP 8.4 to 8.4.0-2')->whereNull('rollout_id')->sole();
+
+        // The later job runs the old version. When the new version fails after it, the agent
+        // keeps the container of the later job.
+        app(JobOutcome::class)->finish($later, JobState::Succeeded);
+        app(JobOutcome::class)->finish($again, JobState::Failed, 'The website did not start.');
+        // The old version is the version of the image until the end of the rollout: no pin.
+        $this->assertSame(['8.4.0-1', null], [$canary->fresh()->image_tag, $canary->fresh()->image_pin]);
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1', self::OLD], self::next($canary));
+    }
+
+    public function test_a_failed_change_does_not_take_the_version_of_an_update_that_did_not_run(): void
+    {
+        $this->image->update(['digest' => self::OLD]);
+        $id = $this->postJson('/api/v1/rollouts', ['imageId' => $this->image->id])->json('id');
+        $rollout = Rollout::findOrFail($id);
+        $canary = Website::findOrFail(AgentJob::where('rollout_id', $id)->sole()->website_id);
+        $later = $this->laterJob($canary);
+        $this->finishOpenJobs($rollout, JobState::Succeeded);
+        $again = AgentJob::where('website_id', $canary->id)->where('title', 'Update FrankenPHP · PHP 8.4 to 8.4.0-2')->whereNull('rollout_id')->sole();
+        do {
+            $count = $this->finishOpenJobs($rollout, JobState::Succeeded);
+        } while ($count > 0);
+        // The next rollout sends its update while the jobs are open.
+        $this->image->update(['available_tag' => '8.4.0-3', 'available_digest' => 'sha256:'.str_repeat('c', 64)]);
+        $next = Rollout::findOrFail($this->postJson('/api/v1/rollouts', ['imageId' => $this->image->id])->json('id'));
+        $this->assertSame(1, AgentJob::where('rollout_id', $next->id)->where('website_id', $canary->id)->count());
+
+        app(JobOutcome::class)->finish($later, JobState::Succeeded);
+        app(JobOutcome::class)->finish($again, JobState::Failed, 'The website did not start.');
+        // The update of the next rollout counts only when it succeeds.
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1', self::OLD], self::next($canary));
+        $this->postJson("/api/v1/rollouts/{$next->id}/roll-back")->assertJsonPath('state', 'rolled_back');
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1', self::OLD], self::next($canary));
+    }
+
     public function test_a_failed_job_that_the_panel_sent_during_the_update_keeps_the_version_of_the_update(): void
     {
         $new = 'sha256:'.str_repeat('a', 64);
@@ -268,8 +314,124 @@ class RolloutTest extends TestCase
 
         app(JobOutcome::class)->finish($later, JobState::Failed, 'The website did not start.');
         $this->assertSame(['8.4.0-2', ['digest' => $new]], [$canary->fresh()->image_tag, $canary->fresh()->image_pin]);
+        // The new version fails too. The container still runs the version of the update.
         app(JobOutcome::class)->finish($again, JobState::Failed, 'The website did not start.');
+        $this->assertSame(['8.4.0-2', ['digest' => $new]], [$canary->fresh()->image_tag, $canary->fresh()->image_pin]);
         $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-2', $new], self::next($canary));
+    }
+
+    public function test_a_failed_change_after_the_update_keeps_the_version_of_a_job_after_it(): void
+    {
+        $new = 'sha256:'.str_repeat('a', 64);
+        $this->image->update(['digest' => self::OLD]);
+        $id = $this->postJson('/api/v1/rollouts', ['imageId' => $this->image->id])->json('id');
+        $canary = Website::findOrFail(AgentJob::where('rollout_id', $id)->sole()->website_id);
+        $later = $this->laterJob($canary);
+        $this->finishOpenJobs(Rollout::findOrFail($id), JobState::Succeeded);
+        $again = AgentJob::where('website_id', $canary->id)->where('title', 'Update FrankenPHP · PHP 8.4 to 8.4.0-2')->whereNull('rollout_id')->sole();
+        // A job after the new version has the new version.
+        $after = $this->laterJob($canary);
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-2', $new], self::version($after));
+
+        app(JobOutcome::class)->finish($later, JobState::Succeeded);
+        app(JobOutcome::class)->finish($again, JobState::Failed, 'The website did not start.');
+        $this->assertSame(['8.4.0-2', ['digest' => $new]], [$canary->fresh()->image_tag, $canary->fresh()->image_pin]);
+        app(JobOutcome::class)->finish($after, JobState::Succeeded);
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-2', $new], self::next($canary));
+    }
+
+    public function test_a_failed_change_after_the_end_of_the_rollout_puts_back_the_version_of_the_later_job(): void
+    {
+        $this->image->update(['digest' => self::OLD]);
+        $id = $this->postJson('/api/v1/rollouts', ['imageId' => $this->image->id])->json('id');
+        $rollout = Rollout::findOrFail($id);
+        $canary = Website::findOrFail(AgentJob::where('rollout_id', $id)->sole()->website_id);
+        $later = $this->laterJob($canary);
+        $this->finishOpenJobs($rollout, JobState::Succeeded);
+        $again = AgentJob::where('website_id', $canary->id)->where('title', 'Update FrankenPHP · PHP 8.4 to 8.4.0-2')->whereNull('rollout_id')->sole();
+        do {
+            $count = $this->finishOpenJobs($rollout, JobState::Succeeded);
+        } while ($count > 0);
+        $this->assertSame('done', $rollout->fresh()->state->value);
+
+        app(JobOutcome::class)->finish($later, JobState::Succeeded);
+        app(JobOutcome::class)->finish($again, JobState::Failed, 'The website did not start.');
+        $this->assertSame(['8.4.0-1', ['digest' => self::OLD]], [$canary->fresh()->image_tag, $canary->fresh()->image_pin]);
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1', self::OLD], self::next($canary));
+    }
+
+    public function test_a_failed_roll_back_keeps_the_version_that_the_container_runs(): void
+    {
+        $new = 'sha256:'.str_repeat('a', 64);
+        $this->image->update(['digest' => self::OLD]);
+        $id = $this->postJson('/api/v1/rollouts', ['imageId' => $this->image->id])->json('id');
+        $canary = Website::findOrFail(AgentJob::where('rollout_id', $id)->sole()->website_id);
+        $this->finishOpenJobs(Rollout::findOrFail($id), JobState::Succeeded);
+        $this->postJson("/api/v1/rollouts/{$id}/roll-back")->assertJsonPath('state', 'rolled_back');
+        $back = AgentJob::where('website_id', $canary->id)->where('title', 'Roll back FrankenPHP · PHP 8.4 to 8.4.0-1')->sole();
+
+        app(JobOutcome::class)->finish($back, JobState::Failed, 'The website did not start.');
+        $this->assertSame(['8.4.0-2', ['digest' => $new]], [$canary->fresh()->image_tag, $canary->fresh()->image_pin]);
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-2', $new], self::next($canary));
+    }
+
+    public function test_a_change_of_the_image_during_an_update_that_the_roll_back_ends_keeps_the_update_when_it_fails(): void
+    {
+        $new = 'sha256:'.str_repeat('a', 64);
+        $this->image->update(['digest' => self::OLD]);
+        $other = $this->image(['name' => 'FrankenPHP · PHP 8.3', 'php_version' => '8.3', 'reference' => 'ghcr.io/cloudfactory/frankenphp-php8.3', 'digest' => self::OLDER]);
+        $id = $this->postJson('/api/v1/rollouts', ['imageId' => $this->image->id])->json('id');
+        $update = AgentJob::where('rollout_id', $id)->sole();
+        $canary = Website::findOrFail($update->website_id);
+        app(JobOutcome::class)->started($update);
+        // The owner changes the image while the update runs, and the administrator rolls back.
+        $change = AgentJob::findOrFail($this->putJson("/api/v1/websites/{$canary->id}/runtime", ['imageId' => $other->id])->assertAccepted()->json('job.id'));
+        $this->postJson("/api/v1/rollouts/{$id}/roll-back")->assertJsonPath('state', 'rolled_back');
+        app(JobOutcome::class)->finish($update, JobState::Succeeded);
+
+        // The change fails, so the agent keeps the container of the update.
+        app(JobOutcome::class)->finish($change, JobState::Failed, 'The website did not start.');
+        $this->assertSame($this->image->id, $canary->fresh()->image_id);
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-2', $new], self::next($canary));
+    }
+
+    public function test_a_change_of_the_image_after_a_job_with_the_old_version_keeps_that_version_when_it_fails(): void
+    {
+        $this->image->update(['digest' => self::OLD]);
+        $other = $this->image(['name' => 'FrankenPHP · PHP 8.3', 'php_version' => '8.3', 'reference' => 'ghcr.io/cloudfactory/frankenphp-php8.3', 'digest' => self::OLDER]);
+        $id = $this->postJson('/api/v1/rollouts', ['imageId' => $this->image->id])->json('id');
+        $update = AgentJob::where('rollout_id', $id)->sole();
+        $canary = Website::findOrFail($update->website_id);
+        app(JobOutcome::class)->started($update);
+        // A job with the old version, and then a change of the image, while the update runs.
+        $later = $this->laterJob($canary);
+        $change = AgentJob::findOrFail($this->putJson("/api/v1/websites/{$canary->id}/runtime", ['imageId' => $other->id])->assertAccepted()->json('job.id'));
+        $this->postJson("/api/v1/rollouts/{$id}/roll-back")->assertJsonPath('state', 'rolled_back');
+        app(JobOutcome::class)->finish($update, JobState::Succeeded);
+
+        app(JobOutcome::class)->finish($later, JobState::Succeeded);
+        app(JobOutcome::class)->finish($change, JobState::Failed, 'The website did not start.');
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1', self::OLD], self::next($canary));
+    }
+
+    public function test_a_failed_job_before_the_roll_back_keeps_the_version_of_the_roll_back(): void
+    {
+        $this->image->update(['digest' => self::OLD]);
+        $id = $this->postJson('/api/v1/rollouts', ['imageId' => $this->image->id])->json('id');
+        $canary = Website::findOrFail(AgentJob::where('rollout_id', $id)->sole()->website_id);
+        $later = AgentJob::findOrFail($this->putJson("/api/v1/websites/{$canary->id}/runtime", ['phpIni' => ['memory_limit' => '512M']])->assertAccepted()->json('job.id'));
+        $this->finishOpenJobs(Rollout::findOrFail($id), JobState::Succeeded);
+        $again = AgentJob::where('website_id', $canary->id)->where('title', 'Update FrankenPHP · PHP 8.4 to 8.4.0-2')->whereNull('rollout_id')->sole();
+
+        // The roll back runs after the open jobs. When they fail, the website keeps the version
+        // of the roll back.
+        $this->postJson("/api/v1/rollouts/{$id}/roll-back")->assertJsonPath('state', 'rolled_back');
+        app(JobOutcome::class)->finish($later, JobState::Failed, 'The website did not start.');
+        app(JobOutcome::class)->finish($again, JobState::Failed, 'The website did not start.');
+        $this->assertSame(['8.4.0-1', null], [$canary->fresh()->image_tag, $canary->fresh()->image_pin]);
+        $back = AgentJob::where('website_id', $canary->id)->where('title', 'Roll back FrankenPHP · PHP 8.4 to 8.4.0-1')->sole();
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1', self::OLD], self::version($back));
+        $this->assertSame(['ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1', self::OLD], self::next($canary));
     }
 
     public function test_the_pin_has_the_digest_that_the_update_ran(): void

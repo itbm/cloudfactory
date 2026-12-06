@@ -84,16 +84,19 @@ final class ImageBuilds
 
     /**
      * Sends a change of the runtime of a busy website when its deploy or go back is complete
-     * (jobFinished), not now. $title and $ref are the title and the reference of the job. It
-     * gives false when that job is complete already: then the caller sends the change. The
-     * row of the job is locked before the caller changes the row of the website, in the same
-     * order as the outcome of the job (JobOutcome).
+     * (jobFinished), not now. $title and $ref are the title and the reference of the job, and
+     * $payload has more keys of the job, for example its "revert". It gives false when that job
+     * is complete already: then the caller sends the change. The row of the job is locked
+     * before the caller changes the row of the website, in the same order as the outcome of the
+     * job (JobOutcome).
+     *
+     * @param  array<string, mixed>  $payload
      */
-    public static function sendAfterJob(Website $website, string $title, ?string $ref = null): bool
+    public static function sendAfterJob(Website $website, string $title, ?string $ref = null, array $payload = []): bool
     {
-        return DB::transaction(function () use ($website, $title, $ref) {
+        return DB::transaction(function () use ($website, $title, $ref, $payload) {
             $job = self::openJob($website, lock: true);
-            $job?->update(['payload' => [...$job->payload, 'thenRuntime' => ['title' => $title, 'ref' => $ref]]]);
+            $job?->update(['payload' => [...$job->payload, 'thenRuntime' => ['title' => $title, 'ref' => $ref, 'payload' => $payload]]]);
 
             return $job !== null;
         });
@@ -121,7 +124,7 @@ final class ImageBuilds
         if ($website === null || $website->built_image !== null || $website->status === WebsiteStatus::Failed) {
             return;
         }
-        $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website), (string) $then['title'], $website, $then['ref'] ?? null);
+        $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + (array) ($then['payload'] ?? []), (string) $then['title'], $website, $then['ref'] ?? null);
     }
 
     /** The deploy or the go back of the website that is in progress, or null. */

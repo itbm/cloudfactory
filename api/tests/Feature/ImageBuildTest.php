@@ -15,6 +15,7 @@ use App\Models\Rollout;
 use App\Models\Website;
 use App\Services\ContainerImages;
 use App\Services\Deploys\Deploys;
+use App\Services\Deploys\ImageBuilds;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Services\RolloutEngine;
@@ -450,6 +451,60 @@ class ImageBuildTest extends TestCase
         $this->assertSame(['registry.example/acme/storefront:2.0', 'sha256:'.str_repeat('3', 64)], [$again->payload['website']['image'], $again->payload['website']['imageDigest']]);
         $this->assertSame($website->fresh()->document_root, $again->payload['website']['documentRoot']);
         $this->assertStringContainsString($answer['release']['id'], $again->payload['website']['documentRoot']);
+        // When the new version fails, the agent keeps the container of the deploy.
+        $this->assertTrue($again->payload[RolloutEngine::FROM_CONTAINER]);
+        $this->finish($again, JobState::Failed, [], 'the health check failed');
+        $this->assertSame(['1.0', ['digest' => self::DIGEST]], [$website->fresh()->image_tag, $website->fresh()->image_pin]);
+    }
+
+    public function test_a_failed_new_version_keeps_the_version_of_a_change_during_the_deploy(): void
+    {
+        $customer = $this->customer($this->plan(['features' => ['container_images' => true]]));
+        $image = $this->image(['name' => 'Storefront', 'family' => 'custom', 'php_version' => null, 'reference' => 'registry.example/acme/storefront', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 8080, 'custom' => true, 'available_tag' => '2.0', 'available_digest' => 'sha256:'.str_repeat('3', 64)]);
+        $server = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        $website = $this->website($customer, $server, $image, 'shop.example');
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->connect($website, ['buildMode' => 'commands']);
+        $this->deploy($website, null);
+        $rollout = app(RolloutEngine::class)->start($image->fresh());
+        $update = AgentJob::where('rollout_id', $rollout->id)->sole();
+        $answer = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json();
+        $this->finish($update, JobState::Succeeded);
+        // A change of the environment variables while the deploy runs has the new version.
+        $change = AgentJob::findOrFail($this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['APP_ENV' => 'production']])->assertAccepted()->json('job.id'));
+        $this->assertSame(['registry.example/acme/storefront:2.0', 'sha256:'.str_repeat('3', 64)], [$change->payload['website']['image'], $change->payload['website']['imageDigest']]);
+
+        $this->finish(AgentJob::findOrFail($answer['job']['id']), JobState::Succeeded, ['commit' => str_repeat('b', 40), 'imageId' => '']);
+        $again = AgentJob::where('website_id', $website->id)->where('action', AgentAction::SetRuntime)->whereNull('rollout_id')->whereKeyNot($change->id)->sole();
+        $this->finish($change, JobState::Succeeded);
+        // The new version fails after the change, so the agent keeps the container of the change.
+        $this->finish($again, JobState::Failed, [], 'the health check failed');
+        $this->assertSame(['registry.example/acme/storefront:2.0', 'sha256:'.str_repeat('3', 64)], array_values(array_intersect_key(JobDispatcher::websitePayload($website->fresh())['website'], ['image' => 1, 'imageDigest' => 1])));
+    }
+
+    public function test_a_failed_job_during_the_update_ignores_a_deploy_that_builds_the_image(): void
+    {
+        $customer = $this->customer($this->plan(['features' => ['container_images' => true]]));
+        $image = $this->image(['name' => 'Storefront', 'family' => 'custom', 'php_version' => null, 'reference' => 'registry.example/acme/storefront', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 8080, 'custom' => true, 'available_tag' => '2.0', 'available_digest' => 'sha256:'.str_repeat('3', 64)]);
+        $server = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        $website = $this->website($customer, $server, $image, 'shop.example');
+        $website->forceFill(['created_at' => now()->subHour()])->save();
+        $this->website($customer, $server, $image, 'other.example');
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->connect($website, ['buildMode' => 'dockerfile']);
+        $rollout = app(RolloutEngine::class)->start($image->fresh());
+        // A change with the old version while the update runs.
+        $change = app(JobDispatcher::class)->dispatch($server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website->fresh()) + ['previousImageId' => $image->id, 'previousTag' => '1.0'], 'Apply the memory limit', $website);
+        $this->finish(AgentJob::where('rollout_id', $rollout->id)->where('website_id', $website->id)->sole(), JobState::Succeeded);
+        // A deploy that builds the image starts after the update.
+        $deploy = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json('job.id');
+        $this->assertStringStartsWith(ImageBuilds::REPOSITORY.':', AgentJob::findOrFail($deploy)->payload['website']['image']);
+
+        // The change fails, so the agent keeps the container of the update.
+        $this->finish($change, JobState::Failed, [], 'the health check failed');
+        $this->assertSame(['2.0', ['digest' => 'sha256:'.str_repeat('3', 64)]], [$website->fresh()->image_tag, $website->fresh()->image_pin]);
     }
 
     public function test_an_update_and_its_roll_back_wait_for_a_deploy_with_build_commands(): void
@@ -458,7 +513,9 @@ class ImageBuildTest extends TestCase
         $image = $this->image(['name' => 'Storefront', 'family' => 'custom', 'php_version' => null, 'reference' => 'registry.example/acme/storefront', 'tag' => '1.0',
             'digest' => self::DIGEST, 'container_port' => 8080, 'custom' => true, 'available_tag' => '2.0', 'available_digest' => 'sha256:'.str_repeat('3', 64)]);
         $server = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
-        [$canary, $deploying] = array_map(fn ($name) => $this->website($customer, $server, $image, $name), ['canary.example', 'deploying.example']);
+        [$deploying, $canary] = array_map(fn ($name) => $this->website($customer, $server, $image, $name), ['deploying.example', 'canary.example']);
+        // The website with the deploy is the first website of the image, so it would be the canary.
+        $deploying->forceFill(['created_at' => now()->subHour()])->save();
         $this->actingWith($this->user(Role::Owner, $customer));
         $this->connect($deploying, ['buildMode' => 'commands']);
         $this->deploy($deploying, null);
@@ -483,6 +540,34 @@ class ImageBuildTest extends TestCase
         $back = AgentJob::where('website_id', $deploying->id)->where('title', 'Roll back Storefront to 1.0')->sole();
         $this->assertSame(['registry.example/acme/storefront:1.0', self::DIGEST], [$back->payload['website']['image'], $back->payload['website']['imageDigest']]);
         $this->assertStringContainsString($second['release']['id'], $back->payload['website']['documentRoot']);
+    }
+
+    public function test_a_failed_job_before_a_roll_back_that_waits_for_a_deploy_keeps_the_roll_back(): void
+    {
+        $customer = $this->customer($this->plan(['features' => ['container_images' => true]]));
+        $image = $this->image(['name' => 'Storefront', 'family' => 'custom', 'php_version' => null, 'reference' => 'registry.example/acme/storefront', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 8080, 'custom' => true, 'available_tag' => '2.0', 'available_digest' => 'sha256:'.str_repeat('3', 64)]);
+        $server = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        $website = $this->website($customer, $server, $image, 'shop.example');
+        $website->forceFill(['created_at' => now()->subHour()])->save();
+        // A second website, so that the rollout does not end at the canary.
+        $this->website($customer, $server, $image, 'other.example');
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->connect($website, ['buildMode' => 'commands']);
+        $this->deploy($website, null);
+        $rollout = app(RolloutEngine::class)->start($image->fresh());
+        $this->finish(AgentJob::where('rollout_id', $rollout->id)->sole(), JobState::Succeeded);
+        // A change with the new version, then a deploy. The roll back waits for the deploy.
+        $website->refresh();
+        $change = app(JobDispatcher::class)->dispatch($server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + ['previousImageId' => $website->image_id, 'previousTag' => $website->currentTag()], 'Apply the memory limit', $website);
+        $answer = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json();
+        app(RolloutEngine::class)->rollBack($rollout->fresh());
+
+        // The change fails before the deploy ends. The roll back still gets the old version.
+        $this->finish($change, JobState::Failed, [], 'the health check failed');
+        $this->finish(AgentJob::findOrFail($answer['job']['id']), JobState::Succeeded, ['commit' => str_repeat('b', 40), 'imageId' => '']);
+        $back = AgentJob::where('website_id', $website->id)->where('title', 'Roll back Storefront to 1.0')->sole();
+        $this->assertSame(['registry.example/acme/storefront:1.0', self::DIGEST], [$back->payload['website']['image'], $back->payload['website']['imageDigest']]);
     }
 
     public function test_a_move_keeps_only_the_built_image_that_the_website_runs(): void

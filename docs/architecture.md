@@ -2771,13 +2771,31 @@ tag. A job that fails, or that the roll back stops, changes nothing in the panel
 
 A job that the panel sends while the update runs has the version of before the update, because
 the update can fail. The agent runs that job after the update. Thus when the update succeeds,
-the panel sends the new version again after that job, and the failure data of that job gets
-the version of the update (`RolloutEngine::updated`). When a deploy or a go back is in
-progress, the panel sends the new version when that job is complete (`thenRuntime`).
+the panel sends the new version again after that job (`RolloutEngine::updated`). When a deploy
+or a go back is in progress, the panel sends the new version when that job is complete
+(`thenRuntime`).
 
-A website whose deploy or go back is in progress gets the update in a later stage. A roll back
-gives the old tag and no `image_pin`, and it also waits for a deploy or a go back. A website
-that changes to a different image during the rollout does not get the update.
+When a job fails, the agent keeps the container of before the job. For these jobs, the panel
+then finds the version that the container runs from the results of the jobs of the website
+(`RolloutEngine::failed`):
+
+- The job of the new version.
+- The job of a roll back.
+- A job that was open when an update succeeded or when a roll back started, and that puts back
+  the image when it fails.
+- The job that applies the changes from the time of a move on the new server.
+
+The agent runs the jobs of a website in order, so the container runs the version of the last
+job that succeeded. When jobs are open, the version of the last open job counts, because the
+next job of the website runs after them. Only the jobs of the server of the website count. An
+update of a rollout counts only when it succeeds, and a job of a built image does not count. A
+job that waits for a deploy or a go back gets the version that the website has when that job is
+complete, so the website keeps its version.
+
+A website whose deploy or go back is in progress gets the update in a later stage. When no
+later stage remains, the website keeps the old version until the next update of the image. A
+roll back gives the old tag and no `image_pin`, and it also waits for a deploy or a go back. A
+website that changes to a different image during the rollout does not get the update.
 
 Known limit: when two or more jobs of a website fail during one update, in some orders the
 panel shows a different version from the version that the container runs. The next rollout of

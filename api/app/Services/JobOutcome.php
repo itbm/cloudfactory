@@ -386,6 +386,35 @@ class JobOutcome
         }
     }
 
+    /**
+     * FR-1105: the agent went back to the container of before the job. A job that was part of a
+     * rollout, or open during one, then gets the version that the container runs
+     * (RolloutEngine::failed).
+     */
+    private function runtimeFailed(AgentJob $job, ?Website $website): void
+    {
+        $p = $job->payload;
+        if ($website === null) {
+            return;
+        }
+        $before = ['image_id' => $website->image_id, 'image_tag' => $website->image_tag, 'image_pin' => $website->image_pin];
+        if ($job->action === AgentAction::InstallDependencies) {
+            if (isset($p['revert'])) {
+                $website->update($p['revert']);
+            }
+        } elseif (ContainerImages::changedSince($job, $website)) {
+            return;
+        } else {
+            $website->update($p['revert'] ?? [
+                'image_id' => $p['previousImageId'] ?? $website->image_id,
+                'image_tag' => $p['previousTag'] ?? $website->image_tag,
+            ]);
+        }
+        if (isset($p[RolloutEngine::FROM_CONTAINER])) {
+            RolloutEngine::failed($job, $website, $before);
+        }
+    }
+
     private function applyFailure(AgentJob $job, ?Website $website): void
     {
         $p = $job->payload;
@@ -394,11 +423,7 @@ class JobOutcome
             // FR-1105: the agent went back to the previous image. The panel records the same.
             // Batch 1, finding 3: a change of the PHP settings has the old settings in "revert".
             // An install with a change of the runtime version goes back in the same way.
-            AgentAction::InstallDependencies => isset($p['revert']) ? $website?->update($p['revert']) : null,
-            AgentAction::SetRuntime => ContainerImages::changedSince($job, $website) ? null : $website?->update(isset($p['revert']) ? $p['revert'] : [
-                'image_id' => $p['previousImageId'] ?? $website->image_id,
-                'image_tag' => $p['previousTag'] ?? $website->image_tag,
-            ]),
+            AgentAction::InstallDependencies, AgentAction::SetRuntime => $this->runtimeFailed($job, $website),
             // Batch 1, finding 4: an item that the agent did not make is not in the panel.
             AgentAction::CreateDatabase => $this->removeNewDatabase($website, $p),
             AgentAction::SetDatabaseUser => ($p['create'] ?? false) ? $website?->databaseUsers()->where(['engine' => $p['engine'] ?? '', 'name' => $p['name'] ?? ''])->delete() : null,
@@ -633,10 +658,12 @@ class JobOutcome
             $changed = $changed || ($sent[$field] ?? null) != $now[$field];
         }
         if ($changed) {
+            // When it fails, the new server keeps the container of the move. The pin of an image
+            // of a customer holds the version of the move already (ContainerImages::roll).
             $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + [
                 'previousImageId' => $website->image_id,
                 'previousTag' => $website->currentTag(),
-            ], 'Apply the changes from the time of the move', $website);
+            ] + ($website->image->ofCustomer() ? [] : [RolloutEngine::FROM_CONTAINER => true]), 'Apply the changes from the time of the move', $website);
         }
     }
 
