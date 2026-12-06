@@ -44,7 +44,10 @@ describe("the projects page", () => {
     expect(within(shop).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Variables of the project", "production", "staging", "preview"]);
 
     const production = await environmentCard("Shop", "production");
-    expect(within(within(production).getByRole("list", { name: "Variables of the environment Shop (production)" })).getAllByRole("listitem").map((li) => li.querySelector("code")?.textContent)).toEqual(["APP_ENV", "LOG_LEVEL"]);
+    // A reference to a secret manager is in the list too, with where its value is.
+    const variables = within(production).getByRole("list", { name: "Variables of the environment Shop (production)" });
+    expect(within(variables).getAllByRole("listitem").map((li) => li.querySelector("code")?.textContent)).toEqual(["APP_ENV", "LOG_LEVEL", "STRIPE_SECRET"]);
+    expect(variables.textContent).toContain("STRIPE_SECRET from Acme Doppler, path shop/prd, key STRIPE_SECRET_KEY");
     const websites = within(production).getByRole("list", { name: "Websites of Shop (production)" });
     expect(within(websites).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["api.acme.example.com", `/websites/${website("api.acme.example.com").id}`],
@@ -442,7 +445,8 @@ describe("the projects page", () => {
   it("shows an administrator the projects of all customers", async () => {
     await open("administrator");
     const books = await card("Bookshop");
-    expect(within(main()).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Bookshop", "Dashboard", "Shop"]);
+    // An administrator has no account page, so the card of the secret manager accounts is on this page.
+    expect(within(main()).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Bookshop", "Dashboard", "Shop", "Secret managers"]);
     expect(books.textContent).toContain("Harbour Books");
     expect((await card("Shop")).textContent).toContain("Acme Ltd");
     // The websites to add are of the customer of the project.
@@ -530,7 +534,7 @@ describe("the project of a website", () => {
     const section = (await screen.findByRole("heading", { name: "Environment variables", level: 2 })).closest("section")!;
     expect(within(section).getByRole("heading", { name: "From the project Shop (production)" })).toBeTruthy();
     const items = within(within(section).getByRole("list", { name: "Variables from the project" })).getAllByRole("listitem");
-    expect(items.map((li) => li.querySelector("code")?.textContent)).toEqual(["APP_ENV", "LOG_LEVEL", "MAIL_FROM_ADDRESS", "SENTRY_DSN"]);
+    expect(items.map((li) => li.querySelector("code")?.textContent)).toEqual(["APP_ENV", "LOG_LEVEL", "MAIL_FROM_ADDRESS", "SENTRY_DSN", "STRIPE_SECRET"]);
     expect(items[1].textContent).toContain("Replaced by the value of the website");
     expect(items[0].textContent).not.toContain("Replaced");
     expect(within(section).getByRole("link", { name: "Projects" }).getAttribute("href")).toBe("/projects");

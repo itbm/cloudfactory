@@ -361,6 +361,19 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/projects.go`
   - `docs/projects.md`
 
+- Secret managers: an environment variable of a website, of a project or of an environment, and a build secret of a Git source, can get its value from HashiCorp Vault or OpenBao (KV version 2, with a token or an AppRole), Infisical (a machine identity) or Doppler (a service token or a service account). Each account belongs to one customer, and the panel keeps its credentials encrypted. The panel reads the values when it sends a job, checks them with the rules of a variable or of a build secret, and keeps no copy. A reference counts as one variable in the limit of 50. If a secret manager does not answer, the job fails before the agent gets it, and the old container or the live release continues. The panel connects only to a public address that it checked, with no redirects and a time limit. Only an administrator can set an address in a private network. A staging copy gets the references of its website, and a preview gets them with the setting of the previews. The card **Secret managers** (on **My account**, and on **Projects** for an administrator), the choice **From a secret manager** in the card **Environment variables** of a website, in the variables of the projects and in the card **Build secrets**, `cf secret-managers`, `cf env set --from` and `/v1/secret-accounts`. A new address of an account needs the credentials again. All reads of one job have 20 seconds together. A team member with a list of websites cannot change the accounts or the references, and cannot replace a reference with a value. Not tested on a real Vault, OpenBao, Infisical or Doppler: the tests use fake answers of their APIs
+
+  Where:
+
+  - `api/app/Services/Secrets`
+  - `api/app/Http/Controllers/Api/SecretAccountController.php`
+  - `api/app/Http/Controllers/Api/SecretRefController.php`
+  - `cli/cmd/cf/secretmanagers.go`
+  - `web/src/api/secrets.ts`
+  - `web/src/features/SecretReferences.tsx`
+  - `web/src/pages/SecretManagers.tsx`
+  - `docs/secret-managers.md`
+
 - DNS hosting: a customer makes zones and records, and the plan of the customer gives the number of its zones. Each server with the role `dns` has one Knot DNS container in gVisor
 
   Where:
@@ -535,6 +548,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/MailboxRestore.php`
   - `api/app/Services/WebsiteRebuild.php`
   - `web/src/features/RecentlyDeleted.tsx`
+
+- The recovery of a lost server onto different servers. The panel fences the server (its agent cannot report again, and its open jobs fail), then makes its database servers, websites, databases, database users with their password hashes, files, cron jobs, SFTP access, mail domains, mailboxes with new passwords, aliases and messages again from the newest backups in the repository of the lost server. A step that fails stops the recovery, and "Try again" runs only the jobs that failed. The card on the server page, `cf servers recover` and `/v1/servers/{id}/recovery`. Not tested on a real server: a restore on a new server from the repository of a different server
+
+  Where:
+
+  - `api/app/Services/ServerRecoveries.php`
+  - `api/app/Http/Controllers/Api/ServerRecoveryController.php`
+  - `web/src/features/ServerRecovery.tsx`
+  - `cli/cmd/cf/recovery.go`
 
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
