@@ -7522,8 +7522,10 @@ paths:
       parameters:
         - { name: websiteId, in: query, schema: { type: string } }
         - { name: databaseServerId, in: query, schema: { type: string } }
+        - { name: dnsZoneId, in: query, schema: { type: string } }
         - { name: serverId, in: query, schema: { type: string } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
         - { name: state, in: query, schema: { $ref: '#/components/schemas/JobState' } }
       responses:
         '200':
@@ -7534,6 +7536,8 @@ paths:
                 type: object
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/Job' } }
+                  meta: { type: object }
+                  links: { type: object }
 
   /v1/jobs/{id}:
     parameters:
@@ -11362,7 +11366,7 @@ components:
         - { $ref: '#/components/schemas/User' }
         - type: object
           properties:
-            scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: The scopes of the token of the request. }
+            scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: 'The scopes that the API enforces for the token of the request, in the order of the configuration. For an API token, the scopes of the token with the read scope of each write scope, and all scopes for a token with "*". For a sign-in session, the scopes of the team role. cf mcp offers only the tools of these scopes.' }
             limitedWebsites: { type: boolean, description: The user sees only the websites of its list. Refer to WebsiteList. }
             supportSession:
               type: [object, 'null']

@@ -31,6 +31,7 @@ func init() {
 		"container-images", "container-image",
 		"exports", "export",
 		"maintenance",
+		"mcp",
 		"cache",
 		"panel-only",
 		"static-copy",

@@ -295,6 +295,14 @@ one feature. In the list **Where**, put one path on each line.
   - `docs/visitor-statistics.md`
   - `web/src/pages/website/StatisticsTab.tsx`
 
+- MCP server for AI tools (`cf mcp`): Claude Desktop, Claude Code and other AI tools call a curated list of tools of the panel API through the Model Context Protocol, on the standard input and output. It supports the protocol versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. It offers only the tools of the scopes and the role in `GET /v1/me`, and only the read tools without `--allow-writes`. `--tools` limits the list. An error of the API is a tool result with `isError`. A remote MCP endpoint with OAuth 2.1 is not part of this release. Not tested with a real AI tool: the tests use a fake panel, and a manual JSON-RPC session ran against the demo API. [docs/mcp.md](mcp.md)
+
+  Where:
+
+  - `cli/internal/mcp`
+  - `cli/cmd/cf/mcp.go`
+  - `docs/mcp.md`
+
 - File manager, logs, cron jobs and deploys from Git for each website, in the API, the agent, the web panel and the CLI. The file manager makes and extracts archives (zip, tar, tar.gz and tar.bz2) as jobs, and changes permissions, also for a full directory. The agent does all of this work as the Unix user of the website, and the root helper has no new operation for it
 
   Where: `api/app/Http/Controllers/Api/FileController.php`, `LogController.php`, `CronJobController.php`, `DeployController.php`, `agent/internal/actions/files.go`, `cron.go`, `deploy.go`, `agent/internal/sitefiles`, `web/src/features/FileManager.tsx`, `web/src/pages/website/`, `cli/cmd/cf/sitetools.go`
