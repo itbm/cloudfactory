@@ -21,8 +21,9 @@ message WpCliStep {
 }
 
 // A one-time sign-in link to wp-admin (docs/wordpress.md#sign-in-links). The agent writes
-// the must-use plugin wp-content/mu-plugins/cloudfactory-sign-in.php, and the hash of the
-// token, the user and the end time to the option cloudfactory_sign_in.
+// the must-use plugin cloudfactory-sign-in.php to the directory of the must-use plugins of
+// WordPress (WPMU_PLUGIN_DIR, which must be in /app), and the hash of the token, the user and
+// the end time to the option cloudfactory_sign_in.
 message WordPressSignIn {
   // The SHA-256 hash of the token of the link: 64 lower-case hexadecimal digits.
   string token_hash = 1;

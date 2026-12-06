@@ -172,7 +172,10 @@ describe("the WordPress tools", () => {
   it("shows the job that applies the list when it fails", async () => {
     const { api, id } = await open();
     const security = { security: { firewall: { mode: "off", excludedRules: [], skippedPaths: [] }, ipRules: { allow: [], block: [] }, protectedPaths: [], signInLimit: { requestsPerMinute: 0, paths: [] }, wordpressAdmin: { allow: ["192.0.2.10"] } } };
-    api.on(`PATCH /websites/${id}/security`, () => [202, { ...security, job: apiJob({ id: "job-sec", action: "SetWebsiteSecurity", title: "Set website protection", websiteId: id, state: "failed", step: 0, error: "The edge proxy did not accept the configuration." }) }]);
+    const failed = apiJob({ id: "job-sec", action: "SetWebsiteSecurity", title: "Set website protection", websiteId: id, state: "failed", step: 0, error: "The edge proxy did not accept the configuration." });
+    api.on(`PATCH /websites/${id}/security`, () => [202, { ...security, job: failed }]);
+    // The panel lists the job after the change, as the API does.
+    api.change<{ data: unknown[] }>("/jobs?perPage=50", (body) => { body.data.unshift(failed); });
     const access = await waitFor(() => {
       const c = card("WordPress admin access");
       expect(within(c).getByText("2 addresses")).toBeTruthy();
@@ -180,7 +183,12 @@ describe("the WordPress tools", () => {
     });
     fireEvent.change(within(access).getByLabelText("Allowed addresses"), { target: { value: "192.0.2.10" } });
     fireEvent.click(within(access).getByRole("button", { name: "Save" }));
-    expect(await within(card("WordPress admin access")).findByText(/The edge proxy did not accept the configuration/)).toBeTruthy();
+    // The card reloads with the saved list, and still shows the job.
+    await waitFor(() => {
+      const c = card("WordPress admin access");
+      expect(within(c).getByText("1 address")).toBeTruthy();
+      expect(within(c).getByText(/The edge proxy did not accept the configuration/)).toBeTruthy();
+    });
   });
 
   it("warns when the list does not have the address of the user, also in a range", async () => {

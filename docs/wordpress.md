@@ -134,8 +134,9 @@ How the link works:
    SHA-256 hash of the token, the user and the end time to the option
    `cloudfactory_sign_in`. The job is not in the history of WP-CLI commands. When a different
    file has the name of the plugin, the job stops and does not replace that file. The plugin
-   goes in `wp-content/mu-plugins`, or in the directory that `WPMU_PLUGIN_DIR` sets in
-   `wp-config.php`. That directory must be in the files of the website.
+   goes in the directory of the must-use plugins of WordPress (`WPMU_PLUGIN_DIR`). By default,
+   this is `wp-content/mu-plugins`. `WP_CONTENT_DIR` or `WPMU_PLUGIN_DIR` in `wp-config.php`
+   can change it. That directory must be in the files of the website.
 3. The panel gives the link `https://<site>/wp-login.php?cloudfactory-sign-in=<token>`. The
    panel does not keep the token. The link always uses `https`. It uses the address of the
    site in WordPress only when that address is the name of the website or a verified domain
