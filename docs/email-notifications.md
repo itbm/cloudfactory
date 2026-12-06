@@ -16,6 +16,8 @@ the emails that they get.
 | Sign-in from a new device     | `signin.new_device`    | All users (always on)                              |
 | Support session               | `signin.support`       | Resellers, owners (always on)                      |
 | Usage alerts                  | `usage.alert`          | Administrators, resellers, owners                  |
+| Websites blocked at the bandwidth limit | `website.bandwidth_blocked` | Administrators, resellers, owners |
+| Bandwidth blocks that ended | `website.bandwidth_unblocked` | Administrators, resellers, owners |
 | Servers that are offline      | `server.offline`       | Administrators                                     |
 | Deploys that need attention   | `deploy.attention`     | Resellers, owners                                  |
 | Websites that are down        | `uptime.down`          | Administrators (off by default), resellers, owners |
@@ -42,6 +44,12 @@ Who gets the email of an event:
   email has the reason. Refer to [security.md](security.md#support-sessions).
 - **Usage alert:** the users of the customer and of its reseller. The usage alerts feature
   makes the alert. A mailbox that is 90% full also gets an alert. The email names the mailbox.
+- **Bandwidth block and its end:** the users of the customer of the website, the users of its
+  reseller, and the administrators. The panel blocks a website when its traffic of the month
+  reaches its bandwidth limit. The email tells what the visitors see and what continues to
+  operate. The value `{{until}}` is the day when the block ends (UTC). When the block ends,
+  the value `{{reason}}` tells why. Both emails have a link to the **Usage** tab of the
+  website. Refer to [plans.md](plans.md#bandwidth-block).
 - **Server offline:** the administrators, when a server does not report for 5 minutes.
 - **Deploy that needs attention:** the users of the customer of the website and of its
   reseller. A deploy ran the migration command, and then the website failed its health check.

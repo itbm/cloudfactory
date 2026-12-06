@@ -18,6 +18,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -54,7 +55,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 18,
                     "memoryBytes": 432013312,
@@ -62,6 +66,7 @@
                     "processes": 24
                 },
                 "bandwidthBytes": 37094879522,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "acme.example.com",
@@ -137,6 +142,18 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000001",
+                    "environmentName": "production",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -173,7 +190,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 9,
                     "memoryBytes": 314572800,
@@ -181,6 +201,7 @@
                     "processes": 12
                 },
                 "bandwidthBytes": 12257847697,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "api.acme.example.com",
@@ -237,6 +258,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -273,7 +295,7 @@
                     "processes": 100,
                     "bandwidthBytes": 107374182400
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 7,
                     "memoryBytes": 272629760,
@@ -281,6 +303,7 @@
                     "processes": 14
                 },
                 "bandwidthBytes": 14259718159,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "cornerbakery.example.org",
@@ -343,6 +366,13 @@
                     "NODE_ENV",
                     "SESSION_SECRET"
                 ],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000002",
+                    "name": "Dashboard",
+                    "environmentId": "01m7cqzs80j8yk2j0000000004",
+                    "environmentName": "production",
+                    "variables": []
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -371,14 +401,15 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 6,
                     "memoryBytes": 335544320,
                     "diskBytes": 639631360,
                     "processes": 11
                 },
-                "bandwidthBytes": 0,
+                "bandwidthBytes": 543850233855,
+                "bandwidthBlocked": true,
                 "domains": [
                     {
                         "name": "dashboard.acme.example.com",
@@ -422,6 +453,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "failed",
                 "maintenance": false,
                 "runtime": {
@@ -458,7 +490,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": null,
                 "usage": {
                     "cpuPercent": 0,
                     "memoryBytes": 0,
@@ -466,6 +498,7 @@
                     "processes": 0
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "events.harbourbooks.example.net",
@@ -509,6 +542,15 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000003",
+                    "name": "Bookshop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000005",
+                    "environmentName": "production",
+                    "variables": [
+                        "SHOP_CURRENCY"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -545,7 +587,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 22,
                     "memoryBytes": 671088640,
@@ -553,6 +595,7 @@
                     "processes": 31
                 },
                 "bandwidthBytes": 516469817344,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "harbourbooks.example.net",
@@ -596,6 +639,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "stopped",
                 "maintenance": false,
                 "runtime": {
@@ -632,7 +676,10 @@
                     "processes": 100,
                     "bandwidthBytes": 107374182400
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 0,
                     "memoryBytes": 0,
@@ -640,6 +687,7 @@
                     "processes": 0
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "lawson.example.org",
@@ -683,6 +731,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -719,7 +768,7 @@
                     "processes": 400,
                     "bandwidthBytes": 2147483648000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 12,
                     "memoryBytes": 398458880,
@@ -727,6 +776,7 @@
                     "processes": 19
                 },
                 "bandwidthBytes": 18419801769,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "northwind.example.com",
@@ -770,6 +820,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "stopped",
                 "maintenance": false,
                 "runtime": {
@@ -806,7 +857,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 0,
                     "memoryBytes": 0,
@@ -814,6 +868,7 @@
                     "processes": 0
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "old.acme.example.com",
@@ -857,6 +912,18 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000001",
+                    "environmentName": "production",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -893,7 +960,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 4,
                     "memoryBytes": 188743680,
@@ -901,6 +968,7 @@
                     "processes": 8
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [],
                 "sftp": {
                     "enabled": false,
@@ -930,6 +998,7 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -966,7 +1035,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 2,
                     "memoryBytes": 188743680,
@@ -974,6 +1046,7 @@
                     "processes": 6
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "pr-42.preview.acme.example.com",
@@ -1023,6 +1096,18 @@
                 "command": "php artisan queue:work --tries=3",
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000001",
+                    "environmentName": "production",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -1059,7 +1144,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 3,
                     "memoryBytes": 146800640,
@@ -1067,6 +1155,7 @@
                     "processes": 5
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [],
                 "sftp": {
                     "enabled": false,
@@ -1099,6 +1188,7 @@
                     "DJANGO_SECRET_KEY",
                     "DJANGO_SETTINGS_MODULE"
                 ],
+                "project": null,
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -1127,7 +1217,10 @@
                     "processes": 400,
                     "bandwidthBytes": 2147483648000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 4,
                     "memoryBytes": 272629760,
@@ -1135,6 +1228,7 @@
                     "processes": 7
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "reports.northwind.example.com",
@@ -1178,6 +1272,18 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000001",
+                    "environmentName": "production",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": false,
                 "runtime": {
@@ -1214,7 +1320,10 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 61,
                     "memoryBytes": 1814036480,
@@ -1222,6 +1331,7 @@
                     "processes": 58
                 },
                 "bandwidthBytes": 85675016265,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "shop.acme.example.com",
@@ -1265,6 +1375,18 @@
                 "command": null,
                 "installCommand": null,
                 "environment": [],
+                "project": {
+                    "id": "01m7cqzs80e97cx40000000001",
+                    "name": "Shop",
+                    "environmentId": "01m7cqzs80j8yk2j0000000002",
+                    "environmentName": "staging",
+                    "variables": [
+                        "APP_ENV",
+                        "LOG_LEVEL",
+                        "MAIL_FROM_ADDRESS",
+                        "SENTRY_DSN"
+                    ]
+                },
                 "status": "running",
                 "maintenance": true,
                 "runtime": {
@@ -1293,7 +1415,9 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [
+                    "diskIoBytesPerSecond"
+                ],
                 "usage": {
                     "cpuPercent": 5,
                     "memoryBytes": 220200960,
@@ -1301,6 +1425,7 @@
                     "processes": 9
                 },
                 "bandwidthBytes": 7163714898,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "storefront.acme.example.com",

@@ -44,6 +44,7 @@
                 "networks": 10,
                 "serverGroupId": null,
                 "features": {
+                    "backupsPerDay": 4,
                     "container_images": true,
                     "dns": true,
                     "email": true,
@@ -96,6 +97,7 @@
                 "networks": 3,
                 "serverGroupId": null,
                 "features": {
+                    "backupsPerDay": 2,
                     "container_images": true,
                     "dns": true,
                     "email": true,
@@ -143,6 +145,7 @@
                 "networks": 1,
                 "serverGroupId": null,
                 "features": {
+                    "backupsPerDay": 1,
                     "container_images": false,
                     "dns": true,
                     "email": true,
@@ -191,6 +194,7 @@
                 "networks": 0,
                 "serverGroupId": null,
                 "features": {
+                    "backupsPerDay": 1,
                     "container_images": false,
                     "dns": true,
                     "email": true,

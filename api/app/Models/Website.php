@@ -18,6 +18,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'application',
+    'backup_excludes',
+    'backups_enabled',
+    'bandwidth_blocked',
     'bandwidth_bytes',
     'bandwidth_month',
     'command',
@@ -32,6 +35,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'install_command',
     'kind',
     'limits',
+    'limits_not_applied',
     'malware_scan_schedule',
     'managed_by_terraform',
     'moving_to_server_id',
@@ -40,6 +44,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'plan_id',
     'previous_image_id',
     'previous_image_tag',
+    'project_environment_id',
     'security',
     'server_id',
     'sftp_closed_by_suspension',
@@ -121,10 +126,14 @@ class Website extends Model
             'php_ini' => 'array',
             'image_pin' => 'array',
             'limits' => 'array',
+            'limits_not_applied' => 'array',
+            'bandwidth_blocked' => 'boolean',
             'usage' => 'array',
             'managed_by_terraform' => 'boolean',
             'sftp_enabled' => 'boolean',
             'sftp_keys' => 'array',
+            'backups_enabled' => 'boolean',
+            'backup_excludes' => 'array',
             'stopped_by_suspension' => 'boolean',
             'sftp_closed_by_suspension' => 'boolean',
             'environment' => 'encrypted:array',
@@ -176,6 +185,12 @@ class Website extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    /** The environment of a project that the website is in (docs/projects.md), or null. */
+    public function projectEnvironment(): BelongsTo
+    {
+        return $this->belongsTo(ProjectEnvironment::class);
     }
 
     public function image(): BelongsTo

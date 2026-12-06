@@ -44,6 +44,7 @@
                 "networks": 3,
                 "serverGroupId": null,
                 "features": {
+                    "backupsPerDay": 2,
                     "container_images": true,
                     "dns": true,
                     "email": true,

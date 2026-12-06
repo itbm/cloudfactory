@@ -219,6 +219,21 @@ class Notifier
     }
 
     /**
+     * The panel blocked the web traffic of a website at its bandwidth limit, or the block ended
+     * (App\Services\BandwidthBlocks). The users of the customer, of its reseller and the
+     * administrators get the email.
+     *
+     * @param  array<string, scalar|null>  $values  a block: month, used, limit, until. An end: reason.
+     */
+    public function bandwidthBlock(Website $website, bool $blocked, array $values, string $key): int
+    {
+        return $this->send($blocked ? NotificationEvent::BandwidthBlocked : NotificationEvent::BandwidthUnblocked, self::usersOf($website->customer, website: $website)->concat(self::administrators()), [
+            'website' => $website->name,
+            'websiteId' => $website->id,
+        ] + $values, $key);
+    }
+
+    /**
      * FR-1009: a deploy ran a database migration, and then the website failed its health check.
      * The website kept the new release. The users of the customer and of its reseller get the
      * email, one time for each release.

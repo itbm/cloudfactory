@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\AccountExportController;
 use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\BackupSettingsController;
 use App\Http\Controllers\Api\BrandController;
 use App\Http\Controllers\Api\CertificateController;
 use App\Http\Controllers\Api\CronJobController;
@@ -341,6 +342,9 @@ Route::prefix('v1')->group(function () {
             Route::get('websites/{websiteId}/snapshots', [BackupController::class, 'index']);
             Route::post('websites/{websiteId}/snapshots', [BackupController::class, 'store'])->middleware('throttle:20,1,post-snapshots');
             Route::post('websites/{websiteId}/snapshots/{snapshotId}/restore', [BackupController::class, 'restore'])->middleware('throttle:20,1,post-restore');
+            // G18: the excluded paths of a website, and its scheduled backups on or off.
+            Route::get('websites/{websiteId}/backup-settings', [BackupSettingsController::class, 'show']);
+            Route::put('websites/{websiteId}/backup-settings', [BackupSettingsController::class, 'update'])->middleware('throttle:20,1,put-backup-settings');
             // The backups of a mailbox. A restore also needs the scope mail:write.
             Route::get('mail/mailboxes/{id}/backups', [MailBackupController::class, 'index']);
             Route::post('mail/mailboxes/{id}/backups', [MailBackupController::class, 'store'])->middleware('throttle:20,1,post-mailbox-backups');

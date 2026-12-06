@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // The environment variables of a website, and the install command of a Node.js or Python
@@ -12,8 +13,12 @@ import (
 
 // env runs "cf env list|set|unset". The panel never gives the values back, so list shows the
 // names only. A value is not an argument: it comes from CF_VALUE or stdin, because the shell
-// history and the process list show arguments.
+// history and the process list show arguments. With --project, the command uses the shared
+// variables of a project.
 func (a *app) env(ctx context.Context, sub string, args []string) error {
+	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		return a.projectEnv(ctx, sub, args)
+	}
 	if err := need(args, 1, "a website"); err != nil {
 		return err
 	}
@@ -27,10 +32,11 @@ func (a *app) env(ctx context.Context, sub string, args []string) error {
 		if a.json {
 			return a.printJSON(map[string]any{"environment": w.Environment})
 		}
-		if len(w.Environment) == 0 {
+		names := websiteEnvNames(w)
+		if len(names) == 0 {
 			fmt.Fprintln(a.out, "The website has no environment variables.")
 		}
-		for _, name := range w.Environment {
+		for _, name := range names {
 			fmt.Fprintln(a.out, name)
 		}
 		return nil

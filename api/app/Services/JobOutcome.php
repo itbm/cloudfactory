@@ -141,6 +141,8 @@ class JobOutcome
             WordPress::jobFinished($job, $state === JobState::Succeeded, $result);
             // A change of the files or the database of a website empties its page cache.
             WebsiteCache::jobFinished($job, $state === JobState::Succeeded);
+            // A new static copy of a WordPress site.
+            WebsiteStatic::jobFinished($job, $state === JobState::Succeeded, $result);
             // A part of an account export is complete, or the export failed.
             if ($job->action === AgentAction::ExportWebsite) {
                 AccountExports::jobFinished($job, $state === JobState::Succeeded, $error, $result);
@@ -404,6 +406,9 @@ class JobOutcome
             AgentAction::AddDomain => Domain::where('name', $p['domain'] ?? '')->update(['certificate_state' => 'failed']),
             // The power change did not complete. The website has its old state.
             AgentAction::SetWebsitePower => $website?->moveTo(($p['power'] ?? '') === 'start' ? WebsiteStatus::Stopped : WebsiteStatus::Running),
+            // The agent keeps the bandwidth block that it had. The panel shows that state, and a
+            // later report sends the new state again.
+            AgentAction::SetBandwidthBlock => $website && BandwidthBlocks::failed($job, $website),
             AgentAction::Reboot => $job->server->update(['state' => 'degraded']),
             // The command failed, or it did not start. The error has the end of its output.
             AgentAction::RunCronJob => self::cronRan($job, preg_match('/exit code (-?\d+)/', (string) $job->error, $m) ? (int) $m[1] : -1, (string) preg_replace('/^the command ended with exit code -?\d+: /', '', (string) $job->error)),
@@ -560,6 +565,8 @@ class JobOutcome
                 'files_only' => true,
             ]);
         }
+        // The new server gets the current state of the bandwidth block.
+        app(BandwidthBlocks::class)->moved($website, (bool) ($p['bandwidthBlocked'] ?? false));
         $this->changedWhileMoving($website, (array) ($p['website'] ?? []));
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
 
@@ -595,6 +602,8 @@ class JobOutcome
             "Remove the incomplete copy of {$website->name}", $website);
         Mesh::refreshLater();
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
+        // The old server keeps its bandwidth block. A change while the website moved reaches it now.
+        app(BandwidthBlocks::class)->sync($website);
 
         return true;
     }

@@ -44,6 +44,7 @@ enum AgentAction: string
     case OpenTerminal = 'OpenTerminal';
     case PrepareMailNode = 'PrepareMailNode';
     case PruneBackups = 'PruneBackups';
+    case PublishStaticCopy = 'PublishStaticCopy';
     case PurgeWebsiteCache = 'PurgeWebsiteCache';
     case Reboot = 'Reboot';
     case ReceiveDatabaseServer = 'ReceiveDatabaseServer';
@@ -59,6 +60,7 @@ enum AgentAction: string
     case ScanWebsite = 'ScanWebsite';
     case SendDatabaseServer = 'SendDatabaseServer';
     case SendWebsite = 'SendWebsite';
+    case SetBandwidthBlock = 'SetBandwidthBlock';
     case SetCertificates = 'SetCertificates';
     case SetCronJobs = 'SetCronJobs';
     case SetDatabaseServer = 'SetDatabaseServer';
@@ -130,6 +132,7 @@ enum AgentAction: string
             self::OpenTerminal => ['Open the terminal'],
             self::PrepareMailNode => ['Make keys'],
             self::PruneBackups => ['Remove backups of deleted and moved websites, and of deleted mailboxes', 'Remove unused data'],
+            self::PublishStaticCopy => ['Install Staatic', 'Publish static copy', 'Purge page cache'],
             self::PurgeWebsiteCache => ['Purge the page cache'],
             self::Reboot => ['Drain the edge proxy', 'Stop containers', 'Reboot', 'Start containers', 'Check all services'],
             self::ReceiveDatabaseServer => ['Prepare database server', 'Receive data', 'Start database server'],
@@ -145,6 +148,9 @@ enum AgentAction: string
             self::ScanWebsite => ['Update malware signatures', 'Scan files'],
             self::SendDatabaseServer => ['Stop database server', 'Send data'],
             self::SendWebsite => ['Stop website', 'Send files'],
+            // The edge proxy answers the requests of a website that used its bandwidth of the
+            // month with a page (BandwidthBlocks). The container of the website keeps running.
+            self::SetBandwidthBlock => ['Set edge proxy routes'],
             self::SetCertificates => ['Load certificates', 'Check certificates'],
             self::SetCronJobs => ['Save the cron jobs'],
             self::SetDatabaseServer => ['Start database server'],

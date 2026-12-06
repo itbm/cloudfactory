@@ -42,6 +42,11 @@ func (r Runtime) GlobalArgs() string {
 // them on the cgroup of the service, which holds the gVisor sandbox. The installer lets the
 // user managers use the cpu, io, memory and pids controllers. The values are for a unit file
 // and for "systemctl set-property".
+//
+// The I/O limits name Limits.Device. When it is a path that is not a device node, systemd
+// finds the block device of the file system of the path each time that it applies the
+// limits: for the mount point of a disk image, that is the loop device of the image, also
+// when the image gets a different loop device after a restart of the server.
 func LimitProperties(l Limits) []string {
 	var props []string
 	if l.VCPUs > 0 {
@@ -55,12 +60,12 @@ func LimitProperties(l Limits) []string {
 	if l.Processes > 0 {
 		props = append(props, "TasksMax="+strconv.FormatInt(l.Processes, 10))
 	}
-	if l.DiskIOBytesPerSecond > 0 && l.BlockDevice != "" {
-		v := l.BlockDevice + " " + strconv.FormatInt(l.DiskIOBytesPerSecond, 10)
+	if l.DiskIOBytesPerSecond > 0 && l.Device != "" {
+		v := l.Device + " " + strconv.FormatInt(l.DiskIOBytesPerSecond, 10)
 		props = append(props, "IOReadBandwidthMax="+v, "IOWriteBandwidthMax="+v)
 	}
-	if l.DiskIOPS > 0 && l.BlockDevice != "" {
-		v := l.BlockDevice + " " + strconv.FormatInt(l.DiskIOPS, 10)
+	if l.DiskIOPS > 0 && l.Device != "" {
+		v := l.Device + " " + strconv.FormatInt(l.DiskIOPS, 10)
 		props = append(props, "IOReadIOPSMax="+v, "IOWriteIOPSMax="+v)
 	}
 	return props
@@ -74,8 +79,10 @@ type Limits struct {
 	DiskIOBytesPerSecond int64
 	// DiskIOPS is the limit of the read and of the write operations of each second. 0 means no limit.
 	DiskIOPS int64
-	// BlockDevice is the disk for the I/O limits, for example "/dev/vda". Empty means no I/O limits.
-	BlockDevice string
+	// Device is the disk for the I/O limits: a block device, for example "/dev/vda", or a path
+	// on the file system of the disk, for example the mount point of the disk image of a
+	// website. Empty means no I/O limits.
+	Device string
 }
 
 // Website is the input for the units of one website.

@@ -169,9 +169,9 @@ changes a field gets a new format name, for example `cf-account/2`.
 | `application` | The application, for example `WordPress`, or an empty text. |
 | `diskBytes` | The disk space of the files at the last report of the server. |
 | `runtime` | `family`, `name`, `image` (the reference and the tag), `custom`, `phpVersion`, `version`, `extensions`, `phpIni`, `workerMode`, `documentRoot`, `command` and `installCommand`. |
-| `limits` | The limits of the website: `vcpus`, `memoryBytes`, `diskBytes`, `diskIoBytesPerSecond`, `processes` and `bandwidthBytes`. |
+| `limits` | The limits of the website: `vcpus`, `memoryBytes`, `diskBytes`, `diskIoBytesPerSecond`, `diskIops`, `inodes`, `processes` and `bandwidthBytes`. |
 | `domains` | The name and the kind (`primary`, `alias` or `redirect`) of each domain. |
-| `environment` | The environment variables: an object of names and values. |
+| `environment` | The environment variables: an object of names and values. It also has the shared variables of the project of the website, because a different panel has no projects. Refer to [projects.md](projects.md#account-exports). |
 | `cronJobs` | The `schedule`, the `command` and `enabled` of each cron job. |
 | `deploy` | The deploy from Git, or `null`: `repository`, `branch`, `webDirectory`, `trigger`, `buildCommands`, `publicKey` and `secrets` (the names only). A different panel makes a new deploy key. Add its public key to the Git host. |
 | `sftpKeys` | The public SSH keys for SFTP. |

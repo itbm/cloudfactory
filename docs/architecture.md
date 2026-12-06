@@ -237,10 +237,18 @@ The container unit of a website sets these limits:
 - Memory, CPU, process, disk I/O and disk operation (IOPS) limits from the plan of the
   website. These limits are systemd properties of the service (`MemoryMax`, `CPUQuota`,
   `TasksMax`, `IOReadBandwidthMax`, `IOWriteBandwidthMax`, `IOReadIOPSMax` and
-  `IOWriteIOPSMax`), not Podman options. The I/O and IOPS limits need the disk of the
-  websites: on a server where the agent does not find that disk, they do not apply. Each gVisor container
-  starts with `--runtime-flag=ignore-cgroups`, so the sandbox stays in the cgroup of its
-  service. Without this flag, runsc makes its own cgroup and must write
+  `IOWriteIOPSMax`), not Podman options. The I/O and IOPS limits of a website with a disk
+  image name the mount point of the image, and systemd finds the loop device of the image
+  when it applies the limit. Thus a restart of the server that gives the image a different
+  loop device does not change the unit. The I/O and IOPS limits of a website with a directory
+  name the disk of `/srv/cloudfactory/sites`. The agent finds that disk at its start: a whole
+  disk or a device-mapper volume, not a partition. For btrfs, it removes the subvolume from
+  the source of the mount. When the agent does not find the disk, for example on ZFS, a
+  website with a directory gets no I/O and IOPS limits. For a change of the limits
+  (`systemctl set-property`), the root helper accepts an I/O limit only with a device in
+  `/dev` or with the mount point of the disk image of the same website user. Each gVisor
+  container starts with `--runtime-flag=ignore-cgroups`, so the sandbox stays in the cgroup of
+  its service. Without this flag, runsc makes its own cgroup and must write
   `/sys/fs/cgroup/cgroup.subtree_control`, which a rootless user cannot do. A change of the
   limits in the panel uses `systemctl set-property` on the running service and also changes
   the unit.
@@ -289,12 +297,17 @@ names that start with `CF_`. A value is on one line and has a maximum of 4096 ch
   switches. If the health check fails, the old container continues with the old values.
 - The install command and the build commands of a deploy also get the variables. The secrets of
   the Git source replace a variable with the same name.
+- A website in a project also gets the shared variables of the project and of its environment.
+  The 50 variables include them. Refer to [projects.md](projects.md).
 
 ### Runtimes from packs
 
 A [pack](packs.md) adds a runtime of the type `app`, for example Go. The agent runs it as it
-runs Node.js and Python, with the same unit and the same isolation. The pack gives only data:
-names, usual commands, and images with digests.
+runs Node.js and Python, with the same unit and the same isolation. A runtime pack gives only
+data: names, usual commands, and images with digests. An app pack adds no runtime: it gives the
+archives and the commands that install an app in a new website. The agent runs these commands
+only in a container of the website (refer to
+[The app contract cf-app/1](packs.md#the-app-contract-cf-app1)).
 
 ```text
  publisher ── pack.json + pack.json.sig + signed images
@@ -351,13 +364,20 @@ website does not stop.
 
 1. The root helper makes the Unix user. Then it makes the file `<user>.img` with the size of
    the disk limit, and makes an ext4 file system in it. The file is sparse: it uses only the
-   disk space that the website uses.
+   disk space that the website uses. The file system has the ext4 feature `quota` for user
+   quotas (`mkfs.ext4 -O quota -E quotatype=usrquota`). It has one inode for each 4 KiB
+   (`-i 4096`), so that it has the inodes of the files limit from the disk limit. With no
+   `-i`, an image of 512 MiB or more gets one inode for each 16 KiB. The inode tables use
+   about 6% of the image.
 2. A systemd mount unit (`srv-cloudfactory-sites-<user>.mount`) mounts the file as a loop
    device on the directory of the website user, now and at each start of the server. The
    mount is a part of `local-fs.target`, so it is there before the user manager of the
-   website starts the container. The mount has the options `nodev` and `nosuid`. With the
-   option `discard`, the file gives the disk space of removed files back to the server.
-3. The root helper makes the directory `app` in that file system.
+   website starts the container. The mount has the options `nodev`, `nosuid` and `usrquota`.
+   With the option `discard`, the file gives the disk space of removed files back to the
+   server.
+3. The root helper sets the files limit of the website user: a user quota in the file system
+   of the image, with no limit of the disk space. The size of the image is the disk limit.
+4. The root helper makes the directory `app` in that file system.
 
 These rules apply to a website with a disk image:
 
@@ -366,6 +386,14 @@ These rules apply to a website with a disk image:
 - When the mount is not there, the directory `app` is not there, and Podman does not start
   the container. Thus a website never starts with an empty directory in place of its files.
 - A larger limit makes the file system larger while the website operates.
+- A change of the limits sets the files limit in the image again. The worker sends only the
+  Unix user and the limits (the root operation `site.inodes`). The root helper finds the
+  mount point from the name of the user, and refuses when the directory is not the top
+  directory of a file system.
+- A file system cannot get more inodes. `resize2fs` keeps one inode for each 4 KiB. A files
+  limit that is larger than the inodes of the image does not apply, and the status report
+  tells the panel. Examples: a files limit that is larger than one file for each 4 KiB of the
+  disk limit, and the smallest files limit (65,536 files) in an image of less than 256 MiB.
 - For a smaller limit, the agent first compares the disk space that the website uses with the
   new limit. If the files need more space, the job fails, the website does not stop, and the
   disk keeps its size. If not, the agent stops the website, closes its SFTP sessions, makes
@@ -396,8 +424,24 @@ A website keeps the type of disk that it started with:
 The status report of the agent has the part `disk-quotas`. The part is on when the server
 applies the disk limit of each website: with user quotas, or when each website with a disk
 limit has a disk image. If not, the part is off, and its text gives the cause: no loop
-devices, or the number of websites with a disk limit and no disk image. The panel then shows
-"Not applied on this server" next to the disk limit of each website of that server.
+devices, or the number of websites with a disk limit and no disk image.
+
+The status report also has the part `disk-io-limits`. The part is on when the agent found the
+disk of `/srv/cloudfactory/sites`, or when each website with a disk I/O or a disk operations
+limit has a disk image and a new website gets a disk image. If not, the part is off, and its
+text gives the cause, the number of these websites with no disk image, and the fix. At its
+start, the agent writes the unit of each website with a directory and one of these limits
+again (`ApplyIOLimits`). Thus the limits apply to the disk that the agent found at this start,
+also when it is a different disk.
+
+For each website, the status report gives the limits that the server does not apply now
+(`limitsNotApplied`): `diskBytes`, `diskIoBytesPerSecond`, `diskIops` and `inodes`. It gives
+only the limits that are not 0. The files limit of 0 is the limit from the disk limit, so the
+report gives `inodes` also for a website with only a disk limit. The agent checks the type of
+disk of each website, and the number of inodes of each disk image (`tune2fs -l`), every 30
+minutes, and after a change of the disk limit. The panel keeps the list in `websites.limits_not_applied`, and shows "Not applied on
+this server" next to each of these limits. Refer to
+[plans.md](plans.md#how-the-server-applies-the-limits).
 
 The disk images of the websites and of the database servers use the same code
 (`agent/internal/actions/loopdisk.go`).
@@ -527,8 +571,9 @@ available" to all visitors.
 ### Maintenance mode and the pages of the brand
 
 The edge proxy can give a maintenance page in place of a website, and it gives a page of the
-brand for a stopped or a suspended website. The panel makes the pages with the brand of the
-customer. Refer to [edge.md](edge.md).
+brand for a stopped or a suspended website and for a website that used its bandwidth for the
+month. The panel makes the pages with the brand of the customer. Refer to [edge.md](edge.md)
+and to [plans.md](plans.md#bandwidth-block).
 
 ### Page cache
 
@@ -575,6 +620,28 @@ part of each request.
 - The website has no page cache in this mode.
 
 Refer to [edge.md](edge.md#panel-users-only).
+
+### Static copy
+
+A WordPress site can have a static copy. The plugin Staatic crawls the website in its container
+and writes the copy to `/app/static-copy` (the job `PublishStaticCopy`). The crawler uses the web
+server of the container as an HTTP proxy, so it gets WordPress and not the copy.
+
+```text
+ Visitor ──► edge route ──► no access cookie: vars cf_static=1 ──► cache ──► container: /app/static-copy
+                │
+                └─► access cookie ──► agent /verify ──► 204 ──► cache bypass ──► container: WordPress
+```
+
+- The edge route sets the header `X-Cloudfactory-Static` from the variable for each website,
+  with an empty value when the request does not get the copy. Thus a visitor cannot select
+  the copy with the header.
+- The FrankenPHP image (`images/frankenphp/Caddyfile`) and the Apache image
+  (`images/apache-php-fpm/apache.conf`) give the files of the copy for the header, with no PHP.
+- The users of the panel open WordPress with the ticket and the cookie of the panel-only mode.
+  The page cache does not keep a request with the access cookie.
+
+Refer to [edge.md](edge.md#static-copy).
 
 ## Malware scan
 
@@ -2519,6 +2586,10 @@ the two servers at the same time.
 - While the website moves, the panel refuses each change of the website with HTTP status
   409. A suspension, a rollout and the nightly backup wait for the end of the move. A change
   of the plan goes to the new server at the end of the move.
+- The new server gets the bandwidth block with the website (`bandwidth_blocked` in
+  `ReceiveWebsite`), so a blocked website is not open on it. The block can end while the
+  website moves. At the end of the move, the panel sends the current state of the block to the
+  new server (refer to [plans.md](plans.md#bandwidth-block)).
 - The panel does not start a move while a job of the website or of its staging copy is not
   complete, or while an import of the customer runs on the old server.
 - The backups of the files from before the move are in the repository of the old server. The
@@ -2759,6 +2830,31 @@ not keep them.
   date after which its backups can go (30 days by default).
 - On Sunday, each healthy server removes the backups of those websites from its repository,
   and then the data that no snapshot uses.
+
+### Schedule of the website backups
+
+The scheduler runs `cloudfactory:backups` each minute (`RunBackups`).
+
+- Each day, at the time of the policy, the command starts the nightly backups of the websites,
+  the mailboxes and the panel.
+- The plan limit `backupsPerDay` (1, 2, 3, 4, 6, 8, 12 or 24) gives more backups of each
+  website of the plan. Each hour has one slot, at the minute of the policy time. The command
+  starts the backups of a slot that is at the interval `24 / backupsPerDay` after the policy
+  time (`BackupSchedule::startDue`). The setting `backups_last_slot` keeps the last slot, so
+  each slot starts once. After a stop of the scheduler, the command starts only the newest
+  slot. It skips a website with a backup or a restore in progress.
+- The backups of these slots are scheduled backups (`kind=scheduled`). For a website with more
+  than one backup each day, the retention also has `hourly`: restic
+  `--keep-within-hourly <hours>h` keeps the newest backup of each hour in the last hours of the
+  policy (24 by default). After that time, the daily, weekly and monthly policy applies.
+- A website can leave up to 20 paths out of its backups (`backup_excludes`). Each path is a
+  path of the website, with the input rule `restorePath`. The agent sends each path to restic
+  as `--exclude <app directory><path>`, with the characters `\ * ? [` escaped, so that restic
+  reads the path as a literal path. The policy of the root helper accepts only `--exclude`
+  options with a path in the directory of the website (`agent/internal/actions/backup_schedule.go`).
+  A backup of only the databases on a different server has no excluded paths.
+- With `backups_enabled` off, the command starts no scheduled backup of the website. A user
+  can still start a backup.
 
 ## Account exports
 

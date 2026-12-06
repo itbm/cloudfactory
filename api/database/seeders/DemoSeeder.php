@@ -570,14 +570,27 @@ class DemoSeeder extends Seeder
         // The panel server. Its disk quotas are off, and it has websites from before the disk images.
         $this->servers['web-1'] = Server::create([
             ...$common, 'name' => 'web-1', 'location' => 'London', 'roles' => ['web', 'database', 'dns'], 'state' => 'healthy', 'local' => true, 'agent_url' => 'https://web-1.panel.example:7443', ...$dns(1),
-            'services' => [...$services, ...$dnsService, ['name' => 'disk-quotas', 'state' => 'stopped', 'optional' => true, 'detail' => 'User quotas are off on the file system of the websites. Websites with a disk limit and no disk image: 5 of 5. This server does not apply the disk limit of these websites. Only a new website gets a disk image. Refer to "Disk quotas" in the installation guide.']],
+            'services' => [
+                ...$services,
+                ...$dnsService,
+                ['name' => 'disk-quotas', 'state' => 'stopped', 'optional' => true, 'detail' => 'User quotas are off on the file system of the websites. Websites with a disk limit and no disk image: 5 of 5. This server does not apply the disk limit of these websites. Only a new website gets a disk image. Refer to "Disk quotas" in the installation guide.'],
+                ['name' => 'disk-io-limits', 'state' => 'running', 'optional' => true],
+            ],
             'usage' => ['cpuPercent' => 23, 'memoryPercent' => 58, 'diskPercent' => 41], 'last_update_at' => now()->subDays(3),
         ]);
         // Updates wait, and the last update needs a restart.
         $this->servers['web-2'] = Server::create([
             ...$common, 'name' => 'web-2', 'location' => 'Amsterdam', 'roles' => ['web', 'database', 'dns'], 'state' => 'healthy', 'os' => 'Ubuntu 26.04 LTS', 'kernel' => '6.17.0-8', 'arch' => 'arm64',
             'podman_version' => '5.6.0', 'agent_url' => 'https://web-2.panel.example:7443', 'reboot_required' => true, 'update_policy' => 'manual', ...$dns(2),
-            'services' => [...$services, ...$dnsService, ['name' => 'disk-quotas', 'state' => 'running', 'optional' => true]],
+            // The other websites got a disk image before the user quotas were on. One website
+            // has no disk image, and the file system of the websites is not on a block device:
+            // the website does not get its disk speed limit. The text is the text of the agent.
+            'services' => [
+                ...$services,
+                ...$dnsService,
+                ['name' => 'disk-quotas', 'state' => 'running', 'optional' => true],
+                ['name' => 'disk-io-limits', 'state' => 'stopped', 'optional' => true, 'detail' => 'The file system of the websites is not on a block device that the agent can find, for example a ZFS file system or a file system of a container host. The websites with a directory thus get no disk speed and disk operations limits. A website with a disk image gets them on the loop device of its image. Websites with a disk speed or a disk operations limit and no disk image: 1 of 6. This server does not apply these limits to them. To apply the limits to each website, put the directory of the websites on a file system of a disk or of an LVM volume, and start the agent again. At its start, the agent applies the limits to each website with a directory. Refer to "Disk quotas" in the installation guide.'],
+            ],
             'pending_updates' => [
                 ['name' => 'openssl', 'from' => '3.5.1-1', 'to' => '3.5.1-2', 'security' => true],
                 ['name' => 'libc6', 'from' => '2.42-1', 'to' => '2.42-2', 'security' => true],
@@ -751,7 +764,9 @@ class DemoSeeder extends Seeder
                 'allow' => [], 'block' => [], 'protectedPaths' => [], 'signInLimit' => 0, 'signInPaths' => [],
             ]]],
             ['api.acme.example.com', 'Laravel', 'acme', 'web-1', 'frankenphp-8.5', 'running', 95, [9, 300, 840, 12], ['worker_mode' => true]],
-            ['storefront.acme.example.com', 'Node.js app', 'acme', 'web-2', 'node', 'running', 20, [5, 210, 380, 9], []],
+            // This website is from before the disk images, and it has a directory. web-2
+            // applies its disk and files limits with user quotas, but not its disk speed limit.
+            ['storefront.acme.example.com', 'Node.js app', 'acme', 'web-2', 'node', 'running', 20, [5, 210, 380, 9], ['limits_not_applied' => ['diskIoBytesPerSecond']]],
             ['old.acme.example.com', 'Website', 'acme', 'web-1', 'apache-8.4', 'stopped', 390, [0, 0, 1900, 0], []],
             ['northwind.example.com', 'WordPress', 'northwind', 'web-2', 'frankenphp-8.5', 'running', 290, [12, 380, 3100, 19], []],
             ['cornerbakery.example.org', 'WordPress', 'bakery', 'web-2', 'apache-8.4', 'running', 110, [7, 260, 9100, 14], ['sftp_enabled' => true, 'sftp_keys' => [$key]]],
@@ -789,6 +804,13 @@ class DemoSeeder extends Seeder
                 'extensions' => $this->images[$image]->isPhp() ? ['opcache', 'intl', 'gd', 'zip'] : [], 'php_ini' => $this->images[$image]->isPhp() ? ['memory_limit' => '256M', 'upload_max_filesize' => '64M'] : [],
                 'limits' => $plan->limits, 'document_root' => $application === 'Laravel' ? 'public' : '.',
                 'usage' => ['cpuPercent' => $use[0], 'memoryBytes' => $use[1] * self::MB, 'diskBytes' => $use[2] * self::MB, 'processes' => $use[3]],
+                // The limits that the server does not apply: web-1 has no user quotas, and its
+                // websites have no disk image. The agent has not reported a failed website.
+                'limits_not_applied' => match (true) {
+                    $status === 'failed' => null,
+                    $server === 'web-1' => ['diskBytes', 'inodes'],
+                    default => [],
+                },
                 ...$more,
             ]);
             $website->created_at = now()->subDays($days);
@@ -1128,6 +1150,9 @@ class DemoSeeder extends Seeder
         $bakery = $this->websites['cornerbakery.example.org'];
         $books = $this->websites['harbourbooks.example.net'];
         $books->forceFill(['bandwidth_bytes' => (int) (0.962 * $books->limits['bandwidthBytes'])])->saveQuietly();
+        // The dashboard used all of its bandwidth of the month: the edge proxy blocks its visitors.
+        $dashboard = $this->websites['dashboard.acme.example.com'];
+        $dashboard->forceFill(['bandwidth_bytes' => (int) (1.013 * $dashboard->limits['bandwidthBytes']), 'bandwidth_blocked' => true])->saveQuietly();
         $alert = fn (Website|Server $subject, string $resource, string $level, float $used, float $limit, int $hoursAgo, ?int $resolvedHoursAgo = null) => UsageAlert::create([
             'subject_type' => $subject instanceof Website ? UsageAlert::WEBSITE : UsageAlert::SERVER, 'subject_id' => $subject->id,
             'customer_id' => $subject instanceof Website ? $subject->customer_id : null, 'server_id' => $subject instanceof Website ? $subject->server_id : $subject->id,
@@ -1325,7 +1350,7 @@ class DemoSeeder extends Seeder
         $source->update(['previews' => true, 'preview_domain' => 'preview.acme.example.com', 'preview_limit' => 1]);
         $name = 'pr-42.preview.acme.example.com';
         $site = new Website([
-            ...$api->only(['customer_id', 'server_id', 'plan_id', 'image_id', 'extensions', 'php_ini', 'limits', 'worker_mode']),
+            ...$api->only(['customer_id', 'server_id', 'plan_id', 'image_id', 'extensions', 'php_ini', 'limits', 'limits_not_applied', 'worker_mode']),
             'name' => $name, 'application' => 'Preview of api.acme.example.com, pull request #42', 'unix_user' => self::unixUser($name), 'status' => 'running',
             'usage' => ['cpuPercent' => 2, 'memoryBytes' => 180 * self::MB, 'diskBytes' => 310 * self::MB, 'processes' => 6],
         ]);

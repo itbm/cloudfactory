@@ -19,6 +19,7 @@ use App\Models\MailDomain;
 use App\Models\Network;
 use App\Models\User;
 use App\Models\Website;
+use App\Services\Projects\Variables;
 
 /**
  * The description of an account (account.json, format "cf-account/1"). It says what the account
@@ -156,7 +157,8 @@ class Description
             ],
             'limits' => $w->limits,
             'domains' => $w->domains->sortBy('name')->map(fn (Domain $d) => ['name' => $d->name, 'kind' => $d->kind->value])->values()->all(),
-            'environment' => (object) $w->variables(),
+            // With the shared variables of its project: a different panel has no projects.
+            'environment' => (object) Variables::forWebsite($w),
             'cronJobs' => $w->cronJobs->map(fn ($c) => ['schedule' => $c->schedule, 'command' => $c->command, 'enabled' => (bool) $c->enabled])->values()->all(),
             'deploy' => $source ? [
                 'repository' => $source->repository,

@@ -326,7 +326,7 @@ func (d *Deps) ensureStorageDisk(ctx context.Context, key string, bytes int64) e
 			}
 			return d.makeDiskDir(ctx, k.Dir, k.Group)
 		}
-		if err := d.makeDisk(ctx, k.Image, k.Group, bytes); err != nil {
+		if err := d.makeDisk(ctx, k, bytes); err != nil {
 			return err
 		}
 	} else if err != nil {
