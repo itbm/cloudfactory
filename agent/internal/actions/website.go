@@ -710,7 +710,12 @@ func (d *Deps) copyDatabase(ctx context.Context, from dbServer, fromName string,
 	if err := drv.ensureDatabase(ctx, d, to, toName); err != nil {
 		return err
 	}
-	err = d.restoreDump(ctx, to, toName, func(ctx context.Context, client []string) error {
+	// The extensions that the dump does not have (docs/databases.md).
+	extensions, err := d.dumpExtensions(ctx, from, fromName)
+	if err != nil {
+		return fmt.Errorf("copy %s to %s: %w", fromName, toName, err)
+	}
+	err = d.restoreDump(ctx, to, toName, extensions, func(ctx context.Context, client []string) error {
 		dump, err := d.dumpCommand(ctx, from, fromName)
 		if err != nil {
 			return err

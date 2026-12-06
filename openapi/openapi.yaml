@@ -4050,6 +4050,12 @@ paths:
                             Valkey only. The database number that the application selects. The value is
                             null until the job that makes the database is complete.
                         keys: { type: [integer, 'null'], description: Valkey only. The number of keys in the last report of the server. }
+                        extensions:
+                          type: array
+                          items: { $ref: '#/components/schemas/PostgresExtension' }
+                          description: >-
+                            PostgreSQL only: the extensions that the agent made in the database. The
+                            list is empty for the other engines.
                   users: { type: array, items: { $ref: '#/components/schemas/DatabaseUser' } }
                   servers:
                     type: array
@@ -4109,6 +4115,13 @@ paths:
                 databaseServerId:
                   type: [string, 'null']
                   description: A database server of the customer of the website, on the server of the website, with the engine of the database.
+                extensions:
+                  type: array
+                  items: { $ref: '#/components/schemas/PostgresExtension' }
+                  description: >-
+                    PostgreSQL only: the extensions that the agent makes in the new database, for
+                    example `vector` and `postgis`. The response is 422 when a database of a
+                    different engine gets extensions.
       responses:
         '202':
           description: The password is shown only once. The panel does not keep it.
@@ -4131,6 +4144,47 @@ paths:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
       - { name: databaseId, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [Databases]
+      summary: Change the extensions of a PostgreSQL database
+      description: >-
+        Gives the full list of the extensions of the database (docs/databases.md). The users of
+        the websites are not superusers, so the agent makes each extension as the superuser of
+        the database server. It removes each extension that the list had before and that the new
+        list does not have, with no CASCADE. An extension that the website made itself stays.
+
+
+        The agent makes the change in one transaction. The `extensions` of the database change
+        when the job is complete. When objects of the database use an extension that you remove,
+        for example a column of the type `vector`, the job fails and the database keeps all its
+        extensions.
+
+
+        The response is 422 for a database that is not a PostgreSQL database. It is 409 while a
+        different change of the extensions of the database is not complete, and for a suspended
+        customer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [extensions]
+              properties:
+                extensions: { type: array, items: { $ref: '#/components/schemas/PostgresExtension' } }
+      responses:
+        '202':
+          description: The database with the extensions that it has now, and the job of the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  database: { type: object, description: The database, as in the list of the databases of the website. }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A different change of the extensions of the database is not complete, or the customer of the website is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Databases]
       summary: Remove a database
@@ -7136,7 +7190,10 @@ paths:
         FR-903. Restore the full website, one database or one file. A restore of the full
         website keeps the files that are not in the snapshot, unless removeNewFiles is true.
         A snapshot with the part `databases` has only databases: the scope must be `database`,
-        and the agent of the server of the snapshot does the restore.
+        and the agent of the server of the snapshot does the restore. The restore of a
+        PostgreSQL database makes the extensions PostGIS and pgvector of the backup before it
+        loads the dump, and the `extensions` of the database then have them
+        (docs/databases.md).
 
 
         G18: a restore of the full website also restores the databases of the snapshot, unless
@@ -14539,6 +14596,13 @@ components:
         databaseServerId: { type: string, description: The database server of the user. }
         access: { type: string, enum: [website, anywhere], description: '"website": only the website container can connect. "anywhere": any address, with TLS.' }
         grants: { type: array, items: { $ref: '#/components/schemas/DatabaseGrant' } }
+    PostgresExtension:
+      type: string
+      enum: [btree_gin, btree_gist, citext, fuzzystrmatch, hstore, ltree, pg_trgm, pgcrypto, postgis, unaccent, uuid-ossp, vector]
+      description: >-
+        A PostgreSQL extension that a user can turn on for a database: the set
+        `postgresExtensions` of `schema/input-rules.json`. `vector` is pgvector, and `postgis` is
+        PostGIS 3.
     AdminerLogin:
       type: object
       properties:

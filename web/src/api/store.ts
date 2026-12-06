@@ -1404,10 +1404,11 @@ export function setServerMailSettings(serverId: string, settings: MailSettingsIn
  * A Valkey database always has a user with the same name: the user and the database number are the database.
  * With no database server, the panel selects one, or makes the first one of the engine.
  */
-export function createDatabase(websiteId: string, engine: DatabaseEngine, name: string, createUser = true, databaseServerId?: string): Promise<string | null> {
+export function createDatabase(websiteId: string, engine: DatabaseEngine, name: string, createUser = true, databaseServerId?: string, extensions: string[] = []): Promise<string | null> {
   if (engine === "valkey") createUser = true;
   return call(async () => {
-    const r = await live.request<{ password: string | null; job: live.ApiJob }>("POST", `/websites/${websiteId}/databases`, { engine, name: name.trim(), createUser, databaseServerId: databaseServerId || undefined });
+    // Only a PostgreSQL database has extensions (api/database-extensions.ts).
+    const r = await live.request<{ password: string | null; job: live.ApiJob }>("POST", `/websites/${websiteId}/databases`, { engine, name: name.trim(), createUser, databaseServerId: databaseServerId || undefined, extensions: extensions.length ? extensions : undefined });
     void track(r.job).then(() => refresh());
     await refresh();
     return r.password;

@@ -97,6 +97,7 @@ the script before you run it.
 - [Apps: install an app from an app pack](docs/apps.md)
 - [PHP settings of a website](docs/php.md)
 - [Installation](docs/installation.md)
+- [Databases and PostgreSQL extensions](docs/databases.md)
 - [Server groups and the placement of new websites](docs/server-groups.md)
 - [Private networks: a guide for customers](docs/private-networks.md)
 - [Projects: environments and shared variables](docs/projects.md)

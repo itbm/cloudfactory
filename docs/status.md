@@ -519,6 +519,17 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/DatabaseTools.php`, `api/app/Http/Controllers/Api/DatabaseToolController.php`, `images/adminer`, `web/src/features/DatabasesPanel.tsx`, `cli/cmd/cf/app.go`
 
+- PostgreSQL extensions for each database: pgvector, PostGIS and 10 extensions of PostgreSQL itself. A user turns them on when it makes a PostgreSQL database, and changes them later: the dialog **Extensions** in the web panel, `cf databases create --extension`, `cf databases extensions` and `PATCH /v1/websites/{websiteId}/databases/{databaseId}`. The agent makes the extensions in one transaction, and makes PostGIS and pgvector as the superuser. When objects use an extension that the user turned off, the change fails, and the database keeps its extensions. A backup records PostGIS and pgvector with each dump, and a restore and a staging copy make them before they load the dump. The dump of an account export has all the extensions. Not tested on a real server: the image `postgresql` with PostGIS and pgvector in gVisor
+
+  Where:
+
+  - `images/postgresql/Containerfile`
+  - `api/app/Services/DatabaseExtensions.php`
+  - `agent/internal/actions/dbextensions.go`
+  - `web/src/features/DatabaseExtensions.tsx`
+  - `cli/cmd/cf/dbextensions.go`
+  - `docs/databases.md`
+
 - OpenAPI 3.1 document, with a test that compares it to the routes
 
   Where: `openapi/`, `api/tests/Feature/OpenApiTest.php`
