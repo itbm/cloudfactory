@@ -11,6 +11,7 @@ use App\Models\Customer;
 use App\Models\DatabaseServer;
 use App\Models\Plan;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanFeature;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
@@ -85,12 +86,13 @@ class PlanController extends Controller
         if ($busy) {
             throw ValidationException::withMessages(['databaseLimits' => "A change of the database server {$databaseServers->firstWhere('id', $busy)->name} is in progress. Wait until it is complete, then change the limits of the plan."]);
         }
+        $oldWorkers = PhpWorkers::limitOf($plan);
         $plan->update($new);
         Audit::record($request, 'Changed plan', $plan->name);
         // Batch 1, finding 8: the websites of the plan get the new limits and extensions. A
         // website with limits that an administrator set for it keeps them.
         foreach ($plan->websites()->with(['image', 'domains', 'server'])->get() as $website) {
-            self::applyPlan($this->jobs, $website, $plan, $website->limits == $oldLimits);
+            self::applyPlan($this->jobs, $website, $plan, $website->limits == $oldLimits, $oldWorkers);
         }
         // The database servers of the plan get the new limits in the same way. The agent
         // restarts a database server to apply them.
@@ -183,10 +185,12 @@ class PlanController extends Controller
      * Gives a website the limits and the extensions of its plan, and sends the changes to the
      * agent. A website keeps only the extensions that the plan has.
      */
-    public static function applyPlan(JobDispatcher $jobs, Website $website, Plan $plan, bool $limits = true): void
+    public static function applyPlan(JobDispatcher $jobs, Website $website, Plan $plan, bool $limits = true, ?int $oldWorkers = null): void
     {
         $extensions = array_values(array_intersect($website->extensions, $plan->php_extensions));
         $limitsChanged = $limits && $website->limits != $plan->limits;
+        // $oldWorkers is the PHP worker limit of the plan before the change.
+        $workersChanged = $oldWorkers !== null && PhpWorkers::of($website, $oldWorkers) !== PhpWorkers::of($website->setRelation('plan', $plan));
         $extensionsChanged = $extensions !== array_values($website->extensions);
         $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update(array_filter([
@@ -196,8 +200,8 @@ class PlanController extends Controller
         if ($limitsChanged) {
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
         }
-        if ($extensionsChanged) {
-            self::applyRuntime($jobs, $website, 'Apply PHP extensions of the plan');
+        if ($extensionsChanged || $workersChanged) {
+            self::applyRuntime($jobs, $website, $extensionsChanged ? 'Apply PHP extensions of the plan' : 'Apply PHP workers of the plan');
         } elseif ($limitsChanged) {
             self::applyMemoryToPhpIni($jobs, $website, $oldMemory);
         }

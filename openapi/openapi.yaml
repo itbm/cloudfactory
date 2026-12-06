@@ -1421,6 +1421,14 @@ paths:
                     be more than the memory limit of the website. The panel refuses -1 (no limit). An
                     error has the key `phpIni.KEY` for each value that is not valid.
                   additionalProperties: { type: string }
+                phpWorkers:
+                  type: [integer, 'null']
+                  minimum: 1
+                  maximum: 256
+                  description: >-
+                    Only for a PHP website: the largest number of PHP requests at the same time (the
+                    PHP-FPM processes or the FrankenPHP threads). It cannot be more than the plan
+                    limit `php_workers`. Null gives the website the limit of the plan.
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
@@ -5514,9 +5522,10 @@ paths:
       tags: [DNS]
       summary: Change a record of a DNS zone
       description: >-
-        Changes the name, the value, the TTL or the priority. The type of a record does not
-        change. A record that the panel made for a website (`managed` is `website`) becomes a
-        record of the user: the panel does not change it after that. The response is 422 for an
+        Changes the name, the value, the TTL, the priority or the proxy. The type of a record
+        does not change. A record that the panel made for a website (`managed` is `website`)
+        becomes a record of the user: the panel does not change it after that. A change of only
+        `proxied` keeps the record of the website. The response is 422 for an
         NS record of the zone itself (`managed` is `ns`). It is also 422 (`errors.name`) for a
         change of the name of the last NS record of a name with DS records. Remove the DS
         records first.
@@ -11592,6 +11601,8 @@ components:
             workerMode: { type: boolean }
             extensions: { type: array, items: { type: string } }
             phpIni: { type: object, additionalProperties: { type: string } }
+            phpWorkers: { type: [integer, 'null'], description: The number of PHP workers that the website set. Null means the limit of the plan. The agent uses the smaller of this number and the limit of the plan. }
+            phpWorkersLimit: { type: [integer, 'null'], description: The PHP worker limit of the plan of the website. Null for a website that is not PHP and for a background worker. }
             previousImageId: { type: [string, 'null'] }
             documentRoot: { type: string, description: 'The directory in /app that the web server serves. "." is /app. For a Node.js or Python website, the application directory: the start command and the install command run in it.' }
             supportEndsAt: { type: [string, 'null'], format: date }
@@ -12301,6 +12312,14 @@ components:
             Refer to docs/dns.md.
         ttl: { type: integer, minimum: 60, maximum: 604800, description: In seconds. The default is 3600. }
         priority: { type: [integer, 'null'], minimum: 0, maximum: 65535, description: 'Necessary for MX, SRV, HTTPS and SVCB records. For HTTPS and SVCB, it is the SvcPriority: 0 is the alias mode.' }
+        proxied:
+          type: [boolean, 'null']
+          description: >-
+            The proxy of the DNS provider, for example Cloudflare. Only for an A, AAAA or CNAME
+            record of a zone at a provider with a proxy (`DnsZone.provider.proxy`). The response
+            is 422 (`errors.proxied`) for a different record. A new record has false when the
+            request has no value. A change keeps the value when the request has none. The
+            provider uses its automatic TTL for a proxied record. Refer to docs/dns.md.
     DnsRecord:
       type: object
       properties:
@@ -12310,6 +12329,7 @@ components:
         value: { type: string }
         ttl: { type: integer }
         priority: { type: [integer, 'null'] }
+        proxied: { type: [boolean, 'null'], description: 'True or false for an A, AAAA or CNAME record of a zone at a DNS provider with a proxy, for example Cloudflare. Null for the other records.' }
         managed:
           type: [string, 'null']
           enum: [ns, website, null]
@@ -12388,6 +12408,7 @@ components:
             accountName: { type: string }
             name: { type: string, description: 'The name of the provider, for example Cloudflare.' }
             types: { type: array, items: { $ref: '#/components/schemas/DnsRecordType' }, description: The record types that the provider takes. The panel refuses a record of a different type, and a move of a zone with such a record to the provider. }
+            proxy: { type: boolean, description: 'True when the provider has a proxy for A, AAAA and CNAME records, for example Cloudflare. The records then have `proxied`.' }
             state: { type: string, enum: [ok, pending, failed], description: The state of the last change at the provider. }
             error: { type: [string, 'null'], description: The error of the last try. }
             active: { type: boolean, description: True when the provider answers for the zone. Some providers wait until the registrar has their name servers. }
@@ -12675,6 +12696,7 @@ components:
         account: { type: [string, 'null'], description: The name of the account at the provider, as the plugin gives it. }
         dnssec: { type: boolean, description: True when the provider can sign the zones. }
         types: { type: array, items: { type: string }, description: The record types that the provider takes. }
+        proxy: { type: boolean, description: True when the provider has a proxy for A, AAAA and CNAME records. }
         credentials: { type: object, additionalProperties: { type: [string, 'null'] }, description: The values of the fields that are not secret. A secret field is null. Empty for a customer and an account of the panel. }
         zones: { type: integer, description: The zones that use the account. A customer counts only its own zones. }
         checkedAt: { type: [string, 'null'], format: date-time }
@@ -12689,6 +12711,7 @@ components:
         name: { type: string }
         dnssec: { type: boolean }
         types: { type: array, items: { type: string } }
+        proxy: { type: boolean, description: True when the provider has a proxy for A, AAAA and CNAME records. }
         credentials:
           type: array
           items:
