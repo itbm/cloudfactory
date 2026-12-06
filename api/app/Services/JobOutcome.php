@@ -130,7 +130,7 @@ class JobOutcome
             // A preview of a pull request: the first deploy after the website, or a deploy again.
             Previews::jobFinished($job, $state === JobState::Succeeded);
             // The storage servers and the storage instances of the customers.
-            StorageOutcome::jobFinished($job, $state === JobState::Succeeded);
+            StorageOutcome::jobFinished($job, $state === JobState::Succeeded, $result);
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
                 Zones::jobFinished($job, $state === JobState::Succeeded);
             }

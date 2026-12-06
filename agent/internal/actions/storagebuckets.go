@@ -69,12 +69,20 @@ func storageKeysOf(keys []*agentv1.StorageKey) ([]s3Key, error) {
 	return out, checkStorageKeys(out)
 }
 
-// checkStorageKeys checks the keys of a storage instance: the IDs, the access key IDs and the
-// secret keys, and each grant. The errors do not show a secret key.
+// checkStorageKeys checks the keys of a storage instance: the number of keys and grants, the
+// IDs, the access key IDs and the secret keys, and each grant. The errors do not show a secret
+// key. The root helper does this check again.
 func checkStorageKeys(keys []s3Key) error {
+	if len(keys) > validate.MaxStorageKeys {
+		return fmt.Errorf("a storage instance can have %d keys, not %d", validate.MaxStorageKeys, len(keys))
+	}
 	var errs []error
 	ids, access := map[string]bool{}, map[string]bool{}
 	for _, k := range keys {
+		if len(k.Grants) > validate.MaxStorageKeyGrants {
+			errs = append(errs, fmt.Errorf("the key %s can have %d grants, not %d", k.ID, validate.MaxStorageKeyGrants, len(k.Grants)))
+			continue
+		}
 		if err := validate.ID(k.ID); err != nil || k.ID != strings.ToLower(k.ID) || ids[k.ID] {
 			errs = append(errs, fmt.Errorf("the key %q has no valid ID, or the ID is not unique", k.ID))
 		}
@@ -140,12 +148,14 @@ func (d *Deps) DeleteStorageBucket(req *agentv1.DeleteStorageBucketRequest) (job
 		return jobs.Job{}, err
 	}
 	version := req.GetStorageKeys().GetVersion()
+	var written int64
 	return jobs.Job{ID: req.GetJobId(), Key: storageKey + "-" + key, Steps: []jobs.Step{
 		{Name: "Write keys", Do: d.storageStep(key, func(ctx context.Context) error {
 			if ok, err := d.startKnownStorage(ctx, key); !ok || err != nil {
 				return err
 			}
-			return d.writeStorageKeys(ctx, key, version, keys)
+			written, err = d.writeStorageKeys(ctx, key, version, keys)
+			return err
 		})},
 		{Name: "Remove bucket", Do: d.storageStep(key, func(ctx context.Context) error {
 			if ok, err := d.startKnownStorage(ctx, key); !ok || err != nil {
@@ -159,7 +169,7 @@ func (d *Deps) DeleteStorageBucket(req *agentv1.DeleteStorageBucketRequest) (job
 			}
 			return d.applyStorageEdge(ctx)
 		}},
-	}}, nil
+	}, Result: func() map[string]any { return storageKeysResult(written) }}, nil
 }
 
 // SetStorageKeys writes all keys of a storage instance.
@@ -173,10 +183,24 @@ func (d *Deps) SetStorageKeys(req *agentv1.SetStorageKeysRequest) (jobs.Job, err
 		return jobs.Job{}, err
 	}
 	version := req.GetStorageKeys().GetVersion()
+	var written int64
 	return jobs.Job{ID: req.GetJobId(), Key: storageKey + "-" + key, Steps: []jobs.Step{
 		{Name: "Start SeaweedFS", Do: d.storageStep(key, func(ctx context.Context) error { return d.ensureKnownStorage(ctx, key, record) })},
-		{Name: "Write keys", Do: d.storageStep(key, func(ctx context.Context) error { return d.writeStorageKeys(ctx, key, version, keys) })},
-	}}, nil
+		{Name: "Write keys", Do: d.storageStep(key, func(ctx context.Context) (err error) {
+			written, err = d.writeStorageKeys(ctx, key, version, keys)
+			return err
+		})},
+	}, Result: func() map[string]any { return storageKeysResult(written) }}, nil
+}
+
+// storageKeysResult gives the keys version of the server after a job. The panel adds the keys
+// when it sends a job, so a job can write newer keys than the version of the job. The panel
+// uses this version to know which keys are on the server.
+func storageKeysResult(written int64) map[string]any {
+	if written == 0 {
+		return nil
+	}
+	return map[string]any{"keysVersion": written}
 }
 
 // storageStep runs a step with the lock of a storage instance.
@@ -222,20 +246,21 @@ func (d *Deps) startKnownStorage(ctx context.Context, key string) (ok bool, err 
 }
 
 // writeStorageKeys writes the keys of a storage instance when their version is newer than the
-// version of the keys on the server. The caller holds the lock.
-func (d *Deps) writeStorageKeys(ctx context.Context, key string, version int64, keys []s3Key) error {
+// version of the keys on the server. It gives the version of the keys on the server after the
+// write. The caller holds the lock.
+func (d *Deps) writeStorageKeys(ctx context.Context, key string, version int64, keys []s3Key) (int64, error) {
 	current, err := d.State.StorageKeysVersion(key)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if version <= current {
 		slog.Info("the storage instance has newer keys", "storage instance", key, "version", current, "job version", version)
-		return nil
+		return current, nil
 	}
 	if err := d.setStorageKeys(ctx, key, keys); err != nil {
-		return err
+		return 0, err
 	}
-	return d.State.SetStorageKeysVersion(key, version)
+	return version, d.State.SetStorageKeysVersion(key, version)
 }
 
 // storageEdgeMu makes each change of the route of the S3 endpoint one step. The jobs of

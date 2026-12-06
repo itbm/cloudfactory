@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Validation\InputRules;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -37,7 +38,7 @@ class StorageKey extends Model
     public const ACCESS = ['read', 'write'];
 
     /** The largest number of keys of a storage instance. */
-    public const MAX = 100;
+    public const MAX = InputRules::MAX_STORAGE_KEYS;
 
     protected function casts(): array
     {

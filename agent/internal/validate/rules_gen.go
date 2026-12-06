@@ -1096,6 +1096,12 @@ const MaxSignInLimit = 600
 // MaxSignInPaths: The largest number of sign-in paths of a website.
 const MaxSignInPaths = 20
 
+// MaxStorageKeyGrants: The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets).
+const MaxStorageKeyGrants = 1000
+
+// MaxStorageKeys: The largest number of S3 keys of one storage instance.
+const MaxStorageKeys = 100
+
 // MaxWordpressPlugins: The largest number of plugins that the agent installs with a new WordPress site.
 const MaxWordpressPlugins = 10
 

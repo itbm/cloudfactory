@@ -36,11 +36,12 @@ class StorageBucketsTest extends TestCase
     }
 
     /** Finishes a job. A job that failed failed in the step $step. */
-    private function finish(string $jobId, JobState $state = JobState::Succeeded, int $step = 0): AgentJob
+    /** @param  array<string, mixed>  $result */
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, int $step = 0, array $result = []): AgentJob
     {
         $job = AgentJob::findOrFail($jobId);
         $job->update(['step' => $step]);
-        app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'failed' : null, []);
+        app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'failed' : null, $result);
 
         return $job->fresh();
     }
@@ -88,8 +89,16 @@ class StorageBucketsTest extends TestCase
         // The job has the storage instance: it makes the storage instance when it runs first.
         $this->assertEquals(['storageInstance' => $instance->forAgent(), 'bucket' => 'acme-photos', 'storageBucket' => $response->json('storageBucket.id')], $job->payload);
 
-        $this->finish($instanceJob->id);
+        // The job of the storage instance fails, and the job of the bucket then starts the
+        // storage instance. The panel sends the job of the storage instance again.
+        $this->finish($instanceJob->id, JobState::Failed);
+        $this->assertSame('failed', $instance->fresh()->status);
         $this->finish($job->id);
+        $this->assertSame('starting', $instance->fresh()->status);
+        $again = AgentJob::where('action', AgentAction::SetStorageInstance)->whereKeyNot($instanceJob->id)->sole();
+        $this->assertEquals(['storageInstance' => $instance->forAgent(), 'create' => true], $again->payload);
+        $this->finish($again->id);
+        $this->assertSame('running', $instance->fresh()->status);
         $this->getJson('/api/v1/storage-buckets')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.status', 'ready');
 
         // The second bucket goes in the same storage instance.
@@ -277,6 +286,16 @@ class StorageBucketsTest extends TestCase
         $this->finish($job->id);
         $this->assertNull(StorageKey::find($b));
         $this->assertSame('active', StorageKey::findOrFail($a)->status);
+
+        // The panel adds the keys when it sends a job. A job that the agent gets after a newer
+        // change writes the newer keys, and reports the keys version of the server.
+        $third = $this->postJson('/api/v1/storage-keys', ['name' => 'Third', 'grants' => []])->assertAccepted();
+        $removeA = $this->deleteJson("/api/v1/storage-keys/{$a}")->assertAccepted();
+        $fourth = $this->postJson('/api/v1/storage-keys', ['name' => 'Fourth', 'grants' => []])->assertAccepted();
+        $this->finish($third->json('job.id'), result: ['keysVersion' => AgentJob::findOrFail($removeA->json('job.id'))->payload['keysVersion']]);
+        $this->assertSame('active', StorageKey::findOrFail($third->json('storageKey.id'))->status);
+        $this->assertNull(StorageKey::find($a));
+        $this->assertSame('pending', StorageKey::findOrFail($fourth->json('storageKey.id'))->status);
     }
 
     public function test_a_removed_bucket_loses_its_grants_first(): void
@@ -325,6 +344,28 @@ class StorageBucketsTest extends TestCase
         $this->getJson("/api/v1/storage-keys/{$key->json('storageKey.id')}")->assertJsonPath('grants', [['bucketId' => $keep->id, 'bucketName' => 'acme-backups', 'access' => 'read']]);
         // The name is free again.
         $this->postJson('/api/v1/storage-buckets', ['name' => 'acme-photos'])->assertAccepted();
+    }
+
+    public function test_a_bucket_removal_that_failed_writes_the_keys_again_when_the_storage_instance_failed(): void
+    {
+        $bucket = $this->withBucket();
+        $instance = $bucket->storageInstance;
+        $this->actingWith($this->user());
+        $key = $this->postJson('/api/v1/storage-keys', ['name' => 'Uploads', 'grants' => [['bucketId' => $bucket->id, 'access' => 'read']]])->assertAccepted();
+        $this->finish($key->json('job.id'));
+        $remove = $this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertAccepted();
+        // The job that makes the storage instance failed while the removal ran.
+        $instance->update(['status' => StorageInstance::FAILED]);
+        $this->finish($remove->json('job.id'), JobState::Failed, 1);
+        $this->assertSame('failed', $bucket->fresh()->status);
+
+        // The job possibly wrote the keys with no grant for the bucket. The panel writes them
+        // again, and the job of the keys also starts the storage instance.
+        $again = AgentJob::where('title', 'Give the keys the grants of bucket acme-photos again')->sole();
+        $this->assertSame('pending', StorageKey::findOrFail($key->json('storageKey.id'))->status);
+        $this->finish($again->id);
+        $this->assertSame('active', StorageKey::findOrFail($key->json('storageKey.id'))->status);
+        $this->assertSame('starting', $instance->fresh()->status);
     }
 
     public function test_the_panel_keeps_the_failed_step_of_the_final_report_of_the_agent(): void

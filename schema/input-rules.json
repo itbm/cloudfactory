@@ -771,6 +771,14 @@
       "doc": "The largest number of sign-in paths of a website.",
       "value": 20
     },
+    "storageKeyGrants": {
+      "doc": "The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets).",
+      "value": 1000
+    },
+    "storageKeys": {
+      "doc": "The largest number of S3 keys of one storage instance.",
+      "value": 100
+    },
     "wordpressPlugins": {
       "doc": "The largest number of plugins that the agent installs with a new WordPress site.",
       "value": 10

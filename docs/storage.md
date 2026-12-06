@@ -121,6 +121,9 @@ the row of the storage instance, open the menu and select **Try again**. With th
 instance again and writes its keys again. For the buckets and the keys that exist, these jobs
 make no change.
 
+A job of a bucket or of the keys also starts the storage instance. If such a job succeeds after
+the job of the storage instance failed, the panel sends the job of the storage instance again.
+
 ## Change the limits
 
 1. Go to **Storage**.
@@ -567,6 +570,12 @@ make or change a key.
 - The agent writes `s3.json` only when the keys version of the job is newer than the version
   that it wrote last. Thus the jobs can run in a different order, and the server keeps the
   newest keys.
+- The agent reports the keys version of the server in the result of the job. A job that the
+  panel sends late can write newer keys than the version of the job. The panel then uses the
+  version of the server to find the keys that are on the server.
+- The agent refuses more than 100 keys for a storage instance, and more than 1000 grants for a
+  key (one grant for each bucket of a customer). The worker and the root helper of the agent
+  both do this check.
 - After the write, the agent sends `SIGHUP` to SeaweedFS. SeaweedFS then reads the file again.
   When SeaweedFS cannot read the file, it keeps its old keys.
 - The secret keys are never in a command line. The worker of the agent gives the keys to the

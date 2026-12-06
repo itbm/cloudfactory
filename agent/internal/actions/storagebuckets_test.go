@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/caddy"
 	"github.com/itbm/cloudfactory/agent/internal/execx"
 	"github.com/itbm/cloudfactory/agent/internal/host"
+	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
 
 const (
@@ -224,10 +226,15 @@ func TestSetStorageKeysWritesOnlyNewerKeys(t *testing.T) {
 	}
 
 	// A job with an older version, or the same version, changes nothing: a newer job ran first.
+	// The result has the version of the server.
 	f.Calls = nil
 	for _, v := range []int64{1, 2} {
-		if err := keys(&agentv1.StorageKeys{Version: v}); err != nil {
+		job, err := d.SetStorageKeys(&agentv1.SetStorageKeysRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000), StorageKeys: &agentv1.StorageKeys{Version: v}})
+		if err := runSteps(t, job, err); err != nil {
 			t.Fatal(err)
+		}
+		if got := job.Result()["keysVersion"]; got != int64(2) {
+			t.Errorf("the result of a job with the version %d: %v", v, got)
 		}
 	}
 	if b2, _ := os.ReadFile(path); string(b2) != want || f.Called(hup) {
@@ -379,6 +386,23 @@ func TestDeleteStorageBucketRemovesTheGrantsFirst(t *testing.T) {
 	st, _ := d.State.Storage()
 	if len(edge.sites[storageRoute].Paths) != 0 || len(st.Buckets) != 0 || len(st.KeysVersions) != 0 {
 		t.Errorf("edge %+v, state %+v", edge.sites[storageRoute], st)
+	}
+}
+
+func TestCheckStorageKeysBoundsTheKeysAndTheGrants(t *testing.T) {
+	key := s3Key{ID: storageKeyID, AccessKey: storageAccessKey, SecretKey: storageSecretKey}
+	for i := range validate.MaxStorageKeyGrants {
+		key.Grants = append(key.Grants, storageGrant{Bucket: fmt.Sprintf("bucket-%04d", i), Access: "read"})
+	}
+	if err := checkStorageKeys([]s3Key{key}); err != nil {
+		t.Fatalf("a key with the largest number of grants: %v", err)
+	}
+	key.Grants = append(key.Grants, storageGrant{Bucket: "bucket-extra", Access: "read"})
+	if err := checkStorageKeys([]s3Key{key}); err == nil || !strings.Contains(err.Error(), "grants") {
+		t.Errorf("a key with too many grants: %v", err)
+	}
+	if err := checkStorageKeys(make([]s3Key, validate.MaxStorageKeys+1)); err == nil || !strings.Contains(err.Error(), "keys") {
+		t.Errorf("too many keys: %v", err)
 	}
 }
 

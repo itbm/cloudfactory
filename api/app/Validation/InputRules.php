@@ -532,6 +532,12 @@ final class InputRules
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
 
+    /** The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets). */
+    public const MAX_STORAGE_KEY_GRANTS = 1000;
+
+    /** The largest number of S3 keys of one storage instance. */
+    public const MAX_STORAGE_KEYS = 100;
+
     /** The largest number of plugins that the agent installs with a new WordPress site. */
     public const MAX_WORDPRESS_PLUGINS = 10;
 
