@@ -27,6 +27,7 @@ use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Services\Audit;
+use App\Services\BandwidthBlocks;
 use App\Services\ContainerImages;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseNames;
@@ -259,7 +260,8 @@ class WebsiteController extends Controller
             ...WebsiteLimits::rules(),
             'limits.processes' => ['required_with:limits', 'integer', 'gt:0'],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
-            // shows the traffic and alerts near the limit. It does not stop the website.
+            // shows the traffic and alerts near the limit. At the limit, the edge proxy blocks
+            // the visitors of the website until the next month (BandwidthBlocks).
             'limits.bandwidthBytes' => ['sometimes', 'integer', 'min:0'],
             'managedByTerraform' => ['sometimes', 'boolean'],
         ]);
@@ -299,6 +301,8 @@ class WebsiteController extends Controller
         if (isset($data['limits'])) {
             $job = $this->jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
             PlanController::applyMemoryToPhpIni($this->jobs, $website, $oldMemory);
+            // A new bandwidth limit can start or end the bandwidth block.
+            app(BandwidthBlocks::class)->sync($website);
         }
         Audit::record($request, 'Changed website', $website->name, $website->customer_id);
 
@@ -460,6 +464,8 @@ class WebsiteController extends Controller
             'sftpEnabled' => (bool) $website->sftp_enabled,
             'sftpKeys' => $website->sftp_keys ?? [],
             'cronJobs' => $website->cronJobs()->get()->map(fn (CronJob $c) => CronJobController::payload($c))->all(),
+            // A blocked website stays blocked on the new server from its first route.
+            'bandwidthBlocked' => (bool) $website->bandwidth_blocked,
         ], "Receive website {$website->name} from {$from->name}", $website);
         $send = $this->jobs->dispatch($from, AgentAction::SendWebsite, [
             'websiteId' => $website->id,
@@ -521,9 +527,11 @@ class WebsiteController extends Controller
             // proxy made a route for the live names to the copy, and it refused the certificate
             // rule of a copy with a local name. Thus the copy starts with no relations.
             // Adversarial review, finding A2-11: the copy does not get the counters and the
-            // flags of the source. The member address of the source is unique: the copy gets
-            // its own address when it joins a network.
-            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes',
+            // flags of the source, for example the bandwidth block, and the limits that the
+            // server does not apply to the source: the agent reports the copy. The member
+            // address of the source is unique: the copy gets its own address when it joins a
+            // network.
+            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
                 'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'mesh_address'])->withoutRelations();
             $copy->fill([
                 'name' => $name,

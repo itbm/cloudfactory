@@ -351,8 +351,9 @@ class Previews
         $site = DB::transaction(function () use ($source, $website, $preview, $customer, $name, $environmentId, $own) {
             WebsiteController::checkWebsiteLimit($customer);
             // As for a staging copy, the preview gets the runtime, the limits and the server of
-            // the website, but not its relations, counters, flags and SFTP access.
-            $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes',
+            // the website, but not its relations, counters, flags (for example the bandwidth
+            // block), the reported limits that its server does not apply, and SFTP access.
+            $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
                 'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'staging_of', 'environment'])->withoutRelations();
             $site->fill([
                 'name' => $name,

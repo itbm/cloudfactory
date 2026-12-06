@@ -21,6 +21,7 @@ use App\Services\JobDispatcher;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelCertificate;
 use App\Services\Plugins\Hooks;
+use App\Services\Storage\StorageLimits;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -380,6 +381,7 @@ class CustomerController extends Controller
         if ((int) $customer->mailboxes()->sum('quota_bytes') > $plan->mail_storage_bytes) {
             throw ValidationException::withMessages(['planId' => "The mailboxes of {$customer->name} are larger than the mail storage of the {$plan->name} plan."]);
         }
+        StorageLimits::checkPlanHasSpace($customer, $plan);
     }
 
     private function find(Request $request, string $id): Customer

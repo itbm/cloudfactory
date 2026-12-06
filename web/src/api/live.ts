@@ -51,6 +51,7 @@ import type {
   Snapshot,
   State,
   TsigAlgorithm,
+  UnappliedLimit,
   UsageAlert,
   UsageAlertSettings,
   User,
@@ -230,7 +231,7 @@ interface ApiWebsite {
   runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; phpWorkers?: number | null; phpWorkersLimit?: number | null; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; signatureVerified?: boolean };
   sftp?: { enabled: boolean; host: string | null; port: number; username: string; authorizedKeys: string[] };
   maintenance?: boolean;
-  limits: Limits; diskLimitApplied?: boolean | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number;
+  limits: Limits; limitsNotApplied?: string[] | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number; bandwidthBlocked?: boolean;
   domains?: { name: string; kind: Website["domains"][number]["kind"]; dnsPointsHere: boolean; certificate: { state: Website["domains"][number]["certificate"]["state"]; expiresAt: string | null; source?: CertificateSource; certificateId?: string | null }; verified?: boolean; verification?: DomainVerification | null }[];
   stagingOf: string | null; previewOf?: Website["previewOf"] | null; managedByTerraform: boolean; createdAt: string; updatedAt: string;
 }
@@ -333,6 +334,13 @@ export function toPanelCertificate(c: ApiPanelCertificate): PanelCertificate {
   };
 }
 
+const UNAPPLIED_LIMITS: readonly string[] = ["diskBytes", "diskIoBytesPerSecond", "diskIops", "inodes"] satisfies UnappliedLimit[];
+
+/** The known names of the limits that the server does not apply. Null is no report yet. */
+function unappliedLimits(names: string[] | null | undefined): UnappliedLimit[] | undefined {
+  return names ? names.filter((n): n is UnappliedLimit => UNAPPLIED_LIMITS.includes(n)) : undefined;
+}
+
 export function toWebsite(w: ApiWebsite): Website {
   return {
     id: w.id, name: w.name, application: w.application || "Website", customerId: w.customerId, serverId: w.serverId, movingToServerId: w.movingToServerId ?? undefined, unixUser: w.unixUser,
@@ -340,7 +348,7 @@ export function toWebsite(w: ApiWebsite): Website {
     networkHost: w.kind === "worker" ? null : w.networkHost ?? `${w.unixUser.replaceAll("_", "-")}.internal`, networkPort: w.kind === "worker" ? null : w.networkPort ?? 80,
     kind: w.kind ?? "public", command: w.command ?? null, installCommand: w.installCommand ?? null, environment: w.environment ?? [],
     project: w.project ?? null,
-    createdAt: w.createdAt, status: w.status, planId: w.planId, limits: w.limits, diskLimitApplied: w.diskLimitApplied ?? undefined,
+    createdAt: w.createdAt, status: w.status, planId: w.planId, limits: w.limits, limitsNotApplied: unappliedLimits(w.limitsNotApplied),
     runtime: {
       kind: runtimeKind(w.runtime.family), imageId: w.runtime.imageId, phpVersion: (w.runtime.phpVersion ?? undefined) as Website["runtime"]["phpVersion"],
       version: w.runtime.version ?? undefined,
@@ -353,6 +361,7 @@ export function toWebsite(w: ApiWebsite): Website {
     },
     use: { cpuPercent: 0, memoryBytes: 0, diskBytes: 0, processes: 0, diskIoBytesPerSecond: 0, ...(w.usage ?? {}) },
     bandwidthBytes: w.bandwidthBytes ?? 0,
+    bandwidthBlocked: w.bandwidthBlocked ?? false,
     maintenance: w.maintenance ?? false,
     domains: (w.domains ?? []).map((d) => ({
       name: d.name, kind: d.kind, dnsPointsHere: d.dnsPointsHere,

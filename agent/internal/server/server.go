@@ -230,6 +230,10 @@ func (s *Service) SendWebsite(_ context.Context, r *connect.Request[agentv1.Send
 	return s.submit(s.Deps.SendWebsite(r.Msg))
 }
 
+func (s *Service) SetBandwidthBlock(_ context.Context, r *connect.Request[agentv1.BandwidthBlockRequest]) (*connect.Response[agentv1.JobAccepted], error) {
+	return s.submit(s.Deps.SetBandwidthBlock(r.Msg))
+}
+
 func (s *Service) SetCertificates(_ context.Context, r *connect.Request[agentv1.SetCertificatesRequest]) (*connect.Response[agentv1.JobAccepted], error) {
 	return s.submit(s.Deps.SetCertificates(r.Msg))
 }

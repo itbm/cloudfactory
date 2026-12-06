@@ -168,3 +168,35 @@ a value.
 A value of a different `enum` is in quotes in the php.ini file. The generator accepts only
 words with letters, digits and the characters `_ . : / + -` in such a value. Thus a value
 cannot have a quote, a backslash or `${`, which PHP reads as an environment variable.
+
+## The ionCube loader
+
+The ionCube loader runs PHP files that ionCube Encoder encoded. Some commercial PHP
+applications need it.
+
+The built-in Apache + PHP-FPM images have the ionCube loader. The FrankenPHP images do not
+have it, because FrankenPHP turns off the Zend signal handling of PHP, and the loader for PHP
+with threads needs it. The panel also refuses the extension for the images of packs and for
+custom images, because it cannot know if such an image has the loader. This includes the PHP
+8.2 and 8.3 images of the pack `php-legacy-apache`, which the build gives the loader.
+
+To turn on the loader for a website:
+
+1. Make sure that the plan of the website has the extension `ioncube`. An administrator adds
+   it in **Plans**.
+2. Make sure that the website uses a built-in Apache + PHP-FPM image (PHP 8.4 or 8.5). If
+   necessary, change the runtime on the **Runtime** tab.
+3. On the **Runtime** tab, in the card **PHP extensions**, select `ioncube`.
+4. Select **Save extensions**.
+
+The agent writes `zend_extension=ioncube_loader` before all other extensions in the php.ini
+file of the website, so the loader loads before OPcache. PHP stops with an error when the
+loader is not the first Zend extension.
+
+The panel refuses the extension for a website with a different image. It also refuses a change
+of the runtime to an image with no loader while the extension is on. Turn off the extension
+first.
+
+The loader has the licence of ionCube, which permits its distribution with its licence file.
+The image has the file in `/usr/share/doc/ioncube-loader`. To update the loader, change
+`IONCUBE_VERSION` and the two SHA-256 hashes in `images/apache-php-fpm/Containerfile`.

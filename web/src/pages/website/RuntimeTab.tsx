@@ -43,6 +43,9 @@ export function RuntimeTab({ website }: { website: Website }) {
   const prev = website.runtime.previous && state.images.find((i) => i.id === website.runtime.previous!.imageId);
   const busy = state.jobs.some((j) => j.websiteId === website.id && jobActive(j) && (j.title.startsWith("Change runtime") || j.title.startsWith("Install dependencies")));
   const end = supportEnds(state, website);
+  // The ionCube loader works only with the built-in Apache + PHP-FPM images, not with the images
+  // of packs (Image::hasIonCube in the API). A website that has the extension can turn it off.
+  const noIonCube = (website.runtime.kind !== "apache-php-fpm" || Boolean(current?.pack)) && !extensions.includes("ioncube");
 
   return (
     <div className="grid-2">
@@ -134,11 +137,12 @@ export function RuntimeTab({ website }: { website: Website }) {
               <legend>Extensions in the {plan?.name ?? "website"} plan</legend>
               {(plan?.phpExtensions ?? website.runtime.extensions).map((ext) => (
                 <label className="check" key={ext}>
-                  <input type="checkbox" checked={extensions.includes(ext)} onChange={(e) => setExtensions(e.target.checked ? [...extensions, ext] : extensions.filter((x) => x !== ext))} />
+                  <input type="checkbox" checked={extensions.includes(ext)} disabled={ext === "ioncube" && noIonCube} aria-describedby={ext === "ioncube" && noIonCube ? "ioncube-hint" : undefined} onChange={(e) => setExtensions(e.target.checked ? [...extensions, ext] : extensions.filter((x) => x !== ext))} />
                   <code>{ext}</code>
                 </label>
               ))}
             </fieldset>
+            {noIonCube && (plan?.phpExtensions ?? []).includes("ioncube") && <p className="hint" id="ioncube-hint" style={{ marginTop: 10 }}>The ionCube loader (<code>ioncube</code>) works only with the built-in Apache + PHP-FPM images, not with FrankenPHP or the images of packs.</p>}
             <button type="submit" className="btn btn-primary" style={{ marginTop: 14 }} disabled={settings.busy}>Save extensions</button>
           </form>
         </Card>

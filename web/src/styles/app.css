@@ -549,6 +549,9 @@ a.cell-title:hover { text-decoration: underline; }
 
 .detail-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .detail-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* A long name of a website wraps on a phone, so that the page does not get wider than the screen.
+   The name breaks after a dot (BreakAfterDots), and in a part only when the part is wider than the line. */
+.detail-title h1 { min-width: 0; overflow-wrap: break-word; }
 .detail-meta { margin-top: 6px; color: var(--text-muted); }
 .status-pill { display: inline-flex; padding: 3px 10px; border-radius: 14px; font-size: 13.5px; }
 .status-pill.status-success { background: var(--success-soft); }
@@ -612,8 +615,8 @@ a.cell-title:hover { text-decoration: underline; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 
 .resource + .resource { margin-top: 14px; }
-.resource .row { display: flex; justify-content: space-between; margin-bottom: 8px; }
-.resource .row span:last-child { color: var(--text-muted); }
+.resource .row { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.resource .row span:last-child { color: var(--text-muted); text-align: right; }
 .muted { color: var(--text-muted); }
 .small { font-size: 13.5px; }
 
@@ -729,6 +732,9 @@ a.cell-title:hover { text-decoration: underline; }
   .site-cards { display: block; }
   .site-cards li { padding: 14px 20px; border-top: 1px solid var(--border); }
   .site-cards li > a { display: flex; justify-content: space-between; gap: 12px; color: inherit; text-decoration: none; }
+  /* A long name wraps after a dot (BreakAfterDots), so that a badge next to it does not make the
+     page wider than the screen. */
+  .site-cards li > a > span:first-child { min-width: 0; overflow-wrap: break-word; }
   .site-cards .site-runtime { margin-top: 6px; }
   .alert { flex-direction: column; align-items: stretch; }
   .detail-header .btn-group { width: 100%; }
@@ -1221,6 +1227,7 @@ a.stat-link .stat-value { margin-bottom: 8px; }
 .usage-chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; }
 .usage-chart-head h3 { font-size: 14.5px; }
 .usage-chart-head .muted { font-size: 13.5px; }
+.usage-chart-note { margin: -2px 0 6px; }
 .usage-plot { position: relative; border-radius: var(--radius-sm); touch-action: pan-y; }
 .usage-plot svg { display: block; overflow: visible; }
 .usage-grid { stroke: var(--border); stroke-width: 1; }

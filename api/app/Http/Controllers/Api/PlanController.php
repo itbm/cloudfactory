@@ -17,6 +17,7 @@ use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Plans\WordPressDefaults;
 use App\Services\Audit;
+use App\Services\BandwidthBlocks;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
 use App\Validation\PhpIni;
@@ -124,7 +125,8 @@ class PlanController extends Controller
             ...WebsiteLimits::rules(),
             'limits.processes' => ['required', 'integer', 'gt:0'],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
-            // shows the traffic and alerts near the limit. It does not stop the website.
+            // shows the traffic and alerts near the limit. At the limit, the edge proxy blocks
+            // the visitors of the website until the next month (BandwidthBlocks).
             'limits.bandwidthBytes' => ['sometimes', 'integer', 'min:0'],
             // The number of database servers of a customer with the plan, and the limits of
             // each database server with the plan. A request with none keeps the values of the
@@ -187,7 +189,8 @@ class PlanController extends Controller
 
     /**
      * Gives a website the limits and the extensions of its plan, and sends the changes to the
-     * agent. A website keeps only the extensions that the plan has.
+     * agent. A website keeps only the extensions that the plan has. A new bandwidth limit can
+     * start or end the bandwidth block of the website.
      */
     public static function applyPlan(JobDispatcher $jobs, Website $website, Plan $plan, bool $limits = true, ?int $oldWorkers = null): void
     {
@@ -203,6 +206,7 @@ class PlanController extends Controller
         ], fn ($v) => $v !== null));
         if ($limitsChanged) {
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
+            app(BandwidthBlocks::class)->sync($website);
         }
         if ($extensionsChanged || $workersChanged) {
             self::applyRuntime($jobs, $website, $extensionsChanged ? 'Apply PHP extensions of the plan' : 'Apply PHP workers of the plan');

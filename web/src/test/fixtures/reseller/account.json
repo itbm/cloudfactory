@@ -38,7 +38,8 @@
                 "pdo_pgsql",
                 "redis",
                 "imagick",
-                "soap"
+                "soap",
+                "ioncube"
             ],
             "databaseServers": 20,
             "databaseLimits": {
@@ -64,6 +65,8 @@
                 "php_workers": 10,
                 "self_restore": true,
                 "staging": true,
+                "storage_buckets": 20,
+                "storage_bytes": 107374182400,
                 "terminal": true,
                 "visitor_stats": true,
                 "wordpress": true

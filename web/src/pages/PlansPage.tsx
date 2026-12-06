@@ -28,6 +28,7 @@ const EMPTY_PLAN: Plan = {
 };
 const ALL_EXTENSIONS = [
   "opcache",
+  "ioncube",
   "intl",
   "gd",
   "imagick",

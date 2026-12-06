@@ -285,6 +285,15 @@ final class InputRules
     /** A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree. */
     public const SSH_PRIVATE_KEY = '/^(?=[\\s\\S]{0,8192}\\z)(?:^-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n([A-Za-z0-9+\\/=]{1,76}\\n)+-----END (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n?$)/D';
 
+    /** The access key ID of an S3 key of a storage instance. The panel makes it: 20 capital letters and digits. */
+    public const STORAGE_ACCESS_KEY = '/^(?:^[A-Z0-9]{20}$)/D';
+
+    /** The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status. */
+    public const STORAGE_BUCKET = '/^(?![\\s\\S]*?(?:^xn--))(?![\\s\\S]*?(?:^sthree-))(?![\\s\\S]*?(?:-s3alias$))(?![\\s\\S]*?(?:--ol-s3$))(?![\\s\\S]*?(?:--x-s3$))(?![\\s\\S]*?(?:--table-s3$))(?![\\s\\S]*?(?:^(filemeta|healthz|readyz|status)$))(?:^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$)/D';
+
+    /** The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits. */
+    public const STORAGE_SECRET_KEY = '/^(?:^[A-Za-z0-9]{40}$)/D';
+
     /** The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP. */
     public const TIME_ZONE = '/^(?:^[A-Za-z][A-Za-z0-9_+-]{0,31}(\\/[A-Za-z0-9_+-]{1,32}){0,2}$)/D';
 
@@ -415,6 +424,9 @@ final class InputRules
         'sshKey' => self::SSH_KEY,
         'sshKnownHosts' => self::SSH_KNOWN_HOSTS,
         'sshPrivateKey' => self::SSH_PRIVATE_KEY,
+        'storageAccessKey' => self::STORAGE_ACCESS_KEY,
+        'storageBucket' => self::STORAGE_BUCKET,
+        'storageSecretKey' => self::STORAGE_SECRET_KEY,
         'timeZone' => self::TIME_ZONE,
         'tsigName' => self::TSIG_NAME,
         'tsigSecret' => self::TSIG_SECRET,
@@ -523,6 +535,9 @@ final class InputRules
         'sshKey' => 'Enter one public SSH key on one line, for example: ssh-ed25519 AAAA... name. Do not put options before the key.',
         'sshKnownHosts' => 'Paste the public host keys of the SFTP server, one key on each line, for example the output of ssh-keyscan -p PORT HOST.',
         'sshPrivateKey' => 'Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----.',
+        'storageAccessKey' => 'Use 20 capital letters and digits.',
+        'storageBucket' => 'Use 3 to 63 lower-case letters, digits and "-". Start and end with a letter or a digit. Do not use the names filemeta, healthz, readyz and status.',
+        'storageSecretKey' => 'Use 40 letters and digits.',
         'timeZone' => 'Enter a time zone, for example Europe/London.',
         'tsigName' => 'Enter a key name in lower-case letters, digits, "-" and ".", for example cf-transfer.example.net.',
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',
@@ -740,6 +755,12 @@ final class InputRules
 
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
+
+    /** The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets). */
+    public const MAX_STORAGE_KEY_GRANTS = 1000;
+
+    /** The largest number of S3 keys of one storage instance. */
+    public const MAX_STORAGE_KEYS = 100;
 
     /** The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request. */
     public const MAX_WORDPRESS_DEFAULTS = 10;

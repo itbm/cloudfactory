@@ -352,7 +352,7 @@ func (d *Deps) unit(w *agentv1.Website, port int, suffix string) quadlet.Website
 		DatabaseAddress: d.databaseAddress(w.GetId()),
 		HostsFile:       d.hostsFileOf(w.GetUnixUser()),
 		LogFile:         d.logFile(w.GetUnixUser()),
-		Limits:          quadlet.Limits{VCPUs: l.GetVcpus(), MemoryBytes: l.GetMemoryBytes(), Processes: l.GetProcesses(), DiskIOBytesPerSecond: l.GetDiskIoBytesPerSecond(), DiskIOPS: l.GetDiskIops(), BlockDevice: d.BlockDevice},
+		Limits:          quadlet.Limits{VCPUs: l.GetVcpus(), MemoryBytes: l.GetMemoryBytes(), Processes: l.GetProcesses(), DiskIOBytesPerSecond: l.GetDiskIoBytesPerSecond(), DiskIOPS: l.GetDiskIops(), Device: d.ioDevice(w.GetUnixUser())},
 	}
 }
 
@@ -551,7 +551,7 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 			}
 			// On a server with no user quotas, the new user gets a disk image with the size
 			// of the disk limit (sitedisk.go).
-			if err := d.ensureWebsiteUser(ctx, user, max(w.GetLimits().GetDiskBytes(), 0)); err != nil {
+			if err := d.ensureWebsiteUser(ctx, user, max(w.GetLimits().GetDiskBytes(), 0), max(w.GetLimits().GetInodes(), 0)); err != nil {
 				return err
 			}
 			if err := d.applyDiskQuota(ctx, user, w.GetLimits()); err != nil {
@@ -879,7 +879,7 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error)) (job
 				if _, err := d.Host.Systemctl(ctx, user, "daemon-reload"); err != nil {
 					return err
 				}
-				if err := d.State.Put(&Site{ID: w.GetId(), UnixUser: user, Port: newPort, Suffix: newSuffix, Website: w, Stopped: true}); err != nil {
+				if err := d.State.Put(&Site{ID: w.GetId(), UnixUser: user, Port: newPort, Suffix: newSuffix, Website: w, Stopped: true, BandwidthBlocked: old.BandwidthBlocked}); err != nil {
 					return err
 				}
 				// A website that is a network member answers on its new port.
@@ -908,7 +908,8 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error)) (job
 			if old.Stopped {
 				return nil
 			}
-			if err := d.Edge.Apply(ctx, d.site(w, newPort)); err != nil {
+			// A website with a bandwidth block keeps the block on the new port.
+			if err := d.Edge.Apply(ctx, d.edgeSite(&Site{Port: newPort, BandwidthBlocked: old.BandwidthBlocked}, w)); err != nil {
 				return err
 			}
 			switched = true
@@ -927,7 +928,7 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error)) (job
 			if old.Stopped {
 				return nil
 			}
-			if err := d.State.Put(&Site{ID: w.GetId(), UnixUser: user, Port: newPort, Suffix: newSuffix, Website: w}); err != nil {
+			if err := d.State.Put(&Site{ID: w.GetId(), UnixUser: user, Port: newPort, Suffix: newSuffix, Website: w, BandwidthBlocked: old.BandwidthBlocked}); err != nil {
 				return err
 			}
 			// From here, the website uses the new container. If the old container does not
@@ -948,7 +949,7 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error)) (job
 		}
 		// The job has failed already. The agent logs an error of the rollback.
 		if switched {
-			if err := d.Edge.Apply(ctx, d.site(old.Website, old.Port)); err != nil {
+			if err := d.Edge.Apply(ctx, d.edgeSite(old, old.Website)); err != nil {
 				slog.Error("send the website to the old container again", "website", w.GetId(), "err", err)
 			}
 		}
