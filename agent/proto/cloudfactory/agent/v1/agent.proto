@@ -911,6 +911,13 @@ message ExportWebsiteRequest {
   // The ID of the customer of the website. It is necessary with databases_only: the agent
   // has no record of a website of a different server.
   string customer = 7;
+  // The download of a backup (G18): the ID of a snapshot of the website. The parts come from
+  // the snapshot, not from the website, and the website can be on a different server. Empty:
+  // the parts come from the website and its databases on this server.
+  string snapshot_id = 8;
+  // The backup storage of the snapshot and its credentials, as in BackupRequest.
+  string target = 9;
+  map<string, string> credentials = 10;
 }
 
 message ExportDatabase {
