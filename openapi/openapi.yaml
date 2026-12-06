@@ -4760,7 +4760,9 @@ paths:
         Changes the name, the value, the TTL or the priority. The type of a record does not
         change. A record that the panel made for a website (`managed` is `website`) becomes a
         record of the user: the panel does not change it after that. The response is 422 for an
-        NS record of the zone itself (`managed` is `ns`).
+        NS record of the zone itself (`managed` is `ns`). It is also 422 (`errors.name`) for a
+        change of the name of the last NS record of a name with DS records. Remove the DS
+        records first.
       requestBody:
         required: true
         content:
@@ -4774,7 +4776,10 @@ paths:
     delete:
       tags: [DNS]
       summary: Remove a record from a DNS zone
-      description: The response is 422 for an NS record of the zone itself.
+      description: >-
+        The response is 422 for an NS record of the zone itself. It is also 422
+        (`errors.record`) for the last NS record of a name with DS records. Remove the DS
+        records first.
       responses:
         '202': { $ref: '#/components/responses/DnsJobs' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -4909,6 +4914,9 @@ paths:
           registrar has the new name servers.
 
         - A zone with DNSSEC does not move. Turn off DNSSEC first.
+
+        - A zone does not move to a provider that does not take the type of one of its records
+          (`provider.types`). Remove these records first.
       requestBody:
         required: true
         content:
@@ -5216,9 +5224,10 @@ paths:
 
 
         The panel does not import the SOA record, the NS records of the zone itself, records
-        of other types than A, AAAA, CNAME, MX, TXT, SRV, CAA and NS, and names outside the
-        zone. It also keeps the A, AAAA and CNAME records that it made for a website. `skipped`
-        gives each line that the panel did not import, with a code and a reason. A TTL below
+        of a type that `DnsRecordType` does not have, and names outside the zone. It also
+        keeps the A, AAAA and CNAME records that it made for a website. A value of an HTTPS or
+        SVCB parameter can be in quotation marks in the file, for example `alpn="h3,h2"`.
+        `skipped` gives each line that the panel did not import, with a code and a reason. A TTL below
         60 seconds or above 7 days becomes 60 seconds or 7 days, and `note` tells it.
 
 
@@ -5793,6 +5802,60 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
 
+  /v1/websites/{websiteId}/backup-downloads:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Backups]
+      summary: List the downloads of the backups of a website
+      description: >-
+        G18. The downloads that the panel prepared from the snapshots of the website, the newest
+        first. The token needs the scopes exports:read and backups:read.
+      responses:
+        '200':
+          description: The downloads.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/AccountExport' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/websites/{websiteId}/snapshots/{snapshotId}/download:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: snapshotId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Backups]
+      summary: Prepare the download of a snapshot
+      description: >-
+        G18. The panel prepares an archive of the snapshot in the format of an account export
+        (`cf-export/1`), with only this website. The agent of the server of the snapshot sends
+        the files and a dump of each MariaDB and PostgreSQL database from the snapshot. The
+        description has the settings that the website has now. When the state is `ready`, get
+        the archive with /v1/exports/{id}/download-link. To load the archive into a panel, use
+        an import. A second request for the same snapshot gives the download that is in
+        progress or ready. The panel keeps the newest 3 downloads of each website, for 7 days.
+        The token needs the scopes exports:write and backups:read. A plugin, and a team member
+        with a list of websites, cannot download a backup.
+      responses:
+        '202':
+          description: The download is in progress or ready.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountExport' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: >-
+            The snapshot has no files and no SQL database, its server does not exist now, no
+            backup target is set, or the disk of the panel does not have sufficient free space.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+
   /v1/websites/{websiteId}/snapshots/{snapshotId}/restore:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -5960,7 +6023,7 @@ paths:
                 required: [url, fileName, sizeBytes, expiresAt]
                 properties:
                   url: { type: string, description: 'A path on the panel, for example "/api/v1/export-downloads/{id}?expires=...&signature=...".' }
-                  fileName: { type: string, description: 'For example "acme-ltd-export-20261122-2103.tar".' }
+                  fileName: { type: string, description: 'For example "acme-ltd-export-20261122-2103.tar", or "shop-example-com-backup-20261129-0300.tar" for the download of a backup.' }
                   sizeBytes: { type: integer }
                   expiresAt: { type: string, format: date-time }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -9573,7 +9636,7 @@ components:
                 host: { type: string }
                 status: { type: string, enum: [starting, running, stopped, failed, removing] }
         commands: { type: array, items: { type: object, properties: { name: { type: string }, description: { type: string } } } }
-        dnsProviders: { type: array, items: { $ref: '#/components/schemas/DnsProvider' }, description: 'The external DNS providers of the plugin. Each item has the fields of DnsProvider, and `path`, but no `pluginId`.' }
+        dnsProviders: { type: array, items: { $ref: '#/components/schemas/DnsProvider' }, description: 'The external DNS providers of the plugin. Each item has the fields of DnsProvider, and `path`, but no `pluginId`. An item also has `maxPriority` (the largest priority for some record types, for example `{"HTTPS": 32767}`) and `maxValueLength` when the manifest gives them. The panel refuses a record above them in a zone at the provider.' }
         signedBy: { oneOf: [{ $ref: '#/components/schemas/TrustedKey' }, { type: 'null' }] }
         tokenExpiresAt: { type: [string, 'null'], format: date-time }
         tokenLastUsedAt: { type: [string, 'null'], format: date-time }
@@ -10900,7 +10963,8 @@ components:
         installed database pack, for example `mysql`. `GET /v1/database-engines` lists them.
     DnsRecordType:
       type: string
-      enum: [A, AAAA, CNAME, MX, TXT, SRV, CAA, NS]
+      enum: [A, AAAA, CNAME, HTTPS, SVCB, MX, TXT, SRV, CAA, TLSA, NS, DS]
+      description: The types of `schema/input-rules.json` (`dnsRecordTypes`). An external DNS provider can take fewer types (`DnsZone.provider.types`).
     DnsRecordInput:
       type: object
       properties:
@@ -10918,8 +10982,28 @@ components:
             text, at most 2048 printable ASCII characters, with no quotation marks around it.
             SRV: `weight port target`, for example `5 5060 sip.example.com`. CAA: `flags tag
             "value"`, for example `0 issue "letsencrypt.org"`.
+
+
+            DS: `keytag algorithm digesttype digest`, for example `12345 13 2` and 64
+            hexadecimal digits. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2
+            (SHA-256, 64 digits) or 4 (SHA-384, 96 digits). The panel keeps the digest in upper
+            case. The name is a sub-domain with NS records in the zone, not `@`.
+
+
+            TLSA: `usage selector matchingtype data`, for example `3 1 1` and 64 hexadecimal
+            digits. The data has 64 digits for the matching type 1, 128 digits for the type 2,
+            and at most 4096 digits for the type 0. The panel keeps the data in lower case. The
+            name starts with a port and a protocol, for example `_443._tcp` or `_25._tcp.mail`.
+
+
+            HTTPS and SVCB (RFC 9460): `target params`, for example `. alpn=h3,h2` or
+            `svc.example.net port=8443`. The target `.` is the name of the record. The
+            parameters are `mandatory`, `alpn`, `no-default-alpn`, `port`, `ipv4hint`, `ech`
+            and `ipv6hint`, each one time, with no quotation marks. The priority 0 (alias mode)
+            has only a target. The panel keeps the parameters in the order of their numbers.
+            Refer to docs/dns.md.
         ttl: { type: integer, minimum: 60, maximum: 604800, description: In seconds. The default is 3600. }
-        priority: { type: [integer, 'null'], minimum: 0, maximum: 65535, description: For MX and SRV records. The default is 10. }
+        priority: { type: [integer, 'null'], minimum: 0, maximum: 65535, description: 'Necessary for MX, SRV, HTTPS and SVCB records. For HTTPS and SVCB, it is the SvcPriority: 0 is the alias mode.' }
     DnsRecord:
       type: object
       properties:
@@ -11006,6 +11090,7 @@ components:
             accountId: { type: string }
             accountName: { type: string }
             name: { type: string, description: 'The name of the provider, for example Cloudflare.' }
+            types: { type: array, items: { $ref: '#/components/schemas/DnsRecordType' }, description: The record types that the provider takes. The panel refuses a record of a different type, and a move of a zone with such a record to the provider. }
             state: { type: string, enum: [ok, pending, failed], description: The state of the last change at the provider. }
             error: { type: [string, 'null'], description: The error of the last try. }
             active: { type: boolean, description: True when the provider answers for the zone. Some providers wait until the registrar has their name servers. }
@@ -11402,6 +11487,14 @@ components:
         id: { type: string }
         customerId: { type: string }
         customerName: { type: [string, 'null'] }
+        backup:
+          type: [object, 'null']
+          description: 'G18: the snapshot of the download of a backup. Null for an export of the account.'
+          properties:
+            websiteId: { type: string }
+            websiteName: { type: [string, 'null'] }
+            snapshotId: { type: string }
+            createdAt: { type: [string, 'null'], format: date-time, description: The time of the snapshot. }
         state:
           type: string
           enum: [running, ready, failed]

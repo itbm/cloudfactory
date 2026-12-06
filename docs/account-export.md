@@ -75,6 +75,70 @@ Other commands: `cf exports list`, `cf exports get EXPORT_ID` and `cf exports de
 
 Refer to `openapi/openapi.yaml`, tag `Exports`.
 
+## Download a backup
+
+A user can download a backup of a website. The panel makes an archive of one snapshot in the
+format of an account export, with only this website. The archive has:
+
+- The files of the website from the snapshot.
+- A dump of each MariaDB and PostgreSQL database from the snapshot.
+- The description of the website (`account.json`) with the settings that the website has
+  now. The panel does not keep the settings of each backup.
+
+Use the archive to keep a copy of a backup outside the backup storage, or to make the website
+again on a different panel. To load the archive into a panel, an administrator imports it.
+Refer to [imports.md](imports.md#an-account-export-of-cloudfactory).
+
+Each user who can open the backups of the website can download a backup. An API token must
+have the scopes `exports:write` and `backups:read`. A plugin and a team member with a list of
+websites cannot download a backup.
+
+### In the web panel
+
+1. Open the website, and then open **Backups**.
+2. In the row of the snapshot, select **Download…**.
+3. Select **Prepare download**. The dialog shows the progress. You can close the dialog: the
+   panel continues.
+4. When the state is **Ready**, select **Download**.
+
+The archive is also in the list of the exports of the account, as **Backup of** the website.
+
+### With the CLI
+
+Download the archive. The command waits until the archive is ready:
+
+```sh
+cf backups download WEBSITE SNAPSHOT_ID --output shop-backup.tar
+```
+
+`cf backups list WEBSITE` gives the IDs of the snapshots. If the download stops, run
+`cf exports download EXPORT_ID --output shop-backup.tar`. The download continues at the end of
+the file `shop-backup.tar.partial`.
+
+### With the API
+
+1. Send `POST /api/v1/websites/{websiteId}/snapshots/{snapshotId}/download`. The answer is an
+   export with a `backup` object.
+2. Read `GET /api/v1/exports/{id}` until `state` is `ready` or `failed`.
+3. Download the archive as an account export: send `POST /api/v1/exports/{id}/download-link`.
+
+`GET /api/v1/websites/{websiteId}/backup-downloads` gives the downloads of the website.
+
+### Rules of a download
+
+- A second request for the same snapshot gives the download that is in progress or ready.
+- The panel keeps the 3 newest downloads of each website for 7 days, apart from the exports
+  of the account. A download does not stop an export of the account.
+- The agent of the server of the snapshot makes the parts. It reads the snapshot from the
+  backup storage of that server with `restic dump`, and it does not read the website. Thus the
+  website stays online, and a download of a website that moved to a different server works.
+- A snapshot with only the databases on a different server gives an archive with these dumps
+  and no files.
+- The archive has no data of Valkey databases.
+- A database of the snapshot that the website does not have now is in the archive, with no
+  database server. A database that the website has now and that is not in the snapshot has
+  no content.
+
 ## Rules
 
 - An account has one export in progress at a time.
@@ -156,7 +220,7 @@ changes a field gets a new format name, for example `cf-account/2`.
 | `websites` | Each website. Refer to [Websites](#websites). |
 | `databaseServers` | The name, the engine, the plan and the limits of each database server. |
 | `networks` | The name of each private network, `default`, and the names of its websites and database servers. |
-| `dnsZones` | The name of each zone, `dnssec`, the records and `content` (the zone file in the archive). A record has `name`, `type`, `ttl`, `value`, `priority` (MX and SRV only) and `managed`. `managed` is `ns` or `website` for a record that the panel made, and `null` for a record of the user. |
+| `dnsZones` | The name of each zone, `dnssec`, the records and `content` (the zone file in the archive). A record has `name`, `type`, `ttl`, `value`, `priority` (only for the types with a priority, for example MX) and `managed`. `managed` is `ns` or `website` for a record that the panel made, and `null` for a record of the user. |
 | `mail.domains` | The name of each mail domain, its mailboxes (`localPart`, `quotaBytes`, `usedBytes`, `publicKey`) and its aliases (`localPart`, `kind`, `destinations`). |
 | `warnings` | The items that are not in the archive: `item` and `message`. |
 
@@ -240,6 +304,21 @@ Use these steps when the destination has no import of accounts.
 An export, a backup and a restore of one website do not run at the same time on its server.
 Each export uses a backup slot of the server, so an export does not run with more than the
 permitted number of backups.
+
+The download of a backup uses the same steps with one job (`ExportWebsite` with a
+`snapshotId`). The job goes to the server of the snapshot, with the repository and the
+credentials of that server:
+
+- The files: `restic dump SNAPSHOT APPDIR` writes a tar stream of the directory of the website
+  in the snapshot. The agent changes it to the form of `files.tar.gz`: the paths are relative
+  to the directory, and the archive has no owners and no special files
+  (`agent/internal/sitearchive/fromtar.go`).
+- A dump: `restic dump SNAPSHOT DUMPFILE` writes the dump of the database in the snapshot. The
+  agent removes the `DEFINER` clauses from a MariaDB dump and compresses it with gzip.
+
+The agent first checks that the snapshot has the tag of the website. The policy of the root
+helper accepts `restic dump` only for the directory of a website and the dump of one of its
+databases. restic writes to the standard output only.
 
 ## Settings
 

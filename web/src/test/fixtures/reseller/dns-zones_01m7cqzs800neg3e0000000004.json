@@ -74,7 +74,7 @@
                 "managed": "website"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001j",
+                "id": "01m7cqzs8007vyeq000000001m",
                 "name": "@",
                 "type": "MX",
                 "value": "mail.cornerbakery.example.org",
@@ -110,7 +110,7 @@
                 "managed": "ns"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001k",
+                "id": "01m7cqzs8007vyeq000000001n",
                 "name": "mail",
                 "type": "A",
                 "value": "198.51.100.80",

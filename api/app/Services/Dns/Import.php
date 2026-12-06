@@ -64,6 +64,8 @@ class Import
         $existing = 0;
         $skipped = [];
         $websites = $zone->records()->where('managed', DnsRecord::WEBSITE)->pluck('name')->flip();
+        // A DS record needs the NS records of its name. They can come later in the file.
+        $records = [...array_filter($records, fn (array $r) => $r['type'] !== 'DS'), ...array_filter($records, fn (array $r) => $r['type'] === 'DS')];
         foreach ($records as $r) {
             if (in_array($r['type'], ['A', 'AAAA', 'CNAME'], true) && $websites->has($r['name'])) {
                 $skipped[] = ['line' => $r['line'], 'text' => $r['text'], 'code' => ZoneFile::WEBSITE,
@@ -95,6 +97,9 @@ class Import
                 'note' => $r['note'],
             ];
         }
+
+        usort($added, fn (array $a, array $b) => $a['line'] <=> $b['line']);
+        usort($skipped, fn (array $a, array $b) => $a['line'] <=> $b['line']);
 
         return ['added' => $added, 'existing' => $existing, 'skipped' => $skipped];
     }
