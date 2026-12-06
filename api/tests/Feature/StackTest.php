@@ -771,6 +771,20 @@ class StackTest extends TestCase
             ->assertOk()->assertJsonPath('errors', fn (array $errors) => $errors['websites.blog.environment.X'] === ['Give a value. The website has no value for this variable.']);
     }
 
+    public function test_a_plan_of_a_reseller_is_only_for_the_customers_of_the_reseller(): void
+    {
+        $reseller = $this->customer($this->business, ['name' => 'Hosting Reseller Ltd', 'email' => 'it@reseller.example']);
+        $this->plan(['name' => 'Reseller Gold', 'reseller_id' => $reseller->id]);
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($this->user());
+        $file = self::blog();
+        $file['websites']['blog']['plan'] = 'Reseller Gold';
+        $message = 'Hosting Reseller Ltd made the Reseller Gold plan. Only the customers of Hosting Reseller Ltd can have it.';
+        $this->preview($file, ['customerId' => $this->acme->id])->assertOk()->assertJsonPath('valid', false)->assertJsonPath('errors', ['websites.blog.plan' => [$message]]);
+        $this->apply($file, ['customerId' => $this->acme->id])->assertStatus(422)->assertJsonValidationErrors(['websites.blog.plan' => $message]);
+        $this->assertSame(0, Website::count());
+    }
+
     public function test_a_website_that_deploys_with_a_github_account_keeps_the_account(): void
     {
         $this->owner($this->acme);

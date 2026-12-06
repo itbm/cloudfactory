@@ -7,10 +7,12 @@ use App\Enums\Role;
 use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\DnsZone;
+use App\Models\Image;
 use App\Models\MailDomain;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\Deploys\Deploys;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -161,6 +163,45 @@ class PlanSwitchesTest extends TestCase
         $this->assertTrue($website->plan->allows('terminal'));
         $this->assertFalse(PlanFeatures::allows($website, 'terminal'));
         $this->refused($this->postJson("/api/v1/websites/{$website->id}/terminal-sessions", ['cols' => 80, 'rows' => 24]), 'The plan of the reseller does not include the web terminal and commands.');
+    }
+
+    public function test_the_plan_of_each_reseller_above_the_customer_must_allow_the_switch(): void
+    {
+        // Top (reseller) > Middle (reseller) > the owner. The API cannot make a reseller below
+        // a reseller yet, so the test makes the second level in the database.
+        $top = $this->customer($this->plan(['name' => 'Top', 'features' => ['staging' => false]]), ['name' => 'Top', 'role' => 'reseller']);
+        $middle = $this->customer($this->plan(['name' => 'Middle']), ['name' => 'Middle', 'role' => 'reseller', 'reseller_id' => $top->id]);
+        $website = $this->site([], $middle);
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+
+        $this->assertSame(['Business', 'Middle', 'Top'], array_map(fn ($p) => $p->name, PlanFeatures::plansOf($website)));
+        $this->assertTrue(PlanFeatures::allows($website, 'terminal'));
+        $this->refused($this->postJson("/api/v1/websites/{$website->id}/staging"), 'The plan of the reseller does not include staging copies.');
+        $this->assertSame(1, Website::count());
+    }
+
+    public function test_own_container_images_also_need_the_switch_in_the_plan_of_the_reseller(): void
+    {
+        // The registry: the panel must refuse the request before it asks the registry.
+        Http::fake();
+        $reseller = $this->customer($this->plan(['name' => 'Reseller']), ['name' => 'Hosting Ltd', 'role' => 'reseller']);
+        $website = $this->site(['container_images' => true], $reseller);
+        $customer = $website->customer;
+        $image = $this->image(['name' => 'Shop', 'family' => 'custom', 'custom' => true, 'customer_id' => $customer->id, 'reference' => 'ghcr.io/acme/shop', 'tag' => '1.4', 'digest' => 'sha256:'.str_repeat('1', 64)]);
+        $refusal = 'The plan of the reseller does not include own container images.';
+        $this->actingWith($this->user(Role::Owner, $customer));
+
+        $this->assertTrue($customer->plan->allows('container_images'));
+        $this->getJson('/api/v1/container-images')->assertOk()->assertJsonPath('canAdd', false);
+        $this->refused($this->postJson('/api/v1/container-images', ['name' => 'Blog', 'reference' => 'ghcr.io/acme/blog', 'tag' => '1']), $refusal);
+        $this->refused($this->patchJson("/api/v1/container-images/{$image->id}", ['containerPort' => 8080]), $refusal);
+        $this->refused($this->postJson('/api/v1/websites', ['name' => 'shop.acme.example', 'imageId' => $image->id]), $refusal);
+        Http::assertNothingSent();
+        $this->assertSame(1, Image::where('customer_id', $customer->id)->count());
+        $this->assertSame(1, Website::count());
+        // An administrator is not limited.
+        $this->actingWith($this->user());
+        $this->patchJson("/api/v1/container-images/{$image->id}", ['containerPort' => 8080])->assertOk()->assertJsonPath('image.containerPort', 8080);
     }
 
     public function test_a_plan_sets_the_limits_of_the_disk_operations_and_of_the_files(): void

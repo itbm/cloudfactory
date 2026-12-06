@@ -28,6 +28,7 @@ use App\Models\StackMember;
 use App\Models\User;
 use App\Models\Website;
 use App\Plans\Features\PhpWorkers;
+use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\DatabaseEngines;
@@ -916,8 +917,10 @@ final class Stacks
 
             return null;
         }
+        // A plan of a reseller is only for the customers below that reseller.
+        $errors->at($path, fn () => PlanAccess::refuseOutside($plan->id, $customer->reseller_id, 'plan'));
 
-        return $plan;
+        return $errors->has($path) ? null : $plan;
     }
 
     /**

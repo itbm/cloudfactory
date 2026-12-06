@@ -47,6 +47,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('mail-changes', fn (Request $request) => self::forCustomer($request, Limit::perMinute(30), 'mail-changes'));
         // A change of the panel domain of a reseller starts a certificate order (finding A8-08).
         RateLimiter::for('customer-changes', fn (Request $request) => self::forCustomer($request, Limit::perHour(60), 'customer-changes'));
+        // A change of a plan sends the new limits to each website and database server of the plan.
+        RateLimiter::for('plan-changes', fn (Request $request) => self::forCustomer($request, Limit::perHour(60), 'plan-changes'));
         // Each request of the file manager and of the logs starts a command on the server.
         RateLimiter::for('site-tools', fn (Request $request) => Limit::perMinute(300)->by('site-tools:'.($request->user()?->id ?? $request->ip())));
         // Each new certificate and each renewal starts an order at the certificate authority,
