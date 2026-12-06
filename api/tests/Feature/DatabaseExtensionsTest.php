@@ -10,6 +10,8 @@ use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\Database;
 use App\Models\DatabaseServer;
+use App\Models\Setting;
+use App\Models\Snapshot;
 use App\Models\Website;
 use App\Services\DatabaseExtensions;
 use App\Services\JobDispatcher;
@@ -232,6 +234,24 @@ class DatabaseExtensionsTest extends TestCase
         $again->update(['extensions' => []]);
         $this->finish($jobId);
         $this->assertSame([], $again->fresh()->extensions);
+    }
+
+    /** A full restore gives the extensions of each PostgreSQL dump, and its success adds them to the list. */
+    public function test_a_full_restore_makes_the_extensions_of_each_database(): void
+    {
+        $database = $this->database(extensions: ['hstore']);
+        $item = "postgresql:{$database->name}";
+        $snapshot = Snapshot::create(['website_id' => $this->website->id, 'kind' => 'manual', 'restic_id' => 'abc12345', 'server_id' => $this->website->server_id, 'part' => Snapshot::WEBSITE,
+            'databases' => [$item], 'dump_hashes' => [$item => str_repeat('a', 64)], 'dump_extensions' => [$item => ['postgis', 'vector']]]);
+        Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00', 'target' => 's3:s3.example.com/bucket']);
+        $this->actingWith($this->user());
+        $jobId = $this->postJson("/api/v1/websites/{$this->website->id}/snapshots/{$snapshot->id}/restore", ['scope' => 'website'])->assertAccepted()
+            ->assertJsonPath('databases', [$item])->json('job.id');
+        $payload = AgentJob::findOrFail($jobId)->payload;
+        $this->assertSame(['postgis', 'vector'], $payload['databases'][0]['extensions']);
+        $this->assertArrayNotHasKey('extensions', $payload);
+        $this->finish($jobId);
+        $this->assertSame(['hstore', 'postgis', 'vector'], $database->fresh()->extensions);
     }
 
     public function test_the_demo_agent_keeps_pgvector_that_a_table_uses(): void

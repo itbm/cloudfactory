@@ -170,7 +170,15 @@ class BackupController extends Controller
      */
     public static function serverTarget(string $target, string $serverId): string
     {
-        $suffix = 'servers/'.$serverId;
+        return self::childTarget($target, 'servers/'.$serverId);
+    }
+
+    /**
+     * Adds a path to the path of a restic repository, for example "servers/ID" or "panel"
+     * (serverTarget).
+     */
+    public static function childTarget(string $target, string $suffix): string
+    {
         [$kind, $rest] = array_pad(explode(':', $target, 2), 2, '');
         if (in_array($kind, ['s3', 'rest', 'sftp'], true)) {
             return $kind.':'.rtrim($rest, '/').'/'.$suffix;
@@ -181,6 +189,15 @@ class BackupController extends Controller
         $start = $path === '' ? ($kind === 'b2' ? '' : '/') : $path.'/';
 
         return "{$kind}:{$bucket}:{$start}{$suffix}";
+    }
+
+    /**
+     * G05: the restic repository of the panel backups. The recovery key of the panel server
+     * encrypts it, not a password of the panel (App\Services\Backups\PanelBackups).
+     */
+    public static function panelRepository(): string
+    {
+        return self::childTarget((string) (self::policy()['target'] ?? ''), 'panel');
     }
 
     /** The number of manual backups that the panel keeps for each website. */
@@ -201,7 +218,14 @@ class BackupController extends Controller
         }
     }
 
-    /** FR-903: restore a full website, one database or one file. A mailbox has its own backups (MailBackupController). */
+    /**
+     * FR-903: restore a full website, one database or one file. A mailbox has its own backups
+     * (MailBackupController).
+     *
+     * G18: a full restore also restores the databases of the snapshot, unless includeDatabases
+     * is false. The response names the databases that the restore does not include, with the
+     * reason.
+     */
     public function restore(Request $request, string $websiteId, string $snapshotId): JsonResponse
     {
         $website = $this->findWebsite($request, $websiteId);
@@ -213,9 +237,15 @@ class BackupController extends Controller
             // Audit finding R8: a full restore can remove the files that are not in the backup,
             // for example the files that an attacker added.
             'removeNewFiles' => ['sometimes', 'boolean', 'prohibited_unless:scope,website'],
+            'includeDatabases' => ['sometimes', 'boolean', 'prohibited_unless:scope,website'],
         ]);
+        $withDatabases = $data['scope'] === 'website' && ($data['includeDatabases'] ?? true) && $snapshot->databases;
         // Adversarial review, finding X1-03: a restore changes the databases or the files.
-        $needs = $data['scope'] === 'database' ? ['databases:write'] : ($data['scope'] === 'file' ? ['websites:write'] : ['websites:write', 'databases:write']);
+        $needs = match ($data['scope']) {
+            'database' => ['databases:write'],
+            'file' => ['websites:write'],
+            default => $withDatabases ? ['websites:write', 'databases:write'] : ['websites:write'],
+        };
         foreach ($needs as $scope) {
             abort_unless($request->user()->tokenCan($scope), 403, "This restore needs a token with the scope {$scope}.");
         }
@@ -258,8 +288,10 @@ class BackupController extends Controller
         if ($data['scope'] === 'file') {
             $request->validate(['item' => [Input::rule('restorePath')]]);
         }
+        ['restore' => $databases, 'skipped' => $skipped] = $withDatabases ? self::fullRestoreDatabases($website, $snapshot, $server) : ['restore' => [], 'skipped' => []];
         self::requireTarget();
         $what = $data['scope'] === 'website' ? 'full website' : $data['item'];
+        $names = implode(', ', array_map(fn ($d) => $d['name'], $databases));
         self::refuseBusy($website);
         $job = $this->jobs->dispatch($server, AgentAction::Restore, [
             'websiteId' => $website->id,
@@ -270,12 +302,51 @@ class BackupController extends Controller
             'dumpSha256' => $dumpHash,
             // The PostgreSQL extensions that the dump does not have (DatabaseExtensions::ofDumps).
             ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id, 'extensions' => $snapshot->dump_extensions[$data['item']] ?? []] : []),
+            ...($databases ? ['databases' => $databases, 'customer' => $website->customer_id] : []),
             'deleteExtra' => $removeNewFiles,
             'target' => self::repository($server),
-        ], "Restore {$what}", $website);
-        Audit::record($request, 'Restored from backup', "{$website->name} {$what}".($removeNewFiles ? ', new files removed' : ''), $website->customer_id);
+        ], "Restore {$what}".($databases ? ' with '.count($databases).' '.(count($databases) === 1 ? 'database' : 'databases') : ''), $website);
+        Audit::record($request, 'Restored from backup', "{$website->name} {$what}".($names !== '' ? " with the databases {$names}" : '').($removeNewFiles ? ', new files removed' : ''), $website->customer_id);
 
-        return response()->json(['job' => new JobResource($job)], 202);
+        return response()->json([
+            'job' => new JobResource($job),
+            'databases' => array_map(fn ($d) => "{$d['engine']}:{$d['name']}", $databases),
+            'skippedDatabases' => $skipped,
+        ], 202);
+    }
+
+    /**
+     * G18: the databases of a full restore. The agent of the server of the snapshot restores
+     * each database of the snapshot that the website has now, in a database server on that
+     * server, with the dump hash from the backup. The other databases are in "skipped", with
+     * the reason.
+     *
+     * @return array{restore: list<array{engine: string, name: string, dumpSha256: string, databaseServer: string}>, skipped: list<array{database: string, reason: string}>}
+     */
+    public static function fullRestoreDatabases(Website $website, Snapshot $snapshot, Server $server): array
+    {
+        $restore = $skipped = [];
+        $current = $website->databases()->with('databaseServer')->get()->keyBy(fn ($d) => "{$d->engine}:{$d->name}");
+        foreach ($snapshot->databases ?? [] as $item) {
+            $database = $current[$item] ?? null;
+            $hash = $snapshot->dump_hashes[$item] ?? null;
+            $reason = match (true) {
+                ! $database => 'The website does not have this database now. Make a database with this name, then restore the database from this backup.',
+                ! $database->databaseServer || $database->databaseServer->server_id !== $server->id => 'The database is now in a database server on a different server. Restore it from a backup of that server.',
+                ! $hash => 'The backup has no checked dump of this database.',
+                default => null,
+            };
+            if ($reason !== null) {
+                $skipped[] = ['database' => $item, 'reason' => $reason];
+
+                continue;
+            }
+            $restore[] = ['engine' => $database->engine, 'name' => $database->name, 'dumpSha256' => $hash, 'databaseServer' => $database->database_server_id]
+                // The PostgreSQL extensions that the dump does not have (DatabaseExtensions::ofDumps).
+                + (($extensions = $snapshot->dump_extensions[$item] ?? []) ? ['extensions' => $extensions] : []);
+        }
+
+        return ['restore' => $restore, 'skipped' => $skipped];
     }
 
     /** The policy. The credentials are not in the response: only their names (write-only). */

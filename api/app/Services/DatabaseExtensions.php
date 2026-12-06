@@ -145,16 +145,25 @@ class DatabaseExtensions
         return $dumps;
     }
 
-    /** A restore of a database succeeded: the database also has the extensions of the dump. */
+    /**
+     * A restore of a database, or of a website with its databases, succeeded: each database
+     * also has the extensions of its dump.
+     */
     public static function restored(array $payload): void
     {
-        [$engine, $name] = array_pad(explode(':', is_string($payload['item'] ?? null) ? $payload['item'] : '', 2), 2, '');
-        $restored = array_values(array_filter((array) ($payload['extensions'] ?? []), 'is_string'));
-        if (($payload['scope'] ?? '') !== 'database' || $engine !== self::ENGINE || $restored === []) {
-            return;
+        $databases = ($payload['scope'] ?? '') === 'website' ? (array) ($payload['databases'] ?? []) : [];
+        if (($payload['scope'] ?? '') === 'database') {
+            [$engine, $name] = array_pad(explode(':', is_string($payload['item'] ?? null) ? $payload['item'] : '', 2), 2, '');
+            $databases = [['engine' => $engine, 'name' => $name, 'extensions' => $payload['extensions'] ?? []]];
         }
-        $database = Database::where(['website_id' => $payload['websiteId'] ?? '', 'engine' => $engine, 'name' => $name])->first();
-        $database?->update(['extensions' => self::forEngine(self::ENGINE, [...$database->extensions, ...$restored])]);
+        foreach ($databases as $item) {
+            $restored = array_values(array_filter((array) ($item['extensions'] ?? []), 'is_string'));
+            if (! is_array($item) || ($item['engine'] ?? '') !== self::ENGINE || $restored === []) {
+                continue;
+            }
+            $database = Database::where(['website_id' => $payload['websiteId'] ?? '', 'engine' => self::ENGINE, 'name' => (string) ($item['name'] ?? '')])->first();
+            $database?->update(['extensions' => self::forEngine(self::ENGINE, [...$database->extensions, ...$restored])]);
+        }
     }
 
     private static function ref(Database $database): string

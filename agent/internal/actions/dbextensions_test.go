@@ -238,6 +238,30 @@ func TestRestoreOfADatabaseMakesTheExtensionsOfTheBackup(t *testing.T) {
 	}
 }
 
+// A full restore of a website makes the extensions of each PostgreSQL dump before it loads
+// the dump.
+func TestFullRestoreMakesTheExtensionsOfEachDatabase(t *testing.T) {
+	d, f, _ := deps(t)
+	customerServers(t, d, "mariadb", "postgresql")
+	req, rule := fullRestore(t, d, map[string]string{"mariadb-acme_x7k2_shop.dump": "CREATE TABLE shop (id int);\n", "postgresql-acme_x7k2_blog.dump": "PGDMP blog"})
+	req.Databases[1].Extensions = []string{"vector"}
+	f.Rules = []execx.Rule{ownSnapshot, rule}
+	if err := run(t)(d.Restore(req)); err != nil {
+		t.Fatal(err)
+	}
+	all := transcript(f)
+	made := strings.Index(all, "\\connect \"acme_x7k2_blog\"\nSET search_path = pg_catalog, pg_temp;\nBEGIN;\nCREATE EXTENSION IF NOT EXISTS \"vector\" WITH SCHEMA public;\nCOMMIT;\n")
+	load := strings.Index(all, "pg_restore --host=127.0.0.1 --username=cfrestore_")
+	if made < 0 || load < made {
+		t.Errorf("the full restore does not make the extension before the load:\n%s", all)
+	}
+	bad, _ := fullRestore(t, d, nil)
+	bad.Databases[0].Extensions = []string{"vector"}
+	if _, err := d.Restore(bad); err == nil {
+		t.Error("a MariaDB database of a full restore can have extensions")
+	}
+}
+
 func TestRestoreRefusesBadExtensions(t *testing.T) {
 	d, _, _ := deps(t)
 	customerServers(t, d, "postgresql", "mariadb")

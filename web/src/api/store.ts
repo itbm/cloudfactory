@@ -120,8 +120,6 @@ export function emptyState(): State {
     exports: [],
     images: [],
     jobs: [],
-    joinCaSha256: undefined,
-    joinToken: "",
     mailAliases: [],
     mailClusters: [],
     mailDomains: [],
@@ -417,9 +415,11 @@ export interface WordPressInstall {
   adminUser: string;
   adminEmail: string;
   locale: string;
+  /** The plugins from WordPress.org that the panel installs and activates, for example "woocommerce". */
+  plugins?: string[];
 }
 
-const wordpressBody = (w: WordPressInstall) => ({ title: w.title.trim(), adminUser: w.adminUser.trim(), adminEmail: w.adminEmail.trim(), locale: w.locale || undefined });
+const wordpressBody = (w: WordPressInstall) => ({ title: w.title.trim(), adminUser: w.adminUser.trim(), adminEmail: w.adminEmail.trim(), locale: w.locale || undefined, plugins: w.plugins?.length ? w.plugins : undefined });
 
 export function createWebsite(input: NewWebsite): Promise<{ websiteId: string; job: Promise<Job>; wordpress?: WordPressAdmin }> {
   return call(async () => {
@@ -607,10 +607,6 @@ export function setDocumentRoot(websiteId: string, documentRoot: string) {
     throw new ApiError("Type a directory in the files of the website.", { documentRoot: "Use letters, digits, dots, dashes and slashes, for example public or web. Do not use \"..\"." });
   }
   return call(() => live.request<JobAnswer>("PUT", `/websites/${websiteId}/runtime`, { documentRoot: root })).then((r) => track(r.job));
-}
-
-export function setPhpSettings(websiteId: string, extensions: string[], phpIni: Record<string, string>) {
-  return call(() => live.request<JobAnswer>("PUT", `/websites/${websiteId}/runtime`, { extensions, phpIni })).then((r) => track(r.job));
 }
 
 // Files, logs, cron jobs and deploys
@@ -1052,16 +1048,24 @@ export function backupNow(websiteId: string) {
 
 export type RestoreScope = { kind: "website" } | { kind: "database"; name: string } | { kind: "file"; path: string };
 
+/** A database of a snapshot that a full restore does not include, and the reason. */
+export type SkippedDatabase = { database: string; reason: string };
+
 /**
- * Audit finding R8: removeNewFiles is for the restore of a full website. The panel then also
- * removes the files that are not in the backup, for example the files that an attacker added.
+ * The options of the restore of a full website. Audit finding R8: removeNewFiles also removes
+ * the files that are not in the backup, for example the files that an attacker added. G18:
+ * the restore includes the databases, unless includeDatabases is false.
  */
-export function restore(snapshotId: string, scope: RestoreScope, removeNewFiles = false) {
-  const extra = removeNewFiles && scope.kind === "website";
+export type FullRestoreOptions = { removeNewFiles?: boolean; includeDatabases?: boolean };
+
+export function restore(snapshotId: string, scope: RestoreScope, options: FullRestoreOptions = {}) {
+  const full = scope.kind === "website";
   const snapshot = state.snapshots.find((x) => x.id === snapshotId);
   if (!snapshot) throw new ApiError("The snapshot does not exist.");
   const item = scope.kind === "website" ? undefined : scope.kind === "file" ? scope.path : scope.name;
-  return call(() => live.request<JobAnswer>("POST", `/websites/${snapshot.websiteId}/snapshots/${snapshotId}/restore`, { scope: scope.kind, item, ...(extra ? { removeNewFiles: true } : {}) })).then((r) => track(r.job));
+  const body = { scope: scope.kind, item, ...(full && options.removeNewFiles ? { removeNewFiles: true } : {}), ...(full && options.includeDatabases === false ? { includeDatabases: false } : {}) };
+  return call(() => live.request<JobAnswer & { skippedDatabases?: SkippedDatabase[] }>("POST", `/websites/${snapshot.websiteId}/snapshots/${snapshotId}/restore`, body))
+    .then((r) => ({ job: track(r.job), skipped: r.skippedDatabases ?? [] }));
 }
 
 export function setBackupPolicy(policy: BackupPolicy) {
@@ -1519,6 +1523,16 @@ export function splitCommand(text: string): string[] {
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
   for (let m = re.exec(text); m; m = re.exec(text)) out.push(m[1] ?? m[2] ?? m[3]);
   return out;
+}
+
+/**
+ * Writes the arguments of a start command as one line that splitCommand reads back to the same
+ * arguments. An argument that is empty, has a space or starts with a quote gets double quotes,
+ * or single quotes when it has a double quote. splitCommand has no escape character, so an
+ * argument of that type with the two types of quote has no exact line.
+ */
+export function joinCommand(args: string[]): string {
+  return args.map((a) => (a && !/\s|^["']/.test(a) ? a : a.includes('"') && !a.includes("'") ? `'${a}'` : `"${a}"`)).join(" ");
 }
 
 /** FR-1110: checks the registry for a new signed version of the image now. */
@@ -2020,7 +2034,7 @@ export function syncDnsZone(zoneId: string): Promise<void> {
 
 // Servers (FR-1112 to FR-1118, FR-1201)
 
-export function setServer(serverId: string, change: { updatePolicy?: HostUpdatePolicy; maintenanceWindow?: string; gvisorPlatform?: "systrap" | "kvm"; roles?: ServerRole[]; dnsName?: string | null }) {
+export function setServer(serverId: string, change: { updatePolicy?: HostUpdatePolicy; maintenanceWindow?: string; gvisorPlatform?: "systrap" | "kvm"; roles?: ServerRole[]; dnsName?: string | null; serverGroupId?: string | null; acceptsWebsites?: boolean }) {
   // A new gVisor platform makes a job that writes the units again (ConfigureHost).
   return call(() => live.request<JobAnswer>("PATCH", `/servers/${serverId}`, change)).then((r) => (r?.job ? track(r.job).then(() => undefined) : refresh()));
 }
@@ -2052,12 +2066,19 @@ export function updateAgent(serverId: string) {
   return call(() => live.request<JobAnswer>("POST", `/servers/${serverId}/update-agent`)).then((r) => track(r.job));
 }
 
-export function newJoinToken() {
-  return call(() => live.request<{ token: string; panelCaSha256?: string | null; installUrl?: string }>("POST", "/servers/join-tokens")).then((r) => update((d) => {
-    d.joinToken = r.token;
-    d.joinCaSha256 = r.panelCaSha256 ?? undefined;
-    d.joinInstallUrl = r.installUrl;
-  }));
+/** A token for the join command of a new server. */
+export interface JoinToken {
+  token: string;
+  /** The fingerprint of the panel CA. */
+  caSha256?: string;
+  /** The installation script of the release of the panel. */
+  installUrl?: string;
+}
+
+/** The new server gets the server group and the location of the token (docs/server-groups.md). */
+export function newJoinToken(server: { serverGroupId?: string | null; location?: string } = {}): Promise<JoinToken> {
+  return call(() => live.request<{ token: string; panelCaSha256?: string | null; installUrl?: string }>("POST", "/servers/join-tokens", server))
+    .then((r) => ({ token: r.token, caSha256: r.panelCaSha256 ?? undefined, installUrl: r.installUrl }));
 }
 
 /**
@@ -2248,6 +2269,7 @@ export function savePlan(plan: Plan) {
     databaseLimits: plan.databaseLimits,
     dnsZones: plan.dnsZones,
     networks: plan.networks,
+    serverGroupId: plan.serverGroupId ?? null,
     features: plan.features,
   };
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());

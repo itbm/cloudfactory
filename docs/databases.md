@@ -133,7 +133,7 @@ has the tables, the columns and the data that use them.
   the database has now. The superuser makes them after the restore empties the database, and
   then the restore loads the dump. Thus you can restore a database that you made again with no
   extensions. After the restore, the list of the database also has the extensions of the
-  backup.
+  backup. A restore of the full website does the same for each database that it restores.
 - A staging copy reads the extensions `postgis` and `vector` of the source database. The
   superuser makes them in the copy before the copy loads the dump. The copy has the list of
   extensions of the source.
