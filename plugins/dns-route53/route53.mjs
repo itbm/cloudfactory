@@ -6,8 +6,9 @@
 // The panel keeps the records. "sync" makes the record sets in the public hosted zone the same as
 // the records of the panel, for the types that the panel manages. Route 53 applies each change
 // batch in one transaction. These record sets stay: the types that the panel does not have, the
-// SOA record, the NS records of the zone itself, alias records and record sets with a routing
-// policy (a SetIdentifier).
+// SOA record, the NS records of the zone itself, alias records, record sets with a routing
+// policy (a SetIdentifier), and HTTPS and SVCB record sets with a SvcParam that the panel does
+// not take.
 import { createHash, createHmac, randomUUID } from "node:crypto";
 
 /**
@@ -221,6 +222,13 @@ const SVC_KEYS = ["mandatory", "alpn", "no-default-alpn", "port", "ipv4hint", "e
 const svcOrder = (key) => (SVC_KEYS.includes(key) ? SVC_KEYS.indexOf(key) : SVC_KEYS.length);
 
 /**
+ * True when an HTTPS or SVCB record in the form of the panel has a SvcParam key that the panel
+ * does not take, for example dohpath (RFC 9461). The panel cannot keep such a record, thus the
+ * plugin does not change it.
+ */
+export const otherParams = (r) => ["HTTPS", "SVCB"].includes(r.type) && r.value.split(" ").slice(1).some((p) => !SVC_KEYS.includes(p.split("=")[0]));
+
+/**
  * SvcParams in the form of the panel: no quotation marks, and the keys and the list of
  * "mandatory" in the order of their numbers.
  */
@@ -380,6 +388,12 @@ export function plan(zone, desired, existing) {
     if (s.foreign) {
       if (target) {
         throw new ProviderError(`The record set ${s.name} ${s.type} in Route 53 is an alias or has a routing policy, and the panel does not change it. Remove it in Route 53, or remove the ${s.type} records of ${s.name} in the panel.`, 422);
+      }
+      continue;
+    }
+    if (s.values.some((v) => otherParams(toPanel(s.name, s.type, s.ttl, v)))) {
+      if (target) {
+        throw new ProviderError(`The ${s.type} record set ${s.name} in Route 53 has a parameter that the panel does not take, for example dohpath, and the panel does not change it. Remove it in Route 53, or remove the ${s.type} records of ${s.name} in the panel.`, 422);
       }
       continue;
     }

@@ -551,7 +551,7 @@ them as a start for a different provider.
 | `proxy` | `true` when the provider has a proxy for web traffic, for example Cloudflare. The default is `false`. The panel then keeps a proxy setting for each A, AAAA and CNAME record, and sends it in `proxied`. Refer to [dns.md](dns.md#the-proxy-of-cloudflare). |
 | `types` | The record types that the provider takes. The default is all the types of the panel. The panel refuses a record of a different type in a zone at the provider, and it shows only these types in the form of a record. Give the list always, so that a new type of the panel does not go to a provider that does not take it. |
 | `maxPriority` | Optional. The largest priority that the provider takes for some types with a priority (HTTPS, MX, SRV and SVCB), for example `{ "HTTPS": 32767 }`. The default is 65535. |
-| `maxValueLength` | Optional. The largest number of characters of a value in the form of the panel, from 1 to 8192. The default is the limit of each type in the panel. |
+| `maxValueLength` | Optional. The largest number of characters of a value in the form of a zone file (the data after the type), from 1 to 8192. For example, a TXT value has quotation marks, and a backslash before each quotation mark and backslash. The default is the limit of each type in the panel. |
 | `credentials` | Up to 10 fields that a user fills in to add an account. `id` has letters and digits, and starts with a letter. `label` has up to 60 characters. `hint` has up to 200 characters. |
 
 The panel refuses a record above `maxPriority` or `maxValueLength` when the user saves it. It

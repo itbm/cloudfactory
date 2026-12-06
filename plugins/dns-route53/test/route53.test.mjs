@@ -337,6 +337,24 @@ test("DS, TLSA, HTTPS and SVCB records go to Route 53 and come back in the form 
   assert.equal((await call(api, "sync", { name: "example.com", dnssec: false, records: longest })).changes.added, 1);
 });
 
+test("an SVCB record set with a parameter that the panel does not take stays in Route 53", async () => {
+  const api = new FakeRoute53();
+  const www = { name: "www", type: "A", ttl: 3600, value: "192.0.2.1", priority: null };
+  await call(api, "sync", { name: "example.com", dnssec: false, records: [www] });
+  const z = api.zoneByName("example.com");
+  // A DoH resolver (RFC 9461). The panel does not take dohpath, thus it cannot keep the record.
+  z.sets.push({ name: "_dns.example.com.", type: "SVCB", ttl: 300, values: ['1 doh.example.net. alpn="h2" dohpath="/dns-query{?dns}"'] });
+  api.requests = [];
+  const again = await call(api, "sync", { name: "example.com", dnssec: false, records: [www] });
+  assert.deepEqual(again.changes, { added: 0, changed: 0, removed: 0 });
+  assert.deepEqual(api.requests, []);
+  assert.ok(z.sets.some((s) => s.name === "_dns.example.com." && s.type === "SVCB"));
+  // The panel cannot change the record set.
+  const svcb = { name: "_dns", type: "SVCB", ttl: 3600, value: "dns.example.net alpn=dot", priority: 1 };
+  await assert.rejects(call(api, "sync", { name: "example.com", dnssec: false, records: [www, svcb] }), (e) => e.status === 422 && /SVCB record set _dns in Route 53 has a parameter that the panel does not take/.test(e.message));
+  assert.deepEqual(api.requests, []);
+});
+
 test("a change of more than 1000 records goes in more than one batch", async () => {
   const api = new FakeRoute53();
   const many = Array.from({ length: 1200 }, (_, i) => ({ name: `h${i}`, type: "A", ttl: 300, value: `192.0.2.${i % 250}`, priority: null }));

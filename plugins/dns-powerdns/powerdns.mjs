@@ -148,6 +148,20 @@ export function apiBase(text, allow) {
   return `${u.origin}${u.pathname.replace(/\/+$/, "").replace(/\/api\/v1$/, "")}/api/v1`;
 }
 
+/** The first version of PowerDNS that takes HTTPS and SVCB records. */
+export const MIN_VERSION = [4, 4];
+
+/**
+ * True when the version of PowerDNS, for example 4.9.2, is older than MIN_VERSION. A build from
+ * the source has a version such as 0.0.27.g1a2b3c4: the plugin does not refuse it.
+ */
+export function tooOld(version) {
+  const m = /^(\d+)\.(\d+)\./.exec(String(version ?? ""));
+  if (!m || (m[1] === "0" && m[2] === "0")) return false;
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return major < MIN_VERSION[0] || (major === MIN_VERSION[0] && minor < MIN_VERSION[1]);
+}
+
 /** A client of the API of one server of PowerDNS. */
 export class PowerDns {
   constructor({ base, key, server = "localhost", timeout = 20000, fetch: fetcher }) {
@@ -223,6 +237,13 @@ const SVC_KEYS = ["mandatory", "alpn", "no-default-alpn", "port", "ipv4hint", "e
 
 /** The place of a SvcParam key in the order of the panel. A key that the panel does not have comes last. */
 const svcOrder = (key) => (SVC_KEYS.includes(key) ? SVC_KEYS.indexOf(key) : SVC_KEYS.length);
+
+/**
+ * True when an HTTPS or SVCB record in the form of the panel has a SvcParam key that the panel
+ * does not take, for example dohpath (RFC 9461). The panel cannot keep such a record, thus the
+ * plugin does not change it.
+ */
+export const otherParams = (r) => ["HTTPS", "SVCB"].includes(r.type) && r.value.split(" ").slice(1).some((p) => !SVC_KEYS.includes(p.split("=")[0]));
 
 /**
  * SvcParams in the form of the panel: no quotation marks, and the keys and the list of
@@ -355,6 +376,12 @@ export function plan(zone, desired, existing) {
   for (const set of existing.filter((s) => TYPES.includes(s.type) && !reserved(zone, s) && relative(zone, s.name) !== null)) {
     const id = `${set.name.toLowerCase()}/${set.type}`;
     const target = want.get(id);
+    if (set.records.some((r) => otherParams(toPanel(zone, set, r.content)))) {
+      if (target) {
+        throw new ProviderError(`The ${set.type} record set ${relative(zone, set.name)} in PowerDNS has a parameter that the panel does not take, for example dohpath, and the panel does not change it. Remove it in PowerDNS, or remove the ${set.type} records of ${relative(zone, set.name)} in the panel.`, 422);
+      }
+      continue;
+    }
     if (!target) {
       deletes.push({ name: set.name, type: set.type, changetype: "DELETE" });
       removed += set.records.length;
@@ -422,6 +449,9 @@ export async function handle(request, { allow = allowList(), fetch: fetcher, kin
     const info = await api.call("GET", "", undefined, { missing: true });
     if (info === null) throw new ProviderError(`PowerDNS has no server "${server.slice(0, 40)}". The server ID is usually localhost.`, 422);
     if (info.daemon_type !== "authoritative") throw new ProviderError("The address is not the API of a PowerDNS Authoritative Server.", 422);
+    if (tooOld(info.version)) {
+      throw new ProviderError(`PowerDNS ${String(info.version).slice(0, 20)} does not take HTTPS and SVCB records. The plugin needs PowerDNS Authoritative Server ${MIN_VERSION.join(".")} or later.`, 422);
+    }
     return { account: `${new URL(base).host}, server ${String(info.id ?? server).slice(0, 40)}` };
   }
 

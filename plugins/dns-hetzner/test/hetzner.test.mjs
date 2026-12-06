@@ -270,6 +270,13 @@ test("the values of records change between the forms of the panel and of Hetzner
   assert.deepEqual(p, { creates: [], updates: [{ name: "www", type: "A", records: null, ttl: 300 }], deletes: [] });
 });
 
+test("plan keeps an HTTPS or SVCB record set with a parameter that the panel does not take", () => {
+  const doh = { name: "_dns", type: "SVCB", ttl: 300, records: [{ value: '1 doh.example.net. alpn="h2" dohpath="/dns-query{?dns}"' }] };
+  assert.deepEqual(plan("example.com", [], [doh], 3600), { creates: [], updates: [], deletes: [] });
+  const svcb = { name: "_dns", type: "SVCB", ttl: 300, value: "dns.example.net alpn=dot", priority: 1 };
+  assert.throws(() => plan("example.com", [svcb], [doh], 3600), (e) => e instanceof ProviderError && e.status === 422 && /SVCB record set _dns at Hetzner has a parameter that the panel does not take/.test(e.message));
+});
+
 test("the types of the provider in plugin.json are the types that the plugin manages", () => {
   const manifest = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url)));
   assert.deepEqual(manifest.dnsProviders[0].types, TYPES);

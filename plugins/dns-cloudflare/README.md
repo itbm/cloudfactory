@@ -32,6 +32,9 @@ The plugin needs Node.js 22. It has no dependencies.
   between the two TTLs, so a sync with no changes does not change a proxied record.
 - When the value of a record changes, the plugin changes the record of the same name and type
   at Cloudflare. Thus the record keeps its comment.
+- An HTTPS or SVCB record with a parameter that the panel does not take, for example
+  `dohpath`, does not change. The records of the panel with the same name and type go next to
+  it.
 - The plugin sends the changes with the batch endpoint of Cloudflare, in parts of 200 changes.
   Each part is one transaction at Cloudflare.
 - A TTL that is longer than one day becomes one day, because Cloudflare does not accept more.

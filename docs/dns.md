@@ -184,8 +184,8 @@ shows only the types of the provider of the zone.
 | Provider | Record types |
 | -------- | ------------ |
 | Cloudflare | All the types of the panel. |
-| Amazon Route 53 | All the types of the panel. The priority of an HTTPS or SVCB record is from 0 to 32767. A value has up to 4000 characters. |
-| PowerDNS | All the types of the panel. |
+| Amazon Route 53 | All the types of the panel. The priority of an HTTPS or SVCB record is from 0 to 32767. A value has up to 4000 characters in the form of a zone file. |
+| PowerDNS | All the types of the panel. The server must have the version 4.4 or later. |
 | Hetzner | All the types of the panel. |
 | DigitalOcean | A, AAAA, CNAME, MX, TXT, SRV, CAA and NS. |
 
@@ -194,6 +194,12 @@ The panel refuses a record above the limits of the provider of the zone when you
 A zone moves to a provider only when the provider takes the types and the values of all its
 records. Remove or change the other records first. When a zone comes from a provider, the
 panel copies the records of its types, and it shows the other records as skipped.
+
+An HTTPS or SVCB record at a provider can have a parameter that the panel does not take, for
+example `dohpath`. The panel shows the record as skipped, and the sync does not change or remove
+it. Route 53, PowerDNS and Hetzner keep one record set for each name and type. At these
+providers, the panel cannot have HTTPS or SVCB records with the same name and type: the sync
+fails until you remove the record set at the provider or the records in the panel.
 
 ## The proxy of Cloudflare
 

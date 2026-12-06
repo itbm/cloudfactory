@@ -90,7 +90,8 @@ class Records
 
     /**
      * The limits of an external DNS provider for the values of a record ("maxPriority" and
-     * "maxValueLength" in the manifest of its plugin). A record above them would stop each sync
+     * "maxValueLength" in the manifest of its plugin). "maxValueLength" is for the value in the
+     * form of a zone file (ZoneFile::data). A record above them would stop each sync
      * of the zone, thus the panel refuses it when the user saves it.
      *
      * @param  array<string, mixed>  $provider  The provider in the manifest of its plugin.
@@ -102,9 +103,14 @@ class Records
         if ($most !== null && $priority !== null && $priority > $most) {
             return ['priority' => "{$provider['name']} takes a priority from 0 to {$most} for {$type} records."];
         }
+        // The provider gets the value in the form of a zone file. For example, a TXT value gets
+        // quotation marks, and a backslash before each quotation mark and backslash.
         $length = $provider['maxValueLength'] ?? null;
-        if ($length !== null && strlen($value) > $length) {
-            return ['value' => "{$provider['name']} takes a value of at most {$length} characters. This value has ".strlen($value).'.'];
+        $size = strlen(ZoneFile::data($type, $value, $priority));
+        if ($length !== null && $size > $length) {
+            return ['value' => "{$provider['name']} takes a value of at most {$length} characters. ".($size === strlen($value)
+                ? "This value has {$size}."
+                : "In the form of a zone file, this value has {$size}.")];
         }
 
         return [];
