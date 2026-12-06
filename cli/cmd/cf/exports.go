@@ -146,16 +146,21 @@ func (a *app) printExport(e map[string]any) error {
 	return nil
 }
 
-// downloadExport downloads the archive to a file. The panel gives a short link with a
+// downloadExport downloads the archive to a file (downloadLink).
+func (a *app) downloadExport(ctx context.Context, path, output string) error {
+	return a.downloadLink(ctx, http.MethodPost, path+"/download-link", output)
+}
+
+// downloadLink downloads a file to output. The route linkPath gives a short link with a
 // signature, and the download uses no token. The download writes to FILE.partial first. When
 // that file exists, the download continues at its end.
-func (a *app) downloadExport(ctx context.Context, path, output string) error {
+func (a *app) downloadLink(ctx context.Context, method, linkPath, output string) error {
 	var link struct {
 		URL       string `json:"url"`
 		FileName  string `json:"fileName"`
 		SizeBytes int64  `json:"sizeBytes"`
 	}
-	if err := a.api.Do(ctx, http.MethodPost, path+"/download-link", nil, nil, &link); err != nil {
+	if err := a.api.Do(ctx, method, linkPath, nil, nil, &link); err != nil {
 		return err
 	}
 	if output == "" {
@@ -211,7 +216,7 @@ func (a *app) downloadExport(ctx context.Context, path, output string) error {
 		return err
 	}
 	if start+n != link.SizeBytes {
-		return errors.New("the archive does not have the size that the panel gave. Run the command again")
+		return errors.New("the file does not have the size that the panel gave. Run the command again")
 	}
 	if err := os.Rename(partial, output); err != nil {
 		return err

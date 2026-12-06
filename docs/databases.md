@@ -148,3 +148,186 @@ These limits apply:
   them again after a restore.
 - The panel does not update the version of an extension in a database
   (`ALTER EXTENSION ... UPDATE`) after an update of the image.
+
+## Export and import a dump
+
+A user can export a database as a dump file, and download the file. A user can also send a
+dump file to the panel and import it into a database.
+
+| Engine | Export | Import |
+| --- | --- | --- |
+| MariaDB | Yes | Yes |
+| PostgreSQL | Yes | Yes |
+| The engine of a database pack | Yes | No |
+| Valkey | No | No |
+
+> Not tested on a real server. The tests use fakes of the database clients and of the panel.
+> No test makes a real dump, or loads a real dump into a database container in gVisor.
+
+### The dump file of an export
+
+The dump has no owners and no permissions, so that a database user can load it. The agent
+compresses it with gzip.
+
+- MariaDB: SQL from `mariadb-dump`, with no `DEFINER` clauses. The name of the file is
+  `DATABASE-YYYYMMDD-HHMM.sql.gz`.
+- PostgreSQL: plain SQL from `pg_dump`. The dump does not make the extensions `postgis` and
+  `vector` (refer to [Backups, restores and staging copies](#backups-restores-and-staging-copies)).
+  The name of the file is `DATABASE-YYYYMMDD-HHMM.sql.gz`.
+- A database pack: the output of the operation `dump` of the image of the pack. The name of
+  the file is `DATABASE-YYYYMMDD-HHMM.dump.gz`.
+
+A PostgreSQL export is plain SQL, not the custom format of `pg_dump`, for these reasons:
+
+- You can read the file, and `psql` or a different tool can load it on a different server.
+- The file has the same form as a MariaDB export: SQL with gzip.
+- The custom format is compressed. Thus gzip does not make it smaller.
+
+The agent sends the dump to the panel in pieces of 4 MiB while the dump command operates. The
+server keeps no copy. The panel compares the size and the SHA-256 hash of the file with the
+result of the job. If they are different, the export fails.
+
+### Export a database
+
+1. On the page of the website, go to **Databases**.
+2. In the row of the database, select **Export or import**.
+3. Select **Export now**.
+4. Wait until the state of the export in **Recent dumps** is **Ready**.
+5. Select **Download**.
+
+With the CLI, run this command. It makes the export, waits for it, and downloads the file:
+
+```sh
+cf databases export WEBSITE DATABASE --output shop.sql.gz
+```
+
+- To download an export that is ready, add `--dump DUMP`. The command then makes no export.
+- To show the recent exports and imports of a database, run
+  `cf databases dumps WEBSITE DATABASE`.
+
+With the API, do these steps:
+
+1. Send `POST /v1/websites/{websiteId}/databases/{databaseId}/dumps`. The answer has the
+   status 202, the dump and the job.
+2. Wait until the job is complete.
+3. Send `GET /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}/download-link`.
+   The answer has `url`, `fileName`, `sizeBytes`, `sha256` and `expiresAt`.
+4. Download the file from `url` with no token. The link has a signature, and it stops after 10
+   minutes (`CF_EXPORT_LINK_MINUTES`).
+
+A download with a `Range` header continues a download that stopped. While an export of a
+database operates, a second export gets the status 409.
+
+A dump has all the data of the database. Thus the download link needs the scope
+`databases:write`, as Adminer does. A team member with the role **Viewer** sees the list of
+dumps, but cannot download a dump.
+
+### Import a dump
+
+The import takes a dump of MariaDB or PostgreSQL. The file can be plain SQL, or SQL with gzip,
+bzip2 or zstd. A PostgreSQL database also takes the custom format of `pg_dump`. The largest
+file is 50 GiB (`CF_IMPORT_MAX_BYTES`).
+
+The dump must not select or make a database. The import removes the statements `USE`,
+`CREATE DATABASE` and `CREATE SCHEMA` of a MariaDB dump. A PostgreSQL dump must not have psql
+commands, for example `\connect`. Make the PostgreSQL dump with `pg_dump` and no `--create`.
+
+Select one of these options for the data of the database:
+
+- **Replace**: the agent removes all the data of the database, and then loads the dump. You
+  cannot undo this. Make a backup or an export first.
+- **Add**: the agent loads the dump into the database, and keeps the data of the database.
+
+To import a dump, do these steps:
+
+1. On the page of the website, go to **Databases**.
+2. In the row of the database, select **Export or import**.
+3. Under **Import**, select the dump file.
+4. Select **Replace** or **Add**.
+5. Select **Replace the data** or **Upload and import**.
+6. Keep the window open until the upload is complete.
+
+The browser sends the file in parts of 4 MiB. Then the import starts. The dialog shows the
+state of the job.
+
+With the CLI, run this command. It sends the file in parts, starts the import and waits for
+it:
+
+```sh
+cf databases import WEBSITE DATABASE shop.sql.gz --replace
+```
+
+With no `--replace`, the command adds the dump to the database.
+
+With the API, do these steps:
+
+1. Send `POST /v1/websites/{websiteId}/databases/{databaseId}/imports` with `fileName` and
+   `sizeBytes`. The answer has the status 201 and the dump.
+2. Send each part with
+   `PUT /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/parts?offset=N`. The
+   body is the bytes of the part, at most 4 MiB, with the type `application/octet-stream`.
+   The offset is the number of bytes that the panel has. With a different offset, the answer
+   has the status 409 and `receivedBytes`. Continue from `receivedBytes`.
+3. Send `POST /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/start` with
+   `{"replace": true}` or `{"replace": false}`. The answer has the status 202, the dump and
+   the job.
+
+### How the agent loads a dump
+
+1. The agent downloads the file from the panel to its own directory. If the file does not
+   have the size that the panel gave, the job fails, and the database does not change.
+2. The agent makes a temporary database user that can use only this database. For MariaDB,
+   it is the definer account of the database. For PostgreSQL, it is a temporary role with the
+   role `<database>:rw`.
+3. With **Replace**, the agent removes all the data of the database.
+4. The agent makes the extensions of the database again. The superuser makes `postgis` and
+   `vector`.
+5. The database client in the container of the database server loads the dump as the
+   temporary user.
+6. The agent removes the temporary user and the file.
+
+The client of each format is different:
+
+- MariaDB: `mariadb --sandbox`, which refuses the commands of the client, for example
+  `system` and `source`. The agent removes the `DEFINER` clauses.
+- PostgreSQL, plain SQL: `psql` in restricted mode (`\restrict` with a random key). psql
+  refuses all the psql commands of the dump, for example `\!` and `\connect`. The agent
+  removes the `\restrict` and `\unrestrict` lines of a dump of `pg_dump` 18. The load is one
+  transaction: if a statement fails, the database does not change.
+- PostgreSQL, custom format: `pg_restore` with `--no-owner`, `--no-privileges` and
+  `--single-transaction`. If a statement fails, the database does not change.
+
+A MariaDB load is not one transaction. If a statement fails, the import stops, and the
+statements before it stay. With **Add**, a `DROP TABLE` statement of the dump removes the
+table of the database with the same name.
+
+### Limits
+
+- The panel refuses a dump that is larger than the free disk space of the database server. The
+  free disk space is the disk size of the database server, less the data in it. With
+  **Replace**, the free disk space also has the data of the database. The panel does the check
+  when it makes the import (as for **Replace**) and when the import starts.
+- The panel refuses an import for a suspended customer.
+- The panel needs free disk space for the file. It keeps 2 GiB free
+  (`CF_EXPORT_RESERVE_BYTES`). With less free space, a part gets the status 507.
+- The panel does not import a dump into the database of a database pack. The operation
+  `restore` of a pack operates as the administrator of the engine, and it always replaces the
+  database. Load the dump with the tools of the engine.
+
+### Keep and remove the files
+
+The panel keeps the files in the directory of the account exports (`CF_EXPORT_PATH`), in
+`database-dumps/`. These rules apply:
+
+- The panel keeps the file of an export for 7 days (`CF_EXPORT_DAYS`). A dump file that waits
+  for its import also stops after 7 days.
+- The panel keeps the files of the last 3 dumps of each database (`CF_EXPORT_KEEP`). A new
+  dump removes the older dumps.
+- The panel removes the file of an import when the job of the import ends. After a failed
+  import, send the file again.
+- The command `php artisan cloudfactory:expire-database-dumps` removes the files that
+  expired. The scheduler runs it each hour.
+
+To remove a dump and its file, select **Remove** in **Recent dumps**. The database does not
+change. With the API, send `DELETE /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}`.
+While the job of a dump operates, the panel does not remove it.

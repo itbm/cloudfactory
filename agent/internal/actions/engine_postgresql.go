@@ -191,13 +191,17 @@ func (pgDriver) closeSQL(user string) string { return pgCloseSQL(user) }
 // dumpArgs gives a dump with no extension of pgSuperuserExtensions. The user of a restore
 // cannot make such an extension, change its comment or load its configuration table, so
 // restoreDump makes these extensions as the superuser first.
-func (pgDriver) dumpArgs(name string) []string { return pgDumpArgs(name, pgSuperuserExtensions) }
+func (pgDriver) dumpArgs(name string) []string {
+	return pgDumpArgs(name, "custom", pgSuperuserExtensions)
+}
 
 // archiveDumpArgs gives a dump with all extensions, for an account export.
-func (pgDriver) archiveDumpArgs(name string) []string { return pgDumpArgs(name, nil) }
+func (pgDriver) archiveDumpArgs(name string) []string { return pgDumpArgs(name, "custom", nil) }
 
-func pgDumpArgs(name string, exclude []string) []string {
-	args := []string{"pg_dump", "--username=postgres", "--format=custom", "--no-owner", "--no-privileges"}
+// pgDumpArgs gives a pg_dump command with no owners and no privileges. format is "custom" or
+// "plain" (a database export, dbdump.go).
+func pgDumpArgs(name, format string, exclude []string) []string {
+	args := []string{"pg_dump", "--username=postgres", "--format=" + format, "--no-owner", "--no-privileges"}
 	for _, e := range exclude {
 		args = append(args, "--exclude-extension="+e)
 	}

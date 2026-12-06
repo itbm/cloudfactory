@@ -220,6 +220,13 @@ Usage:
                                                        Show or change the extensions of a PostgreSQL database. Give the full list:
                                                        the server removes the extensions that are not in it. When objects use an
                                                        extension, the change fails, and the database keeps all its extensions.
+  cf databases dumps WEBSITE DATABASE                  Show the recent exports and imports of a database.
+  cf databases export WEBSITE DATABASE [--output FILE] [--dump DUMP]
+                                                       Make a dump of a database with gzip, then download it. The panel keeps
+                                                       the file for 7 days. --dump downloads an export that is ready.
+  cf databases import WEBSITE DATABASE FILE [--replace]
+                                                       Load a dump into a MariaDB or PostgreSQL database: SQL, or SQL with gzip,
+                                                       bzip2 or zstd. --replace removes the data of the database first.
   cf databases delete WEBSITE DATABASE
   cf databases adminer WEBSITE DATABASE [--read-only]  Open a MariaDB or PostgreSQL database in Adminer, with a temporary
                                                        database user that expires after 60 minutes. The command writes an
@@ -1457,6 +1464,12 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodDelete, fmt.Sprintf("/websites/%s/databases/%v", w.ID, db["id"]), nil)
 	case "extensions":
 		return a.databaseExtensions(ctx, w.ID, args)
+	case "dumps":
+		return a.databaseDumps(ctx, w.ID, args)
+	case "export":
+		return a.databaseExport(ctx, w.ID, args)
+	case "import":
+		return a.databaseImport(ctx, w.ID, args)
 	case "adminer":
 		if err := need(args, 2, "a website and a database"); err != nil {
 			return err

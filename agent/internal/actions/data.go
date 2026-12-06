@@ -1566,6 +1566,15 @@ func (d *Deps) emptyAsUser(ctx context.Context, unixUser, dir string) error {
 // Audit batch 2, finding 5: the database is empty before the restore, so that the result is
 // the database of the backup, with no tables that the website made later.
 func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, extensions []string, feed func(ctx context.Context, client []string) error) error {
+	return d.loadDump(ctx, s, name, extensions, true, func(ctx context.Context, restore, _ []string) error {
+		return feed(ctx, restore)
+	})
+}
+
+// loadDump is restoreDump. With empty false, the database keeps its data (the import of a
+// dump with "Add"). feed gets two client commands as the temporary user: the restore client
+// (restoreClients) and the SQL client.
+func (d *Deps) loadDump(ctx context.Context, s dbServer, name string, extensions []string, empty bool, feed func(ctx context.Context, restore, sql []string) error) error {
 	drv, err := sqlOf(s.Engine)
 	if err != nil {
 		return err
@@ -1600,13 +1609,15 @@ func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, extensi
 	if err != nil {
 		return err
 	}
-	if _, err := d.sql(ctx, s, drv.emptySQL(name)); err != nil {
-		return err
+	if empty {
+		if _, err := d.sql(ctx, s, drv.emptySQL(name)); err != nil {
+			return err
+		}
 	}
 	if err := d.makeExtensions(ctx, s, name, slices.Compact(slices.Sorted(slices.Values(slices.Concat(have, extensions))))); err != nil {
 		return err
 	}
-	return feed(ctx, slices.Concat(base, client))
+	return feed(ctx, slices.Concat(base, client), slices.Concat(base, check))
 }
 
 // secretsDir holds short-lived files with passwords for the database clients.

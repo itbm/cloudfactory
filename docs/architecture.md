@@ -2672,6 +2672,24 @@ Limits of this release:
 In this release, a network member is a database server. A later release adds websites as
 members, private websites, and networks with a name.
 
+### Database dumps
+
+A user exports one database as a dump file, or imports a dump file into one database (refer to
+[databases.md](databases.md#export-and-import-a-dump)). The panel keeps the files in
+`CF_EXPORT_PATH/database-dumps`, with the limits of the account exports.
+
+- An export is one `ExportDatabase` job on the server of the database server. The agent sends
+  the dump with gzip to the panel while the dump command operates, in pieces of 4 MiB
+  (`PUT /api/agent/v1/database-dumps/{id}/file`), as for an account export. The server keeps no
+  copy.
+- The browser and the CLI send the file of an import to the panel in parts of 4 MiB
+  (`App\Services\Imports\PartUpload`, as for the archive of an account import). Then an
+  `ImportDatabase` job with the ID of the dump downloads the file
+  (`GET /api/agent/v1/database-dumps/{id}/file`) to the directory of the worker, and loads it as
+  the temporary user of a restore.
+- The scheduler runs `cloudfactory:expire-database-dumps` each hour. It removes the files that
+  expired, and fails a dump with no job after a day.
+
 ## Change of runtime without downtime
 
 The agent uses a blue and green method:
