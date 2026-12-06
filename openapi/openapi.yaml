@@ -5391,6 +5391,14 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/DnsZone' } }
                   nameServers: { type: array, items: { type: string }, description: Empty when the panel has no DNS server. A zone cannot be made then. }
+                  templateRecords:
+                    type: object
+                    additionalProperties: { type: integer }
+                    description: >-
+                      The number of records of the DNS template that a new zone of each customer
+                      gets (`/v1/brand/dns-template`), by the ID of the customer. Each customer
+                      that you can see and that gets a template is in the object. A customer that
+                      gets no template is not in the object.
     post:
       tags: [DNS]
       summary: Create a DNS zone
@@ -5415,6 +5423,13 @@ paths:
         `importRecords` (the default), the zone first gets the records that the provider has
         for the name now. The provider must answer: the response is 422 when it refuses the
         credentials. `zone.provider.imported` gives the result of the copy.
+
+
+        When the zone gets no records from a provider, it also gets the records of the DNS
+        template of the brand of the customer (`/v1/brand/dns-template`), unless
+        `applyTemplate` is false. These records are records of the customer. `template` gives
+        the records that the panel added, and the records that the zone could not take with
+        the reason. `template` is null when the panel did not use a template.
       requestBody:
         required: true
         content:
@@ -5427,8 +5442,18 @@ paths:
                 customerId: { type: [string, 'null'], description: Default is the customer of the user. }
                 accountId: { type: [string, 'null'], description: 'A DNS account of the customer, or of the panel (`/v1/dns-accounts`). Null: the DNS servers of the panel.' }
                 importRecords: { type: boolean, default: true, description: With `accountId` only. }
+                applyTemplate: { type: boolean, default: true, description: Add the records of the DNS template of the customer. }
       responses:
-        '202': { $ref: '#/components/responses/DnsZoneJobs' }
+        '202':
+          description: The panel made the zone. The jobs are in the queue, one for each DNS server.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  zone: { $ref: '#/components/schemas/DnsZone' }
+                  template: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/DnsTemplateResult' }] }
+                  jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
         '409': { description: The customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: Too many DNS changes in one minute. }
@@ -8796,6 +8821,80 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BrandInput' }
         '422': { $ref: '#/components/responses/Invalid' }
+  /v1/brand/default/dns-template:
+    get:
+      tags: [DNS]
+      summary: Get the default DNS template
+      description: >-
+        Only an administrator. The records that a new zone gets when no reseller above its
+        customer has a template. Refer to docs/dns.md.
+      responses:
+        '200':
+          description: The default template.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DnsTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [DNS]
+      summary: Change the default DNS template
+      description: >-
+        Only an administrator. An empty list removes the template. The panel checks each record
+        with the sample values of the variables (`example.com`, `192.0.2.1`, `2001:db8::1` and
+        `mail.example.net`), as a record of a zone. The response is 422 with the index of the
+        record, for example `errors["records.3.value"]`, for a record that is not correct, for an
+        unknown variable, for a CNAME record and a different record with the same name, for two
+        equal records, for an NS record of `@`, and for more than 50 records.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DnsTemplateInput' }
+      responses:
+        '200':
+          description: The saved template.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DnsTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+  /v1/brand/dns-template:
+    get:
+      tags: [DNS]
+      summary: Get the DNS template of the reseller
+      description: >-
+        Only a reseller: the template of its own brand. The zones of the reseller and of its
+        customers get it. When the reseller has no template, they get the template of the
+        nearest reseller above it, else the default template (`fallbackRecords`). The response
+        is 403 for a user who is not a reseller.
+      responses:
+        '200':
+          description: The template of the reseller.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DnsTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [DNS]
+      summary: Change the DNS template of the reseller
+      description: >-
+        Only a reseller. An empty list removes the template: the template above the reseller,
+        or the default template, then applies. The checks are the same as for the default
+        template.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DnsTemplateInput' }
+      responses:
+        '200':
+          description: The saved template.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DnsTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many changes in one minute. }
   /v1/edge-pages:
     get:
       tags: [Customers]
@@ -12781,6 +12880,76 @@ components:
               reason: { type: string }
         zone: { $ref: '#/components/schemas/DnsZone' }
         jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+    DnsTemplateRecord:
+      type: object
+      required: [type, value]
+      properties:
+        name:
+          type: [string, 'null']
+          description: >-
+            The name in the zone, for example `www`. `@` or no value is the zone itself. The
+            name can have variables.
+        type: { $ref: '#/components/schemas/DnsRecordType' }
+        value:
+          type: string
+          description: >-
+            The value, in the form of `DnsRecordInput.value`. It can have the variables
+            `{domain}` (the name of the zone), `{ipv4}` and `{ipv6}` (the public addresses of
+            the server of the oldest website with a domain in the zone: one record for each
+            address) and `{mailHost}` (the mail host name of the brand of the customer, else of
+            the mail server of the panel). A record with a variable that has no value for a zone
+            does not go to the zone.
+        ttl: { type: integer, minimum: 60, maximum: 604800, description: In seconds. The default is 3600. }
+        priority: { type: [integer, 'null'], minimum: 0, maximum: 65535, description: 'Necessary for MX, SRV, HTTPS and SVCB records.' }
+        proxied: { type: [boolean, 'null'], description: 'Only for A, AAAA and CNAME records. The setting of the proxy in a zone at a DNS provider with a proxy, for example Cloudflare. Other zones do not use it.' }
+    DnsTemplateInput:
+      type: object
+      required: [records]
+      properties:
+        records: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/DnsTemplateRecord' } }
+    DnsTemplate:
+      type: object
+      properties:
+        records: { type: array, items: { $ref: '#/components/schemas/DnsTemplateRecord' }, description: 'The records with the variables, as the panel keeps them. Empty: no template.' }
+        variables:
+          type: object
+          description: The values of the variables for the user where they do not change with the zone. Null for a value that each zone gives.
+          properties:
+            domain: { type: 'null' }
+            ipv4: { type: 'null' }
+            ipv6: { type: 'null' }
+            mailHost: { type: [string, 'null'] }
+        fallbackRecords: { type: [integer, 'null'], description: 'For a reseller: the number of records of the template that applies when the reseller has no template. Null for the default template.' }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    DnsTemplateResult:
+      type: object
+      description: The records of the DNS template in a new zone.
+      properties:
+        added:
+          type: array
+          items:
+            type: object
+            properties:
+              line: { type: integer, description: The number of the record in the template, from 1. }
+              name: { type: string }
+              type: { $ref: '#/components/schemas/DnsRecordType' }
+              value: { type: string }
+              ttl: { type: integer }
+              priority: { type: [integer, 'null'] }
+              proxied: { type: [boolean, 'null'] }
+        skipped:
+          type: array
+          description: The records that the zone could not take. One record of the template can give more than one record of the zone.
+          items:
+            type: object
+            properties:
+              line: { type: integer, description: The number of the record in the template, from 1. }
+              text: { type: string, description: The record in the form of a zone file. }
+              code:
+                type: string
+                enum: [variable, website, invalid]
+                description: '`variable`: a variable has no value for this zone. `website`: the name has the address records of a website. `invalid`: the zone does not take the record.'
+              reason: { type: string }
     Snapshot:
       type: object
       properties:

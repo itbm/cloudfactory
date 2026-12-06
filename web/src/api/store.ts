@@ -8,6 +8,7 @@
 // screenshots, the panel API has a demo seeder and a demo agent (docs/development.md).
 
 import { BUILT_IN_ENGINES } from "../lib/labels";
+import type { DnsTemplateResult } from "./dnsTemplates";
 import * as live from "./live";
 import type {
   AccountExport,
@@ -116,6 +117,7 @@ export function emptyState(): State {
     databases: [],
     dnsAccounts: [],
     dnsProviders: [],
+    dnsTemplateRecords: {},
     dnsZones: [],
     exports: [],
     images: [],
@@ -1728,18 +1730,20 @@ export async function showDnsZone(zoneId: string): Promise<void> {
 
 /**
  * Makes a zone for a domain of a customer. With a DNS account, the zone goes to its external
- * provider, and first gets the records that the provider has now ("importRecords"). The
- * promise gives the ID of the zone.
+ * provider, and first gets the records that the provider has now ("importRecords"). A zone that
+ * gets no records from a provider gets the records of the DNS template ("applyTemplate"). The
+ * promise gives the ID of the zone, and the records of the template that the zone got or did not
+ * get (null: the zone did not use a template).
  */
-export function createDnsZone(name: string, customerId?: string, accountId?: string, importRecords = true): Promise<string> {
+export function createDnsZone(name: string, customerId?: string, accountId?: string, importRecords = true, applyTemplate = true): Promise<{ id: string; template: DnsTemplateResult | null }> {
   return call(async () => {
-    const r = await live.request<{ zone: live.ApiDnsZone } & DnsJobs>("POST", "/dns-zones", {
-      name: name.trim().toLowerCase().replace(/\.$/, ""), customerId: customerId || undefined, ...(accountId ? { accountId, importRecords } : {}),
+    const r = await live.request<{ zone: live.ApiDnsZone; template: DnsTemplateResult | null } & DnsJobs>("POST", "/dns-zones", {
+      name: name.trim().toLowerCase().replace(/\.$/, ""), customerId: customerId || undefined, ...(accountId ? { accountId, importRecords } : {}), applyTemplate,
     });
     putDnsZone(r.zone);
     trackZone(r.zone.id, r.jobs);
     patchAccountZones(accountId, 1);
-    return r.zone.id;
+    return { id: r.zone.id, template: r.template ?? null };
   });
 }
 

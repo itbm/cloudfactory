@@ -1324,6 +1324,8 @@ cf dns records example.com
 
 - The panel makes the NS records of the zone. It also makes the A and AAAA records of each
   domain of a website of the customer that is in the zone.
+- The zone also gets the records of the DNS template of the brand, for example an MX record.
+  Refer to [dns.md](dns.md#zone-templates).
 - Copy the other records that the domain uses at its current DNS provider to the zone. Then
   set the name servers of the panel at the registrar of the domain. The page of the zone
   shows if the registrar has them. `cf dns check example.com` checks again.

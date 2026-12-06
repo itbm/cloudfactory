@@ -37,6 +37,8 @@ class Fixtures
         '/account',
         '/audit?perPage=100',
         '/backup-policy',
+        '/brand/default/dns-template',
+        '/brand/dns-template',
         '/certificates',
         '/container-images',
         '/customers',

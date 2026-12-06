@@ -316,3 +316,115 @@ The import of a zone file reads DS, TLSA, HTTPS and SVCB records in the form of 
 
 The export writes the records in the same form as the DNS servers of the panel. A host name has
 a dot at the end, and the parameters have no quotation marks.
+
+## Zone templates
+
+A DNS template is a list of records that the panel adds to each new zone. For example, a
+template can have the MX, SPF and DMARC records of the mail service of a brand. The records of
+a template are ordinary records of the zone. The customer can change or remove them later.
+
+### Which template a zone gets
+
+- The administrator sets the default template of the panel.
+- A reseller can set the template of its brand. The zones of the reseller and the zones of its
+  customers get this template.
+- When the reseller has no template, the zones get the template of the nearest reseller above
+  it. When no reseller above it has a template, the zones get the default template.
+- A customer of the panel itself, and an administrator, get the default template.
+
+The panel uses the same rule as for the brand. A customer sees the brand of its reseller, and a
+reseller sees its own brand. Thus the zones of a reseller get the template of its own brand.
+With this rule, the MX record of a zone and the mail host name that the customer sees in the
+panel come from the same brand.
+
+### Variables
+
+The name and the value of a record can have these variables. The panel puts the values of the
+new zone in their place.
+
+| Variable | Value |
+| --- | --- |
+| `{domain}` | The name of the zone, for example `example.com`. |
+| `{ipv4}` | The public IPv4 addresses of the server of the oldest website of the customer that has a domain in the zone. The zone gets one record for each address. |
+| `{ipv6}` | The public IPv6 addresses of the same server. The zone gets one record for each address. |
+| `{mailHost}` | The mail host name of the brand of the customer. When the brand has no mail host name, the mail host name of the server that has the mail domains of the customer. Else, the mail host name of the first server of the panel with a mail server that runs. |
+
+For example, the record `@ MX 10 {mailHost}` gives `example.com. MX 10 mail.example.net.` in
+the zone `example.com`.
+
+A record with `{ipv4}` or `{ipv6}` gives one record for each address of the server. Thus, do
+not use these variables in an SPF record: a domain with two SPF records fails the SPF check
+(RFC 7208). Use the mechanism `a` or `mx` in the SPF record. The panel does not save an SPF
+record with `{ipv4}` or `{ipv6}`.
+
+### Set the template
+
+To set the default template:
+
+1. Go to **Settings** > **Brand**.
+2. In **DNS template**, select **Add record**.
+3. Select the type.
+4. Type the name.
+5. Type the value.
+6. Select **Add record**.
+7. Do steps 2 to 6 again for each record.
+8. Select **Save template**.
+
+A reseller sets the template of its brand in **DNS template** on the **Brand** page.
+
+With the CLI:
+
+```sh
+cf dns template --json > template.json
+cf dns template --file template.json
+```
+
+- `cf dns template` shows the template that you can change. For an administrator, it is the
+  default template. `--default` also selects the default template.
+- The file is a JSON list of records, or the output of `cf dns template --json`. Each record
+  has a `name`, a `type` and a `value`. It can also have a `ttl` (3600 when it has none), a
+  `priority` (MX, SRV, HTTPS and SVCB records) and `proxied` (A, AAAA and CNAME records).
+- An empty list removes the template. The zones then get the template of a reseller above, or
+  the default template.
+
+The panel checks the records when you save the template:
+
+- A template has at most 50 records.
+- The panel puts sample values in the variables: `example.com`, `192.0.2.1`, `2001:db8::1` and
+  `mail.example.net`. Then it checks each record as a record of a zone.
+- A template cannot have NS records for `@`, because the panel makes the NS records of the
+  zone. It also cannot have a CNAME record for `@`.
+- A name with a CNAME record cannot have other records, and a template cannot have the same
+  record two times.
+- A DS record needs the NS records of its name in the template.
+- An SPF record cannot have `{ipv4}` or `{ipv6}`.
+
+When a record is not correct, the panel shows the message under the record. A message can give
+the number of a different record. The column **#** shows the number of each record.
+
+### Make a zone with the template
+
+A new zone gets the records of the template after its NS records and the records of the
+websites of the customer.
+
+- On the **DNS** page, the form **New DNS zone** has the option **Add the records of the DNS
+  template**. The option shows the number of records of the template of the customer that you
+  select. When no template applies to the customer, the form does not show the option. Clear
+  the option to make a zone without the template. With the CLI, use
+  `cf dns create example.com --no-template`.
+- A zone at an external DNS provider gets the template only when it gets no records from the
+  provider. When the provider has records for the domain, the panel copies them, and the zone
+  does not get the template.
+- A zone that an account import makes does not get the template, because its records come from
+  the export.
+
+The panel checks each record again with the real zone. It does not add a record that the zone
+cannot take, and it shows the record and the reason after it makes the zone. For example:
+
+- The record has a variable with no value, for example `{ipv4}` when no website of the customer
+  has a domain in the zone.
+- The record is an A, AAAA or CNAME record for the name of a website on the panel. The website
+  keeps its address records.
+- The zone has the same record already, or the DNS provider of the zone does not take the type,
+  for example a CAA record at a provider without CAA records.
+- The zone has the maximum number of records.

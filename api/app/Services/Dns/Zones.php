@@ -37,6 +37,8 @@ use Illuminate\Validation\ValidationException;
  *   so a domain that points to them does not show which customer controls it.
  * - The panel makes the NS records of each zone, and the A and AAAA records of the domains
  *   of the websites of the customer.
+ * - A new zone also gets the records of the DNS template of the brand of the customer
+ *   (Templates). These records are records of the customer.
  * - A zone with a DNS account goes to an external DNS provider, for example Cloudflare, and
  *   not to the DNS servers of the panel (Providers). The panel still keeps the records. The
  *   NS records of the zone are the name servers that the provider gives.
@@ -106,9 +108,16 @@ class Zones
      * provider of the account. With "importRecords", the zone first gets the records that the
      * provider has for the name now. The result of that copy is in "provider_state.imported".
      *
+     * When the zone gets no records from the provider, it also gets the records of the DNS
+     * template of the customer (Templates), unless "applyTemplate" is false. "template" is the
+     * result: the records that the panel added and the records that it skipped. It is null when
+     * the panel did not use a template.
+     *
+     * @return array{zone: DnsZone, template: ?array{added: list<array<string, mixed>>, skipped: list<array{line: int, text: string, code: string, reason: string}>}}
+     *
      * @throws ValidationException
      */
-    public function create(Customer $customer, string $name, User $user, ?DnsAccount $account = null, bool $importRecords = true): DnsZone
+    public function create(Customer $customer, string $name, User $user, ?DnsAccount $account = null, bool $importRecords = true, bool $applyTemplate = true): array
     {
         if ($account === null && self::nameServers() === []) {
             throw ValidationException::withMessages(['name' => $user->isAdministrator()
@@ -146,10 +155,13 @@ class Zones
         if ($remote !== null) {
             $this->importRemote($zone, $remote);
         }
+        // The records of the provider come in place of the template. A provider that does not
+        // have the zone yet gives no records.
+        $template = $applyTemplate && ($remote ?? []) === [] ? Templates::apply($zone) : null;
         $this->checkDelegation($zone);
         $this->push($zone, "Create DNS zone {$zone->name}");
 
-        return $zone;
+        return ['zone' => $zone, 'template' => $template];
     }
 
     /**
@@ -815,22 +827,43 @@ class Zones
             return false;
         }
         $made = false;
-        // Adversarial review, finding A6-05: the agent refuses a zone with too many records, or
-        // with an IPv6 address that has an IPv4 part. Such a zone stops the jobs of other zones.
+        // Adversarial review, finding A6-05: the agent refuses a zone with too many records.
+        // Such a zone stops the jobs of other zones.
         $free = InputRules::MAX_DNS_RECORDS_PER_ZONE - $zone->records()->count();
-        foreach ($website->server->addresses ?? [] as $address) {
-            if ($free < 1 || (str_contains($address, ':') && str_contains($address, '.'))) {
-                continue;
+        foreach (self::addresses($website->server) as [$type, $address]) {
+            if ($free < 1) {
+                break;
             }
             $free--;
-            $type = filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ? 'A' : (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? 'AAAA' : null);
-            if ($type !== null) {
-                $zone->records()->create(['name' => $name, 'type' => $type, 'ttl' => self::WEBSITE_TTL, 'value' => strtolower($address), 'proxied' => Proxy::initial($zone, $type, $proxied), 'managed' => DnsRecord::WEBSITE]);
-                $made = true;
-            }
+            $zone->records()->create(['name' => $name, 'type' => $type, 'ttl' => self::WEBSITE_TTL, 'value' => $address, 'proxied' => Proxy::initial($zone, $type, $proxied), 'managed' => DnsRecord::WEBSITE]);
+            $made = true;
         }
 
         return $made;
+    }
+
+    /**
+     * The public addresses of a server as the records of its websites use them: the type of the
+     * record ("A" or "AAAA") and the address in lower case. Adversarial review, finding A6-05:
+     * the agent refuses an IPv6 address with an IPv4 part, so the list does not have one.
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    public static function addresses(?Server $server): array
+    {
+        $found = [];
+        foreach ($server?->addresses ?? [] as $address) {
+            $address = strtolower((string) $address);
+            if (str_contains($address, ':') && str_contains($address, '.')) {
+                continue;
+            }
+            $type = filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ? 'A' : (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? 'AAAA' : null);
+            if ($type !== null) {
+                $found[] = [$type, $address];
+            }
+        }
+
+        return $found;
     }
 
     /**
