@@ -95,6 +95,9 @@ type Site struct {
 	StoppedPage string
 	// Cache is the page cache of the website (cache.go). Nil is no page cache.
 	Cache *Cache
+	// PanelOnly is true when only the users of the panel see the website (access.go). The
+	// website then has no page cache.
+	PanelOnly bool
 }
 
 // PathRoute sends the requests for some paths to a port. A path that ends with "*" is a prefix.
@@ -341,7 +344,7 @@ func SiteRoute(s Site, upstream string) map[string]any {
 	}
 	// The page cache comes after the protection. The routes with paths to other ports and the
 	// routes with a path prefix are for the services of the panel, which have no cache.
-	cached := s.Cache != nil && !s.Stopped && s.Page == "" && s.Path == "" && len(s.Paths) == 0
+	cached := s.Cache != nil && !s.PanelOnly && !s.Stopped && s.Page == "" && s.Path == "" && len(s.Paths) == 0
 	if cached {
 		handler = cacheHandler(s.Cache, handler)
 	}
@@ -354,6 +357,11 @@ func SiteRoute(s Site, upstream string) map[string]any {
 	}
 	if cached {
 		handler = purgeHandler(s.WebsiteID, handler)
+	}
+	// The panel-only mode comes first: a visitor with no access cookie sees nothing of the
+	// website, also not the maintenance page.
+	if s.PanelOnly && !s.Stopped && s.Page == "" && s.Path == "" {
+		handler = accessHandler(s.WebsiteID, handler)
 	}
 	if s.Stopped {
 		handler = stoppedResponse(s.StoppedPage)

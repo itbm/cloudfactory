@@ -70,6 +70,18 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/quadlet/quadlet.go`
   - `agent/internal/host/quota.go`
 
+- Server groups and the placement of new websites: an administrator puts servers in groups and gives a plan a group. A plan with a group puts its new websites only on the servers of the group. Only the plans with a reserved group can use its servers. Each group has a placement policy (fewest websites, least load in the last 30 minutes, or random), and the plans with no group use the default policy. The switch **Accept new websites** of a server stops new websites, database servers and mail domains on the server. The join token of a new server can give its group and its location. The page **Server groups**, `cf server-groups` and `/v1/server-groups`. Not tested on a real server: the policy least load with the load numbers of real agents
+
+  Where:
+
+  - `api/app/Services/Placement.php`
+  - `api/app/Http/Controllers/Api/ServerGroupController.php`
+  - `api/routes/api/server-groups.php`
+  - `web/src/pages/ServerGroupsPage.tsx`
+  - `web/src/api/serverGroups.ts`
+  - `cli/cmd/cf/servergroups.go`
+  - `docs/server-groups.md`
+
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
   Where: `api/app/Http/Controllers/Api/PasswordResetController.php`, `web/src/pages/PasswordResetPages.tsx`
@@ -191,7 +203,7 @@ one feature. In the list **Where**, put one path on each line.
   - `images/mail`
   - `web/src/pages/EmailPage.tsx`
 
-- Autoresponder: a mailbox can have an autoresponder with a first and a last day
+- Autoresponder: a mailbox can have an autoresponder with a first and a last day. The filter rules of the webmail continue to operate while the autoresponder is on
 
   Where:
 
@@ -225,6 +237,14 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/MailLogs.php`
   - `web/src/pages/MailLogs.tsx`
   - `cli/cmd/cf/maillogs.go`
+
+- Filter rules: the user of a mailbox makes filter rules in the webmail. A rule moves, copies, marks, tags, forwards, refuses or deletes a message. On the Email page, the menu of a mailbox opens the filter rules in the webmail
+
+  Where:
+
+  - `agent/internal/stalwart/filters.go`
+  - `agent/internal/stalwart/autoresponder.go`
+  - `web/src/pages/FilterRules.tsx`
 
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
@@ -281,6 +301,10 @@ one feature. In the list **Where**, put one path on each line.
 - Page cache of each website in the edge proxy (Souin with the Otter memory store), after the protection of the website. It keeps the pages for the visitors who did not sign in, and skips the requests with the sign-in, cart and comment cookies of WordPress and WooCommerce, the administration, cart and checkout paths, files, answers with a cookie and the excluded paths. The time is 60 seconds to 24 hours. The panel purges the cache after each deploy, restore, import, WordPress update and WP-CLI command, and a must-use plugin of WordPress purges it when the content changes, through the purge path of the edge route and the agent. The memory of the cache is one sixteenth of the memory of the server, from 64 MB to 2 GB. The plan switch `page_cache`. The **Cache** tab of a website, `cf cache` and `/v1/websites/{id}/cache`. The change applies with no restart of the website. Not tested on a real server: the cache module in the edge container in gVisor, and the purge from a WordPress site through pasta
 
   Where: `agent/internal/caddy/cache.go`, `agent/internal/actions/cache.go`, `agent/internal/edgehooks/`, `api/app/Services/WebsiteCache.php`, `api/app/Http/Controllers/Api/CacheController.php`, `web/src/pages/website/CacheTab.tsx`, `cli/cmd/cf/cache.go`, `docs/edge.md#page-cache`
+
+- Panel users only for each website in the edge proxy: only the users of the panel who can see the website can open it. The edge route asks the agent first, and the agent checks an HMAC access cookie of the website for 12 hours. A visitor with no cookie goes to the page `/websites/{id}/open` of the panel, which signs a one-time ticket for 60 seconds. The panel is not part of each request. **Sign out all users** makes a new key. The website has no page cache in this mode, and programs such as uptime checks get a redirect (302). The card **Panel users only** on the **Security** and **WordPress** tabs, `cf panel-only` and `/v1/websites/{id}/access`. The change applies with no restart of the website. Not tested on a real server: the check through the edge container in gVisor
+
+  Where: `agent/internal/caddy/access.go`, `agent/internal/edgehooks/access.go`, `agent/internal/actions/access.go`, `api/app/Services/WebsiteAccess.php`, `api/app/Http/Controllers/Api/AccessController.php`, `web/src/pages/website/PanelOnlyCard.tsx`, `web/src/pages/OpenWebsitePage.tsx`, `cli/cmd/cf/panelonly.go`. Docs: [edge.md](edge.md#panel-users-only).
 
 - Malware scan of each website with ClamAV: a scan now and a weekly schedule, the infected files of the last scan with a delete action, the last 20 scans, and the email `malware.found`. The scan runs as the website user in a gVisor container with no network, with the website and the signatures read-only. The **Security** tab of a website, `cf security scan` and `/v1/websites/{id}/malware-scans`. The image workflow checks the scan image with a test signature. Not tested on a real server: freshclam as `cf-scan` and the scan container with `systemd-run --user` in gVisor
 
@@ -368,6 +392,14 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/packs`, `agent/internal/actions/packs.go`, `api/app/Services/Packs`, `api/app/Http/Controllers/Api/PackController.php`, `web/src/pages/PacksPage.tsx`, `cli/cmd/cf/packs.go`, `agent/internal/actions/engine_pack.go`, `api/app/Services/DatabaseEngines.php`, `schema/pack-vectors.json`, `plugins/packs`, [packs.md](packs.md)
 
+- WooCommerce on install: for the application WooCommerce on the **New website** page, the panel installs WordPress and the WooCommerce plugin from WordPress.org. The install request has a list of up to 10 plugins (`wordpress.plugins`). A plugin that does not install does not stop the install: the site is ready and shows the error. Not tested on a real server: the download of a plugin from WordPress.org in a gVisor container
+
+  Where:
+
+  - `api/app/Services/WordPress.php`
+  - `agent/internal/actions/wordpress.go`
+  - `web/src/pages/NewWebsitePage.tsx`
+
 - Certificates of the customers: uploads, and certificates with DNS validation from Let's Encrypt (also wildcard certificates) through the DNS hosting of the panel, with renewals. Each domain uses the best certificate of its customer. Zones at external DNS providers work too, and other DNS services can hold the TXT records through the interface `ChallengeDns`. Refer to [certificates.md](certificates.md)
 
   Where: `api/app/Services/Certificates/`, `agent/internal/caddy/certificates.go`, `web/src/pages/CertificatesPage.tsx`, `cli/cmd/cf/certificates.go`
@@ -405,6 +437,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Http/Controllers/Api/BackupController.php` (`fullRestoreDatabases`)
   - `web/src/features/BackupsPanel.tsx`
 
+- An encrypted backup of the panel each night, before an update and on request: the panel database, the settings, the certificates and the identity of the agent of the panel server. A recovery key that only root on the panel server can read encrypts the backups, and the panel does not have it. `cf-agent panel restore` puts a backup back on the same server or on a new server. Not tested on a real server: a restore on a new server
+
+  Where:
+
+  - `agent/internal/actions/panelbackup.go`
+  - `agent/internal/actions/panelrestore.go`
+  - `api/app/Services/Backups/PanelBackups.php`
+  - `web/src/features/PanelBackupsCard.tsx`
+
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
   Where: `agent/internal/migrate`, `agent/internal/actions/imports.go`, `api/app/Services/Imports`, `api/app/Http/Controllers/Api/ImportController.php`, `web/src/pages/ImportsPage.tsx`, `cli/cmd/cf/imports.go`, [imports.md](imports.md)
@@ -441,6 +482,17 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `images/`
 
+- php.ini editor: each PHP website can change 20 php.ini settings. The table `phpIni` of the input rules gives the type and the range of each setting, and the panel API and the agent check each value with it. The editor shows the error of each line and lists the settings. When the memory limit of the website is smaller than a value, the agent writes the memory limit in its place. Refer to [php.md](php.md)
+
+  Where:
+
+  - `schema/input-rules.json`
+  - `api/app/Validation/PhpIni.php`
+  - `agent/internal/validate/phpini.go`
+  - `agent/internal/quadlet/phpini.go`
+  - `web/src/pages/website/PhpIniCard.tsx`
+  - `cli/cmd/cf/php.go`
+
 - CI, image scans, signed multi-arch releases with SBOMs, and a daily rebuild (the schedule is off, refer to [releasing.md](releasing.md#daily-image-rebuild))
 
   Where: `.github/workflows/`
@@ -455,7 +507,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
 
-- **WordPress**: The panel installs WordPress only, not WooCommerce: install the plugin in WordPress or with WP-CLI. WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
+- **WordPress**: WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
 
 - **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration.
 
@@ -477,7 +529,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Delivery log on a real server**: The tests use the lines of a real Stalwart 1.1.1 and a journal file. Nobody has read the journal of a real mail container with Podman and gVisor yet. Test that the journal has the lines of `cf-mail.service` with the user `cf-mail`. The spam filter, the milters and the hooks write some refusals with no sender and no recipients: the agent takes them from the earlier lines of the same SMTP connection, so a refusal can show no recipient when those lines are more than 500 lines before it. Entries of a mail server with much traffic can need several pages ("Load older entries"). The owner of a forwarder sees the delivery to a destination only when the destination is in a domain of the owner, and the owner of a mailbox does not see the replies of its autoresponder.
 
-- **Autoresponder**: A test with a Stalwart container showed that the mail server answers a message. Nobody has received an answer on a real server yet. When the autoresponder is on, the filter rules of the mailbox stop, and they do not start again when it is off (refer to [the autoresponder](architecture.md#autoresponder)).
+- **Autoresponder**: A test with a Stalwart container showed that the mail server answers a message, and that the filter rules of the webmail move the same message to a folder. Nobody has received an answer on a real server yet. While the autoresponder is on, the filter rules of a mail program stop. They start again when the panel turns off the autoresponder, but only when the mailbox has one script that is not `vacation`. A full mailbox refuses the change of the filter rules of the webmail, so the panel does not turn on the autoresponder until the mailbox has space. The panel does not change the period of the vacation forwarding of the webmail (refer to [Filter rules and the autoresponder](architecture.md#filter-rules-and-the-autoresponder)).
 
 - **Backups of the mailboxes**: Tests with a Stalwart container and a local restic repository made a backup, a second backup that added less than 1 KB, and a restore of the deleted messages and folders. Nobody has made a backup to real object storage yet. A backup has the folders and the messages only. It does not have the filter rules (Sieve scripts), the autoresponder, the files of the mailbox (for example the OpenPGP key file), the contacts or the calendars. A restore does not add a message that is larger than the upload limit of the mail server. The panel does not restore the backup of a removed mailbox: restore it with restic. Refer to [Backups of the mailboxes](architecture.md#backups-of-the-mailboxes).
 

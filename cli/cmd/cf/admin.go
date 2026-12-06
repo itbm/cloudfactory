@@ -205,7 +205,7 @@ func (a *app) server(ctx context.Context, sub string, args []string) error {
 		if a.json {
 			return a.printJSON(s)
 		}
-		for _, k := range []string{"name", "id", "state", "roles", "dnsName", "addresses", "agentAddress", "os", "kernel", "agentVersion", "podmanVersion", "gvisorVersion", "gvisorPlatform", "updatePolicy", "maintenanceWindow", "rebootRequired"} {
+		for _, k := range []string{"name", "id", "state", "roles", "location", "serverGroupId", "acceptsWebsites", "dnsName", "addresses", "agentAddress", "os", "kernel", "agentVersion", "podmanVersion", "gvisorVersion", "gvisorPlatform", "updatePolicy", "maintenanceWindow", "rebootRequired"} {
 			fmt.Fprintf(a.out, "%-18s %s\n", k+":", cell(s[k]))
 		}
 		a.connection(s)
@@ -231,10 +231,16 @@ func (a *app) server(ctx context.Context, sub string, args []string) error {
 		roles := fs.String("roles", "", "the roles of the server, for example web,database,dns")
 		dnsName := fs.String("dns-name", "", "the host name of the server as a name server, for example ns1.example.com")
 		noDNSName := fs.Bool("no-dns-name", false, "remove the name server host name")
+		group := fs.String("group", "", "the server group of the server, by name or ID")
+		noGroup := fs.Bool("no-group", false, "remove the server from its group")
+		accept := fs.Bool("accept-websites", true, "false: the panel puts no new website on the server")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		body := map[string]any{}
+		if err := a.serverGroupFlags(ctx, fs, *group, *noGroup, *accept, body); err != nil {
+			return err
+		}
 		for k, v := range map[string]string{"updatePolicy": *policy, "maintenanceWindow": *window, "gvisorPlatform": *platform, "dnsName": *dnsName} {
 			if v != "" {
 				body[k] = v
@@ -247,7 +253,7 @@ func (a *app) server(ctx context.Context, sub string, args []string) error {
 			body["dnsName"] = nil
 		}
 		if len(body) == 0 {
-			return errors.New("give --update-policy, --window, --gvisor-platform, --roles, --dns-name or --no-dns-name")
+			return errors.New("give --update-policy, --window, --gvisor-platform, --roles, --dns-name, --no-dns-name, --group, --no-group or --accept-websites=true|false")
 		}
 		return a.change(ctx, http.MethodPatch, path, body)
 	case "mail":

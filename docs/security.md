@@ -615,6 +615,14 @@ not trust it:
   with the token of that website: an HMAC-SHA256 of the ID with a secret of the agent in
   `<dataDir>/edgehooks/key` (mode `0600`). Thus a website can purge only its own pages. The
   agent purges at most one time each second for each website.
+- A website for panel users only lets a request through only with a valid access cookie. The
+  agent checks the cookie for each request, with the key of the website. The panel gives a
+  ticket only to a user who can see the website, and records each ticket in the audit log. A
+  ticket lasts 60 seconds, the agent accepts 2 minutes at most, and it works one time only.
+  The cookie lasts 12 hours, and it is `Secure`, `HttpOnly`, `SameSite=Lax` and for the host
+  only (`__Host-`). The agent sends the browser only to a path on the same host after the
+  sign-in. The panel keeps the key encrypted and never gives it in the API. A new key signs out
+  all users. Refer to [edge.md](edge.md#panel-users-only).
 
 ## Malware scan
 

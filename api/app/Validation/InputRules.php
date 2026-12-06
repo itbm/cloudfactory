@@ -117,11 +117,11 @@ final class InputRules
     /** The tag of an image. */
     public const IMAGE_TAG = '/^(?:^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$)/D';
 
-    /** The name of a php.ini setting. */
-    public const INI_KEY = '/^(?:^[a-z_.]{1,64}$)/D';
+    /** A whole number for a php.ini setting, with no zero at the start: PHP reads 0100 as an octal number. The table phpIni gives the range of each setting. */
+    public const INI_NUMBER = '/^(?:^(0|[1-9][0-9]{0,6})$)/D';
 
-    /** A php.ini value. It is on one line, has no double quotes and does not end with a backslash. */
-    public const INI_VALUE = '/^(?=[\\s\\S]{0,200}\\z)(?![\\s\\S]*?(?:\\\\$))(?:^[^"\\n\\r\\x00]*$)/D';
+    /** A size for a php.ini setting: a number of 1 to 6 digits with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting. */
+    public const INI_SIZE = '/^(?:^([1-9][0-9]{0,12}|[1-9][0-9]{0,5}[KMGkmg])$)/D';
 
     /** An IPv4 address in the usual form, for the value of an A record. */
     public const IPV4 = '/^(?:^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$)/D';
@@ -204,6 +204,9 @@ final class InputRules
     /** A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree. */
     public const SSH_PRIVATE_KEY = '/^(?=[\\s\\S]{0,8192}\\z)(?:^-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n([A-Za-z0-9+\\/=]{1,76}\\n)+-----END (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n?$)/D';
 
+    /** The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP. */
+    public const TIME_ZONE = '/^(?:^[A-Za-z][A-Za-z0-9_+-]{0,31}(\\/[A-Za-z0-9_+-]{1,32}){0,2}$)/D';
+
     /** The name of a TSIG key (RFC 8945) for zone transfers: a DNS name in lower case, with no dot at the end. Both servers of a transfer use the same name. */
     public const TSIG_NAME = '/^(?=[\\s\\S]{0,253}\\z)(?:^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$)/D';
 
@@ -269,8 +272,8 @@ final class InputRules
         'image' => self::IMAGE,
         'imageReference' => self::IMAGE_REFERENCE,
         'imageTag' => self::IMAGE_TAG,
-        'iniKey' => self::INI_KEY,
-        'iniValue' => self::INI_VALUE,
+        'iniNumber' => self::INI_NUMBER,
+        'iniSize' => self::INI_SIZE,
         'ipv4' => self::IPV4,
         'ipv6' => self::IPV6,
         'logCursor' => self::LOG_CURSOR,
@@ -298,6 +301,7 @@ final class InputRules
         'sshKey' => self::SSH_KEY,
         'sshKnownHosts' => self::SSH_KNOWN_HOSTS,
         'sshPrivateKey' => self::SSH_PRIVATE_KEY,
+        'timeZone' => self::TIME_ZONE,
         'tsigName' => self::TSIG_NAME,
         'tsigSecret' => self::TSIG_SECRET,
         'unixUser' => self::UNIX_USER,
@@ -347,8 +351,8 @@ final class InputRules
         'image' => 'Enter an image reference with its registry and a tag, for example ghcr.io/team/app:1.2.',
         'imageReference' => 'Enter an image reference with its registry and no tag, for example ghcr.io/team/app.',
         'imageTag' => 'Use 1 to 128 letters, digits, underscores, dots and hyphens. Do not start with a dot or a hyphen.',
-        'iniKey' => 'Use 1 to 64 lower-case letters, underscores and dots.',
-        'iniValue' => 'Use at most 200 characters on one line, with no double quotes and no backslash at the end.',
+        'iniNumber' => 'Enter a whole number with no zero at the start.',
+        'iniSize' => 'Enter a size, for example 256M.',
         'ipv4' => 'Enter an IPv4 address, for example 203.0.113.10.',
         'ipv6' => 'Enter an IPv6 address in lower-case letters, for example 2001:db8::10.',
         'logCursor' => 'Use the value next of an earlier search.',
@@ -376,6 +380,7 @@ final class InputRules
         'sshKey' => 'Enter one public SSH key on one line, for example: ssh-ed25519 AAAA... name. Do not put options before the key.',
         'sshKnownHosts' => 'Paste the public host keys of the SFTP server, one key on each line, for example the output of ssh-keyscan -p PORT HOST.',
         'sshPrivateKey' => 'Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----.',
+        'timeZone' => 'Enter a time zone, for example Europe/London.',
         'tsigName' => 'Enter a key name in lower-case letters, digits, "-" and ".", for example cf-transfer.example.net.',
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',
         'unixUser' => 'Use a name such as acme_x7k2: a letter, at most 15 letters or digits, an underscore, and 4 letters or digits.',
@@ -389,6 +394,9 @@ final class InputRules
 
     /** The types of DNS record that a user can make. */
     public const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'];
+
+    /** The values of a php.ini setting that is on or off. */
+    public const INI_BOOLEANS = ['On', 'Off', 'on', 'off', '1', '0'];
 
     /** The states of an entry of the delivery log of a mail server. */
     public const MAIL_LOG_STATUSES = ['accepted', 'delivered', 'junk', 'deferred', 'bounced', 'refused'];
@@ -519,9 +527,36 @@ final class InputRules
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
 
+    /** The largest number of plugins that the agent installs with a new WordPress site. */
+    public const MAX_WORDPRESS_PLUGINS = 10;
+
     /** The largest number of plugins or themes in one update of a WordPress site. */
     public const MAX_WORDPRESS_UPDATES = 200;
 
     /** The largest number of arguments of one WP-CLI command. */
     public const MAX_WP_CLI_ARGUMENTS = 40;
+
+    /** The php.ini settings that a website can change, by key. App\Validation\PhpIni checks the values. */
+    public const PHP_INI = [
+        'allow_url_fopen' => ['type' => 'bool', 'description' => 'PHP can open a file at a URL, for example with file_get_contents().', 'example' => 'Off'],
+        'date.timezone' => ['type' => 'timezone', 'description' => 'The time zone of the date and time functions of PHP.', 'example' => 'Europe/London'],
+        'display_errors' => ['type' => 'bool', 'description' => 'PHP shows the errors in the page. Use Off on a live website.', 'example' => 'Off'],
+        'error_reporting' => ['type' => 'enum', 'description' => 'The types of error that PHP reports.', 'example' => 'E_ALL & ~E_DEPRECATED', 'values' => ['E_ALL', 'E_ALL & ~E_DEPRECATED', 'E_ALL & ~E_DEPRECATED & ~E_NOTICE', 'E_ALL & ~E_NOTICE', 'E_ERROR | E_WARNING | E_PARSE'], 'bare' => true],
+        'max_execution_time' => ['type' => 'int', 'description' => 'The longest time that a script can run.', 'example' => '60', 'min' => 1, 'max' => 3600, 'unit' => 'seconds'],
+        'max_file_uploads' => ['type' => 'int', 'description' => 'The largest number of files in one upload.', 'example' => '20', 'min' => 1, 'max' => 1000],
+        'max_input_time' => ['type' => 'int', 'description' => 'The longest time that PHP can use to read the data of a request.', 'example' => '60', 'min' => 1, 'max' => 3600, 'unit' => 'seconds'],
+        'max_input_vars' => ['type' => 'int', 'description' => 'The largest number of input variables in one request.', 'example' => '1000', 'min' => 100, 'max' => 100000],
+        'memory_limit' => ['type' => 'size', 'description' => 'The largest quantity of memory that one script can use.', 'example' => '256M', 'min' => 16777216, 'max' => 1099511627776, 'memoryBound' => true],
+        'opcache.max_accelerated_files' => ['type' => 'int', 'description' => 'The largest number of scripts in the OPcache.', 'example' => '10000', 'min' => 200, 'max' => 1000000],
+        'opcache.memory_consumption' => ['type' => 'int', 'description' => 'The memory of the OPcache.', 'example' => '128', 'min' => 8, 'max' => 1048576, 'unit' => 'megabytes', 'memoryBound' => true],
+        'opcache.revalidate_freq' => ['type' => 'int', 'description' => 'The time between two checks of OPcache for changed scripts.', 'example' => '2', 'min' => 0, 'max' => 3600, 'unit' => 'seconds'],
+        'opcache.validate_timestamps' => ['type' => 'bool', 'description' => 'OPcache checks for changed scripts. Off is faster, but then a changed script has no effect until the website starts again.', 'example' => 'On'],
+        'output_buffering' => ['type' => 'int', 'description' => 'The size of the output buffer. 0 turns the buffer off.', 'example' => '4096', 'min' => 0, 'max' => 1048576, 'unit' => 'bytes'],
+        'post_max_size' => ['type' => 'size', 'description' => 'The largest size of the data of one request. Make it larger than upload_max_filesize.', 'example' => '64M', 'min' => 1, 'max' => 17179869184],
+        'realpath_cache_size' => ['type' => 'size', 'description' => 'The size of the cache of file paths.', 'example' => '4096K', 'min' => 4096, 'max' => 67108864],
+        'session.gc_maxlifetime' => ['type' => 'int', 'description' => 'The time after which PHP can delete the data of a session.', 'example' => '1440', 'min' => 60, 'max' => 2592000, 'unit' => 'seconds'],
+        'short_open_tag' => ['type' => 'bool', 'description' => 'PHP reads <? as the start of PHP code.', 'example' => 'Off'],
+        'upload_max_filesize' => ['type' => 'size', 'description' => 'The largest size of one uploaded file.', 'example' => '64M', 'min' => 1, 'max' => 17179869184],
+        'zlib.output_compression' => ['type' => 'bool', 'description' => 'PHP compresses the pages with gzip. Usually the web server of the website already compresses them.', 'example' => 'Off'],
+    ];
 }

@@ -182,6 +182,7 @@ class RunDemoJob implements ShouldQueue
             AgentAction::ExportWebsite => DemoExport::send($job),
             AgentAction::Backup => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(40, 900) * 1024 ** 2, 'dumps' => self::dumps($p), 'forgotten' => []],
             AgentAction::BackupMailbox => self::mailboxBackup($p),
+            AgentAction::BackupPanel => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(8, 60) * 1024 ** 2, 'forgotten' => []],
             // The demonstration has all messages of each backup in the mailbox already.
             AgentAction::RestoreMailbox => ['added' => 0, 'present' => (int) (MailboxSnapshot::where('restic_id', $p['snapshotId'] ?? '')->value('messages') ?? 0), 'tooLarge' => 0, 'failed' => 0, 'firstError' => ''],
             AgentAction::InstallHostUpdates => ['rebootRequired' => false],

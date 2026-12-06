@@ -59,7 +59,7 @@ class WordPressController extends Controller
             throw ValidationException::withMessages(['wordpress' => 'This website has WordPress.']);
         }
         $this->refuseBusy($website);
-        [$site, $password] = DB::transaction(fn () => WordPress::prepare($website, $data));
+        [$site, $password] = DB::transaction(fn () => WordPress::prepare($website, $data, $request->user()));
         $job = WordPress::install($site);
         Audit::record($request, 'Installed WordPress', $website->name, $website->customer_id);
 

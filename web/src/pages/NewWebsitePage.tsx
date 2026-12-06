@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useAction, useStore } from "../api/hooks";
+import { useAction, useLoad, useStore } from "../api/hooks";
 import { ApiError, createWebsite, makeCustomer } from "../api/store";
 import type { WordPressAdmin } from "../api/types";
 import { contextCustomers } from "../api/selectors";
+import { listServerGroups } from "../api/serverGroups";
 import type { RuntimeImage, WebsiteKind } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, PageHeader } from "../components/ui";
@@ -23,6 +24,9 @@ const KINDS: { id: WebsiteKind; title: string; text: string }[] = [
 ];
 
 const APPLICATIONS = ["WordPress", "WooCommerce", "Laravel", "Symfony", "Custom PHP", "Express", "Next.js", "Node.js app", "Flask", "Django", "FastAPI", "Python app", "Static site"];
+
+/** The plugins that the panel installs with WordPress for each application. */
+const WORDPRESS_PLUGINS: Record<string, string[]> = { WooCommerce: ["woocommerce"] };
 
 /** The usual image family for each application. */
 const FAMILY: Record<string, RuntimeImage["family"]> = {
@@ -126,7 +130,11 @@ export function NewWebsitePage() {
   const newCustomer = platform && customerId === NEW_CUSTOMER;
   const reseller = state.session.user.role === "reseller";
   const [planId, setPlanId] = useState(() => state.customers.find((c) => c.id === customerId)?.planId ?? state.plans[0]?.id ?? "");
-  const [serverId, setServerId] = useState(webServers[0]?.id ?? "");
+  // Empty: the panel selects the server by the server group and the policy of the plan
+  // (docs/server-groups.md). An administrator can select a server.
+  const [serverId, setServerId] = useState("");
+  const serverGroups = useLoad(() => (state.session.user.role === "administrator" ? listServerGroups() : Promise.resolve([])), []);
+  const groupName = (id?: string) => serverGroups.data?.find((g) => g.id === id)?.name;
   // FR-206: the panel installs WordPress in a new public PHP website.
   const wordpressApp = application === "WordPress" || application === "WooCommerce";
   const php = image?.family === "frankenphp" || image?.family === "apache-php-fpm";
@@ -149,7 +157,7 @@ export function NewWebsitePage() {
     }
     return createWebsite({
       name, application, imageId, planId, serverId, customerId: owner, kind, command: app ? startValue : command, installCommand: app ? installValue : undefined, app,
-      wordpress: canInstall && installWordPress ? wordpress : undefined,
+      wordpress: canInstall && installWordPress ? { ...wordpress, plugins: WORDPRESS_PLUGINS[application] } : undefined,
     });
   });
 
@@ -293,7 +301,7 @@ export function NewWebsitePage() {
                 </label>
                 <p className="hint" style={{ marginBottom: installWordPress ? 14 : 0 }}>
                   {installWordPress
-                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress. Then it updates WordPress with a restore point and a health check.{application === "WooCommerce" ? <> To add the shop, install the WooCommerce plugin in WordPress, or run <code>plugin install woocommerce --activate</code> on the WordPress tab.</> : null}</>
+                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress{application === "WooCommerce" ? " with the WooCommerce plugin" : ""}. Then it updates WordPress with a restore point and a health check.</>
                     : "Upload WordPress with SFTP. Then select Find WordPress on the WordPress tab."}
                 </p>
                 {installWordPress && <WordPressFields value={wordpress} onChange={setWordpress} errors={err} prefix="wordpress." />}
@@ -322,10 +330,15 @@ export function NewWebsitePage() {
                 </p>
               )}
               {webServers.length > 0 && <div style={{ marginTop: 16 }}>
-                <Field label="Server" error={err.serverId}>
+                <Field label="Server" hint="A server that you select can be outside the server group of the plan, or not accept new websites." error={err.serverId}>
                   {(p) => (
                     <select {...p} className="select" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-                      {webServers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.location ? ` (${s.location})` : ""} · CPU {s.cpuPercent}%</option>)}
+                      <option value="">Automatic: the server group and the policy of the plan</option>
+                      {webServers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}{s.location ? ` (${s.location})` : ""} · CPU {s.cpuPercent}%{groupName(s.serverGroupId) ? ` · Group ${groupName(s.serverGroupId)}` : ""}{s.acceptsWebsites ? "" : " · No new websites"}
+                        </option>
+                      ))}
                     </select>
                   )}
                 </Field>

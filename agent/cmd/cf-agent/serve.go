@@ -272,6 +272,8 @@ func newDeps(cfg config.Config, run execx.Runner) (*actions.Deps, error) {
 		// The panel uses these addresses for the DNS records of the websites on this server.
 		PublicAddresses: cfg.PublicAddresses,
 	}
+	// G05: the recovery key of the panel backups, on the panel server only.
+	d.PanelRecoveryKeyFile, d.AgentConfigFile = panelRecoveryKey, config.DefaultPath
 	// The runtimes of the packs of the server (docs/packs.md). A pack that is not valid does
 	// not stop the agent: the agent writes it in its log, and the other packs load.
 	if err := d.LoadPacks(); err != nil {
