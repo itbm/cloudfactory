@@ -166,6 +166,8 @@ describe("the visitor statistics of a website", () => {
     fireEvent.click(await within(main()).findByRole("button", { name: "Turn off statistics" }));
     const dialog = screen.getByRole("dialog", { name: "Turn off visitor statistics?" });
     expect(dialog.textContent).toContain("deletes all its statistics");
+    // In a stack, the backdrop of the dialog gets the margin of the stack and leaves a gap.
+    expect(dialog.closest(".stack")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Turn off and delete" }));
     await waitFor(() => expect(changes(api)).toEqual([{ method: "PUT", path: path(ACME), body: { enabled: false } }]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
