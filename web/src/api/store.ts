@@ -2275,6 +2275,7 @@ export function savePlan(plan: Plan) {
     networks: plan.networks,
     serverGroupId: plan.serverGroupId ?? null,
     features: plan.features,
+    wordpressDefaults: plan.wordpressDefaults,
   };
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());
 }
