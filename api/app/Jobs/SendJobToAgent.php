@@ -7,6 +7,7 @@ use App\Models\AgentJob;
 use App\Models\Server;
 use App\Services\AgentClient;
 use App\Services\JobOutcome;
+use App\Services\Secrets\SecretUnavailable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
@@ -47,6 +48,13 @@ class SendJobToAgent implements ShouldQueue
         }
         try {
             $client->send($job);
+        } catch (SecretUnavailable $e) {
+            // The panel could not read a variable from a secret manager (docs/secret-managers.md).
+            // The job fails now: the container would start with no value. The message names the
+            // account and the key, and has no value.
+            app(JobOutcome::class)->finish($job, JobState::Failed, 'The panel could not read a secret: '.$e->getMessage());
+
+            return;
         } catch (ConnectionException $e) {
             // The server page shows the reason to the administrator at the first failure. The
             // queue tries again, and the job fails only after the last attempt.

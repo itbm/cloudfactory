@@ -4,6 +4,7 @@
 import type { ThemeChoice } from "../lib/theme";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
+import type { SecretRef } from "./secrets";
 
 export type Role = "administrator" | "reseller" | "owner";
 
@@ -1804,6 +1805,8 @@ export interface GitSource {
   deployQueued: boolean;
   /** The names of the secrets. The API does not give the values. */
   secrets: string[];
+  /** The secrets whose values are in a secret manager. */
+  secretReferences: SecretRef[];
 }
 
 export interface Release {
