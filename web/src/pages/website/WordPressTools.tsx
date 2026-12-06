@@ -1,7 +1,7 @@
 import { ArrowUpRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { readMaintenance } from "../../api/edge";
-import { useAction, useLoad } from "../../api/hooks";
+import { useAction, useLoad, useStore } from "../../api/hooks";
 import { ApiError, readSecurity } from "../../api/store";
 import type { Job, WordPressItem, WordPressSite, Website } from "../../api/types";
 import {
@@ -21,7 +21,9 @@ import {
 import { Card, ConfirmButton, Field, FormError, JobRow, Live, Modal, Status, TableWrap, Toggle } from "../../components/ui";
 import { relativeTime } from "../../lib/format";
 import { addressInList } from "../../lib/ip";
+import { jobActive } from "../../lib/labels";
 import { CopyField } from "./AccessTab";
+import { JOB_TITLE as SECURITY_JOB_TITLE } from "./SecurityTab";
 
 // The WordPress tools on the WordPress tab (docs/wordpress.md). Each change is a job that runs
 // WP-CLI in the container of the website. The tab loads WordPress again when a job ends.
@@ -356,9 +358,13 @@ function AdminAccessForm({ website, allow, yourAddress, onSaved }: { website: We
   const values = valuesOf(text);
   const save = useAction((list: string[]) => setAdminAllow(website.id, list).then((s) => onSaved(s.wordpressAdmin.allow)));
   const mine = addressInList(values, yourAddress);
+  // The panel saves the list at once, and a job applies it to the edge proxy. The card shows
+  // that job while it runs, and its error when it fails, as the Security tab does.
+  const last = useStore().jobs.find((j) => j.websiteId === website.id && j.title === SECURITY_JOB_TITLE);
   return (
     <Card title="WordPress admin access" actions={allow.length ? <Status tone="success">{allow.length === 1 ? "1 address" : `${allow.length} addresses`}</Status> : <Status tone="neutral">All addresses</Status>}>
       <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void save.run(values); }}>
+        {last && (jobActive(last) || last.state === "failed") && <ul className="job-list" style={{ marginBottom: 12 }}><JobRow job={last} /></ul>}
         <FormError error={save.error} shown={Object.keys(save.error?.fields ?? {}).filter((k) => k.startsWith("wordpressAdmin"))} />
         <Field
           label="Allowed addresses"

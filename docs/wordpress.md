@@ -203,7 +203,9 @@ visitors from an address that is not in the list cannot open these posts.
 The list is a part of the protection of the website. Refer to
 [architecture.md](architecture.md#protection-of-a-website). A list can have 200 addresses and
 ranges. An empty list opens wp-admin to all addresses. The change applies with no restart of
-the website.
+the website. The panel saves the list at once, and a job applies it to the edge proxy. The
+card shows that job while it runs, and its error when it fails. Until the job is complete, the
+edge proxy uses the previous list.
 
 To limit wp-admin:
 
@@ -232,8 +234,8 @@ it installs WordPress in a website of the plan. The sites that have WordPress do
   that is in the plan and in the request installs one time. The agent activates each plugin.
 - A plan can have 10 plugins. An install request can have 10 more.
 - The theme installs after the plugins. The agent activates the theme, and then it checks
-  that WordPress loads. When WordPress does not load, the agent activates the previous theme
-  again.
+  that WordPress loads. When WordPress does not load, or when WP-CLI gives an error, the agent
+  activates the previous theme again.
 - A plugin or a theme that does not install does not stop the install. The site is ready, and
   the **WordPress** tab shows the error. Install or activate the item on the tab.
 - Each plugin and the theme is a name from WordPress.org, for example `wordfence`. The

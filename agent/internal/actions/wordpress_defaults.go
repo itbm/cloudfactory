@@ -16,7 +16,16 @@ func (d *Deps) wpInstallTheme(ctx context.Context, site *Site, slug string) stri
 		previous = ""
 	}
 	if _, err := d.wp(ctx, site, "", "theme", "install", slug, "--activate"); err != nil {
-		return slug + ": " + wpText(err.Error(), 300)
+		failed := slug + ": " + wpText(err.Error(), 300)
+		// WP-CLI can fail after WordPress saved the new theme, for example in a hook of
+		// switch_theme. Thus the agent activates the previous theme again. When that theme is
+		// still active, WP-CLI only gives a warning.
+		if previous != "" {
+			if _, err := d.wp(context.WithoutCancel(ctx), site, "", append([]string{"theme", "activate", previous}, wpMaintenance...)...); err != nil {
+				return failed + "; the agent could not activate the previous theme: " + wpText(err.Error(), 100)
+			}
+		}
+		return failed
 	}
 	loadErr := d.wpLoads(ctx, site)
 	if loadErr == nil {

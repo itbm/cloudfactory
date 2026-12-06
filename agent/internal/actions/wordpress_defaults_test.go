@@ -65,6 +65,20 @@ func TestInstallWordPressActivatesThePreviousThemeWhenTheThemeOfThePlanFails(t *
 		t.Errorf("themeError = %q", got)
 	}
 
+	// WP-CLI fails after it saved the new theme: the previous theme is active again.
+	d, f = withWordPress(t)
+	f.Rules = append([]execx.Rule{
+		{Prefix: wpCmd + "option get stylesheet", Output: "twentytwentyfive\n"},
+		{Prefix: wpCmd + "theme install broken", Err: errors.New("exit status 255: PHP Fatal error:  x in a hook of switch_theme")},
+	}, f.Rules...)
+	job, err = d.InstallWordPress(req)
+	if err := runSteps(t, job, err); err != nil {
+		t.Fatal(err)
+	}
+	if !f.Called(wpCmd + "theme activate twentytwentyfive --skip-plugins --skip-themes") {
+		t.Errorf("no undo after a failed install: %v", f.Calls)
+	}
+
 	// A theme that does not install.
 	d, f = withWordPress(t)
 	f.Rules = append([]execx.Rule{{Prefix: wpCmd + "theme install nothing", Err: errors.New("exit status 1: Error: The theme could not be found.")}}, f.Rules...)
