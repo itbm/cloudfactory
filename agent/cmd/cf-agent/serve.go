@@ -32,6 +32,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/hostupdate"
 	"github.com/itbm/cloudfactory/agent/internal/images"
 	"github.com/itbm/cloudfactory/agent/internal/jobs"
+	"github.com/itbm/cloudfactory/agent/internal/logship"
 	"github.com/itbm/cloudfactory/agent/internal/panel"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
 	"github.com/itbm/cloudfactory/agent/internal/safefs"
@@ -354,12 +355,19 @@ func prepareWorker(cfg config.Config, uid, gid int) error {
 	if err := ownWorkerDir(cfg.DataDir, edgeHooksDir, uid, gid); err != nil {
 		return err
 	}
+	if err := ownWorkerDir(cfg.DataDir, logshipDir, uid, gid); err != nil {
+		return err
+	}
 	return ownImports(cfg.DataDir, uid, gid)
 }
 
 // logsDir is the directory of the access logs of the websites in the data directory. Only the
 // worker can open it (sitelogs.Store).
 const logsDir = "logs"
+
+// logshipDir is the directory of the log forwarders of the websites in the data directory. The
+// files have credentials, so only the worker can open it (logship.Manager).
+const logshipDir = "logship"
 
 // ownLogs gives the directory of the access logs to the worker.
 func ownLogs(dataDir string, uid, gid int) error {
@@ -622,7 +630,12 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	// The access log of the edge proxy. The receiver listens before the edge proxy starts, so
 	// that Caddy can send the first entries.
 	deps.AccessLogs = &sitelogs.Store{Dir: filepath.Join(cfg.DataDir, logsDir)}
-	receiver := &sitelogs.Receiver{Addr: net.JoinHostPort(quadlet.ServiceAddress, strconv.Itoa(quadlet.EdgeLogPort)), Store: deps.AccessLogs}
+	// The log forwarding of the websites gets each entry of the access log, and the new lines
+	// of the log of the containers (docs/log-forwarding.md).
+	deps.LogShip = &logship.Manager{Dir: filepath.Join(cfg.DataDir, logshipDir), Follow: deps.FollowContainerLog}
+	go deps.LogShip.Run(ctx)
+	receiver := &sitelogs.Receiver{Addr: net.JoinHostPort(quadlet.ServiceAddress, strconv.Itoa(quadlet.EdgeLogPort)), Store: deps.AccessLogs,
+		Taps: []func(string, sitelogs.Access){deps.LogShip.Access}}
 	go receiver.Run(ctx)
 	// The calls of the edge proxy: a purge of the page cache from a website.
 	startEdgeHooks(ctx, cfg, deps)

@@ -108,6 +108,16 @@ Usage:
                                                        Search the requests to the website (the access log of the edge
                                                        proxy), and the output and the errors of its containers. The
                                                        oldest entry comes first. "-word" in --search excludes a word.
+  cf logs forwarders list WEBSITE                      The destinations of the logs of the website, with the state from the agent.
+  cf logs forwarders add WEBSITE --kind syslog|loki|http --name NAME --url URL [--source access,output,error]
+          [--user USER | --token] [--tenant TENANT] [--header NAME] [--off]
+                                                       Send the logs to a syslog server over TLS, Grafana Loki or an HTTP
+                                                       log intake. The password, the token or the value of the header comes
+                                                       from CF_LOG_SECRET or from the standard input.
+  cf logs forwarders set WEBSITE FORWARDER_ID --on | --off
+                                                       Turn a forwarder on or off. A forwarder that is off sends nothing.
+  cf logs forwarders remove WEBSITE FORWARDER_ID
+  cf logs forwarders test WEBSITE FORWARDER_ID         Send one test entry now.
   cf cron list WEBSITE
   cf cron add WEBSITE --schedule "M H DOM MON DOW" --command COMMAND [--off]
                                                        The command runs in the container of the website, in /app. The time is UTC.
@@ -130,6 +140,21 @@ Usage:
   cf wordpress cli WEBSITE -- ARGUMENTS...             Run one WP-CLI command, for example: cf wordpress cli acme.example -- plugin list.
                                                        No shell: each argument goes to WP-CLI as it is. Fails when the exit code is not 0.
   cf wordpress commands WEBSITE                        The WP-CLI commands that users ran, with no passwords.
+  cf wordpress plugin-install WEBSITE SOURCE [--activate]
+                                                       Install a plugin: a slug from WordPress.org or the https:// address of a ZIP
+                                                       file. With --activate, the agent checks that WordPress loads, and
+                                                       deactivates the plugin again when it does not.
+  cf wordpress plugin-activate|plugin-deactivate|plugin-delete WEBSITE NAME
+                                                       Delete runs the uninstall code of the plugin. It can delete its data.
+  cf wordpress theme-install WEBSITE SOURCE [--activate]
+  cf wordpress theme-activate|theme-delete WEBSITE NAME
+  cf wordpress users WEBSITE                           The users of the site from the last check.
+  cf wordpress password WEBSITE USER_ID                Give a user a new password. The command shows it once.
+  cf wordpress sign-in WEBSITE [--user USER_ID]        A link that opens wp-admin with no password. It works one time, for 5 minutes.
+  cf wordpress debug WEBSITE on|off                    WP_DEBUG in wp-config.php. The errors go to the log of the website.
+  cf wordpress admin-access WEBSITE [ADDRESS]... [--all]
+                                                       Only these IP addresses open wp-admin. --all opens it to all addresses.
+                                                       With no address, show the list.
   cf uptime-checks list [WEBSITE] [--state up|down|pending|paused]
                                                        The checks that are down come first.
   cf uptime-checks get WEBSITE CHECK_ID                The state, the uptime and the incidents of a check.
