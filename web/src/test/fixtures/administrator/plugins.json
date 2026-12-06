@@ -103,11 +103,15 @@
                             "A",
                             "AAAA",
                             "CNAME",
+                            "HTTPS",
+                            "SVCB",
                             "MX",
                             "TXT",
                             "SRV",
                             "CAA",
-                            "NS"
+                            "TLSA",
+                            "NS",
+                            "DS"
                         ],
                         "credentials": [
                             {

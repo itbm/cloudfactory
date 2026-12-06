@@ -4,6 +4,194 @@ package validate
 
 import "regexp"
 
+var ruleAppAdminUser = rule{
+	what:    "user name of an administrator",
+	pattern: regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{2,59}$`),
+	not:     []*regexp.Regexp{regexp.MustCompile(`^(?i:admin|administrator)$`)},
+	echo:    true,
+}
+
+// AppAdminUser checks a value with the rule "appAdminUser" of schema/input-rules.json.
+//
+// The user name of the first administrator of an app (cf-app/1). It has 3 to 60 letters, digits, dots, underscores and hyphens. The first character is a letter or a digit. It is not "admin" or "administrator" in any case, because attackers try these names first.
+func AppAdminUser(s string) error { return ruleAppAdminUser.check(s) }
+
+var ruleAppArchiveURL = rule{
+	what:      "address of an archive",
+	pattern:   regexp.MustCompile(`^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?(/([A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?$`),
+	maxLength: 1000,
+	echo:      true,
+}
+
+// AppArchiveURL checks a value with the rule "appArchiveUrl" of schema/input-rules.json.
+//
+// The HTTPS address of an archive of an app pack (cf-app/1). The host is a DNS name in lower case, not an IP address. The address has no port, no user name, no password and no fragment. A % starts an escape of two hexadecimal digits.
+func AppArchiveURL(s string) error { return ruleAppArchiveURL.check(s) }
+
+var ruleAppCronSchedule = rule{
+	what:      "cron schedule of an app",
+	pattern:   regexp.MustCompile(`^([0-5]?[0-9]|\*/(5|6|10|12|15|20|30)) (\*|([01]?[0-9]|2[0-3])(-([01]?[0-9]|2[0-3]))?)(/[1-9][0-9]?)?(,(\*|([01]?[0-9]|2[0-3])(-([01]?[0-9]|2[0-3]))?)(/[1-9][0-9]?)?)* (\*|(0?[1-9]|[12][0-9]|3[01])(-(0?[1-9]|[12][0-9]|3[01]))?)(/[1-9][0-9]?)?(,(\*|(0?[1-9]|[12][0-9]|3[01])(-(0?[1-9]|[12][0-9]|3[01]))?)(/[1-9][0-9]?)?)* (\*|(0?[1-9]|1[0-2])(-(0?[1-9]|1[0-2]))?)(/[1-9][0-9]?)?(,(\*|(0?[1-9]|1[0-2])(-(0?[1-9]|1[0-2]))?)(/[1-9][0-9]?)?)* (\*|[0-7](-[0-7])?)(/[1-9][0-9]?)?(,(\*|[0-7](-[0-7])?)(/[1-9][0-9]?)?)*$`),
+	maxLength: 200,
+	echo:      true,
+}
+
+// AppCronSchedule checks a value with the rule "appCronSchedule" of schema/input-rules.json.
+//
+// The schedule of a cron job of an app pack (cf-app/1), with the fields of cronSchedule. The job runs at most one time in 5 minutes: the minute is one number, or a step of 5, 6, 10, 12, 15, 20 or 30.
+func AppCronSchedule(s string) error { return ruleAppCronSchedule.check(s) }
+
+var ruleAppDirectory = rule{
+	what:      "directory of an app",
+	pattern:   regexp.MustCompile(`^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,7})$`),
+	maxLength: 200,
+	echo:      true,
+}
+
+// AppDirectory checks a value with the rule "appDirectory" of schema/input-rules.json.
+//
+// A directory in /app for the files of an app pack (cf-app/1), for example "public". "." is /app. It has at most 8 parts. A part does not start with a dot.
+func AppDirectory(s string) error { return ruleAppDirectory.check(s) }
+
+var ruleAppDisk = rule{
+	what:    "disk space of an app",
+	pattern: regexp.MustCompile(`^[1-9][0-9]{1,6}$`),
+	echo:    true,
+}
+
+// AppDisk checks a value with the rule "appDisk" of schema/input-rules.json.
+//
+// The smallest disk limit of a website for an app pack (cf-app/1), in MiB, for example "2048".
+func AppDisk(s string) error { return ruleAppDisk.check(s) }
+
+var ruleAppEnvName = rule{
+	what:    "name of an environment variable of an app",
+	pattern: regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`),
+	not:     []*regexp.Regexp{regexp.MustCompile(`^(PORT|HOST|HOME|PATH|PWD|SERVER_NAME)$`), regexp.MustCompile(`^(CF|FRANKENPHP|CADDY|XDG|APACHE)_`), regexp.MustCompile(`^(PHPRC|PHP_INI_SCAN_DIR|NODE_OPTIONS|NODE_PATH|NODE_TLS_REJECT_UNAUTHORIZED|NODE_EXTRA_CA_CERTS)$`), regexp.MustCompile(`^(LD|SSL_CERT|GIT|COMPOSER)_`), regexp.MustCompile(`^PYTHON`), regexp.MustCompile(`(?i:_proxy$|^npm_config_)`)},
+	echo:    true,
+}
+
+// AppEnvName checks a value with the rule "appEnvName" of schema/input-rules.json.
+//
+// The name of an environment variable of an app pack (cf-app/1). It obeys envName. It also cannot be a name that changes the loader, the PHP settings, Node.js, Python, the proxy, the certificates, Git, npm or Composer, because the website keeps the variable and the customer cannot see its value.
+func AppEnvName(s string) error { return ruleAppEnvName.check(s) }
+
+var ruleAppEnvValue = rule{
+	what:      "value of an environment variable of an app",
+	pattern:   regexp.MustCompile(`^[^\x00\n\r]*$`),
+	maxLength: 1024,
+	empty:     true,
+	echo:      true,
+}
+
+// AppEnvValue checks a value with the rule "appEnvValue" of schema/input-rules.json.
+//
+// The value of an environment variable of an app pack (cf-app/1), before the panel replaces the placeholders. It is on one line. It can be empty. With at most 8 placeholders, the value after the replacement obeys envValue.
+func AppEnvValue(s string) error { return ruleAppEnvValue.check(s) }
+
+var ruleAppHealthText = rule{
+	what:      "text of a health check",
+	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
+	maxLength: 100,
+	echo:      true,
+}
+
+// AppHealthText checks a value with the rule "appHealthText" of schema/input-rules.json.
+//
+// A text that the answer of the health check of an app (cf-app/1) must contain, for example "ok". It is on one line and has no control characters.
+func AppHealthText(s string) error { return ruleAppHealthText.check(s) }
+
+var ruleAppLocale = rule{
+	what:    "language of an app",
+	pattern: regexp.MustCompile(`^[a-z]{2,3}(_[A-Z]{2})?$`),
+	echo:    true,
+}
+
+// AppLocale checks a value with the rule "appLocale" of schema/input-rules.json.
+//
+// The language of an app (cf-app/1): a language code in lower case and an optional country code in capitals, for example en_GB or de.
+func AppLocale(s string) error { return ruleAppLocale.check(s) }
+
+var ruleAppMemory = rule{
+	what:    "memory of an app",
+	pattern: regexp.MustCompile(`^[1-9][0-9]{1,5}$`),
+	echo:    true,
+}
+
+// AppMemory checks a value with the rule "appMemory" of schema/input-rules.json.
+//
+// The smallest memory limit of a website for an app pack (cf-app/1), in MiB, for example "512".
+func AppMemory(s string) error { return ruleAppMemory.check(s) }
+
+var ruleAppSecretName = rule{
+	what:    "name of a secret of an app",
+	pattern: regexp.MustCompile(`^[a-z]{1,16}$`),
+	echo:    true,
+}
+
+// AppSecretName checks a value with the rule "appSecretName" of schema/input-rules.json.
+//
+// The name of one more secret of an app pack (cf-app/1), for example "jwt". It gives the placeholder {secret.jwt} and the variable CF_APP_SECRET_JWT.
+func AppSecretName(s string) error { return ruleAppSecretName.check(s) }
+
+var ruleAppStartTimeout = rule{
+	what:    "start time of an app",
+	pattern: regexp.MustCompile(`^([3-9][0-9]|[1-8][0-9]{2}|900)$`),
+	echo:    true,
+}
+
+// AppStartTimeout checks a value with the rule "appStartTimeout" of schema/input-rules.json.
+//
+// The longest time in seconds that the agent waits for the health check of an app (cf-app/1) after a start: 30 to 900.
+func AppStartTimeout(s string) error { return ruleAppStartTimeout.check(s) }
+
+var ruleAppStrip = rule{
+	what:    "number of directories",
+	pattern: regexp.MustCompile(`^[0-3]$`),
+	echo:    true,
+}
+
+// AppStrip checks a value with the rule "appStrip" of schema/input-rules.json.
+//
+// The number of directories that the agent removes from the start of each name in an archive of an app pack (cf-app/1).
+func AppStrip(s string) error { return ruleAppStrip.check(s) }
+
+var ruleAppTimezone = rule{
+	what:      "time zone of an app",
+	pattern:   regexp.MustCompile(`^(UTC|[A-Z][A-Za-z_-]+(/[A-Za-z0-9_+-]+){1,2})$`),
+	maxLength: 64,
+	echo:      true,
+}
+
+// AppTimezone checks a value with the rule "appTimezone" of schema/input-rules.json.
+//
+// The time zone of an app (cf-app/1), as a name of the tz database, for example Europe/London or UTC.
+func AppTimezone(s string) error { return ruleAppTimezone.check(s) }
+
+var ruleAppTitle = rule{
+	what:      "title of an app",
+	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f-][^\x00-\x1f\x7f]*$`),
+	maxLength: 100,
+	echo:      true,
+}
+
+// AppTitle checks a value with the rule "appTitle" of schema/input-rules.json.
+//
+// The title of the site of an app (cf-app/1). It is on one line, has no control characters and does not start with -. The panel and the agent also refuse the Unicode control characters, U+2028, U+2029 and the bidirectional controls.
+func AppTitle(s string) error { return ruleAppTitle.check(s) }
+
+var ruleAppUrlPath = rule{
+	what:      "path of an app",
+	pattern:   regexp.MustCompile(`^/([A-Za-z0-9._~@:+,=-]+(/[A-Za-z0-9._~@:+,=-]+)*/?)?$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`/\.\.?(/|$)`)},
+	maxLength: 200,
+	echo:      true,
+}
+
+// AppUrlPath checks a value with the rule "appUrlPath" of schema/input-rules.json.
+//
+// A path of an app pack (cf-app/1), for example "/status.php" or "/administrator/". The path has no empty part, no "." part and no ".." part.
+func AppUrlPath(s string) error { return ruleAppUrlPath.check(s) }
+
 var ruleAutoresponderSubject = rule{
 	what:      "subject of the autoresponder",
 	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
@@ -118,6 +306,16 @@ var ruleDatabasePassword = rule{
 // The password of a database user. The panel makes it. It has only letters and digits, so that it needs no quotation marks in a command, in SQL or in a connection address.
 func DatabasePassword(s string) error { return ruleDatabasePassword.check(s) }
 
+var ruleDatabasePasswordHash = rule{
+	what:    "database password hash",
+	pattern: regexp.MustCompile(`^(\*[0-9A-F]{40}|SCRAM-SHA-256\$[0-9]{1,7}:[A-Za-z0-9+/]{4,88}={0,2}\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=|[0-9a-f]{64})$`),
+}
+
+// DatabasePasswordHash checks a value with the rule "databasePasswordHash" of schema/input-rules.json.
+//
+// The password hash of a database user from a backup: mysql_native_password for MariaDB, SCRAM-SHA-256 for PostgreSQL, or SHA-256 in hexadecimal for Valkey. The agent reads it during a backup. The panel gives it back to the agent when it makes the user again.
+func DatabasePasswordHash(s string) error { return ruleDatabasePasswordHash.check(s) }
+
 var ruleDigest = rule{
 	what:    "digest",
 	pattern: regexp.MustCompile(`^sha256:[0-9a-f]{64}$`),
@@ -140,6 +338,17 @@ var ruleDNSCaa = rule{
 //
 // The value of a CAA record: the flags (0 or 128), the tag and a text in quotation marks. The text has no quotation mark and no backslash.
 func DNSCaa(s string) error { return ruleDNSCaa.check(s) }
+
+var ruleDNSDs = rule{
+	what:    "DS value",
+	pattern: regexp.MustCompile(`^(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]) (8|10|13|14|15|16) (2 [0-9A-F]{64}|4 [0-9A-F]{96})$`),
+	echo:    true,
+}
+
+// DNSDs checks a value with the rule "dnsDs" of schema/input-rules.json.
+//
+// The value of a DS record of a delegation: the key tag, the algorithm, the digest type and the digest. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2 (SHA-256, 64 hexadecimal digits) or 4 (SHA-384, 96 hexadecimal digits). The digest is in upper case, as in the DS record that the panel gives for a zone with DNSSEC. The rule refuses SHA-1 (digest type 1) and the older algorithms.
+func DNSDs(s string) error { return ruleDNSDs.check(s) }
 
 var ruleDNSHost = rule{
 	what:      "DNS host name",
@@ -178,6 +387,42 @@ var ruleDNSSrv = rule{
 //
 // The value of an SRV record after the priority: the weight, the port and the host name of the target.
 func DNSSrv(s string) error { return ruleDNSSrv.check(s) }
+
+var ruleDNSSvcb = rule{
+	what:      "HTTPS or SVCB value",
+	pattern:   regexp.MustCompile(`^(\.|((_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)( (mandatory=(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint)(,(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint))*|alpn=([a-z0-9._/-]{2,255},)*[a-z0-9._/-]{1,255}|no-default-alpn|port=(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])|ipv4hint=(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(,(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*|ech=([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})|ipv6hint=[0-9a-f:]{2,39}(,[0-9a-f:]{2,39})*))*$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`^[^ ]*\.[0-9]+( |$)`)},
+	maxLength: 2048,
+	echo:      true,
+}
+
+// DNSSvcb checks a value with the rule "dnsSvcb" of schema/input-rules.json.
+//
+// The value of an HTTPS or SVCB record after the priority: the target and the SvcParams (RFC 9460). The target is "." (the name of the record) or a full host name in lower case with no dot at the end. The keys are mandatory, alpn, no-default-alpn, port, ipv4hint, ech and ipv6hint. A list has commas, and the value has no quotation marks and no backslashes. In the list of alpn, each ID before the last ID has 2 or more characters, because Knot DNS cannot load a list with a shorter ID there. The pattern checks the form. The panel and the agent also check that each key is in the value one time, that mandatory names only other keys of the value, that no-default-alpn comes with alpn, that each ipv6hint address is valid, and that the priority 0 has no SvcParams (schema/dns-record-vectors.json).
+func DNSSvcb(s string) error { return ruleDNSSvcb.check(s) }
+
+var ruleDNSTlsa = rule{
+	what:      "TLSA value",
+	pattern:   regexp.MustCompile(`^[0-3] [01] (0 ([0-9a-f]{2})+|1 [0-9a-f]{64}|2 [0-9a-f]{128})$`),
+	maxLength: 4102,
+}
+
+// DNSTlsa checks a value with the rule "dnsTlsa" of schema/input-rules.json.
+//
+// The value of a TLSA record (RFC 6698): the certificate usage (0 to 3), the selector (0 or 1), the matching type (0 to 2) and the data in hexadecimal, in lower case. The data has 64 digits for the matching type 1 (SHA-256), 128 digits for the matching type 2 (SHA-512), and an even number of digits, at most 4096, for the matching type 0 (the full certificate or public key).
+func DNSTlsa(s string) error { return ruleDNSTlsa.check(s) }
+
+var ruleDNSTlsaName = rule{
+	what:      "TLSA record name",
+	pattern:   regexp.MustCompile(`^_(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])\._(tcp|udp|sctp)(\.(_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?))*$`),
+	maxLength: 200,
+	echo:      true,
+}
+
+// DNSTlsaName checks a value with the rule "dnsTlsaName" of schema/input-rules.json.
+//
+// The name of a TLSA record in its zone: a port label and a protocol label, then the name of the host, for example "_443._tcp" for the zone itself or "_25._tcp.mail" (RFC 6698, section 3). The protocol is tcp, udp or sctp.
+func DNSTlsaName(s string) error { return ruleDNSTlsaName.check(s) }
 
 var ruleDNSTxt = rule{
 	what:      "TXT value",
@@ -504,6 +749,19 @@ var ruleMailPasswordHash = rule{
 //
 // The hash of a mailbox password: bcrypt, which the panel makes, or SHA-512-crypt, SHA-256-crypt or MD5-crypt from the import of a different panel. The agent gives it to the mail server. The agent never gets the password.
 func MailPasswordHash(s string) error { return ruleMailPasswordHash.check(s) }
+
+var ruleMailSender = rule{
+	what:      "sender",
+	pattern:   regexp.MustCompile(`^([a-z0-9]([a-z0-9._+-]{0,62}[a-z0-9])?)?@([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`\.\.`), regexp.MustCompile(`\.[0-9]+$`)},
+	maxLength: 254,
+	echo:      true,
+}
+
+// MailSender checks a value with the rule "mailSender" of schema/input-rules.json.
+//
+// The sender of a sender rule of a mail domain: a mail address in lower case, or an @ sign and a domain for all addresses of that domain.
+func MailSender(s string) error { return ruleMailSender.check(s) }
 
 var rulePackDataDir = rule{
 	what:    "data directory of a database pack",
@@ -850,6 +1108,22 @@ func WpCliArgument(s string) error { return ruleWpCliArgument.check(s) }
 var rules = map[string]*rule{}
 
 func init() {
+	rules["appAdminUser"] = &ruleAppAdminUser
+	rules["appArchiveUrl"] = &ruleAppArchiveURL
+	rules["appCronSchedule"] = &ruleAppCronSchedule
+	rules["appDirectory"] = &ruleAppDirectory
+	rules["appDisk"] = &ruleAppDisk
+	rules["appEnvName"] = &ruleAppEnvName
+	rules["appEnvValue"] = &ruleAppEnvValue
+	rules["appHealthText"] = &ruleAppHealthText
+	rules["appLocale"] = &ruleAppLocale
+	rules["appMemory"] = &ruleAppMemory
+	rules["appSecretName"] = &ruleAppSecretName
+	rules["appStartTimeout"] = &ruleAppStartTimeout
+	rules["appStrip"] = &ruleAppStrip
+	rules["appTimezone"] = &ruleAppTimezone
+	rules["appTitle"] = &ruleAppTitle
+	rules["appUrlPath"] = &ruleAppUrlPath
 	rules["autoresponderSubject"] = &ruleAutoresponderSubject
 	rules["autoresponderText"] = &ruleAutoresponderText
 	rules["backupTarget"] = &ruleBackupTarget
@@ -860,11 +1134,16 @@ func init() {
 	rules["databaseName"] = &ruleDatabaseName
 	rules["databaseNameSuffix"] = &ruleDatabaseNameSuffix
 	rules["databasePassword"] = &ruleDatabasePassword
+	rules["databasePasswordHash"] = &ruleDatabasePasswordHash
 	rules["digest"] = &ruleDigest
 	rules["dnsCaa"] = &ruleDNSCaa
+	rules["dnsDs"] = &ruleDNSDs
 	rules["dnsHost"] = &ruleDNSHost
 	rules["dnsRecordName"] = &ruleDNSRecordName
 	rules["dnsSrv"] = &ruleDNSSrv
+	rules["dnsSvcb"] = &ruleDNSSvcb
+	rules["dnsTlsa"] = &ruleDNSTlsa
+	rules["dnsTlsaName"] = &ruleDNSTlsaName
 	rules["dnsTxt"] = &ruleDNSTxt
 	rules["dnssecKey"] = &ruleDNSSECKey
 	rules["documentRoot"] = &ruleDocumentRoot
@@ -893,6 +1172,7 @@ func init() {
 	rules["mailAddress"] = &ruleMailAddress
 	rules["mailLocalPart"] = &ruleMailLocalPart
 	rules["mailPasswordHash"] = &ruleMailPasswordHash
+	rules["mailSender"] = &ruleMailSender
 	rules["packDataDir"] = &rulePackDataDir
 	rules["packImageVersion"] = &rulePackImageVersion
 	rules["packPort"] = &rulePackPort
@@ -925,8 +1205,23 @@ func init() {
 	rules["wpCliArgument"] = &ruleWpCliArgument
 }
 
+// The built-in database engines of an app pack (cf-app/1). "none" is an app that keeps its data in its files, for example with SQLite. An app can also name the engine of a database pack.
+var appDatabases = []string{"mariadb", "postgresql", "none"}
+
+// The values that the panel can ask a customer for when it installs an app (cf-app/1).
+var appFields = []string{"title", "adminUser", "adminEmail", "locale", "timezone"}
+
+// The PHP extensions that an app pack (cf-app/1) can ask for: the extensions that a plan can turn on (cf-php/1).
+var appPhpExtensions = []string{"intl", "gd", "zip", "exif", "bcmath", "mysqli", "pdo_mysql", "pdo_pgsql", "redis", "imagick", "soap"}
+
+// The placeholders of the environment variables of an app pack (cf-app/1). The panel replaces each one when it makes the website. {secret.NAME} is a placeholder too, for each name in secrets.
+var appPlaceholders = []string{"url", "domain", "secret", "locale", "timezone", "database.engine", "database.host", "database.port", "database.name", "database.user", "database.password"}
+
+// The built-in runtimes that an app pack (cf-app/1) can use.
+var appRuntimes = []string{"frankenphp", "apache-php-fpm", "node", "python"}
+
 // The types of DNS record that a user can make.
-var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"}
+var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"}
 
 // The values of a php.ini setting that is on or off.
 var iniBooleans = []string{"On", "Off", "on", "off", "1", "0"}
@@ -939,6 +1234,9 @@ var phpRuntimes = []string{"frankenphp", "apache-php-fpm"}
 
 // The PostgreSQL extensions that a user can turn on for a database. The PostgreSQL image (images/postgresql) has each of them.
 var postgresExtensions = []string{"btree_gin", "btree_gist", "citext", "fuzzystrmatch", "hstore", "ltree", "pg_trgm", "pgcrypto", "postgis", "unaccent", "uuid-ossp", "vector"}
+
+// The names that an app pack cannot have, because the panel installs these apps itself.
+var reservedAppNames = []string{"wordpress", "woocommerce"}
 
 // Names that the database servers use (CF-01).
 var reservedDatabaseNames = []string{"mysql", "sys", "information_schema", "performance_schema", "postgres", "template0", "template1", "root", "mariadb.sys", "healthcheck"}
@@ -954,6 +1252,48 @@ var reservedRuntimeNames = []string{"frankenphp", "apache-php-fpm", "node", "pyt
 
 // The algorithms of a TSIG key for zone transfers.
 var tsigAlgorithms = []string{"hmac-sha256", "hmac-sha512"}
+
+// MaxAppArchiveBytes: The largest size of all the archives of an app pack (cf-app/1) together, in bytes: 1 GiB.
+const MaxAppArchiveBytes = 1073741824
+
+// MaxAppArchiveEntries: The largest number of files, directories and links in all the archives of an app pack (cf-app/1) together.
+const MaxAppArchiveEntries = 200000
+
+// MaxAppArchives: The largest number of archives of an app pack (cf-app/1).
+const MaxAppArchives = 4
+
+// MaxAppCommandSeconds: The longest time in seconds of one build command or setup command of an app pack (cf-app/1).
+const MaxAppCommandSeconds = 1200
+
+// MaxAppCommands: The largest number of build commands, and of setup commands, of an app pack (cf-app/1).
+const MaxAppCommands = 10
+
+// MaxAppCronJobs: The largest number of cron jobs of an app pack (cf-app/1).
+const MaxAppCronJobs = 5
+
+// MaxAppEngines: The largest number of database engines of an app pack (cf-app/1).
+const MaxAppEngines = 4
+
+// MaxAppEnvPlaceholders: The largest number of placeholders in one value of an environment variable of an app pack (cf-app/1).
+const MaxAppEnvPlaceholders = 8
+
+// MaxAppEnvironment: The largest number of environment variables of an app pack (cf-app/1), with the variables of the database engine.
+const MaxAppEnvironment = 30
+
+// MaxAppHookCommands: The largest number of backup commands, and of restore commands, of an app pack (cf-app/1).
+const MaxAppHookCommands = 5
+
+// MaxAppInstallMinutes: The longest time in minutes of the install of an app (cf-app/1), with the downloads and the commands.
+const MaxAppInstallMinutes = 120
+
+// MaxAppRuntimeVersions: The largest number of versions of one runtime of an app pack (cf-app/1).
+const MaxAppRuntimeVersions = 10
+
+// MaxAppSecrets: The largest number of named secrets of an app pack (cf-app/1).
+const MaxAppSecrets = 8
+
+// MaxAppUnpackedBytes: The largest size of the files of all the archives of an app pack (cf-app/1) after the agent unpacks them, in bytes: 4 GiB.
+const MaxAppUnpackedBytes = 4294967296
 
 // MaxArchivePaths: The largest number of files and directories that the file manager puts in one new archive.
 const MaxArchivePaths = 2000

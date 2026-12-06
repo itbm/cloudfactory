@@ -8,7 +8,7 @@ import type { DnsRecord, DnsRecordType, DnssecParent, DnssecRolloverStep, DnsZon
 import { Topbar } from "../components/Layout";
 import { Card, Empty, Field, FormError, JobError, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
 import { relativeTime } from "../lib/format";
-import { DNS_DELEGATION, DNS_RECORD_TYPES, DNS_ZONE_STATUS, jobActive, ttlText } from "../lib/labels";
+import { DNS_DELEGATION, DNS_PRIORITY_TYPES, DNS_RECORD_TYPES, DNS_ZONE_STATUS, jobActive, ttlText } from "../lib/labels";
 import { AccountsCard, delegationText, DNSSEC_ALGORITHMS, DS_DIGESTS, MoveDialog, ProviderCard, usableAccounts } from "./DnsProviders";
 import { SecondariesCard, TransfersCard } from "./DnsTransfers";
 import { CopyField } from "./website/AccessTab";
@@ -580,7 +580,7 @@ function ZonePage({ id }: { id: string }) {
                     <td><span className="tag">{r.type}</span></td>
                     <td style={{ maxWidth: 440, overflowWrap: "anywhere" }}>
                       <code>{r.value}</code>
-                      {r.priority !== undefined && <span className="cell-sub">Priority {r.priority}</span>}
+                      {r.priority !== undefined && <span className="cell-sub">{priorityText(r)}</span>}
                     </td>
                     <td className="nowrap">{ttlText(r.ttl)}</td>
                     <td className="muted nowrap">{r.managed === "ns" ? (provider ? `${provider.name}: name server` : "Panel: name server") : r.managed === "website" ? "Panel: website" : r.managed === "acme" ? "Panel: certificate" : "You"}</td>
@@ -759,7 +759,7 @@ function ImportDialog({ zone, onClose }: { zone: DnsZone; onClose: () => void })
                       <td><span className="tag">{r.type}</span></td>
                       <td style={{ maxWidth: 360, overflowWrap: "anywhere" }}>
                         <code>{r.value}</code>
-                        {r.priority !== undefined && <span className="cell-sub">Priority {r.priority}</span>}
+                        {r.priority !== undefined && <span className="cell-sub">{priorityText(r)}</span>}
                         {r.note && <span className="cell-sub">{r.note}</span>}
                       </td>
                       <td className="nowrap">{ttlText(r.ttl)}</td>
@@ -797,12 +797,39 @@ const VALUE_HELP: Record<DnsRecordType, { label: string; placeholder: string; hi
   A: { label: "IPv4 address", placeholder: "203.0.113.10", hint: "The IPv4 address that the name points to." },
   AAAA: { label: "IPv6 address", placeholder: "2001:db8::10", hint: "The IPv6 address that the name points to." },
   CNAME: { label: "Target", placeholder: "shop.example.net", hint: "The host name that the name is an alias of. A name with a CNAME record has no other records." },
+  HTTPS: {
+    label: "Target and parameters",
+    placeholder: ". alpn=h3,h2",
+    hint: "The target, then the SvcParams with a space between them. The target \".\" is the name itself. Write a list with commas and with no quotation marks. With the priority 0, write only the target host name.",
+  },
+  SVCB: {
+    label: "Target and parameters",
+    placeholder: "svc.example.net alpn=h2 port=8443",
+    hint: "The host name of the service, then the SvcParams with a space between them: mandatory, alpn, no-default-alpn, port, ipv4hint, ech or ipv6hint. With the priority 0, write only the target host name.",
+  },
   MX: { label: "Mail server", placeholder: "mx1.example.net", hint: "The host name of the server that receives the email of the name." },
   TXT: { label: "Text", placeholder: "v=spf1 include:example.net -all", hint: "The text, with no quotation marks. The panel divides a long text into parts." },
   SRV: { label: "Weight, port and target", placeholder: "5 5060 sip.example.net", hint: "The weight, the port and the host name of the service, with a space between them." },
   CAA: { label: "Flags, tag and value", placeholder: "0 issue \"letsencrypt.org\"", hint: "The certificate authority that can make certificates for the name." },
+  TLSA: {
+    label: "Usage, selector, matching type and data",
+    placeholder: "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+    hint: "The certificate of the service for DANE. The name starts with the port and the protocol, for example _443._tcp or _25._tcp.mail. The data is in hexadecimal: 64 digits for the matching type 1 (SHA-256), 128 digits for the type 2 (SHA-512), and an even number of digits, at most 4096, for the type 0.",
+  },
   NS: { label: "Name server", placeholder: "ns1.example.net", hint: "The name server of a sub-domain that a different DNS provider has." },
+  DS: {
+    label: "Key tag, algorithm, digest type and digest",
+    placeholder: "12345 13 2 D0BAF1297BC6A7C6EE1A8F1A9A8D4A1E5B3C2D1E0F9A8B7C6D5E4F3A2B1C0D9E",
+    hint: "The DNSSEC key of a sub-domain at different name servers. Add the NS records of the sub-domain first. Use the digest type 2 (SHA-256) or 4 (SHA-384).",
+  },
 };
+
+/** The priority under the value of a record. The priority 0 of an HTTPS or SVCB record is the alias mode. */
+const priorityText = (r: { type: DnsRecordType; priority?: number }) =>
+  r.priority === 0 && (r.type === "HTTPS" || r.type === "SVCB") ? "Priority 0 (alias mode)" : `Priority ${r.priority}`;
+
+/** The first priority of a new record. An HTTPS or SVCB record usually starts at 1. */
+const firstPriority = (type: DnsRecordType) => (type === "HTTPS" || type === "SVCB" ? "1" : "10");
 
 const TTLS = [300, 900, 3600, 14400, 86400];
 
@@ -811,10 +838,13 @@ function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRe
   const [name, setName] = useState(record?.name ?? "");
   const [value, setValue] = useState(record?.value ?? "");
   const [ttl, setTtl] = useState(record?.ttl ?? 3600);
-  const [priority, setPriority] = useState(String(record?.priority ?? 10));
+  const [priority, setPriority] = useState(record?.priority !== undefined ? String(record.priority) : firstPriority(record?.type ?? "A"));
   const save = useAction(saveDnsRecord);
   const help = VALUE_HELP[type];
-  const withPriority = type === "MX" || type === "SRV";
+  const withPriority = DNS_PRIORITY_TYPES.includes(type);
+  const serviceBinding = type === "HTTPS" || type === "SVCB";
+  // A zone at an external DNS provider has only the record types of the provider.
+  const types = DNS_RECORD_TYPES.filter((t) => !zone.provider || zone.provider.types.includes(t));
   const ttls = TTLS.includes(ttl) ? TTLS : [...TTLS, ttl].sort((a, b) => a - b);
   const shownName = name.trim() === "" || name.trim() === "@" ? zone.name : `${name.trim().replace(/\.$/, "")}.${zone.name}`;
 
@@ -836,10 +866,14 @@ function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRe
         )}
         <div className="form-row">
           {!record && (
-            <Field label="Type" error={save.error?.fields.type}>
+            <Field label="Type" hint={zone.provider && types.length < DNS_RECORD_TYPES.length ? `${zone.provider.name} does not take all the record types.` : undefined} error={save.error?.fields.type}>
               {(p) => (
-                <select {...p} className="select" value={type} onChange={(e) => setType(e.target.value as DnsRecordType)}>
-                  {DNS_RECORD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                <select {...p} className="select" value={type} onChange={(e) => {
+                  const next = e.target.value as DnsRecordType;
+                  if (priority === firstPriority(type)) setPriority(firstPriority(next));
+                  setType(next);
+                }}>
+                  {types.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               )}
             </Field>
@@ -857,7 +891,11 @@ function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRe
         </div>
         <div className="form-row" style={{ marginTop: 14 }}>
           {withPriority && (
-            <Field label="Priority" hint="A lower number comes first." error={save.error?.fields.priority}>
+            <Field
+              label={serviceBinding ? "Priority (SvcPriority)" : "Priority"}
+              hint={serviceBinding ? "0 is the alias mode: the record has only a target. From 1, a lower number comes first." : "A lower number comes first."}
+              error={save.error?.fields.priority}
+            >
               {(p) => <input {...p} className="input" type="number" min={0} max={65535} value={priority} onChange={(e) => setPriority(e.target.value)} />}
             </Field>
           )}

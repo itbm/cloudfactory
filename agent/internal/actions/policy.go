@@ -409,6 +409,10 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		if len(args) == 2 && snapshotID.MatchString(args[0]) && args[1] == "/"+mailboxBackupFile {
 			return nil
 		}
+		// The files or a database dump of a website to stdout (the download of a backup).
+		if len(args) == 2 && snapshotID.MatchString(args[0]) && d.allowBackupDump(args[1]) {
+			return nil
+		}
 	case "backup":
 		// The backup of a mailbox from stdin (BackupMailbox). restic reads no file.
 		if len(args) == 7 && slices.Equal(args[:3], []string{"--stdin", "--stdin-filename", mailboxBackupFile}) && args[3] == "--tag" && mailboxTagRE.MatchString(args[4]) && args[5] == "--tag" && (args[6] == "kind=manual" || args[6] == "kind=scheduled") {
@@ -429,11 +433,13 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 			return nil
 		}
 		// The directory of a website and its dump directory. The backup can leave out the
-		// files that are larger than the disk limit of the website (sparse files).
-		if len(args) == 8 && args[6] == "--exclude-larger-than" && sizeArg.MatchString(args[7]) {
-			args = args[:6]
+		// files that are larger than the disk limit of the website (sparse files), and the
+		// excluded paths of the website (allowBackupOptions).
+		if len(args) < 6 || allowBackupOptions(args[0], args[6:]) != nil {
+			break
 		}
-		if len(args) != 6 || args[2] != "--tag" || !resticTagRE.MatchString(args[3]) || args[4] != "--tag" || (args[5] != "kind=manual" && args[5] != "kind=scheduled") {
+		args = args[:6]
+		if args[2] != "--tag" || !resticTagRE.MatchString(args[3]) || args[4] != "--tag" || (args[5] != "kind=manual" && args[5] != "kind=scheduled") {
 			break
 		}
 		user := filepath.Base(filepath.Dir(args[0]))
@@ -478,6 +484,9 @@ func allowRetention(args []string) error {
 		return errors.New("restic forget needs a retention policy")
 	}
 	for i := 0; i < len(args); i += 2 {
+		if args[i] == "--keep-within-hourly" && keepWithinHourlyRE.MatchString(args[i+1]) {
+			continue
+		}
 		if !slices.Contains(keep, args[i]) || !countRE.MatchString(args[i+1]) {
 			return fmt.Errorf("%q is not a retention option", args[i])
 		}

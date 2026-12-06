@@ -14,6 +14,7 @@ use App\Models\Website;
 use App\Services\Certificates\Certificates;
 use App\Services\JobOutcome;
 use App\Services\Mesh;
+use App\Services\Packs\PackManifest;
 use App\Services\PanelCertificate;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -29,6 +30,7 @@ use Illuminate\Foundation\Queue\Queueable;
  * - a change of the extensions of a database that turns off pgvector: the sample database
  *   has a table that uses it;
  * - a new mailbox, alias or forwarder with the name "fail", for example "fail@example.com";
+ * - a sender rule for a sender "fail@…", or for "@fail.example";
  * - a public key for a mailbox that has the text "FAIL";
  * - a deploy from a repository with "fail" in its address;
  * - a deploy from a repository with "unhealthy" in its address: the health check after the
@@ -113,6 +115,10 @@ class RunDemoJob implements ShouldQueue
                 'step' => 0,
                 'error' => 'The mail server refused the address fail@'.($p['domain'] ?? 'the domain').': it did not answer on 169.254.77.1:19025 in 30 seconds.',
             ],
+            $job->action === AgentAction::SetMailDomainPolicy && collect($p['senderRules'] ?? [])->contains(fn ($r) => str_starts_with((string) ($r['sender'] ?? ''), 'fail@') || ($r['sender'] ?? '') === '@fail.example') => [
+                'step' => 1,
+                'error' => 'The mail server did not save the sender rules of '.($p['domain'] ?? 'the domain').': it did not answer on 169.254.77.1:19025 in 30 seconds.',
+            ],
             $job->action === AgentAction::SetDnsZones && collect($p['zones'] ?? [])->contains(fn ($z) => str_starts_with((string) ($z['name'] ?? ''), 'fail.')) => [
                 'step' => 2,
                 'error' => 'knotc -b zone-reload '.collect($p['zones'])->pluck('name')->first(fn ($n) => str_starts_with((string) $n, 'fail.')).': exit status 1: error: (operation timed out)',
@@ -176,6 +182,25 @@ class RunDemoJob implements ShouldQueue
         return array_combine($names, array_map(fn ($n) => hash('sha256', $n.random_bytes(8)), $names));
     }
 
+    /**
+     * G15: the password hash of each MariaDB and Valkey user of a backup, so that a restore of
+     * a deleted website keeps the users. A PostgreSQL user gets a new password.
+     */
+    private static function userHashes(array $p): array
+    {
+        $hashes = [];
+        foreach ($p['users'] ?? [] as $u) {
+            $name = ($u['engine'] ?? '').':'.($u['name'] ?? '');
+            match ($u['engine'] ?? '') {
+                'mariadb' => $hashes[$name] = '*'.strtoupper(sha1($name)),
+                Database::VALKEY => $hashes[$name] = hash('sha256', $name),
+                default => null,
+            };
+        }
+
+        return $hashes;
+    }
+
     public static function result(AgentJob $job): array
     {
         $p = $job->payload;
@@ -186,7 +211,7 @@ class RunDemoJob implements ShouldQueue
             AgentAction::CreateDatabase => ($p['engine'] ?? '') === Database::VALKEY ? ['number' => self::freeValkeyNumber($job)] : [],
             // The demo agent sends the parts of an account export, as a real agent does.
             AgentAction::ExportWebsite => DemoExport::send($job),
-            AgentAction::Backup => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(40, 900) * 1024 ** 2, 'dumps' => self::dumps($p), 'forgotten' => []],
+            AgentAction::Backup => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(40, 900) * 1024 ** 2, 'dumps' => self::dumps($p), 'userHashes' => self::userHashes($p), 'forgotten' => []],
             AgentAction::BackupMailbox => self::mailboxBackup($p),
             AgentAction::BackupPanel => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(8, 60) * 1024 ** 2, 'forgotten' => []],
             // The demonstration has all messages of each backup in the mailbox already.
@@ -195,7 +220,9 @@ class RunDemoJob implements ShouldQueue
             // The demonstration agent loads each pack of the panel, as a real agent does.
             AgentAction::SetPacks => [
                 'packs' => Pack::orderBy('slug')->get()->map(fn (Pack $pack) => ['slug' => $pack->slug, 'version' => $pack->version])->all(),
-                'runtimes' => [...['frankenphp', 'apache-php-fpm', 'node', 'python', 'custom'], ...Pack::orderBy('slug')->pluck('slug')->all()],
+                // A PHP pack, a database pack and an app pack add no runtime.
+                'runtimes' => [...['frankenphp', 'apache-php-fpm', 'node', 'python', 'custom'], ...Pack::where('kind', PackManifest::KIND_RUNTIME)->orderBy('slug')->get()
+                    ->reject(fn (Pack $pack) => PackManifest::isPhp($pack->spec()))->pluck('slug')->all()],
             ],
             // The demonstration agent loads each certificate that the server must have.
             AgentAction::SetCertificates => ['certificates' => app(Certificates::class)->wanted($job->server)],
@@ -210,6 +237,7 @@ class RunDemoJob implements ShouldQueue
             AgentAction::SetMailbox => ($p['publicKey'] ?? '') !== '' ? ['encryption' => ['fingerprints' => [strtoupper(sha1($p['publicKey']))], 'type' => 'OpenPGP v4: X25519', 'expiresAt' => null, 'warnings' => []]] : [],
             AgentAction::SetMailDomain => ['records' => DemoMailDns::records((string) ($p['domain'] ?? ''), (string) $job->server->mail_hostname)],
             AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::StageWordPress => DemoWordPress::result($job),
+            AgentAction::PublishStaticCopy => ['staticCopy' => ['files' => 180 + crc32((string) $job->website_id) % 400]],
             AgentAction::RunCronJob => ['cronJobId' => $p['cronJob']['id'] ?? '', 'exitCode' => 0, 'output' => "Running scheduled tasks.\nDone in 0.4 s.", 'ranAt' => now()->toIso8601String()],
             AgentAction::RunCommand => DemoCommands::result((string) ($p['command'] ?? '')),
             AgentAction::Deploy => [
