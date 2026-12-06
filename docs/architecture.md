@@ -2902,6 +2902,16 @@ The scheduler runs `cloudfactory:backups` each minute (`RunBackups`).
 - With `backups_enabled` off, the command starts no scheduled backup of the website. A user
   can still start a backup.
 
+### Download of a backup
+
+The download of a backup is an account export of one snapshot (`BackupDownloads`). The record
+in `account_exports` has `website_id` and `snapshot_id`. The panel sends one `ExportWebsite`
+job with a `snapshotId` to the server of the snapshot, with the repository of that server.
+`AgentClient` adds the credentials and the password of the repository, as for a restore. The
+agent sends the parts from `restic dump` (refer to
+[account-export.md](account-export.md#how-an-export-works)). The panel keeps the downloads of
+each website apart from the exports of the account.
+
 ## Account exports
 
 A user exports the account of a customer as one archive (refer to

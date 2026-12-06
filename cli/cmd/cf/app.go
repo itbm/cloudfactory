@@ -293,8 +293,10 @@ Usage:
   cf dns get ZONE                                      The state of the zone, and the DS record when DNSSEC is on.
   cf dns records ZONE [--type TYPE]
   cf dns add ZONE TYPE NAME VALUE [--ttl SECONDS] [--priority N]
-                       TYPE is A, AAAA, CNAME, MX, TXT, SRV, CAA or NS. NAME is @ for the zone itself.
+                       TYPE is A, AAAA, CNAME, HTTPS, SVCB, MX, TXT, SRV, CAA, TLSA, NS or DS. NAME is @ for
+                       the zone itself. For HTTPS and SVCB, --priority is the SvcPriority.
                        For example: cf dns add example.com MX @ mail.example.com --priority 10
+                       cf dns add example.com HTTPS @ ". alpn=h3,h2" --priority 1
   cf dns set ZONE RECORD_ID [--name NAME] [--value VALUE] [--ttl SECONDS] [--priority N]
   cf dns remove ZONE RECORD_ID
   cf dns dnssec ZONE on|off                            Before "off", remove the DS record at the registrar.
@@ -388,6 +390,8 @@ Usage:
   cf mail-server test [--to ADDRESS]                   Send a test email at once.
   cf mail-server remove
   cf backups list|create WEBSITE
+  cf backups download WEBSITE SNAPSHOT [--output FILE]
+                       An archive of the snapshot in the format of an account export. Load it with an import.
   cf backups restore WEBSITE SNAPSHOT [--scope website|database|file] [--item ITEM] [--remove-new-files] [--no-databases]
                        A full website includes its databases. --no-databases restores the files only.
                        --remove-new-files is for a full website. It deletes the files that are not in the backup.
@@ -1751,6 +1755,8 @@ func (a *app) backups(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/snapshots", nil)
 	case "settings":
 		return a.backupSettings(ctx, w.ID, args[1:])
+	case "download":
+		return a.backupDownload(ctx, w.ID, args[1:])
 	case "restore":
 		if err := need(args, 2, "a website and a snapshot ID"); err != nil {
 			return err

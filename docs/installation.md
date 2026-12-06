@@ -529,6 +529,17 @@ server of the website. The panel shows the other databases of the backup, with t
 
 With an API token, a restore of the databases needs the scope `databases:write`.
 
+#### Download a backup
+
+A user can download a snapshot as an archive in the format of an account export:
+
+1. Open the website, and then open **Backups**.
+2. In the row of the snapshot, select **Download…**, and then **Prepare download**.
+3. When the state is **Ready**, select **Download**.
+
+With the CLI, use `cf backups download WEBSITE SNAPSHOT_ID`. To load the archive into a panel,
+import it. Refer to [account-export.md](account-export.md#download-a-backup).
+
 #### Restore a mailbox
 
 The panel makes a backup of all folders and messages of each mailbox each night. To restore
@@ -1160,7 +1171,8 @@ cf dns records example.com
 - Copy the other records that the domain uses at its current DNS provider to the zone. Then
   set the name servers of the panel at the registrar of the domain. The page of the zone
   shows if the registrar has them. `cf dns check example.com` checks again.
-- The types are A, AAAA, CNAME, MX, TXT, SRV, CAA and NS. A TTL is from 60 seconds to 7 days.
+- Refer to [dns.md](dns.md#record-types) for the record types and the form of their values.
+  A TTL is from 60 seconds to 7 days.
 - If a different customer has a zone for the domain or for a name above or below it, the
   panel gives a TXT record. Add the record at the current DNS provider of the domain to prove
   that you control the domain, and then make the zone again.
@@ -1189,7 +1201,8 @@ records that the zone does not have. It does not change or remove a record of th
 panel does not import these lines:
 
 - The SOA record and the NS records of the zone itself. The panel makes these records.
-- Records of other types than A, AAAA, CNAME, MX, TXT, SRV, CAA and NS, for example PTR.
+- Records of a type that the panel does not have, for example PTR. Refer to
+  [dns.md](dns.md#record-types).
 - Names that are not in the zone, and records of a class that is not `IN`.
 - `$INCLUDE` and `$GENERATE`. Put the records of these lines in the file.
 - The A, AAAA and CNAME records of a name that a website of the panel has. The panel makes

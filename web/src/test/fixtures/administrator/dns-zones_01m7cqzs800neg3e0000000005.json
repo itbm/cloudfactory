@@ -101,7 +101,7 @@
                 "managed": "ns"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001m",
+                "id": "01m7cqzs8007vyeq000000001p",
                 "name": "@",
                 "type": "TXT",
                 "value": "v=spf1 -all",

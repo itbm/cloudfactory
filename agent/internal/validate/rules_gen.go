@@ -329,6 +329,17 @@ var ruleDNSCaa = rule{
 // The value of a CAA record: the flags (0 or 128), the tag and a text in quotation marks. The text has no quotation mark and no backslash.
 func DNSCaa(s string) error { return ruleDNSCaa.check(s) }
 
+var ruleDNSDs = rule{
+	what:    "DS value",
+	pattern: regexp.MustCompile(`^(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]) (8|10|13|14|15|16) (2 [0-9A-F]{64}|4 [0-9A-F]{96})$`),
+	echo:    true,
+}
+
+// DNSDs checks a value with the rule "dnsDs" of schema/input-rules.json.
+//
+// The value of a DS record of a delegation: the key tag, the algorithm, the digest type and the digest. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2 (SHA-256, 64 hexadecimal digits) or 4 (SHA-384, 96 hexadecimal digits). The digest is in upper case, as in the DS record that the panel gives for a zone with DNSSEC. The rule refuses SHA-1 (digest type 1) and the older algorithms.
+func DNSDs(s string) error { return ruleDNSDs.check(s) }
+
 var ruleDNSHost = rule{
 	what:      "DNS host name",
 	pattern:   regexp.MustCompile(`^((_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`),
@@ -366,6 +377,42 @@ var ruleDNSSrv = rule{
 //
 // The value of an SRV record after the priority: the weight, the port and the host name of the target.
 func DNSSrv(s string) error { return ruleDNSSrv.check(s) }
+
+var ruleDNSSvcb = rule{
+	what:      "HTTPS or SVCB value",
+	pattern:   regexp.MustCompile(`^(\.|((_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)( (mandatory=(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint)(,(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint))*|alpn=([a-z0-9._/-]{2,255},)*[a-z0-9._/-]{1,255}|no-default-alpn|port=(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])|ipv4hint=(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(,(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*|ech=([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})|ipv6hint=[0-9a-f:]{2,39}(,[0-9a-f:]{2,39})*))*$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`^[^ ]*\.[0-9]+( |$)`)},
+	maxLength: 2048,
+	echo:      true,
+}
+
+// DNSSvcb checks a value with the rule "dnsSvcb" of schema/input-rules.json.
+//
+// The value of an HTTPS or SVCB record after the priority: the target and the SvcParams (RFC 9460). The target is "." (the name of the record) or a full host name in lower case with no dot at the end. The keys are mandatory, alpn, no-default-alpn, port, ipv4hint, ech and ipv6hint. A list has commas, and the value has no quotation marks and no backslashes. In the list of alpn, each ID before the last ID has 2 or more characters, because Knot DNS cannot load a list with a shorter ID there. The pattern checks the form. The panel and the agent also check that each key is in the value one time, that mandatory names only other keys of the value, that no-default-alpn comes with alpn, that each ipv6hint address is valid, and that the priority 0 has no SvcParams (schema/dns-record-vectors.json).
+func DNSSvcb(s string) error { return ruleDNSSvcb.check(s) }
+
+var ruleDNSTlsa = rule{
+	what:      "TLSA value",
+	pattern:   regexp.MustCompile(`^[0-3] [01] (0 ([0-9a-f]{2})+|1 [0-9a-f]{64}|2 [0-9a-f]{128})$`),
+	maxLength: 4102,
+}
+
+// DNSTlsa checks a value with the rule "dnsTlsa" of schema/input-rules.json.
+//
+// The value of a TLSA record (RFC 6698): the certificate usage (0 to 3), the selector (0 or 1), the matching type (0 to 2) and the data in hexadecimal, in lower case. The data has 64 digits for the matching type 1 (SHA-256), 128 digits for the matching type 2 (SHA-512), and an even number of digits, at most 4096, for the matching type 0 (the full certificate or public key).
+func DNSTlsa(s string) error { return ruleDNSTlsa.check(s) }
+
+var ruleDNSTlsaName = rule{
+	what:      "TLSA record name",
+	pattern:   regexp.MustCompile(`^_(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])\._(tcp|udp|sctp)(\.(_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?))*$`),
+	maxLength: 200,
+	echo:      true,
+}
+
+// DNSTlsaName checks a value with the rule "dnsTlsaName" of schema/input-rules.json.
+//
+// The name of a TLSA record in its zone: a port label and a protocol label, then the name of the host, for example "_443._tcp" for the zone itself or "_25._tcp.mail" (RFC 6698, section 3). The protocol is tcp, udp or sctp.
+func DNSTlsaName(s string) error { return ruleDNSTlsaName.check(s) }
 
 var ruleDNSTxt = rule{
 	what:      "TXT value",
@@ -1079,9 +1126,13 @@ func init() {
 	rules["databasePassword"] = &ruleDatabasePassword
 	rules["digest"] = &ruleDigest
 	rules["dnsCaa"] = &ruleDNSCaa
+	rules["dnsDs"] = &ruleDNSDs
 	rules["dnsHost"] = &ruleDNSHost
 	rules["dnsRecordName"] = &ruleDNSRecordName
 	rules["dnsSrv"] = &ruleDNSSrv
+	rules["dnsSvcb"] = &ruleDNSSvcb
+	rules["dnsTlsa"] = &ruleDNSTlsa
+	rules["dnsTlsaName"] = &ruleDNSTlsaName
 	rules["dnsTxt"] = &ruleDNSTxt
 	rules["dnssecKey"] = &ruleDNSSECKey
 	rules["documentRoot"] = &ruleDocumentRoot
@@ -1159,7 +1210,7 @@ var appPlaceholders = []string{"url", "domain", "secret", "locale", "timezone", 
 var appRuntimes = []string{"frankenphp", "apache-php-fpm", "node", "python"}
 
 // The types of DNS record that a user can make.
-var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"}
+var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"}
 
 // The values of a php.ini setting that is on or off.
 var iniBooleans = []string{"On", "Off", "on", "off", "1", "0"}
