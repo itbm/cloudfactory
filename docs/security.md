@@ -774,6 +774,20 @@ These rules apply to the three lists:
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
+- On the panel server, the root helper updates the panel only to the version of its own agent
+  release (G20). The worker gives only the version, the ID of the job and a flag to put back
+  the previous agent binary. The root helper makes the image names from the registry of its
+  settings, and the signature policy of Podman refuses an image that the release key did not
+  sign. Before it stops the panel, it compares the migrations of the release again, because
+  the worker can skip that step. It writes the units of the panel from its own settings, and
+  it keeps the copy of the panel database in its data directory. The worker cannot give the
+  text of a unit, a path or a database command.
+- The root helper puts back the previous agent binary for a failed update of the panel only
+  when the panel has a different version from the agent, and the previous binary is there.
+  This is the same binary that systemd puts back when the agent stops five times. It does not
+  start to put back a copy of the panel database that is older than 3 hours. It continues a
+  rollback that stopped, for example with the agent, only in the first hour after the start of
+  the rollback. A worker thus cannot stop a rollback and continue it much later.
 - The service goes back to the previous agent binary when the agent stops five times in
   five minutes. After the update from a release with no root helper, the root helper
   removes that previous binary when the worker has operated for 10 minutes. Thus a person

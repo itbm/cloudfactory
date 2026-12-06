@@ -49,6 +49,7 @@ use App\Http\Controllers\Api\NotificationTemplateController;
 use App\Http\Controllers\Api\PackController;
 use App\Http\Controllers\Api\PanelBackupController;
 use App\Http\Controllers\Api\PanelCertificateController;
+use App\Http\Controllers\Api\PanelUpdateController;
 use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\PlanController;
@@ -373,6 +374,11 @@ Route::prefix('v1')->group(function () {
             Route::get('panel-backups', [PanelBackupController::class, 'index'])->middleware(['admin', 'scope:platform']);
             Route::post('panel-backups', [PanelBackupController::class, 'store'])->middleware(['admin', 'throttle:10,1,post-panel-backups', 'scope:platform']);
         });
+
+        // G20: the update of the panel to a new release from the panel.
+        Route::get('panel/update', [PanelUpdateController::class, 'show'])->middleware(['admin', 'scope:platform']);
+        Route::post('panel/update', [PanelUpdateController::class, 'store'])->middleware(['admin', 'scope:platform', 'throttle:10,1,post-panel-update']);
+        Route::post('panel/update/check', [PanelUpdateController::class, 'check'])->middleware(['admin', 'scope:platform', 'throttle:10,1,post-panel-update-check']);
 
         Route::middleware(['admin', 'scope:servers'])->group(function () {
             Route::get('servers', [ServerController::class, 'index']);

@@ -21,6 +21,7 @@ use App\Services\JobDispatcher;
 use App\Services\MailSettings;
 use App\Services\Mesh;
 use App\Services\PanelCertificate;
+use App\Services\PanelUpdates;
 use App\Services\Storage\StorageServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
@@ -249,6 +250,7 @@ class ServerController extends Controller
     public function installUpdates(Request $request, string $id): JsonResponse
     {
         $server = Server::findOrFail($id);
+        self::refusePanelUpdate($server);
         $policy = $request->validate(['policy' => ['sometimes', Rule::in(['security', 'all', 'tools'])]])['policy'] ?? null;
         $policy ??= $server->update_policy === 'all' ? 'all' : 'security';
         if ($policy === 'tools') {
@@ -269,6 +271,7 @@ class ServerController extends Controller
     public function reboot(Request $request, string $id): JsonResponse
     {
         $server = Server::findOrFail($id);
+        self::refusePanelUpdate($server);
         $busy = Server::where('id', '!=', $server->id)->where('state', 'rebooting')->get()
             ->first(fn (Server $s) => array_intersect($s->roles, $server->roles));
         if ($busy) {
@@ -285,6 +288,7 @@ class ServerController extends Controller
     public function updateAgent(Request $request, string $id): JsonResponse
     {
         $server = Server::findOrFail($id);
+        self::refusePanelUpdate($server);
         $version = config('cloudfactory.agent.latest_version');
         // CF-16: the agent refuses an older version unless an administrator allows it.
         $allowDowngrade = $request->validate(['allowDowngrade' => ['sometimes', 'boolean']])['allowDowngrade'] ?? false;
@@ -444,6 +448,18 @@ class ServerController extends Controller
             'websites' => $s->websites_count ?? null,
             'lastSeenAt' => $s->last_seen_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * G20: an update of the panel replaces the agent and the panel on the panel server, one
+     * job after the other. A different update of the agent, an installation of host updates or
+     * a reboot would stop it.
+     */
+    private static function refusePanelUpdate(Server $server): void
+    {
+        if ($server->local && PanelUpdates::active()) {
+            throw ValidationException::withMessages(['server' => 'The panel updates itself. Wait until the update is complete.']);
+        }
     }
 
     /**

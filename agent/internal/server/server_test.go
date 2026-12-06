@@ -164,10 +164,11 @@ func (nopEdge) Purge(context.Context, []string) error   { return nil }
 func (nopEdge) PanelCertificate(context.Context, string) (string, error) {
 	return "", nil
 }
-func (nopEdge) SetPanelCertificate(context.Context, string, string) error  { return nil }
-func (nopEdge) PanelCARoot(context.Context) (string, error)                { return "", nil }
-func (nopEdge) SetPanelBrands(context.Context, string, []string) error     { return nil }
-func (nopEdge) SetCertificates(context.Context, []caddy.Certificate) error { return nil }
+func (nopEdge) SetPanelCertificate(context.Context, string, string) error       { return nil }
+func (nopEdge) ApplyPanel(context.Context, string, string, int, int, int) error { return nil }
+func (nopEdge) PanelCARoot(context.Context) (string, error)                     { return "", nil }
+func (nopEdge) SetPanelBrands(context.Context, string, []string) error          { return nil }
+func (nopEdge) SetCertificates(context.Context, []caddy.Certificate) error      { return nil }
 func (nopEdge) Certificates(context.Context) ([]caddy.LoadedCertificate, error) {
 	return nil, nil
 }

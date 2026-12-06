@@ -548,6 +548,10 @@ Usage:
   cf mesh rotate-key SERVER                Makes a new tunnel key on a server. Its tunnels stop for a short time.
   cf mesh set-address SERVER ADDRESS|auto  Sets the public IP address for the tunnel traffic of a server.
   cf mesh set [--range CIDR] [--port N]    Possible only while the mesh has no tunnel.
+  cf panel version                         The version of the panel, the newest release and the last update.
+  cf panel update [--no-backup]            Update the panel to the newest release, and wait until the update is
+                                           complete. The panel is not available for a few minutes. With
+                                           --no-backup, the panel makes no backup of itself before the update.
   cf panel-certificate show
   cf panel-certificate set internal|letsencrypt
                        "internal": a certificate from the panel CA. "letsencrypt" needs a public domain.
@@ -838,6 +842,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.servers(ctx, sub, rest)
 	case "mesh":
 		return a.mesh(ctx, sub, rest)
+	case "panel":
+		return a.panel(ctx, sub, rest)
 	case "panel-certificate":
 		return a.panelCertificate(ctx, sub, rest)
 	case "images", "image":
