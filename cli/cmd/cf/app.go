@@ -61,14 +61,29 @@ Usage:
   cf runtime ini-settings                              The php.ini settings that --ini accepts, with their values.
   cf env list WEBSITE                                  The names of the environment variables. The panel does not show values.
                                                        A name from the project of the website shows the project and the environment.
-  cf env set WEBSITE NAME                              The value is read from CF_VALUE or stdin. The website starts again with no stop.
-  cf env unset WEBSITE NAME...
+                                                       A reference to a secret manager shows its ACCOUNT:PATH#KEY.
+  cf env set WEBSITE NAME [--from ACCOUNT:PATH#KEY]    The value is read from CF_VALUE or stdin. The website starts again with no stop.
+                                                       --from: the panel reads the value from a secret manager each time that it
+                                                       sends a job, and keeps no copy. A reference replaces the value with the
+                                                       same name, and a value replaces the reference.
+  cf env unset WEBSITE NAME...                         Also removes a reference.
+  cf env apply WEBSITE                                 Read the secrets again after a change in the secret manager. The website
+                                                       starts again with no stop.
   cf env list --project PROJECT [--environment ENVIRONMENT]
                                                        The shared variables of a project or of an environment of the project.
-  cf env set --project PROJECT [--environment ENVIRONMENT] NAME
+  cf env set --project PROJECT [--environment ENVIRONMENT] NAME [--from ACCOUNT:PATH#KEY]
                                                        The value is read from CF_VALUE or stdin. Each website that gets a different
                                                        value starts again with no stop.
   cf env unset --project PROJECT [--environment ENVIRONMENT] NAME...
+  cf secret-managers list [--customer ID]              The accounts at secret managers, and the kinds with their fields.
+  cf secret-managers add NAME --kind vault|infisical|doppler [--address URL] [--set SETTING=VALUE]... [--customer ID]
+                                                       The panel signs in before it keeps the account. Each credential comes from
+                                                       its environment variable (token of vault: CF_VAULT_TOKEN) or stdin.
+  cf secret-managers set ACCOUNT [--name NAME] [--address URL] [--set SETTING=VALUE]... [--credentials]
+                                                       --credentials sends the credentials from their environment variables. With
+                                                       none there, cf reads each credential of the sign-in from stdin.
+  cf secret-managers check ACCOUNT                     Sign in again with the account.
+  cf secret-managers remove ACCOUNT                    Only an account that no reference uses.
   cf sftp get WEBSITE
   cf sftp set WEBSITE [--on|--off] [--key-file FILE]... [--no-keys]
   cf runtime revert WEBSITE
@@ -150,9 +165,11 @@ Usage:
                                                        the branch each N minutes (default 5). The migration command runs
                                                        before the switch. After a migration, the panel does not go back
                                                        when the health check fails: it sends an email.
-  cf deploys secret set WEBSITE NAME                   An environment variable of the build commands. The value is read
-                                                       from CF_SECRET or stdin.
-  cf deploys secret remove WEBSITE NAME
+  cf deploys secret set WEBSITE NAME [--from ACCOUNT:PATH#KEY]
+                                                       An environment variable of the build commands. The value is read
+                                                       from CF_SECRET or stdin. --from: the panel reads the value from a
+                                                       secret manager at each deploy.
+  cf deploys secret remove WEBSITE NAME                Also removes a reference.
   cf deploys start WEBSITE [--forget-host-key]         Deploy the branch now. The website changes to the new release with no stop.
                                                        --forget-host-key: after the Git server got a new SSH host key.
   cf deploys webhook WEBSITE                           Make a new webhook address and secret. The old ones stop at once.
@@ -457,6 +474,12 @@ Usage:
   cf servers join-token [--group GROUP] [--location LOCATION]   The new server gets the group and the location.
   cf servers check SERVER                  Tests the connection from the panel to the server.
   cf servers remove SERVER                 Removes a server that has no websites from the panel.
+  cf servers recovery SERVER               The parts that a recovery of a lost server makes again, or the state of the recovery.
+  cf servers recover SERVER --to SERVER [--mail-to SERVER] --yes
+                                           Recovers an offline server that does not come back. The panel makes its
+                                           websites and database servers again on --to, and its mail domains on
+                                           --mail-to, from the newest backups. Each mailbox gets a new password.
+  cf servers recover-again SERVER          Starts again the step of a recovery that failed.
   cf servers access-log SERVER [--search WORDS] [--status CODES] [--method METHODS] [--client IP|NETWORK]
                               [--since 15m|2h|7d|TIME] [--until TIME] [--limit N] [--summary]
                                            The requests that are not for a website: the panel, the webmail
@@ -730,6 +753,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.runtime(ctx, sub, rest)
 	case "env":
 		return a.env(ctx, sub, rest)
+	case "secret-managers", "secret-manager":
+		return a.secretManagers(ctx, sub, rest)
 	case "database-servers", "database-server", "db-servers":
 		return a.databaseServers(ctx, sub, rest)
 	case "databases", "database":
@@ -1875,6 +1900,8 @@ func (a *app) servers(ctx context.Context, sub string, args []string) error {
 		return a.simpleList(ctx, "/servers", []string{"name", "state", "roles", "agentVersion", "rebootRequired", "id"})
 	case "get", "set", "mail", "mail-settings", "mail-logs", "update", "reboot", "update-agent", "check", "remove", "rm", "access-log":
 		return a.server(ctx, sub, args)
+	case "recover", "recovery", "recover-again":
+		return a.serverRecovery(ctx, sub, args)
 	case "join-token":
 		var out struct {
 			Command   string `json:"command"`

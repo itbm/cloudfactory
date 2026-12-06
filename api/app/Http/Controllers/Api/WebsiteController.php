@@ -39,6 +39,7 @@ use App\Services\Placement;
 use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
+use App\Services\Secrets\Secrets;
 use App\Services\WebsiteRemoval;
 use App\Services\WordPress;
 use App\Validation\Input;
@@ -532,6 +533,8 @@ class WebsiteController extends Controller
                 'project_environment_id' => Projects::environmentForStaging($source),
             ])->save();
             $copy->domains()->create($domain);
+            // The copy gets the variables of the source, also its references to secret managers.
+            Secrets::copyRefs($source, $copy);
             [$copies, $users, $credentials, $servers] = $this->copyDatabases($source, $copy);
 
             // FR-206: a WordPress site of the source connects to its database copy in the copy.

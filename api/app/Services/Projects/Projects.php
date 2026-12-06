@@ -11,6 +11,7 @@ use App\Models\Project;
 use App\Models\ProjectEnvironment;
 use App\Models\Website;
 use App\Services\JobDispatcher;
+use App\Services\Secrets\Secrets;
 use App\Validation\InputRules;
 use Illuminate\Support\Collection;
 
@@ -46,8 +47,8 @@ class Projects
 
     /**
      * The variables of each website of the environments before and after a change. $project
-     * and $environments give the new shared variables. The callers then check the totals and
-     * call apply().
+     * and $changed give the new shared variables, with the references (Variables::of). The
+     * callers then check the totals and call apply().
      *
      * @param  Collection<int, ProjectEnvironment>  $environments
      * @param  array<string, string>  $project  the new variables of the project
@@ -57,12 +58,15 @@ class Projects
     public static function changes(Project $old, Collection $environments, array $project, array $changed = []): array
     {
         $rows = [];
+        $shared = Variables::of($old);
         foreach ($environments as $environment) {
+            $current = Variables::of($environment);
             foreach ($environment->websites()->with(['image', 'domains', 'server'])->get() as $website) {
+                $own = Variables::of($website);
                 $rows[] = [
                     $website,
-                    Variables::merge($old->variables(), $environment->variables(), $website->variables()),
-                    Variables::merge($project, $changed[$environment->id] ?? $environment->variables(), $website->variables()),
+                    Variables::merge($shared, $current, $own),
+                    Variables::merge($project, $changed[$environment->id] ?? $current, $own),
                 ];
             }
         }
@@ -125,7 +129,7 @@ class Projects
     {
         $staging = self::environmentNamed($source, ProjectEnvironment::STAGING);
         if ($staging) {
-            $total = count(Variables::merge($staging->project->variables(), $staging->variables(), $source->variables()));
+            $total = count(Variables::merge(Variables::of($staging->project), Variables::of($staging), Variables::of($source)));
             if ($total <= InputRules::MAX_ENVIRONMENT_VARIABLES) {
                 return $staging->id;
             }
@@ -146,11 +150,14 @@ class Projects
             'description' => $project->description,
             // The names of the shared variables of the project.
             'environment' => array_keys($project->variables()),
+            // The shared variables whose values are in a secret manager (docs/secret-managers.md).
+            'secretReferences' => Secrets::listOf($project),
             'environments' => $project->environments->map(fn (ProjectEnvironment $e) => [
                 'id' => $e->id,
                 'name' => $e->name,
                 // The names of the shared variables of the environment.
                 'environment' => array_keys($e->variables()),
+                'secretReferences' => Secrets::listOf($e),
                 'websites' => $e->websites->map(fn (Website $w) => ['id' => $w->id, 'name' => $w->name, 'kind' => $w->kind ?? Website::PUBLIC, 'status' => $w->status->value])->values()->all(),
                 'databaseServers' => $e->databaseServers->map(fn (DatabaseServer $s) => ['id' => $s->id, 'name' => $s->name, 'engine' => $s->engine, 'status' => $s->status])->values()->all(),
             ])->values()->all(),
