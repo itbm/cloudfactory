@@ -16,6 +16,7 @@ use App\Services\JobOutcome;
 use App\Services\Mesh;
 use App\Services\Packs\PackManifest;
 use App\Services\PanelCertificate;
+use App\Services\PanelUpdates;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -260,7 +261,9 @@ class RunDemoJob implements ShouldQueue
                 'rewritten' => isset($p['wordpressConfig']) ? [$p['wordpressConfig']] : [],
             ],
             AgentAction::ImportMail => ['messages' => 140 * count($p['mailboxes'] ?? []), 'failed' => []],
-            AgentAction::UpdateAgent => ['version' => config('cloudfactory.agent.latest_version')],
+            AgentAction::UpdateAgent => ['version' => $p['version'] ?? config('cloudfactory.agent.latest_version')],
+            // The demonstration agent changes no panel. The panel of the demonstration keeps its version.
+            AgentAction::UpdatePanel => ['version' => $p['version'] ?? ''],
             AgentAction::ScanWebsite => ($website = Website::find($job->website_id)) ? DemoSite::scan($website) : [],
             // Each peer answers through its tunnel.
             AgentAction::SetMesh => ['mesh' => [
@@ -312,6 +315,10 @@ class RunDemoJob implements ShouldQueue
     /** No real agent reports the use of a new website, so the demo agent gives it some. */
     private static function afterSuccess(AgentJob $job): void
     {
+        // The new agent of the panel server reports when it starts, and an update of the panel continues.
+        if ($job->action === AgentAction::UpdateAgent && $job->server->local) {
+            PanelUpdates::reported($job->server, (string) ($job->payload['version'] ?? ''));
+        }
         if ($job->action === AgentAction::CreateWebsite && $job->website_id) {
             Website::whereKey($job->website_id)->update(['usage' => json_encode([
                 'cpuPercent' => 2, 'memoryBytes' => 96 * 1024 ** 2, 'diskBytes' => 48 * 1024 ** 2, 'processes' => 6,
