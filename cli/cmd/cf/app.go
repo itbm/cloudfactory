@@ -283,6 +283,27 @@ Usage:
   cf storage delete STORAGE_INSTANCE                   Remove a storage instance with all its buckets and files.
   cf storage setup SERVER --hostname HOST              Set the host name of the S3 endpoint of a server with the
                                                        storage role. The server gets a TLS certificate for it.
+  cf storage buckets list [--customer ID] [--storage-instance ID]
+                                                       The S3 buckets. "cf storage buckets" also shows the list.
+                                                       BUCKET in the commands below is a bucket name or ID.
+  cf storage buckets create NAME [--customer ID] [--storage-instance ID]
+                                                       NAME: 3 to 63 lower-case letters, digits and hyphens. The
+                                                       name is unique on all storage servers. The first bucket of
+                                                       a customer also makes its storage instance.
+  cf storage buckets retry BUCKET                      Make a bucket again after its first job failed.
+  cf storage buckets delete BUCKET                     Remove a bucket and all its objects. You cannot restore them.
+  cf storage keys list [--customer ID] [--storage-instance ID]
+                                                       The S3 keys and their grants. "cf storage keys" also shows the
+                                                       list. KEY in the commands below is a key ID or its access key.
+  cf storage keys get KEY                              Show the endpoint, the region and the grants of a key.
+  cf storage keys create NAME [--grant BUCKET=read|write]... [--customer ID] [--storage-instance ID]
+                                                       Show the endpoint, the region, the access key and the secret
+                                                       key. The panel shows the secret key only one time. read: read
+                                                       and list the objects. write: also add, remove and tag them.
+  cf storage keys set KEY [--name NAME] [--grant BUCKET=read|write]... [--no-grants]
+                                                       --grant replaces all the grants. --no-grants removes them.
+  cf storage keys retry KEY                            Write the keys again after the job of a key failed.
+  cf storage keys delete KEY                           Remove a key. The websites that use it lose their access.
   cf databases list WEBSITE
   cf databases create WEBSITE --engine ENGINE --name NAME [--no-user] [--database-server DATABASE_SERVER]
                                                        A Valkey database has a database number, and always a user with the same name.
@@ -554,6 +575,9 @@ Usage:
   cf tokens create --name NAME --scope SCOPE[,SCOPE] --days DAYS [--totp CODE]
                        The password is read from CF_PASSWORD or stdin.
   cf tokens revoke ID
+  cf mcp [--allow-writes] [--tools NAME,NAME]
+                       Serve the panel API to an AI tool (Model Context Protocol) on stdin and stdout.
+                       It is read-only without --allow-writes. cf mcp --help shows the setup.
   cf customers list
   cf customers create --name NAME --email EMAIL --plan ID [--role owner|reseller] [--with-user]
                        --with-user also makes a user with the email of the customer, and shows a temporary password.
@@ -761,6 +785,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return nil
 	case "login":
 		return a.login(ctx, args[1:])
+	case "mcp":
+		return a.mcpServer(ctx, args[1:])
 	case "use":
 		return a.use(args[1:])
 	case "logout":

@@ -62,13 +62,19 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/PlanFeatureFields.tsx`
   - `docs/plans.md`
 
-- Limits of the disk operations (IOPS) and of the files (inodes) of each website, in the plan and for one website. Not tested on a real server: the cgroup IOPS limit and the inode limit of the user quota
+- Limits of each website, in the plan and for one website: CPU, memory, disk, disk I/O, disk operations (IOPS), files (inodes), processes and bandwidth of each month. A website with a disk image gets its disk I/O and disk operations limits on the loop device of the image, and its files limit in a user quota in the image. The status report of the agent gives the limits that the server does not apply to each website, and the panel shows "Not applied on this server" next to them. The optional part `disk-io-limits` of a server gives the cause and the fix. At the bandwidth limit, the edge proxy answers the visitors of the website with a page and the status 503 until the next month, and the container continues to operate. Refer to [plans.md](plans.md#how-the-server-applies-the-limits). Not tested on a real server: the cgroup IOPS limit, the inode limit of the user quota, the I/O limits on the loop device of a disk image, the user quota in the ext4 file system of a disk image, and the bandwidth block in the edge proxy
 
   Where:
 
   - `api/app/Plans/WebsiteLimits.php`
+  - `api/app/Services/BandwidthBlocks.php`
+  - `agent/internal/actions/bandwidth.go`
+  - `agent/internal/actions/observe.go`
+  - `agent/internal/actions/sitedisk.go`
+  - `agent/internal/caddy/pages.go`
   - `agent/internal/quadlet/quadlet.go`
   - `agent/internal/host/quota.go`
+  - `web/src/pages/WebsiteDetailPage.tsx`
 
 - Server groups and the placement of new websites: an administrator puts servers in groups and gives a plan a group. A plan with a group puts its new websites only on the servers of the group. Only the plans with a reserved group can use its servers. Each group has a placement policy (fewest websites, least load in the last 30 minutes, or random), and the plans with no group use the default policy. The switch **Accept new websites** of a server stops new websites, database servers and mail domains on the server. The join token of a new server can give its group and its location. The page **Server groups**, `cf server-groups` and `/v1/server-groups`. Not tested on a real server: the policy least load with the load numbers of real agents
 
@@ -166,20 +172,30 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/DatabaseServers.php`, `api/app/Http/Controllers/Api/DatabaseServerController.php`, `agent/internal/actions/dbserver.go`, `agent/internal/actions/dbdisk.go`, `web/src/features/DatabaseServersPanel.tsx`, `cli/cmd/cf/dbservers.go`
 
-- Storage servers (part 1 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. An administrator makes one storage instance for a customer: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The page **Storage**, `cf storage` and `/v1/storage-instances`. Not done yet: the buckets, the keys, the website variables, the presigned links, the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor and the memory use
+- Storage servers (part 2 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. Each customer has one storage instance on a storage server: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The first bucket of a customer makes its storage instance, or an administrator makes it. A customer makes S3 buckets and S3 keys. Each key has grants for the buckets of its storage instance, with read access or write access, and the panel shows its secret key one time only. The edge proxy sends the requests for each bucket to its storage instance. The plan limits the number of buckets (`storage_buckets`) and the S3 storage (`storage_bytes`). The page **Storage**, `cf storage`, `cf storage buckets`, `cf storage keys`, `/v1/storage-instances`, `/v1/storage-buckets` and `/v1/storage-keys`. Not done yet: uploads with an ACL header (for example from Laravel and Flysystem), the website variables, the presigned links, the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor, the memory use, the jobs of the buckets and the keys with a real SeaweedFS, and the routes of the buckets in the edge proxy
 
   Where:
 
   - `api/app/Services/Storage`
+  - `api/app/Http/Controllers/Api/StorageBucketController.php`
   - `api/app/Http/Controllers/Api/StorageInstanceController.php`
+  - `api/app/Http/Controllers/Api/StorageKeyController.php`
   - `api/app/Http/Controllers/Api/StorageServerController.php`
+  - `api/app/Plans/Features/StorageBuckets.php`
+  - `api/app/Plans/Features/StorageBytes.php`
   - `agent/internal/actions/storage.go`
+  - `agent/internal/actions/storagebucketroot.go`
+  - `agent/internal/actions/storagebuckets.go`
   - `agent/internal/actions/storageroot.go`
+  - `agent/internal/caddy/storage.go`
   - `agent/internal/quadlet/storage.go`
   - `images/seaweedfs`
   - `web/src/pages/StoragePage.tsx`
+  - `web/src/features/StorageBucketsCard.tsx`
+  - `web/src/features/StorageKeysCard.tsx`
   - `web/src/features/StorageServerCard.tsx`
   - `cli/cmd/cf/storage.go`
+  - `cli/cmd/cf/storagebuckets.go`
   - `docs/storage.md`
 
 - Email: an administrator turns on a mail server (Stalwart) for a server. A customer adds mail domains with their DNS records, mailboxes with a size limit, aliases and forwarders. The email page shows the mailboxes that are 90% full or more. The plan gives the number and the total size of the mailboxes
@@ -294,6 +310,14 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/stats.go`
   - `docs/visitor-statistics.md`
   - `web/src/pages/website/StatisticsTab.tsx`
+
+- MCP server for AI tools (`cf mcp`): Claude Desktop, Claude Code and other AI tools call a curated list of tools of the panel API through the Model Context Protocol, on the standard input and output. It supports the protocol versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. It offers only the tools of the scopes and the role in `GET /v1/me`, and only the read tools without `--allow-writes`. `--tools` limits the list. An error of the API is a tool result with `isError`. A remote MCP endpoint with OAuth 2.1 is not part of this release. Not tested with a real AI tool: the tests use a fake panel, and a manual JSON-RPC session ran against the demo API. [docs/mcp.md](mcp.md)
+
+  Where:
+
+  - `cli/internal/mcp`
+  - `cli/cmd/cf/mcp.go`
+  - `docs/mcp.md`
 
 - File manager, logs, cron jobs and deploys from Git for each website, in the API, the agent, the web panel and the CLI. The file manager makes and extracts archives (zip, tar, tar.gz and tar.bz2) as jobs, and changes permissions, also for a full directory. The agent does all of this work as the Unix user of the website, and the root helper has no new operation for it
 
@@ -674,6 +698,17 @@ one feature. In the list **Where**, put one path on each line.
 - Images: FrankenPHP and Apache with PHP-FPM for PHP 8.4 and 8.5 (and PHP 8.2 and 8.3 in the packs of older PHP versions), Node.js and Python, the Caddy edge, the panel API and web, MariaDB, PostgreSQL, Valkey, SFTP and the mail server
 
   Where: `images/`
+
+- ionCube loader: the built-in Apache + PHP-FPM images have the ionCube loader 15.5.1. The plan extension `ioncube` turns it on for a website. FrankenPHP cannot load it. The panel refuses the extension for FrankenPHP, for the images of packs and for custom images. Not tested on a real server with gVisor. Refer to [php.md](php.md#the-ioncube-loader)
+
+  Where:
+
+  - `images/apache-php-fpm/Containerfile`
+  - `agent/internal/quadlet/phpini.go`
+  - `api/app/Models/Image.php`
+  - `api/app/Http/Controllers/Api/RuntimeController.php`
+  - `web/src/pages/website/RuntimeTab.tsx`
+  - [php.md](php.md#the-ioncube-loader)
 
 - php.ini editor: each PHP website can change 20 php.ini settings. The table `phpIni` of the input rules gives the type and the range of each setting, and the panel API and the agent check each value with it. The editor shows the error of each line and lists the settings. When the memory limit of the website is smaller than a value, the agent writes the memory limit in its place. Refer to [php.md](php.md)
 

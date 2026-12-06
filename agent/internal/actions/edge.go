@@ -16,17 +16,22 @@ import (
 )
 
 // The settings of a website in the edge proxy that are not its protection (docs/edge.md): the
-// maintenance mode, the page of a stopped website, the page cache (cache.go), the panel-only
-// mode (access.go) and the static copy (static.go). The panel adds the current value to each
-// job with the website, as for the protection (security.go). SetWebsiteEdge changes only the
-// edge route.
+// maintenance mode, the page of a stopped website, the page of a bandwidth block
+// (bandwidth.go), the page cache (cache.go), the panel-only mode (access.go) and the static copy
+// (static.go). The panel adds the current value to each job with the website, as for the
+// protection (security.go). SetWebsiteEdge changes only the edge route.
 
 // checkEdge checks the settings of a website in the edge proxy. No value is the defaults.
 func checkEdge(e *agentv1.WebsiteEdge) error {
 	if e == nil {
 		return nil
 	}
-	errs := []error{checkPage("page of a stopped website", e.GetStoppedPage()), checkCache(e.GetCache()), checkAccess(e.GetAccess())}
+	errs := []error{
+		checkPage("page of a stopped website", e.GetStoppedPage()),
+		checkPage("page of a bandwidth block", e.GetBandwidthPage()),
+		checkCache(e.GetCache()),
+		checkAccess(e.GetAccess()),
+	}
 	if m := e.GetMaintenance(); m != nil {
 		if len(m.GetAllow()) > validate.MaxIpRules {
 			errs = append(errs, fmt.Errorf("a list of IP addresses can have %d values", validate.MaxIpRules))
@@ -55,6 +60,7 @@ func checkPage(what, page string) error {
 // applyEdge puts the settings of a website in the edge route. The values are checked.
 func applyEdge(s *caddy.Site, e *agentv1.WebsiteEdge) {
 	s.StoppedPage = e.GetStoppedPage()
+	s.BandwidthPage = e.GetBandwidthPage()
 	s.Cache = edgeCache(e.GetCache())
 	s.PanelOnly = e.GetAccess() != nil && !e.GetAccess().GetStaticCopy()
 	s.StaticCopy = e.GetAccess().GetStaticCopy()

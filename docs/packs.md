@@ -421,7 +421,8 @@ Each image must do the same as the built-in image of the runtime
   example `/app/public`.
 - The image has all the extensions of the largest plan: `intl`, `gd`, `zip`, `exif`,
   `bcmath`, `mysqli`, `pdo_mysql`, `pdo_pgsql`, `redis`, `imagick`, `soap` and, before PHP
-  8.5, `opcache`. The image turns none of them on.
+  8.5, `opcache`. The image turns none of them on. The image does not need the ionCube loader
+  (`ioncube`), because the panel refuses it for the images of packs.
 - The agent mounts the php.ini file of the website at
   `/usr/local/etc/php/conf.d/zz-cloudfactory.ini`. Each extension in the file must load. Before
   PHP 8.5, the file has the line `zend_extension=opcache`.
@@ -1074,6 +1075,8 @@ When you change a rule of the contract, add a valid case and an invalid case.
   updater of the app. An app cannot change the PHP settings or the limits of the website.
 - A `cf-php/1` pack adds versions of PHP to FrankenPHP or to Apache + PHP-FPM only. It cannot
   add an extension that the largest plan does not have.
+- A website with an image of a `cf-php/1` pack cannot use the ionCube loader (the extension
+  `ioncube`), because the panel cannot know if the image has the loader.
 - A database server of a pack engine cannot move to a different server, and it has no
   Adminer and no access from anywhere. It cannot change its version: make a new database
   server with the new version, then move the data.

@@ -92,6 +92,7 @@ the script before you run it.
 - [Theme and language of the web panel](docs/interface.md)
 - [Translations of the web panel](docs/translations.md)
 - [Security model](docs/security.md)
+- [AI tools: the MCP server `cf mcp`](docs/mcp.md)
 - [Packs: runtimes from publishers](docs/packs.md)
 - [Apps: install an app from an app pack](docs/apps.md)
 - [PHP settings of a website](docs/php.md)

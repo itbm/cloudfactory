@@ -19,6 +19,7 @@ option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v
 // The messages of each area are in a file of the area. One import on each line, in alphabetical
 // order (docs/development.md#agent-protocol).
 import "cloudfactory/agent/v1/apps.proto";
+import "cloudfactory/agent/v1/bandwidth.proto";
 import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/logforwarding.proto";
@@ -60,6 +61,7 @@ service AgentService {
   rpc DeleteMailAlias(MailAddressRequest) returns (JobAccepted);
   rpc DeleteMailDomain(MailDomainRequest) returns (JobAccepted);
   rpc DeleteMailbox(MailAddressRequest) returns (JobAccepted);
+  rpc DeleteStorageBucket(DeleteStorageBucketRequest) returns (JobAccepted);
   rpc DeleteStorageInstance(DeleteStorageInstanceRequest) returns (JobAccepted);
   rpc DeleteWebsite(DeleteWebsiteRequest) returns (JobAccepted);
   rpc Deploy(DeployRequest) returns (JobAccepted);
@@ -125,6 +127,9 @@ service AgentService {
   rpc ScanWebsite(ScanWebsiteRequest) returns (JobAccepted);
   rpc SendDatabaseServer(SendDatabaseServerRequest) returns (JobAccepted);
   rpc SendWebsite(SendWebsiteRequest) returns (JobAccepted);
+  // Blocks or unblocks the public web traffic of a website that used the bandwidth of its plan
+  // in the month (bandwidth.proto). The container of the website does not restart.
+  rpc SetBandwidthBlock(BandwidthBlockRequest) returns (JobAccepted);
   // Sets the certificates from the panel on the edge proxy of the server: the certificates
   // that a customer uploaded, and the certificates that the panel got from an ACME CA with
   // DNS validation. The list is complete. A certificate that the edge proxy has and that is not
@@ -159,7 +164,9 @@ service AgentService {
   rpc SetRuntime(WebsiteRequest) returns (JobAccepted);
   rpc SetSftp(SetSftpRequest) returns (JobAccepted);
   // Storage servers (storage.proto).
+  rpc SetStorageBucket(SetStorageBucketRequest) returns (JobAccepted);
   rpc SetStorageInstance(SetStorageInstanceRequest) returns (JobAccepted);
+  rpc SetStorageKeys(SetStorageKeysRequest) returns (JobAccepted);
   rpc SetStorageServer(SetStorageServerRequest) returns (JobAccepted);
   // Turns the visitor statistics of a website on or off (visitorstats.proto). Off removes the
   // days of the website.
@@ -1179,6 +1186,9 @@ message ReceiveWebsiteRequest {
   repeated string sftp_keys = 8;
   // The cron jobs of the website, as for SetCronJobs.
   repeated CronJob cron_jobs = 9;
+  // True when the website has a bandwidth block (SetBandwidthBlock). The edge proxy of this
+  // server blocks the website from the first route.
+  bool bandwidth_blocked = 10;
 }
 
 message HostRequest {

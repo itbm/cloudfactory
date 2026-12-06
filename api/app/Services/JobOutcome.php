@@ -90,19 +90,23 @@ class JobOutcome
         ]);
     }
 
-    /** @param array<string, mixed> $result */
-    public function finish(AgentJob $job, JobState $state, ?string $error = null, array $result = []): void
+    /**
+     * @param  array<string, mixed>  $result
+     * @param  int|null  $step  The step that failed, from the final report of the agent. The
+     *                          report of the start of the step can be lost.
+     */
+    public function finish(AgentJob $job, JobState $state, ?string $error = null, array $result = [], ?int $step = null): void
     {
         // Adversarial review, finding A3-02: the change of the state and the effects of the
         // result are one transaction. If an effect fails, the job stays open, and the next
         // report of the agent applies the result again. Before, the result was lost.
         $website = null;
-        $applied = DB::transaction(function () use ($job, $state, $error, $result, &$website) {
+        $applied = DB::transaction(function () use ($job, $state, $error, $result, $step, &$website) {
             $changed = self::changeOpen($job, fn (AgentJob $j) => [
                 'state' => $state,
                 // The agent has the passwords now. The panel does not keep them.
                 'payload' => self::withoutPasswords($j->payload),
-                'step' => $state === JobState::Succeeded ? count($j->steps) : $j->step,
+                'step' => $state === JobState::Succeeded ? count($j->steps) : min($step ?? $j->step, count($j->steps)),
                 'error' => $error,
                 'result' => $state === JobState::Succeeded ? self::keptResult($j, $result) : null,
                 'finished_at' => now(),
@@ -127,7 +131,7 @@ class JobOutcome
             // A preview of a pull request: the first deploy after the website, or a deploy again.
             Previews::jobFinished($job, $state === JobState::Succeeded);
             // The storage servers and the storage instances of the customers.
-            StorageOutcome::jobFinished($job, $state === JobState::Succeeded);
+            StorageOutcome::jobFinished($job, $state === JobState::Succeeded, $result);
             // G20: the next stage of an update of the panel.
             PanelUpdates::jobFinished($job, $state === JobState::Succeeded, $error);
             // The visitor statistics of a website are on or off.
@@ -435,6 +439,9 @@ class JobOutcome
             AgentAction::AddDomain => Domain::where('name', $p['domain'] ?? '')->update(['certificate_state' => 'failed']),
             // The power change did not complete. The website has its old state.
             AgentAction::SetWebsitePower => $website?->moveTo(($p['power'] ?? '') === 'start' ? WebsiteStatus::Stopped : WebsiteStatus::Running),
+            // The agent keeps the bandwidth block that it had. The panel shows that state, and a
+            // later report sends the new state again.
+            AgentAction::SetBandwidthBlock => $website && BandwidthBlocks::failed($job, $website),
             AgentAction::Reboot => $job->server->update(['state' => 'degraded']),
             // The command failed, or it did not start. The error has the end of its output.
             AgentAction::RunCronJob => self::cronRan($job, preg_match('/exit code (-?\d+)/', (string) $job->error, $m) ? (int) $m[1] : -1, (string) preg_replace('/^the command ended with exit code -?\d+: /', '', (string) $job->error)),
@@ -598,6 +605,8 @@ class JobOutcome
                 'files_only' => true,
             ]);
         }
+        // The new server gets the current state of the bandwidth block.
+        app(BandwidthBlocks::class)->moved($website, (bool) ($p['bandwidthBlocked'] ?? false));
         $this->changedWhileMoving($website, (array) ($p['website'] ?? []));
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
 
@@ -633,6 +642,8 @@ class JobOutcome
             "Remove the incomplete copy of {$website->name}", $website);
         Mesh::refreshLater();
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
+        // The old server keeps its bandwidth block. A change while the website moved reaches it now.
+        app(BandwidthBlocks::class)->sync($website);
 
         return true;
     }

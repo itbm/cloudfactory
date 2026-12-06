@@ -1419,7 +1419,7 @@ paths:
                 command: { type: string, maxLength: 1000, description: 'Only for a worker, or a Node.js or Python website: the new start command. The agent starts a new container with it.' }
                 installCommand: { type: [string, 'null'], maxLength: 1000, description: 'Only for a Node.js or Python website: the new install command. It runs at the next install, deploy or change of the version. An empty value or null means no install step.' }
                 documentRoot: { type: string, maxLength: 200, description: 'Batch 1, finding 11. The directory in /app that the web server serves, for example "web". "." is /app. The default is "public".' }
-                extensions: { type: array, items: { type: string }, description: Only the extensions of the plan. }
+                extensions: { type: array, items: { type: string }, description: 'Only the extensions of the plan. `ioncube` (the ionCube loader) only with an Apache + PHP-FPM image of the panel.' }
                 phpIni:
                   type: object
                   description: >-
@@ -4557,6 +4557,157 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/storage-buckets:
+    get:
+      tags: [Storage]
+      summary: List S3 buckets
+      description: >-
+        The S3 buckets of the customers that you can see, by name. A bucket is in one storage
+        instance of its customer. The buckets are private: only a key with a grant for the
+        bucket can use it.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+        - { name: storageInstanceId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The buckets.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/StorageBucket' } }
+    post:
+      tags: [Storage]
+      summary: Create an S3 bucket
+      description: >-
+        The plan of the customer gives the number of buckets that the customer can have (the
+        limit `storage_buckets` of the plan). 0 turns S3 storage off. For a reseller, the limit
+        is the total of the reseller and its customers. The plan of the reseller of a customer
+        must also allow the bucket. The names of the buckets are unique on all storage servers.
+
+
+        With no `storageInstanceId`, the bucket goes in the oldest storage instance of the
+        customer that operates, or else in its oldest storage instance. When the customer has no
+        storage instance, the first bucket also makes it, on
+        the ready storage server with the smallest total disk limit of its storage instances.
+        The storage instance gets 1 vCPU, 512 MB of memory and a disk of the free S3 storage of
+        the plan: the limit `storage_bytes` of the plan, less the disk limits of the other
+        storage instances of the customer. Then `storageInstance` and `instanceJob` are not
+        null.
+
+
+        The job of the bucket and the job of the storage instance have the ref
+        `storage-instance:<ID of the storage instance>`. The S3 clients use the path-style
+        address of the bucket: `https://<host name>/<bucket>/<key>`.
+
+
+        The response is 422 when the plan allows no more buckets, when a bucket with the name
+        exists, when the plan has less than 1 GB of free S3 storage for a new storage instance,
+        when no storage server can get a storage instance for the customer, and when the panel
+        removes the storage instance or could not make it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  pattern: '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'
+                  description: >-
+                    3 to 63 lower-case letters, digits and "-", for example "acme-photos". The
+                    name starts and ends with a letter or a digit. It cannot start with "xn--" or
+                    "sthree-", and it cannot end with "-s3alias", "--ol-s3", "--x-s3" or
+                    "--table-s3". It cannot be "filemeta", "healthz", "readyz" or "status":
+                    SeaweedFS uses these names.
+                customerId: { type: [string, 'null'], description: Default is the customer of the user. }
+                storageInstanceId: { type: [string, 'null'], description: 'A storage instance of a customer that you can see. The bucket gets the customer of the storage instance, and the panel ignores `customerId`.' }
+      responses:
+        '202':
+          description: >-
+            The job makes the bucket. When the panel made a storage instance for the bucket,
+            `storageInstance` is the new storage instance, and `instanceJob` makes it.
+            Otherwise, both are null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [storageBucket, storageInstance, job, instanceJob]
+                properties:
+                  storageBucket: { $ref: '#/components/schemas/StorageBucket' }
+                  storageInstance: { oneOf: [{ $ref: '#/components/schemas/StorageInstance' }, { type: 'null' }] }
+                  job: { $ref: '#/components/schemas/Job' }
+                  instanceJob: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 30 requests in one minute. }
+
+  /v1/storage-buckets/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Storage]
+      summary: Get an S3 bucket
+      responses:
+        '200':
+          description: The bucket.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StorageBucket' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Storage]
+      summary: Remove an S3 bucket
+      description: >-
+        The agent removes the grants for the bucket from the keys first. Then it removes the
+        bucket and all its objects. You cannot restore the objects. The bucket has the status
+        `removing` until the job is complete. Then the name is free again.
+
+
+        When the job fails in its first step (Write keys), the bucket gets its old status again.
+        When it fails in a later step, SeaweedFS possibly removed the bucket, and the bucket gets
+        the status `failed`: remove it again or make it again. In the two cases, a new job gives
+        the keys their grants for the bucket again, and the keys with a grant for the bucket have
+        the status `pending` until the agent wrote them.
+
+
+        The response is 422 when the bucket has the status `creating` or `removing`, and when the
+        panel removes the storage instance of the bucket or could not make it.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-buckets/{id}/retry:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Storage]
+      summary: Make a failed S3 bucket again
+      description: >-
+        For a bucket with the status `failed`: the agent could not make it. The response is 422
+        for each other status, and when the panel removes the storage instance of the bucket or
+        could not make it.
+      responses:
+        '202':
+          description: The job makes the bucket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageBucket: { $ref: '#/components/schemas/StorageBucket' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/storage-instances:
     get:
       tags: [Storage]
@@ -4582,11 +4733,20 @@ paths:
       tags: [Storage]
       summary: Create a storage instance
       description: >-
-        Only an administrator. With no `serverId`, the panel selects the ready storage server with
-        the smallest total disk limit of its storage instances. With no `limits`, the storage
-        instance gets 1 vCPU, 512 MB of memory and 10 GB of disk space. The response is 422 when
-        the customer has a storage instance on the server, and when storage on the server is not
-        ready. Not tested on a real server.
+        Only an administrator. The first bucket of a customer also makes its storage instance
+        (POST /v1/storage-buckets). With no `serverId`, the panel selects the ready storage server
+        with the smallest total disk limit of its storage instances. With no `limits`, the
+        storage instance gets 1 vCPU, 512 MB of memory and a disk of the free S3 storage of the
+        plan of the customer: the limit `storage_bytes` of the plan, less the disk limits of the
+        other storage instances of the customer. The disk limits of all storage instances of the
+        customer cannot be more than `storage_bytes`.
+
+
+        The response is 422 when the customer has a storage instance on the server, when storage
+        on the server is not ready, when the server has no free port for a storage instance, when
+        the request has no `limits` and the plan has less than 1 GB of free S3 storage, and when
+        the disk limit of `limits` is more than the free S3 storage of the plan. Not tested on a
+        real server.
       requestBody:
         required: true
         content:
@@ -4631,7 +4791,14 @@ paths:
       description: >-
         Only an administrator. New limits restart the SeaweedFS process. To make the disk smaller,
         the agent stops the process. When the data does not fit on the smaller disk, the job
-        fails, and the storage instance keeps its limits.
+        fails, and the storage instance keeps its limits. The disk limits of all storage
+        instances of the customer cannot be more than the S3 storage of its plan (the limit
+        `storage_bytes` of the plan). The response is 422 when the new disk limit is more than
+        the free S3 storage of the plan, when the panel removes the storage instance, and when a
+        job of the storage instance is in progress, for example a job of a bucket or a key. When
+        the storage instance has the status `failed`, the change makes it again with the new
+        limits, and also its buckets and its keys, as the retry does. If that job fails, the
+        storage instance keeps the new limits and gets the status `failed` again.
       requestBody:
         required: true
         content:
@@ -4653,13 +4820,26 @@ paths:
                   job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The storage instance has the status `failed`, and the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Storage]
       summary: Remove a storage instance
       description: >-
-        Only an administrator. The agent stops the SeaweedFS process and removes its data. The
-        storage instance has the status `removing` until the job is complete.
+        Only an administrator. The agent stops the SeaweedFS process and removes its data: all
+        its buckets and their objects. You cannot restore them. When the job is complete, the
+        panel also removes the buckets and the keys of the storage instance. The storage
+        instance has the status `removing` until the job is complete.
+
+
+        When the job fails in its first step (Stop SeaweedFS), the storage instance gets its old
+        status again. When it fails in the step Remove data, the storage instance gets the status
+        `failed`: remove it again or make it again. When it fails in the last step (Configure
+        edge proxy), the data is gone, and the panel removes the records.
+
+
+        The response is 422 when the panel removes the storage instance, and when a job of the
+        storage instance is in progress, for example a job of a bucket or a key.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4672,7 +4852,12 @@ paths:
     post:
       tags: [Storage]
       summary: Make a failed storage instance again
-      description: Only an administrator. For a storage instance with the status `failed`. The response is 422 for each other status.
+      description: >-
+        Only an administrator. For a storage instance with the status `failed`. The response is
+        422 for each other status. A removal that failed possibly removed the data, so the panel
+        also makes the buckets of the storage instance again (the status `creating`), and writes
+        its keys again (the status `pending`). For the buckets and the keys that exist, these jobs
+        make no change.
       responses:
         '202':
           description: The job makes the storage instance.
@@ -4682,6 +4867,172 @@ paths:
                 type: object
                 properties:
                   storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-keys:
+    get:
+      tags: [Storage]
+      summary: List S3 keys
+      description: >-
+        The S3 keys of the customers that you can see, by name. The list does not have the
+        secret keys.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+        - { name: storageInstanceId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/StorageKey' } }
+    post:
+      tags: [Storage]
+      summary: Create an S3 key
+      description: >-
+        A key is an access key ID and a secret key for the S3 API. A key is in one storage
+        instance. It can use only the buckets of its grants, and all these buckets are in its
+        storage instance. No key can make or remove a bucket, or change the ACLs or the policy of
+        a bucket. A storage instance can have 100 keys.
+
+
+        The key is in the storage instance of `storageInstanceId`. With no `storageInstanceId`,
+        the key is in the storage instance of the bucket of its first grant. A key with no
+        grants is in the oldest storage instance of the customer that operates, or else in its
+        oldest storage instance.
+
+
+        The answer has the secret key. The panel shows the secret key only in this answer. Keep
+        it in a safe place. The key operates when the agent wrote it: then its status is
+        `active`. The job has the ref `storage-instance:<ID of the storage instance>`.
+
+
+        The response is 422 when the customer has no storage instance (make a bucket first),
+        when a key with the name exists in the storage instance, when the storage instance has
+        100 keys, when a bucket of a grant is not in the storage instance of the key or the panel
+        removes it, when a bucket is in two grants, and when the panel removes the storage
+        instance or could not make it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100, description: 'A name in the panel, for example "Backup tool". The name is unique in the storage instance.' }
+                grants:
+                  type: array
+                  maxItems: 100
+                  items: { $ref: '#/components/schemas/StorageKeyGrantInput' }
+                  description: The buckets that the key can use. Give each bucket one time only. With no grants, the key can use no bucket.
+                customerId: { type: [string, 'null'], description: Default is the customer of the user. }
+                storageInstanceId: { type: [string, 'null'], description: A storage instance of a customer that you can see. }
+      responses:
+        '202':
+          description: The key, its secret key, and the job that writes the keys of the storage instance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [storageKey, secretKey, job]
+                properties:
+                  storageKey: { $ref: '#/components/schemas/StorageKey' }
+                  secretKey: { type: string, pattern: '^[A-Za-z0-9]{40}$', description: 'The secret access key: 40 letters and digits. The panel shows it only in this answer.' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 30 requests in one minute. }
+
+  /v1/storage-keys/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Storage]
+      summary: Get an S3 key
+      description: The answer does not have the secret key.
+      responses:
+        '200':
+          description: The key.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StorageKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Storage]
+      summary: Change an S3 key
+      description: >-
+        Give a new name, new grants, or both. `grants` replaces all grants of the key. An empty
+        list removes all grants. The key keeps its grants for the buckets with the status
+        `removing`: they go when the removal of the bucket is complete. The key keeps its access key ID and its secret key. New grants
+        give the key the status `pending` until the agent wrote the keys of the storage instance.
+        A new name only gives no job. The response is 422 when the panel removes the key, when a
+        key with the name exists in the storage instance, when a bucket of a grant is not in the
+        storage instance of the key or the panel removes it, when a bucket is in two grants, and
+        when the panel removes the storage instance or could not make it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                grants: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/StorageKeyGrantInput' } }
+      responses:
+        '200':
+          description: Changed. `job` is null when the grants did not change.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageKey: { $ref: '#/components/schemas/StorageKey' }
+                  job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Storage]
+      summary: Remove an S3 key
+      description: >-
+        The key has the status `removing`. It operates until the agent wrote the other keys of
+        the storage instance. Then the panel removes the key. When the job fails, remove the key
+        again. The response is 422 when the panel removes the storage instance or could not make
+        it.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-keys/{id}/retry:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Storage]
+      summary: Write a failed S3 key again
+      description: >-
+        For a key with the status `failed`: the agent could not write the keys of the storage
+        instance. The key gets the status `pending` and a new keys version, and the agent writes
+        all keys of the storage instance again. The response is 422 for each other status, and
+        when the panel removes the storage instance or could not make it.
+      responses:
+        '202':
+          description: The job writes the keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageKey: { $ref: '#/components/schemas/StorageKey' }
                   job: { $ref: '#/components/schemas/Job' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -7538,8 +7889,10 @@ paths:
       parameters:
         - { name: websiteId, in: query, schema: { type: string } }
         - { name: databaseServerId, in: query, schema: { type: string } }
+        - { name: dnsZoneId, in: query, schema: { type: string } }
         - { name: serverId, in: query, schema: { type: string } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
         - { name: state, in: query, schema: { $ref: '#/components/schemas/JobState' } }
       responses:
         '200':
@@ -7550,6 +7903,8 @@ paths:
                 type: object
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/Job' } }
+                  meta: { type: object }
+                  links: { type: object }
 
   /v1/jobs/{id}:
     parameters:
@@ -8866,7 +9221,7 @@ paths:
     patch:
       tags: [Customers]
       summary: Change a customer
-      description: A customer cannot move to a plan that allows fewer websites than the customer has. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds, and cannot lift a suspension that an administrator set. Only an administrator or the direct reseller of the customer can change its plan or its suspension.
+      description: A customer cannot move to a plan that allows fewer websites, database servers, mailboxes or S3 buckets than the customer has, or less mail storage or S3 storage than the customer uses. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds, and cannot lift a suspension that an administrator set. Only an administrator or the direct reseller of the customer can change its plan or its suspension.
       requestBody:
         required: true
         content:
@@ -11480,7 +11835,7 @@ components:
         - { $ref: '#/components/schemas/User' }
         - type: object
           properties:
-            scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: The scopes of the token of the request. }
+            scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: 'The scopes that the API enforces for the token of the request, in the order of the configuration. For an API token, the scopes of the token with the read scope of each write scope, and all scopes for a token with "*". For a sign-in session, the scopes of the team role. cf mcp offers only the tools of these scopes.' }
             limitedWebsites: { type: boolean, description: The user sees only the websites of its list. Refer to WebsiteList. }
             supportSession:
               type: [object, 'null']
@@ -11640,8 +11995,10 @@ components:
         bandwidthBytes:
           type: integer
           description: >-
-            The traffic of a website in a calendar month. 0 or none means no limit. The panel
-            shows alerts near the limit. It does not stop the website.
+            The traffic of a website in a calendar month (UTC). 0 or none means no limit. The
+            panel shows alerts near the limit. At the limit, the edge proxy blocks the visitors
+            of the website until the next month (bandwidthBlocked of the website). The container
+            of the website keeps running.
     LogForwarder:
       type: object
       properties:
@@ -11981,8 +12338,28 @@ components:
             supportEndsAt: { type: [string, 'null'], format: date }
         updateReady: { type: boolean }
         limits: { $ref: '#/components/schemas/Limits' }
+        limitsNotApplied:
+          type: [array, 'null']
+          items: { type: string, enum: [diskBytes, diskIoBytesPerSecond, diskIops, inodes] }
+          description: >-
+            The limits of the website that its server does not apply now, sorted. Each one is a
+            limit with a value above 0, except inodes: the list has inodes when the files limit or
+            the disk limit is above 0, because a files limit of 0 is the limit from the disk limit.
+            For example, a server with no user quotas does not apply the disk limit and the files
+            limit of a website with no disk image. The disk image of a website has one inode for
+            each 4 KiB, so the list also has inodes when the files limit is larger than the inodes
+            of the image. An empty list when the server applies all limits. Null when the agent of
+            the server did not report the website yet.
         usage: { type: [object, 'null'] }
         bandwidthBytes: { type: integer, description: The traffic of the website in the current calendar month (UTC), in and out. }
+        bandwidthBlocked:
+          type: boolean
+          description: >-
+            True when the traffic of the website in the current calendar month (UTC) reached its
+            bandwidth limit. The edge proxy then answers each request for the domains of the
+            website with status 503 and a page that says that the website is not available. The
+            container of the website keeps running. The block ends when a new month starts, or
+            when the bandwidth limit becomes 0 or larger than the traffic.
         domains:
           type: array
           items: { $ref: '#/components/schemas/Domain' }
@@ -11997,14 +12374,6 @@ components:
             branch: { type: string }
             title: { type: string }
             url: { type: [string, 'null'] }
-        diskLimitApplied:
-          type: [boolean, 'null']
-          description: >-
-            False when the server of the website does not apply the disk limit of each of its
-            websites: the file system of the websites has no user quotas, and a website with a
-            disk limit has no disk image. True when the server applies the limits, with user
-            quotas or with a disk image for each website. Null when the agent of the server did
-            not report it.
         managedByTerraform: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -13792,6 +14161,27 @@ components:
         vcpus: { type: number, exclusiveMinimum: 0 }
         memoryBytes: { type: integer, minimum: 536870912, description: 512 MB or more. }
         diskBytes: { type: integer, minimum: 1073741824, description: 1 GB or more. }
+    StorageBucket:
+      type: object
+      description: >-
+        An S3 bucket in a storage instance. The bucket is private: only a key with a grant for
+        the bucket can use it.
+      properties:
+        id: { type: string }
+        name: { type: string, description: The name is unique on all storage servers. }
+        customerId: { type: string }
+        storageInstanceId: { type: string, description: The storage instance that has the bucket. }
+        serverName: { type: [string, 'null'], description: The storage server of the storage instance. }
+        url: { type: [string, 'null'], description: 'The path-style address of the bucket, for example `https://s3.example.net/acme-photos`. Null when storage on the server has no host name.' }
+        status:
+          type: string
+          enum: [creating, ready, failed, removing]
+          description: >-
+            "creating": the agent makes the bucket. "failed": the agent could not make the
+            bucket, or a removal failed after its first step and SeaweedFS possibly removed the
+            bucket. Remove it again or make it again. "removing": the agent removes the bucket
+            and all its objects.
+        createdAt: { type: string, format: date-time }
     StorageLimits:
       type: object
       description: The limits of a storage instance. The disk limit is the user quota of its Unix user, or a disk image of this size.
@@ -13809,14 +14199,59 @@ components:
         serverName: { type: [string, 'null'] }
         endpoint: { type: [string, 'null'], description: 'The S3 endpoint, for example `https://s3.example.net`. The S3 clients use path-style addresses.' }
         port: { type: integer, description: The port of the S3 API on the private service address of the server. Only root and the edge proxy connect to it. }
+        region: { type: string, example: us-east-1, description: 'The region for the signatures of the S3 clients. SeaweedFS does not check it, but the S3 libraries need one.' }
         status:
           type: string
           enum: [starting, running, failed, removing]
           description: >-
             "starting": the agent makes the storage instance. "failed": the agent could not make
-            the storage instance. "removing": the agent removes the storage instance and its data.
+            the storage instance, or a removal failed in the step Remove data. Remove it again or
+            make it again. "removing": the agent removes the storage instance and its data.
         limits: { $ref: '#/components/schemas/StorageLimits' }
         createdAt: { type: string, format: date-time }
+    StorageKey:
+      type: object
+      description: >-
+        An S3 key of a storage instance: an access key ID and a secret key. The S3 clients sign
+        their requests with them. The secret key is only in the answer of POST /v1/storage-keys.
+      properties:
+        id: { type: string }
+        name: { type: string, description: 'The name in the panel, for example "Backup tool".' }
+        customerId: { type: string }
+        storageInstanceId: { type: string, description: The storage instance that has the key. }
+        endpoint: { type: [string, 'null'], description: 'The S3 endpoint, for example `https://s3.example.net`. The S3 clients use path-style addresses: `https://<host name>/<bucket>/<key>`.' }
+        region: { type: string, example: us-east-1, description: The region for the signatures of the S3 clients. }
+        accessKey: { type: string, pattern: '^[A-Z0-9]{20}$', description: 'The access key ID: "CF" and 18 capital letters and digits.' }
+        status:
+          type: string
+          enum: [pending, active, failed, removing]
+          description: >-
+            "pending": the agent did not write the key or its new grants yet. "active": the
+            storage instance has the key. "failed": the agent could not write the key. The next
+            job that writes the keys of the storage instance writes it again, or write it again
+            with POST /v1/storage-keys/{id}/retry. "removing": the
+            agent removes the key. The key operates until the agent wrote the other keys. When
+            the job fails, the key stays "removing" and still operates: remove it again.
+        grants: { type: array, items: { $ref: '#/components/schemas/StorageKeyGrant' }, description: 'The buckets that the key can use, in the order of their names.' }
+        createdAt: { type: string, format: date-time }
+    StorageKeyGrant:
+      allOf:
+        - { $ref: '#/components/schemas/StorageKeyGrantInput' }
+        - type: object
+          properties:
+            bucketName: { type: string }
+    StorageKeyGrantInput:
+      type: object
+      required: [bucketId, access]
+      properties:
+        bucketId: { type: string, description: A bucket in the storage instance of the key. }
+        access:
+          type: string
+          enum: [read, write]
+          description: >-
+            "read" gives the S3 actions Read and List on the bucket. "write" gives Read, List,
+            Tagging and Write: the key can also write and delete objects. No key gets Admin: a key
+            cannot make or remove a bucket, or change the ACLs or the policy of a bucket.
     MailCluster:
       type: object
       properties:
@@ -14420,7 +14855,7 @@ components:
             id: { type: string }
     NotificationEvent:
       type: string
-      enum: [job.failed, backup.failed, certificate.expiring, account.suspended, account.restored, signin.new_device, signin.support, usage.alert, server.offline, deploy.attention, uptime.down, uptime.up, password.reset, malware.found]
+      enum: [job.failed, backup.failed, certificate.expiring, account.suspended, account.restored, signin.new_device, signin.support, usage.alert, website.bandwidth_blocked, website.bandwidth_unblocked, server.offline, deploy.attention, uptime.down, uptime.up, password.reset, malware.found]
     NotificationPreference:
       type: object
       properties:
@@ -14584,7 +15019,7 @@ components:
               name: { type: string }
               state: { type: string, enum: [running, stopped, failed] }
               detail: { type: string, maxLength: 1000, description: The reason when the service does not run. }
-              optional: { type: boolean, description: 'The server can operate without this part. The panel also knows `disk-quotas` and `database-disk-limits` as optional parts.' }
+              optional: { type: boolean, description: 'The server can operate without this part. The panel also knows `disk-quotas`, `disk-io-limits` and `database-disk-limits` as optional parts.' }
         usage:
           type: object
           description: The use of the host in percent.
@@ -14606,6 +15041,19 @@ components:
               processes: { type: integer }
               bytesIn: { type: integer, description: The size of the requests to the domains of the website through the edge proxy since the last report. }
               bytesOut: { type: integer, description: The size of the answers since the last report. }
+              limitsNotApplied:
+                type: [array, 'null']
+                maxItems: 20
+                items: { type: string, maxLength: 64 }
+                description: >-
+                  The limits with a value above 0 that the server does not apply to the website
+                  now: diskBytes, diskIoBytesPerSecond, diskIops or inodes. The list has inodes
+                  when the files limit or the disk limit is above 0, because a files limit of 0 is
+                  the limit from the disk limit. It also has inodes when the files limit is larger
+                  than the inodes of the disk image of the website. An empty list when the server
+                  applies all limits.
+                  The panel ignores other values. The bandwidth limit is not in the list: the
+                  panel applies it (bandwidthBlocked of the website).
         domains:
           type: [array, 'null']
           description: The DNS and the certificate of each domain of the websites on the server.
