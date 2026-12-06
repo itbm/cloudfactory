@@ -110,7 +110,7 @@ enum AgentAction: string
             self::DeleteMailDomain => ['Remove domain'],
             self::DeleteMailbox => ['Remove mailbox and its messages'],
             self::DeleteStorageBucket => ['Write keys', 'Remove bucket', 'Configure edge proxy'],
-            self::DeleteStorageInstance => ['Configure edge proxy', 'Stop SeaweedFS', 'Remove data'],
+            self::DeleteStorageInstance => ['Stop SeaweedFS', 'Remove data', 'Configure edge proxy'],
             self::DeleteWebsite => ['Stop container', 'Remove edge proxy route', 'Remove Unix user'],
             // The steps after "Build" are the steps of SetRuntime: the agent starts the website
             // from the new release with no stop.

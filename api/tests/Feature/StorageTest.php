@@ -32,9 +32,11 @@ class StorageTest extends TestCase
         return $this->server($attributes + ['name' => $name, 'roles' => ['storage'], 'storage_hostname' => $hostname, 'storage_status' => 'running', 'agent_features' => ['storage']]);
     }
 
-    private function finish(string $jobId, JobState $state = JobState::Succeeded): AgentJob
+    /** Finishes a job. A job that failed failed in the step $step. */
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, int $step = 0): AgentJob
     {
         $job = AgentJob::findOrFail($jobId);
+        $job->update(['step' => $step]);
         app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'failed' : null, []);
 
         return $job->fresh();
@@ -225,13 +227,16 @@ class StorageTest extends TestCase
         $remove = $this->deleteJson("/api/v1/storage-instances/{$id}")->assertAccepted();
         $job = AgentJob::findOrFail($remove->json('job.id'));
         $this->assertSame(['storageInstance' => $id, 'previousStatus' => 'running'], $job->payload);
-        $this->assertSame(['Configure edge proxy', 'Stop SeaweedFS', 'Remove data'], $job->steps);
+        $this->assertSame(['Stop SeaweedFS', 'Remove data', 'Configure edge proxy'], $job->steps);
         $this->deleteJson("/api/v1/storage-instances/{$id}")->assertJsonValidationErrors('storageInstance');
-        // A removal that fails gives the storage instance its status again.
+        // A removal that fails in "Stop SeaweedFS" gives the storage instance its status again.
         $this->finish($job->id, JobState::Failed);
         $this->assertSame('running', StorageInstance::findOrFail($id)->status);
-
-        $this->finish($this->deleteJson("/api/v1/storage-instances/{$id}")->assertAccepted()->json('job.id'));
+        // After the stop, the storage instance does not operate.
+        $this->finish($this->deleteJson("/api/v1/storage-instances/{$id}")->assertAccepted()->json('job.id'), JobState::Failed, 1);
+        $this->assertSame('failed', StorageInstance::findOrFail($id)->status);
+        // In the last step, the data is gone.
+        $this->finish($this->deleteJson("/api/v1/storage-instances/{$id}")->assertAccepted()->json('job.id'), JobState::Failed, 2);
         $this->assertNull(StorageInstance::find($id));
         $this->patchJson("/api/v1/servers/{$server->id}", ['roles' => ['web']])->assertOk();
     }

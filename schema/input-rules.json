@@ -500,10 +500,10 @@
     },
     "storageBucket": {
       "what": "bucket name",
-      "doc": "The name of an S3 bucket of a storage instance, for example \"acme-photos\". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate.",
+      "doc": "The name of an S3 bucket of a storage instance, for example \"acme-photos\". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status.",
       "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
-      "not": ["^xn--", "^sthree-", "-s3alias$", "--ol-s3$", "--x-s3$", "--table-s3$"],
-      "message": "Use 3 to 63 lower-case letters, digits and \"-\". Start and end with a letter or a digit."
+      "not": ["^xn--", "^sthree-", "-s3alias$", "--ol-s3$", "--x-s3$", "--table-s3$", "^(filemeta|healthz|readyz|status)$"],
+      "message": "Use 3 to 63 lower-case letters, digits and \"-\". Start and end with a letter or a digit. Do not use the names filemeta, healthz, readyz and status."
     },
     "storageSecretKey": {
       "what": "secret key of a storage key",

@@ -1466,8 +1466,8 @@
       "invalid": ["", "cf0123456789abcdefgh", "CF0123456789ABCDEFG", "CF0123456789ABCDEFGHI", "CF0123456789ABCDEF/H", "CF0123456789ABCDEFGH\n"]
     },
     "storageBucket": {
-      "valid": ["acme-photos", "abc", "a1b", "123", "photos-2026", {"repeat": [["a", 63]]}],
-      "invalid": ["", "ab", "Acme", "acme.photos", "acme_photos", "-acme", "acme-", "acme photos", "acme/photos", "acme*", "xn--acme", "sthree-acme", "acme-s3alias", "acme--ol-s3", "acme--x-s3", "acme--table-s3", "acme\n", {"repeat": [["a", 64]]}]
+      "valid": ["acme-photos", "abc", "a1b", "123", "photos-2026", "status-files", "my-healthz", {"repeat": [["a", 63]]}],
+      "invalid": ["", "ab", "Acme", "acme.photos", "acme_photos", "-acme", "acme-", "acme photos", "acme/photos", "acme*", "xn--acme", "sthree-acme", "acme-s3alias", "acme--ol-s3", "acme--x-s3", "acme--table-s3", "filemeta", "healthz", "readyz", "status", "acme\n", {"repeat": [["a", 64]]}]
     },
     "storageSecretKey": {
       "valid": ["wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY12", {"repeat": [["A", 40]]}],

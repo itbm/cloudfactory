@@ -63,16 +63,29 @@ class StorageOutcome
         }
     }
 
-    /** @param  array<string, mixed>  $p */
+    /**
+     * A storage instance that the agent removed. A removal that fails in its first step
+     * ("Stop SeaweedFS") gives the storage instance its status again. After the stop, the
+     * storage instance does not operate: a removal that fails in "Remove data" makes it
+     * "failed", and the administrator removes it again or makes it again. In the last step, the
+     * data is gone, and the panel removes the record.
+     *
+     * @param  array<string, mixed>  $p
+     */
     private static function instanceRemoved(AgentJob $job, bool $succeeded, array $p): void
     {
         $instance = self::instanceOf($job);
         if (! $instance || $instance->status !== StorageInstance::REMOVING) {
             return;
         }
-        $succeeded
-            ? $instance->delete()
-            : $instance->update(['status' => is_string($p['previousStatus'] ?? null) ? $p['previousStatus'] : StorageInstance::FAILED]);
+        $step = (int) $job->step;
+        if ($succeeded || $step >= 2) {
+            $instance->delete();
+
+            return;
+        }
+        $previous = is_string($p['previousStatus'] ?? null) ? $p['previousStatus'] : StorageInstance::FAILED;
+        $instance->update(['status' => $step === 0 ? $previous : StorageInstance::FAILED]);
     }
 
     /** @param  array<string, mixed>  $p */
@@ -89,8 +102,10 @@ class StorageOutcome
      * A bucket that the agent removed: the panel removes the record and the grants of the keys
      * for it. The job also wrote the keys with no grants for the bucket.
      *
-     * A removal that fails gives the bucket its status again. The job possibly wrote the keys
-     * with no grants for the bucket, so the panel writes the keys again with a new version.
+     * A removal that fails in its first step ("Write keys") gives the bucket its status again.
+     * After that step, SeaweedFS possibly removed the bucket, and the bucket becomes "failed":
+     * the user removes it again or makes it again. The job possibly wrote the keys with no
+     * grants for the bucket, so the panel writes the keys again with a new version.
      *
      * @param  array<string, mixed>  $p
      */
@@ -109,9 +124,10 @@ class StorageOutcome
 
             return;
         }
-        $bucket->update(['status' => is_string($p['previousStatus'] ?? null) ? $p['previousStatus'] : StorageBucket::FAILED]);
+        $previous = is_string($p['previousStatus'] ?? null) ? $p['previousStatus'] : StorageBucket::FAILED;
+        $bucket->update(['status' => (int) $job->step === 0 && $previous !== StorageBucket::CREATING ? $previous : StorageBucket::FAILED]);
         if ($instance->status !== StorageInstance::REMOVING) {
-            StorageKeys::writeAgain($instance, "Give the keys the grants of bucket {$bucket->name} again");
+            StorageKeys::writeAgain($instance, $bucket, "Give the keys the grants of bucket {$bucket->name} again");
         }
     }
 

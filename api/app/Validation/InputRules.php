@@ -201,8 +201,8 @@ final class InputRules
     /** The access key ID of an S3 key of a storage instance. The panel makes it: 20 capital letters and digits. */
     public const STORAGE_ACCESS_KEY = '/^(?:^[A-Z0-9]{20}$)/D';
 
-    /** The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. */
-    public const STORAGE_BUCKET = '/^(?![\\s\\S]*?(?:^xn--))(?![\\s\\S]*?(?:^sthree-))(?![\\s\\S]*?(?:-s3alias$))(?![\\s\\S]*?(?:--ol-s3$))(?![\\s\\S]*?(?:--x-s3$))(?![\\s\\S]*?(?:--table-s3$))(?:^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$)/D';
+    /** The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status. */
+    public const STORAGE_BUCKET = '/^(?![\\s\\S]*?(?:^xn--))(?![\\s\\S]*?(?:^sthree-))(?![\\s\\S]*?(?:-s3alias$))(?![\\s\\S]*?(?:--ol-s3$))(?![\\s\\S]*?(?:--x-s3$))(?![\\s\\S]*?(?:--table-s3$))(?![\\s\\S]*?(?:^(filemeta|healthz|readyz|status)$))(?:^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$)/D';
 
     /** The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits. */
     public const STORAGE_SECRET_KEY = '/^(?:^[A-Za-z0-9]{40}$)/D';
@@ -379,7 +379,7 @@ final class InputRules
         'sshKnownHosts' => 'Paste the public host keys of the SFTP server, one key on each line, for example the output of ssh-keyscan -p PORT HOST.',
         'sshPrivateKey' => 'Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----.',
         'storageAccessKey' => 'Use 20 capital letters and digits.',
-        'storageBucket' => 'Use 3 to 63 lower-case letters, digits and "-". Start and end with a letter or a digit.',
+        'storageBucket' => 'Use 3 to 63 lower-case letters, digits and "-". Start and end with a letter or a digit. Do not use the names filemeta, healthz, readyz and status.',
         'storageSecretKey' => 'Use 40 letters and digits.',
         'tsigName' => 'Enter a key name in lower-case letters, digits, "-" and ".", for example cf-transfer.example.net.',
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',

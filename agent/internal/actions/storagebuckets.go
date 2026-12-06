@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
 	"github.com/itbm/cloudfactory/agent/internal/caddy"
@@ -225,9 +226,19 @@ func (d *Deps) writeStorageKeys(ctx context.Context, key string, version int64, 
 	return d.State.SetStorageKeysVersion(key, version)
 }
 
+// storageEdgeMu makes each change of the route of the S3 endpoint one step. The jobs of
+// different storage instances run at the same time, and each job puts the full route. Without
+// the lock, a job could put a route that it read before the change of a different job. The
+// server has one edge proxy, thus the agent has one lock.
+var storageEdgeMu sync.Mutex
+
 // applyStorageEdge gives the route of the S3 endpoint to the edge proxy, with the route of each
-// bucket. A server with no storage host name has no route.
+// bucket. A server with no storage host name has no route. Each change of the state comes
+// before its apply, and the apply reads the state with the lock: the last apply thus has the
+// newest state.
 func (d *Deps) applyStorageEdge(ctx context.Context) error {
+	storageEdgeMu.Lock()
+	defer storageEdgeMu.Unlock()
 	st, err := d.State.Storage()
 	if err != nil || st.Hostname == "" {
 		return err

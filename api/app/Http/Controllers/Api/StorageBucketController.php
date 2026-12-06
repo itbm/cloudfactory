@@ -92,13 +92,18 @@ class StorageBucketController extends Controller
         $customer = Customer::findOrFail($customerId);
         abort_if($customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a bucket.');
 
-        [$bucket, $created] = StorageBuckets::make($customer, $data['name'], $instance);
-        $instance = $bucket->storageInstance()->with('server')->firstOrFail();
-        // The agent of the server makes the storage instance first. The job of the bucket also
-        // makes it when it runs first.
-        $instanceJob = $created ? $this->jobs->dispatch($instance->server, AgentAction::SetStorageInstance, ['storageInstance' => $instance->forAgent(), 'create' => true],
-            "Create storage instance of {$customer->name}", ref: StorageOutcome::REF.$instance->id, customerId: $customer->id) : null;
-        $job = $this->dispatch($bucket, $instance, "Create bucket {$bucket->name}");
+        // The jobs are in the transaction of the new records. A removal of the storage instance
+        // then cannot come between the two.
+        [$bucket, $created, $instance, $job, $instanceJob] = DB::transaction(function () use ($customer, $data, $instance) {
+            [$bucket, $created] = StorageBuckets::make($customer, $data['name'], $instance);
+            $instance = $bucket->storageInstance()->with('server')->firstOrFail();
+            // The agent of the server makes the storage instance first. The job of the bucket
+            // also makes it when it runs first.
+            $instanceJob = $created ? $this->jobs->dispatch($instance->server, AgentAction::SetStorageInstance, ['storageInstance' => $instance->forAgent(), 'create' => true],
+                "Create storage instance of {$customer->name}", ref: StorageOutcome::REF.$instance->id, customerId: $customer->id) : null;
+
+            return [$bucket, $created, $instance, $this->dispatch($bucket, $instance, "Create bucket {$bucket->name}"), $instanceJob];
+        });
         if ($created) {
             Audit::record($request, 'Created storage instance', "{$customer->name} {$instance->server->name}", $customer->id);
         }
@@ -120,10 +125,13 @@ class StorageBucketController extends Controller
             throw ValidationException::withMessages(['storageBucket' => 'Only a bucket that the panel could not make can be made again.']);
         }
         abort_if($bucket->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a bucket.');
-        $instance = $bucket->storageInstance;
-        StorageBuckets::checkUsable($instance, 'storageBucket');
-        $bucket->update(['status' => StorageBucket::CREATING]);
-        $job = $this->dispatch($bucket, $instance, "Create bucket {$bucket->name}");
+        $job = DB::transaction(function () use ($bucket) {
+            $instance = StorageKeys::lock($bucket->storageInstance);
+            StorageBuckets::checkUsable($instance, 'storageBucket');
+            $bucket->update(['status' => StorageBucket::CREATING]);
+
+            return $this->dispatch($bucket, $instance, "Create bucket {$bucket->name}");
+        });
         Audit::record($request, 'Created bucket again', "{$bucket->customer->name} {$bucket->name}", $bucket->customer_id);
 
         return response()->json(['storageBucket' => StorageBuckets::present($bucket), 'job' => new JobResource($job)], 202);
@@ -136,27 +144,30 @@ class StorageBucketController extends Controller
     public function destroy(Request $request, string $id): JsonResponse
     {
         $bucket = $this->find($request, $id);
-        if ($bucket->status === StorageBucket::REMOVING) {
-            throw ValidationException::withMessages(['storageBucket' => 'The panel removes this bucket.']);
-        }
-        $instance = $bucket->storageInstance;
-        if ($instance->status === StorageInstance::REMOVING) {
-            throw ValidationException::withMessages(['storageBucket' => 'The panel removes this storage instance.']);
-        }
-        $previous = $bucket->status;
-        $version = DB::transaction(function () use ($bucket, $instance) {
-            $instance = StorageKeys::lock($instance);
+        $job = DB::transaction(function () use ($bucket) {
+            $instance = StorageKeys::lock($bucket->storageInstance);
+            $bucket = StorageBucket::lockForUpdate()->findOrFail($bucket->id);
+            if ($bucket->status === StorageBucket::REMOVING) {
+                throw ValidationException::withMessages(['storageBucket' => 'The panel removes this bucket.']);
+            }
+            // The job that makes the bucket and the removal could run in the wrong order.
+            if ($bucket->status === StorageBucket::CREATING) {
+                throw ValidationException::withMessages(['storageBucket' => 'The panel makes this bucket. Wait until the bucket is ready, then remove it.']);
+            }
+            if ($instance->status === StorageInstance::REMOVING) {
+                throw ValidationException::withMessages(['storageBucket' => 'The panel removes this storage instance.']);
+            }
+            $previous = $bucket->status;
             $bucket->update(['status' => StorageBucket::REMOVING]);
 
-            return StorageKeys::nextVersion($instance);
+            return $this->jobs->dispatch($instance->server, AgentAction::DeleteStorageBucket, [
+                'storageInstance' => $instance->forAgent(),
+                'bucket' => $bucket->name,
+                'storageBucket' => $bucket->id,
+                'previousStatus' => $previous,
+                'keysVersion' => StorageKeys::nextVersion($instance),
+            ], "Remove bucket {$bucket->name}", ref: StorageOutcome::REF.$instance->id, customerId: $bucket->customer_id);
         });
-        $job = $this->jobs->dispatch($instance->server, AgentAction::DeleteStorageBucket, [
-            'storageInstance' => $instance->forAgent(),
-            'bucket' => $bucket->name,
-            'storageBucket' => $bucket->id,
-            'previousStatus' => $previous,
-            'keysVersion' => $version,
-        ], "Remove bucket {$bucket->name}", ref: StorageOutcome::REF.$instance->id, customerId: $bucket->customer_id);
         Audit::record($request, 'Removed bucket', "{$bucket->customer->name} {$bucket->name}", $bucket->customer_id);
 
         return response()->json(['job' => new JobResource($job)], 202);

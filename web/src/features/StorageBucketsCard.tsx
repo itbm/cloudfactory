@@ -173,10 +173,12 @@ export function NewBucketDialog({ buckets, instances, onClose }: { buckets: Stor
     >
       <form id="new-bucket" noValidate onSubmit={async (e) => {
         e.preventDefault();
-        const r = await create.run({ name: name.trim(), customerId, ...(usable.length > 1 && instanceId ? { storageInstanceId: instanceId } : {}) });
+        // The bucket goes in the storage instance that the dialog shows, also when an older
+        // storage instance of the customer does not operate.
+        const r = await create.run({ name: name.trim(), customerId, ...(usable.length > 0 ? { storageInstanceId: instanceId || usable[0].id } : {}) });
         if (r.ok) onClose(true);
       }}>
-        <FormError error={create.error} shown={["name", "customerId", "storageInstanceId"]} />
+        <FormError error={create.error} shown={["name", ...(customers.length > 1 ? ["customerId"] : []), ...(usable.length > 1 ? ["storageInstanceId"] : [])]} />
         {customers.length > 1 && (
           <div style={{ marginBottom: 14 }}>
             <Field label="Customer" error={create.error?.fields.customerId}>

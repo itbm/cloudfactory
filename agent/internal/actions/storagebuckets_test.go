@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -321,7 +322,19 @@ func TestDeleteStorageBucketRemovesTheGrantsFirst(t *testing.T) {
 		t.Errorf("a bucket of a different storage instance: %v %q", err, f.Calls)
 	}
 
-	// The removal of the storage instance removes the routes of its buckets first.
+	// A removal of the storage instance that fails before the last step keeps the routes of
+	// its buckets: the panel keeps the storage instance.
+	stop := storageSystemctl(storageKey1) + "stop cf-storage-" + storageKey1 + ".service"
+	f.Rules = append(f.Rules, execx.Rule{Prefix: stop, Err: errors.New("stop failed")})
+	if err := run(t)(d.DeleteStorageInstance(&agentv1.DeleteStorageInstanceRequest{JobId: jobID, StorageInstance: storageID})); err == nil {
+		t.Fatal("the stop failed, but the job succeeded")
+	}
+	if paths := edge.sites[storageRoute].Paths; len(paths) != 1 || paths[0].Paths[0] != "/acme-backups" {
+		t.Errorf("edge routes after a removal that failed: %+v", paths)
+	}
+	f.Rules = f.Rules[:len(f.Rules)-1]
+
+	// The removal of the storage instance removes the routes of its buckets last.
 	if err := run(t)(d.DeleteStorageInstance(&agentv1.DeleteStorageInstanceRequest{JobId: jobID, StorageInstance: storageID})); err != nil {
 		t.Fatal(err)
 	}

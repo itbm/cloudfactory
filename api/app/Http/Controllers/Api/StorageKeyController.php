@@ -17,6 +17,7 @@ use App\Services\Storage\StorageOutcome;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -74,8 +75,13 @@ class StorageKeyController extends Controller
         abort_if($instance->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a key.');
         $grants = StorageKeys::grants($instance, $data['grants'] ?? []);
 
-        [$key, $secret] = StorageKeys::make($instance, $data['name'], $grants);
-        $job = $this->dispatch($instance, $key->version, "Create key {$key->name}");
+        // The job is in the transaction that holds the lock on the storage instance. A removal
+        // of the storage instance then cannot come between the key and its job.
+        [$key, $secret, $job] = DB::transaction(function () use ($instance, $data, $grants) {
+            [$key, $secret] = StorageKeys::make($instance, $data['name'], $grants);
+
+            return [$key, $secret, $this->dispatch($instance, $key->version, "Create key {$key->name}")];
+        });
         Audit::record($request, 'Created storage key', "{$instance->customer->name} {$key->name}", $instance->customer_id);
 
         return response()->json([
@@ -95,11 +101,14 @@ class StorageKeyController extends Controller
             ...StorageKeys::grantRules(false),
         ]);
         $grants = array_key_exists('grants', $data) ? StorageKeys::grants($key->storageInstance, $data['grants']) : null;
-        $job = null;
-        if (StorageKeys::change($key, $data['name'] ?? null, $grants)) {
+        $job = DB::transaction(function () use ($key, $data, $grants) {
+            if (! StorageKeys::change($key, $data['name'] ?? null, $grants)) {
+                return null;
+            }
             $key->refresh();
-            $job = $this->dispatch($key->storageInstance, $key->version, "Change key {$key->name}");
-        }
+
+            return $this->dispatch($key->storageInstance, $key->version, "Change key {$key->name}");
+        });
         Audit::record($request, 'Changed storage key', "{$key->customer->name} {$key->fresh()->name}", $key->customer_id);
 
         return response()->json(['storageKey' => StorageKeys::present($key->fresh()), 'job' => $job ? new JobResource($job) : null]);
@@ -110,10 +119,12 @@ class StorageKeyController extends Controller
     {
         $key = $this->find($request, $id);
         abort_if($key->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you change a key.');
-        StorageBuckets::checkUsable($key->storageInstance, 'storageKey');
-        StorageKeys::retry($key);
-        $key->refresh();
-        $job = $this->dispatch($key->storageInstance, $key->version, "Write the keys again for key {$key->name}");
+        $job = DB::transaction(function () use ($key) {
+            StorageKeys::retry($key);
+            $key->refresh();
+
+            return $this->dispatch($key->storageInstance, $key->version, "Write the keys again for key {$key->name}");
+        });
         Audit::record($request, 'Wrote storage key again', "{$key->customer->name} {$key->name}", $key->customer_id);
 
         return response()->json(['storageKey' => StorageKeys::present($key), 'job' => new JobResource($job)], 202);
@@ -123,9 +134,12 @@ class StorageKeyController extends Controller
     public function destroy(Request $request, string $id): JsonResponse
     {
         $key = $this->find($request, $id);
-        StorageKeys::remove($key);
-        $key->refresh();
-        $job = $this->dispatch($key->storageInstance, $key->version, "Remove key {$key->name}");
+        $job = DB::transaction(function () use ($key) {
+            StorageKeys::remove($key);
+            $key->refresh();
+
+            return $this->dispatch($key->storageInstance, $key->version, "Remove key {$key->name}");
+        });
         Audit::record($request, 'Removed storage key', "{$key->customer->name} {$key->name}", $key->customer_id);
 
         return response()->json(['job' => new JobResource($job)], 202);
@@ -151,7 +165,7 @@ class StorageKeyController extends Controller
             if (! $customerId || ! $user->canSeeCustomer($customerId)) {
                 throw ValidationException::withMessages(['customerId' => 'Select a customer that you control.']);
             }
-            $id = StorageInstance::where('customer_id', $customerId)->orderBy('created_at')->orderBy('id')->value('id');
+            $id = StorageBuckets::instanceOf($customerId)?->id;
             if ($id === null) {
                 throw ValidationException::withMessages(['name' => 'This customer has no S3 storage. Make a bucket first.']);
             }

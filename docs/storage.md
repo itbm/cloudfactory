@@ -148,9 +148,20 @@ With the CLI:
 cf storage delete STORAGE_INSTANCE
 ```
 
-The agent removes the routes of the buckets from the edge proxy. Then it stops SeaweedFS and
-removes the Unix user, the buckets and the files. You cannot restore them. The panel also
-removes the records of the buckets and the keys of the storage instance.
+The job does these steps:
+
+1. It stops SeaweedFS.
+2. It removes the Unix user, the buckets and the files. You cannot restore them.
+3. It removes the routes of the buckets from the edge proxy.
+
+When the job is complete, the panel removes the records of the storage instance, its buckets and
+its keys. If the job fails, the result depends on the step:
+
+- In step 1, the storage instance gets its previous status again.
+- In step 2, the status of the storage instance is **Failed**, because SeaweedFS does not
+  operate. Remove the storage instance again, or select **Try again** to make it again.
+- In step 3, the data is gone, and the panel removes the records. The next job of the edge
+  proxy removes the routes.
 
 You cannot remove a storage instance while a job of the storage instance, of its buckets or of
 its keys runs. Wait until the job is complete.
@@ -177,7 +188,7 @@ the team role Operator in an administrator account. The team roles Support, Coll
 Viewer can only read the buckets and the keys. An API token needs the scope `storage:write`.
 
 1. Go to **Storage**.
-2. In the card **Buckets**, select **New bucket**.
+2. Select **New bucket**.
 3. Type the name of the bucket, for example `acme-photos`.
 4. If you control more than one customer, select the customer.
 5. Select **Create bucket**.
@@ -205,6 +216,7 @@ The name of a bucket has these rules:
 - It starts and ends with a letter or a digit.
 - It does not start with `xn--` or `sthree-`. It does not end with `-s3alias`, `--ol-s3`,
   `--x-s3` or `--table-s3`. Amazon S3 keeps these forms for its own use.
+- It is not `filemeta`, `healthz`, `readyz` or `status`. SeaweedFS uses these names.
 - It is unique on all storage servers of the panel. If a different customer has the name, the
   panel refuses it. Use a different name, for example with the name of your company.
 
@@ -220,12 +232,17 @@ If the customer has no storage instance, the first bucket makes one:
 The panel then starts two jobs: one job for the storage instance and one job for the bucket.
 
 A new bucket goes in the storage instance of the customer. If the customer has more than one
-storage instance, the bucket goes in the oldest storage instance. To select a different storage
-instance, use `--storage-instance`.
+storage instance, the bucket goes in the oldest storage instance that operates. To select a
+different storage instance, use `--storage-instance`, or select it in the dialog.
 
 If the job fails, the status of the bucket is **Failed**. Correct the cause. Then, in the row
 of the bucket, open the menu and select **Try again**. With the CLI, use
 `cf storage buckets retry BUCKET`.
+
+If the storage instance has the status **Failed**, the panel cannot make buckets or keys in it,
+and **Try again** of a bucket or a key fails. An administrator must make the storage instance
+again first. In the row of the storage instance, open the menu and select **Try again**. With
+the CLI, use `cf storage retry STORAGE_INSTANCE`.
 
 ### Remove a bucket
 
@@ -234,6 +251,8 @@ of the bucket, open the menu and select **Try again**. With the CLI, use
 1. Go to **Storage**.
 2. In the card **Buckets**, open the menu in the row of the bucket and select **Remove**.
 3. Select **Remove bucket**.
+
+You cannot remove a bucket while its status is **Creating**. Wait until the job is complete.
 
 With the CLI:
 
@@ -247,9 +266,15 @@ The job does these steps:
 2. It removes the bucket and all its objects.
 3. It removes the route of the bucket from the edge proxy.
 
-When the job is complete, the panel removes the bucket. A new bucket can then use the name. If
-the job fails, the bucket gets its previous status again. The panel then gives the keys their
-grants for the bucket again.
+When the job is complete, the panel removes the bucket. A new bucket can then use the name.
+
+If the job fails in step 1, the bucket gets its previous status again. If the job fails in a
+later step, SeaweedFS possibly removed the bucket, and the status of the bucket is **Failed**.
+Remove the bucket again, or select **Try again** to make it again. In the two cases, the panel
+gives the keys their grants for the bucket again. The keys with a grant for the bucket have the
+status **Pending** until the agent wrote the keys.
+
+While the panel removes a bucket, a change of a key keeps the grant of the key for the bucket.
 
 ## The keys
 
@@ -268,6 +293,11 @@ The access levels are these:
 No key gets the S3 action Admin. A key cannot make or remove a bucket. It cannot change the
 ACLs or the policy of a bucket.
 
+> The storage server refuses an upload with an ACL header with the status 403. This is also
+> true for `x-amz-acl: private`. A key has no permission to set ACLs, and SeaweedFS examines
+> this permission for each ACL header. Configure your S3 client to send no ACL headers
+> (`x-amz-acl` and `x-amz-grant-*`). Refer to the list below the client settings.
+
 The status of a key is one of these:
 
 | Status       | Meaning                                                                       |
@@ -285,7 +315,7 @@ The panel and the agent keep the newest keys on the server. Refer to
 The customer must have a bucket before it makes a key.
 
 1. Go to **Storage**.
-2. In the card **Keys**, select **New key**.
+2. Select **New key**.
 3. Type a name for the key, for example `Shop uploads`.
 4. For each bucket that the key needs, select the bucket and the access level.
 5. Select **Create key**.
@@ -329,6 +359,13 @@ yet. Set the addressing style of your client, for example:
 - AWS SDK for PHP: `'use_path_style_endpoint' => true`.
 - AWS CLI: `aws configure set default.s3.addressing_style path`.
 
+The S3 clients must not send ACL headers:
+
+- AWS CLI and AWS SDKs: do not give an ACL (`--acl`, `ACL`). They then send no ACL header.
+- rclone: set `acl` to an empty value. rclone then sends no ACL header.
+- Laravel and other Flysystem clients: the Flysystem S3 adapter sends an ACL with each upload,
+  also with the visibility `private`. These clients cannot upload to the storage server yet.
+
 The name of a key has 100 characters or fewer. It is unique in the storage instance. A storage
 instance can have 100 keys, and a key can have 100 grants. A key with no grants is valid, but
 it cannot use a bucket.
@@ -338,8 +375,8 @@ instance of the customer. To select a different storage instance, use `--storage
 
 If the job fails, the status of the key is **Failed**. Correct the cause. Then, in the row of
 the key, open the menu and select **Try again**. With the CLI, use `cf storage keys retry KEY`.
-The agent then writes all the keys of the storage instance again. The next change of a key or
-of a bucket of the storage instance also writes the key.
+The agent then writes all the keys of the storage instance again. The next change of a key of
+the storage instance, or the removal of one of its buckets, also writes the key.
 
 ### Change a key
 
@@ -376,6 +413,10 @@ cf storage keys delete KEY
 
 The key operates until the agent wrote the other keys. Then the panel removes the key. An S3
 client with the key then gets the status 403.
+
+If the job fails, the key keeps the status **Removing**, and the key still operates. The row of
+the key shows the error. Correct the cause. Then open the menu in the row of the key and select
+**Remove** again. With the CLI, use `cf storage keys delete KEY` again.
 
 ## Plan limits
 
@@ -531,7 +572,9 @@ make or change a key.
   runs `s3.bucket.delete` and makes sure that the bucket is not in the list. SeaweedFS removes
   the objects and the volumes of the bucket.
 - The agent keeps the storage instance of each bucket in its state. The edge proxy gets a route
-  for each bucket from this record.
+  for each bucket from this record. The jobs of different storage instances run at the same
+  time. A lock in the agent makes each change of the route one step, so that a job does not
+  put a route with old data.
 - A job that makes a bucket or writes the keys has the data of the storage instance. When this
   job runs before the job that makes the storage instance, it makes the storage instance first.
   A job that removes a bucket of a storage instance that the agent does not have changes
@@ -545,7 +588,7 @@ storage instance one at a time. The jobs have these steps:
 
 - `DeleteStorageBucket`: **Write keys**, **Remove bucket** and **Configure edge proxy**.
 
-- `DeleteStorageInstance`: **Configure edge proxy**, **Stop SeaweedFS** and **Remove data**.
+- `DeleteStorageInstance`: **Stop SeaweedFS**, **Remove data** and **Configure edge proxy**.
 
 - `SetStorageBucket`: **Start SeaweedFS**, **Create bucket** and **Configure edge proxy**.
 

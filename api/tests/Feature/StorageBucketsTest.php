@@ -35,9 +35,11 @@ class StorageBucketsTest extends TestCase
         return $this->plan($attributes + ['features' => ['storage_buckets' => $buckets, 'storage_bytes' => $bytes]]);
     }
 
-    private function finish(string $jobId, JobState $state = JobState::Succeeded): AgentJob
+    /** Finishes a job. A job that failed failed in the step $step. */
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, int $step = 0): AgentJob
     {
         $job = AgentJob::findOrFail($jobId);
+        $job->update(['step' => $step]);
         app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'failed' : null, []);
 
         return $job->fresh();
@@ -75,6 +77,8 @@ class StorageBucketsTest extends TestCase
         $instanceJob = AgentJob::findOrFail($response->json('instanceJob.id'));
         $job = AgentJob::findOrFail($response->json('job.id'));
         $instance = StorageInstance::sole();
+        // The job that makes the bucket and a removal could run in the wrong order.
+        $this->deleteJson("/api/v1/storage-buckets/{$response->json('storageBucket.id')}")->assertJsonValidationErrors(['storageBucket' => 'Wait until the bucket is ready']);
         $this->assertSame(AgentAction::SetStorageInstance, $instanceJob->action);
         $this->assertTrue($instanceJob->payload['create']);
         $this->assertSame(AgentAction::SetStorageBucket, $job->action);
@@ -101,6 +105,17 @@ class StorageBucketsTest extends TestCase
 
         // The plan allows 2 buckets.
         $this->postJson('/api/v1/storage-buckets', ['name' => 'acme-third'])->assertJsonValidationErrors(['name' => 'The Business plan allows 2 buckets.']);
+    }
+
+    public function test_a_new_bucket_goes_in_a_storage_instance_that_operates(): void
+    {
+        $customer = $this->customer($this->storagePlan());
+        $failed = StorageInstance::create(['customer_id' => $customer->id, 'server_id' => $this->storageServer()->id, 'port' => 18000, 'limits' => ['vcpus' => 1, 'memoryBytes' => 512 * 1024 ** 2, 'diskBytes' => 2 * self::GB], 'status' => 'failed']);
+        $running = StorageInstance::create(['customer_id' => $customer->id, 'server_id' => $this->storageServer('s3-2', 's3-2.host.example')->id, 'port' => 18000, 'limits' => ['vcpus' => 1, 'memoryBytes' => 512 * 1024 ** 2, 'diskBytes' => 2 * self::GB], 'status' => 'running']);
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->postJson('/api/v1/storage-buckets', ['name' => 'acme-photos'])->assertAccepted()->assertJsonPath('storageBucket.storageInstanceId', $running->id);
+        $this->postJson('/api/v1/storage-keys', ['name' => 'Uploads'])->assertAccepted()->assertJsonPath('storageKey.storageInstanceId', $running->id);
+        $this->postJson('/api/v1/storage-buckets', ['name' => 'acme-files', 'storageInstanceId' => $failed->id])->assertJsonValidationErrors(['name' => 'could not make the storage instance']);
     }
 
     public function test_a_bucket_name_is_unique_on_all_storage_servers(): void
@@ -280,16 +295,31 @@ class StorageBucketsTest extends TestCase
         // The keys of the job have no grant for the bucket.
         $this->assertSame([['bucket' => 'acme-backups', 'access' => 'read']], StorageKeys::forAgent($job)['storageKeys']['keys'][0]['grants']);
         $this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertJsonValidationErrors(['storageBucket' => 'removes this bucket']);
-        $this->patchJson("/api/v1/storage-keys/{$key->json('storageKey.id')}", ['grants' => [['bucketId' => $bucket->id, 'access' => 'read']]])->assertJsonValidationErrors('grants.0.bucketId');
+        $keyId = $key->json('storageKey.id');
+        $this->patchJson("/api/v1/storage-keys/{$keyId}", ['grants' => [['bucketId' => $bucket->id, 'access' => 'read']]])->assertJsonValidationErrors('grants.0.bucketId');
+        // A change of the key keeps its grant for the bucket that the panel removes.
+        $this->patchJson("/api/v1/storage-keys/{$keyId}", ['name' => 'Renamed', 'grants' => [['bucketId' => $keep->id, 'access' => 'read']]])->assertOk()
+            ->assertJsonPath('job', null)->assertJsonCount(2, 'storageKey.grants');
 
-        // A removal that fails gives the bucket its status again, and the keys get their
-        // grants for the bucket again.
+        // A removal that fails in "Write keys" gives the bucket its status again, and the keys
+        // get their grants for the bucket again.
         $this->finish($job->id, JobState::Failed);
         $this->assertSame('ready', $bucket->fresh()->status);
         $again = AgentJob::where('action', AgentAction::SetStorageKeys)->get()->firstWhere('payload.keysVersion', 3);
         $this->assertNotNull($again);
         $this->assertSame([['bucket' => 'acme-backups', 'access' => 'read'], ['bucket' => 'acme-photos', 'access' => 'write']], StorageKeys::forAgent($again)['storageKeys']['keys'][0]['grants']);
-        $this->finish($again->id);
+        // The keys with a grant for the bucket wait for the job, and a failure of the job
+        // marks them "failed".
+        $this->assertSame('pending', StorageKey::findOrFail($keyId)->status);
+        $this->finish($again->id, JobState::Failed);
+        $this->assertSame('failed', StorageKey::findOrFail($keyId)->status);
+        $this->finish($this->postJson("/api/v1/storage-keys/{$keyId}/retry")->assertAccepted()->json('job.id'));
+        $this->assertSame('active', StorageKey::findOrFail($keyId)->status);
+
+        // After "Write keys", SeaweedFS possibly removed the bucket: a removal that fails then
+        // makes the bucket "failed".
+        $this->finish($this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertAccepted()->json('job.id'), JobState::Failed, 1);
+        $this->assertSame('failed', $bucket->fresh()->status);
         $this->finish($this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertAccepted()->json('job.id'));
         $this->assertNull(StorageBucket::find($bucket->id));
         $this->getJson("/api/v1/storage-keys/{$key->json('storageKey.id')}")->assertJsonPath('grants', [['bucketId' => $keep->id, 'bucketName' => 'acme-backups', 'access' => 'read']]);

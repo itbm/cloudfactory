@@ -846,7 +846,8 @@ directory with mode 0700:
 
 - `APP_KEY` in `/var/lib/cloudfactory/panel/panel.env`. Anyone with this key can decrypt the
   secrets above. Keep a copy of this file in a safe place. If you lose it, you must enter
-  the backup credentials again, and users must set up TOTP again.
+  the backup credentials again, users must set up TOTP again, and the customers must remove
+  their S3 keys and make new keys.
 - The private key of the panel for mutual TLS, in `/var/lib/cloudfactory/panel/pki/panel.key`.
 - The private key of the panel CA, in `/var/lib/cloudfactory/caddy/caddy/pki/authorities/cloudfactory/`.
 

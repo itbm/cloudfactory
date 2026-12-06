@@ -3728,7 +3728,8 @@ paths:
                     3 to 63 lower-case letters, digits and "-", for example "acme-photos". The
                     name starts and ends with a letter or a digit. It cannot start with "xn--" or
                     "sthree-", and it cannot end with "-s3alias", "--ol-s3", "--x-s3" or
-                    "--table-s3".
+                    "--table-s3". SeaweedFS uses the names "filemeta", "healthz", "readyz" and
+                    "status".
                 customerId: { type: [string, 'null'], description: Default is the customer of the user. }
                 storageInstanceId: { type: [string, 'null'], description: 'A storage instance of a customer that you can see. The bucket gets the customer of the storage instance, and the panel ignores `customerId`.' }
       responses:

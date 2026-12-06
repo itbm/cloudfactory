@@ -184,21 +184,16 @@ func (d *Deps) SetStorageInstance(req *agentv1.SetStorageInstanceRequest) (jobs.
 	}}, nil
 }
 
-// DeleteStorageInstance removes the routes of the buckets of a storage instance, stops it and
-// removes its Unix user and its data. A job that runs again finds nothing to remove, and
-// succeeds.
+// DeleteStorageInstance stops a storage instance, removes its Unix user and its data, and then
+// removes the routes of its buckets. The routes go last: when a step before fails, the panel
+// keeps the storage instance and its buckets, and the buckets keep their routes. A job that
+// runs again finds nothing to remove, and succeeds.
 func (d *Deps) DeleteStorageInstance(req *agentv1.DeleteStorageInstanceRequest) (jobs.Job, error) {
 	key, err := storageInstanceKey(req.GetStorageInstance())
 	if err != nil {
 		return jobs.Job{}, err
 	}
 	return jobs.Job{ID: req.GetJobId(), Key: storageKey + "-" + key, Steps: []jobs.Step{
-		{Name: "Configure edge proxy", Do: func(ctx context.Context) error {
-			if err := d.State.DeleteStorageBuckets(key); err != nil {
-				return err
-			}
-			return d.applyStorageEdge(ctx)
-		}},
 		{Name: "Stop SeaweedFS", Do: func(ctx context.Context) error {
 			lock := d.storageLock(key)
 			lock.Lock()
@@ -213,6 +208,14 @@ func (d *Deps) DeleteStorageInstance(req *agentv1.DeleteStorageInstanceRequest) 
 				return err
 			}
 			return d.State.DeleteStorageInstance(key)
+		}},
+		{Name: "Configure edge proxy", Do: func(ctx context.Context) error {
+			// The records of the buckets went with the record of the storage instance. A job
+			// that runs again also removes the records of buckets with no storage instance.
+			if err := d.State.DeleteStorageBuckets(key); err != nil {
+				return err
+			}
+			return d.applyStorageEdge(ctx)
 		}},
 	}}, nil
 }

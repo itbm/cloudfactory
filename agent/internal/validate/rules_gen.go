@@ -745,13 +745,13 @@ func StorageAccessKey(s string) error { return ruleStorageAccessKey.check(s) }
 var ruleStorageBucket = rule{
 	what:    "bucket name",
 	pattern: regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`),
-	not:     []*regexp.Regexp{regexp.MustCompile(`^xn--`), regexp.MustCompile(`^sthree-`), regexp.MustCompile(`-s3alias$`), regexp.MustCompile(`--ol-s3$`), regexp.MustCompile(`--x-s3$`), regexp.MustCompile(`--table-s3$`)},
+	not:     []*regexp.Regexp{regexp.MustCompile(`^xn--`), regexp.MustCompile(`^sthree-`), regexp.MustCompile(`-s3alias$`), regexp.MustCompile(`--ol-s3$`), regexp.MustCompile(`--x-s3$`), regexp.MustCompile(`--table-s3$`), regexp.MustCompile(`^(filemeta|healthz|readyz|status)$`)},
 	echo:    true,
 }
 
 // StorageBucket checks a value with the rule "storageBucket" of schema/input-rules.json.
 //
-// The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate.
+// The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status.
 func StorageBucket(s string) error { return ruleStorageBucket.check(s) }
 
 var ruleStorageSecretKey = rule{

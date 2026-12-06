@@ -47,7 +47,7 @@ class StorageInstances
             // the plan at the same time. The lock on the server row stops two requests from
             // getting the same port. The unique index stops a second instance of the customer.
             // The locks are in this order in each request.
-            $customer = Customer::with('plan')->lockForUpdate()->findOrFail($customer->id);
+            $customer = Customer::lockForLimits($customer->id);
             Server::whereKey($server->id)->lockForUpdate()->first();
             if (StorageInstance::where(['customer_id' => $customer->id, 'server_id' => $server->id])->exists()) {
                 throw ValidationException::withMessages([$field => "{$customer->name} has a storage instance on the server {$server->name}. A customer has one storage instance on each storage server."]);

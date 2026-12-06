@@ -81,11 +81,15 @@ class StorageKeys
                 self::checkName($instance, $name);
                 $key->update(['name' => $name]);
             }
-            if ($grants === null || self::grantsOf($key) == $grants) {
+            // The grants for a bucket that the panel removes are not in the request. The key
+            // keeps them until the removal is complete, or gets them back when it fails.
+            $removing = $key->buckets()->where('status', StorageBucket::REMOVING)->get()
+                ->mapWithKeys(fn (StorageBucket $b) => [$b->id => $b->pivot->access])->all();
+            if ($grants === null || array_diff_key(self::grantsOf($key), $removing) == $grants) {
                 return false;
             }
             StorageBuckets::checkUsable($instance, 'grants');
-            $key->buckets()->sync(self::pivot($grants));
+            $key->buckets()->sync(self::pivot($grants + $removing));
             $key->update(['status' => StorageKey::PENDING, 'version' => self::nextVersion($instance)]);
 
             return true;
@@ -163,6 +167,7 @@ class StorageKeys
     {
         DB::transaction(function () use ($key) {
             $instance = self::lock($key->storageInstance);
+            StorageBuckets::checkUsable($instance, 'storageKey');
             $key = StorageKey::lockForUpdate()->findOrFail($key->id);
             if ($key->status !== StorageKey::FAILED) {
                 throw ValidationException::withMessages(['storageKey' => 'Only a key that the panel could not write can be written again.']);
@@ -172,12 +177,20 @@ class StorageKeys
     }
 
     /**
-     * Writes all keys of a storage instance again, with a new keys version. For example, a
-     * removal of a bucket that failed wrote the keys with no grants for the bucket.
+     * Writes all keys of a storage instance again, with a new keys version: a removal of the
+     * bucket that failed possibly wrote the keys with no grants for it. The keys with a grant
+     * for the bucket get the new version, so that a failure of the job marks them "failed".
      */
-    public static function writeAgain(StorageInstance $instance, string $title): AgentJob
+    public static function writeAgain(StorageInstance $instance, StorageBucket $bucket, string $title): AgentJob
     {
-        $version = DB::transaction(fn () => self::nextVersion(self::lock($instance)));
+        $version = DB::transaction(function () use ($instance, $bucket) {
+            $version = self::nextVersion(self::lock($instance));
+            $instance->storageKeys()->where('status', '!=', StorageKey::REMOVING)
+                ->whereHas('buckets', fn ($q) => $q->whereKey($bucket->id))
+                ->update(['status' => StorageKey::PENDING, 'version' => $version]);
+
+            return $version;
+        });
 
         return app(JobDispatcher::class)->dispatch($instance->server, AgentAction::SetStorageKeys, [
             'storageInstance' => $instance->forAgent(),

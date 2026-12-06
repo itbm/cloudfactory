@@ -67,7 +67,8 @@ describe("the buckets and the keys", () => {
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "acme-photos" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create bucket" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(storageChanges(api)).toEqual([["POST", "/storage-buckets", { name: "acme-photos", customerId: customerId("Acme Ltd") }]]);
+    // The bucket goes in the storage instance that operates.
+    expect(storageChanges(api)).toEqual([["POST", "/storage-buckets", { name: "acme-photos", customerId: customerId("Acme Ltd"), storageInstanceId: instances("owner")[0].id }]]);
   });
 
   it("shows the error of the API next to the name of a new bucket", async () => {
@@ -145,6 +146,20 @@ describe("the buckets and the keys", () => {
     expect(storageChanges(api)).toEqual([["PATCH", `/storage-keys/${uploads.id}`, { name: "Shop uploads", grants: [{ bucketId: backups.id, access: "write" }] }]]);
   });
 
+  it("sends only the name when the grants of a key do not change", async () => {
+    const api = await open("owner");
+    await waitFor(() => expect(rows("Keys")).toHaveLength(2));
+    const uploads = keys("owner").find((k) => k.name === "Shop uploads")!;
+    api.on("PATCH /storage-keys/*", (body) => ({ storageKey: { ...uploads, ...(body as object) }, job: null }));
+    fireEvent.click(within(rows("Keys")[1]).getByRole("button", { name: "Actions for the key Shop uploads" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change" }));
+    const dialog = screen.getByRole("dialog", { name: "Change the key Shop uploads" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Shop images" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save key" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(storageChanges(api)).toEqual([["PATCH", `/storage-keys/${uploads.id}`, { name: "Shop images" }]]);
+  });
+
   it("removes a key after a question", async () => {
     const api = await open("owner");
     await waitFor(() => expect(rows("Keys")).toHaveLength(2));
@@ -202,6 +217,27 @@ describe("the buckets and the keys", () => {
     fireEvent.click(within(rows("Keys")[1]).getByRole("button", { name: "Actions for the key Shop uploads" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Try again" }));
     await waitFor(() => expect(storageChanges(api)).toEqual([["POST", `/storage-keys/${uploads.id}/retry`, undefined]]));
+  });
+
+  it("shows a key removal that failed, and removes the key again", async () => {
+    // The panel loads the jobs at the sign-in.
+    const api = panelApi("owner");
+    const uploads = keys("owner").find((k) => k.name === "Shop uploads")!;
+    api.change<{ data: StorageKey[] }>("/storage-keys", (body) => { for (const k of body.data) if (k.id === uploads.id) k.status = "removing"; });
+    api.change<{ data: unknown[] }>("/jobs?perPage=50", (body) => {
+      body.data.unshift(apiJob({ id: "job-remove", action: "SetStorageKeys", ref: `storage-instance:${uploads.storageInstanceId}`, title: "Remove key Shop uploads", state: "failed", steps: ["Start SeaweedFS", "Write keys"], step: 1, error: "SeaweedFS did not answer." }));
+    });
+    await signIn(EMAIL.owner, "password");
+    api.on("DELETE /storage-keys/*", () => [202, { job: apiJob({ action: "SetStorageKeys" }) }]);
+    render(<MemoryRouter initialEntries={["/storage"]}><App /></MemoryRouter>);
+    await waitFor(() => expect(rows("Keys")[1].textContent).toContain("SeaweedFS did not answer."));
+    expect(rows("Keys")[1].textContent).toContain("Removing");
+    fireEvent.click(within(rows("Keys")[1]).getByRole("button", { name: "Actions for the key Shop uploads" }));
+    // A key that the panel removes cannot change.
+    expect(screen.queryByRole("menuitem", { name: "Change" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Remove the key Shop uploads?" })).getByRole("button", { name: "Remove key" }));
+    await waitFor(() => expect(storageChanges(api)).toEqual([["DELETE", `/storage-keys/${uploads.id}`, undefined]]));
   });
 
   it("tells an owner when its plan does not include S3 storage", async () => {

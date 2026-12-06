@@ -28,18 +28,22 @@ class StorageBuckets
     {
         return DB::transaction(function () use ($customer, $name, $instance) {
             // The count and the new row are in one transaction, with a lock on the customer
-            // row. Two requests then cannot pass the limit at the same time.
-            $customer = Customer::with('plan')->lockForUpdate()->findOrFail($customer->id);
+            // row and the rows of its resellers. Two requests then cannot pass the limit at the
+            // same time.
+            $customer = Customer::lockForLimits($customer->id);
             StorageLimits::checkBuckets($customer);
             if (StorageBucket::where('name', $name)->exists()) {
                 throw ValidationException::withMessages(['name' => 'A bucket with this name exists. The names of the buckets are unique on all storage servers. Use a different name, for example with the name of your company.']);
             }
             $created = false;
-            $instance ??= StorageInstance::where('customer_id', $customer->id)->orderBy('created_at')->orderBy('id')->first();
+            $instance ??= self::instanceOf($customer->id);
             if ($instance === null) {
                 $instance = StorageInstances::make($customer, StorageInstances::host($customer, 'name'), null, 'name');
                 $created = true;
             }
+            // The lock on the storage instance stops a removal of the storage instance at the
+            // same time (StorageInstanceController::destroy).
+            $instance = StorageKeys::lock($instance);
             self::checkUsable($instance, 'name');
 
             $bucket = StorageBucket::create([
@@ -51,6 +55,17 @@ class StorageBuckets
 
             return [$bucket, $created];
         });
+    }
+
+    /**
+     * The storage instance of a customer for a new bucket or key: the oldest storage instance
+     * that operates, or else the oldest storage instance.
+     */
+    public static function instanceOf(string $customerId): ?StorageInstance
+    {
+        $instances = StorageInstance::where('customer_id', $customerId)->orderBy('created_at')->orderBy('id');
+
+        return (clone $instances)->whereIn('status', [StorageInstance::STARTING, StorageInstance::RUNNING])->first() ?? $instances->first();
     }
 
     /**

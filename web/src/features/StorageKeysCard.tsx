@@ -78,7 +78,10 @@ export function StorageKeysCard({ keys, buckets, loading, error, onChange }: {
               const status = KEY_STATUS[k.status];
               const jobs = keyJobs(state.jobs, k);
               const job = jobs.find(jobActive);
-              const failed = k.status === "failed" ? jobs.find((j) => j.state === "failed") : undefined;
+              // A removal that failed leaves the key "removing", and the key still operates. The
+              // user removes it again. The jobs are newest first.
+              const removalFailed = k.status === "removing" && !job && jobs[0]?.state === "failed";
+              const failed = k.status === "failed" ? jobs.find((j) => j.state === "failed") : removalFailed ? jobs[0] : undefined;
               return (
                 <tr key={k.id}>
                   <td>
@@ -97,10 +100,10 @@ export function StorageKeysCard({ keys, buckets, loading, error, onChange }: {
                     {failed && <JobError job={failed} />}
                   </td>
                   <td className="cell-actions">
-                    {k.status !== "removing" && (
+                    {(k.status !== "removing" || removalFailed) && (
                       <RowMenu label={`Actions for the key ${k.name}`} actions={[
                         ...(k.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(k.id).then(onChange) }] : []),
-                        { label: "Change", onSelect: () => setEditing(k) },
+                        ...(k.status !== "removing" ? [{ label: "Change", onSelect: () => setEditing(k) }] : []),
                         { label: "Remove", danger: true, onSelect: () => setRemoving(k) },
                       ]} />
                     )}
@@ -126,6 +129,12 @@ export function StorageKeysCard({ keys, buckets, loading, error, onChange }: {
   );
 }
 
+/** True when two lists have the same grants, in any order. */
+const sameGrants = (a: StorageGrantInput[], b: StorageGrantInput[]) => {
+  const text = (g: StorageGrantInput[]) => g.map((x) => `${x.bucketId}=${x.access}`).sort().join(",");
+  return text(a) === text(b);
+};
+
 /** The fields of the grants errors, for FormError. */
 const grantFields = (grants: StorageGrantInput[]) => grants.flatMap((_, i) => [`grants.${i}.bucketId`, `grants.${i}.access`]);
 
@@ -146,11 +155,11 @@ function GrantsEditor({ buckets, grants, onChange, errors }: { buckets: StorageB
         const failure = errors?.[`grants.${i}.bucketId`] ?? errors?.[`grants.${i}.access`];
         return (
           <div key={i} style={{ marginBottom: 8 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 170px) auto", gap: 8, alignItems: "center" }}>
-              <select className="select" aria-label={`Bucket ${i + 1}`} aria-invalid={failure ? true : undefined} value={g.bucketId} onChange={(e) => set(i, { bucketId: e.target.value })}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <select className="select" style={{ flex: "1 1 220px", minWidth: 0 }} aria-label={`Bucket ${i + 1}`} aria-invalid={failure ? true : undefined} value={g.bucketId} onChange={(e) => set(i, { bucketId: e.target.value })}>
                 {buckets.filter((b) => b.id === g.bucketId || !used.has(b.id)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
-              <select className="select" aria-label={`Access to bucket ${i + 1}`} value={g.access} onChange={(e) => set(i, { access: e.target.value as StorageAccess })}>
+              <select className="select" style={{ flex: "1 0 150px", maxWidth: 200, minWidth: 0 }} aria-label={`Access to bucket ${i + 1}`} value={g.access} onChange={(e) => set(i, { access: e.target.value as StorageAccess })}>
                 {(Object.keys(ACCESS) as StorageAccess[]).map((a) => <option key={a} value={a}>{ACCESS[a]}</option>)}
               </select>
               <button type="button" className="btn" aria-label={`Remove ${name(g.bucketId)} from the key`} onClick={() => onChange(grants.filter((_, n) => n !== i))}>Remove</button>
@@ -174,7 +183,8 @@ export function NewKeyDialog({ buckets, instances, onClose }: { buckets: Storage
   const usable = instances.filter((i) => i.status === "starting" || i.status === "running");
   const customers = contextCustomers(state).filter((c) => !c.suspended);
   const first = (customerId: string) => usable.find((i) => i.customerId === customerId)?.id ?? "";
-  const start = customers.find((c) => c.id === state.session.contextId) ?? customers.find((c) => first(c.id)) ?? customers[0];
+  // The customer of the context, when it has S3 storage. Else the first customer with S3 storage.
+  const start = customers.find((c) => c.id === state.session.contextId && first(c.id)) ?? customers.find((c) => first(c.id)) ?? customers[0];
   const [customerId, setCustomerId] = useState(start?.id ?? "");
   const [instanceId, setInstanceId] = useState(() => first(customerId));
   const firstGrant = (id: string): StorageGrantInput[] => bucketsOf(buckets, id).slice(0, 1).map((b) => ({ bucketId: b.id, access: "read" }));
@@ -260,8 +270,10 @@ function SecretDialog({ storageKey, secretKey, onClose }: { storageKey: StorageK
 /** Gives a key a new name or different buckets. */
 function ChangeKeyDialog({ storageKey, buckets, onClose }: { storageKey: StorageKey; buckets: StorageBucket[]; onClose: (changed: boolean) => void }) {
   const options = bucketsOf(buckets, storageKey.storageInstanceId);
-  // A bucket that the panel removes loses its grants. The dialog does not show it.
-  const [grants, setGrants] = useState<StorageGrantInput[]>(() => storageKey.grants.filter((g) => options.some((b) => b.id === g.bucketId)).map((g) => ({ bucketId: g.bucketId, access: g.access })));
+  // The dialog does not show a bucket that the panel removes. The key keeps its grant for that
+  // bucket until the removal is complete.
+  const [initial] = useState<StorageGrantInput[]>(() => storageKey.grants.filter((g) => options.some((b) => b.id === g.bucketId)).map((g) => ({ bucketId: g.bucketId, access: g.access })));
+  const [grants, setGrants] = useState(initial);
   const [name, setName] = useState(storageKey.name);
   const save = useAction(setStorageKey);
 
@@ -274,7 +286,8 @@ function ChangeKeyDialog({ storageKey, buckets, onClose }: { storageKey: Storage
     >
       <form id="change-key" noValidate onSubmit={async (e) => {
         e.preventDefault();
-        const r = await save.run(storageKey.id, { name: name.trim(), grants });
+        // Grants that did not change do not start a job.
+        const r = await save.run(storageKey.id, sameGrants(grants, initial) ? { name: name.trim() } : { name: name.trim(), grants });
         if (r.ok) onClose(true);
       }}>
         <FormError error={save.error} shown={["name", ...grantFields(grants)]} />
