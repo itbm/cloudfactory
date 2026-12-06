@@ -409,6 +409,10 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		if len(args) == 2 && snapshotID.MatchString(args[0]) && args[1] == "/"+mailboxBackupFile {
 			return nil
 		}
+		// The files or a database dump of a website to stdout (the download of a backup).
+		if len(args) == 2 && snapshotID.MatchString(args[0]) && d.allowBackupDump(args[1]) {
+			return nil
+		}
 	case "backup":
 		// The backup of a mailbox from stdin (BackupMailbox). restic reads no file.
 		if len(args) == 7 && slices.Equal(args[:3], []string{"--stdin", "--stdin-filename", mailboxBackupFile}) && args[3] == "--tag" && mailboxTagRE.MatchString(args[4]) && args[5] == "--tag" && (args[6] == "kind=manual" || args[6] == "kind=scheduled") {

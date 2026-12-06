@@ -500,6 +500,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/Backups/BackupSchedule.php`
   - `web/src/features/BackupSettingsCard.tsx`
 
+- The download of a backup of a website: the panel makes an archive of a snapshot in the format of an account export, with the files, a dump of each MariaDB and PostgreSQL database, and the settings that the website has now. An administrator loads the archive into a panel with an import. Not tested on a real server: `restic dump` from a real backup storage (a dump from a local repository gives the tar form that the agent reads)
+
+  Where:
+
+  - `agent/internal/actions/backup_download.go`
+  - `agent/internal/sitearchive/fromtar.go`
+  - `api/app/Services/Backups/BackupDownloads.php`
+  - `web/src/features/BackupDownloads.tsx`
+
 - An encrypted backup of the panel each night, before an update and on request: the panel database, the settings, the certificates and the identity of the agent of the panel server. A recovery key that only root on the panel server can read encrypts the backups, and the panel does not have it. `cf-agent panel restore` puts a backup back on the same server or on a new server. Not tested on a real server: a restore on a new server
 
   Where:
