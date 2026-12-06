@@ -480,6 +480,7 @@ class WebsiteController extends Controller
             'stopped' => $stopped,
             'sftpEnabled' => (bool) $website->sftp_enabled,
             'sftpKeys' => $website->sftp_keys ?? [],
+            'sftpShell' => (bool) $website->sftp_shell,
             'cronJobs' => $website->cronJobs()->get()->map(fn (CronJob $c) => CronJobController::payload($c))->all(),
             // A blocked website stays blocked on the new server from its first route.
             'bandwidthBlocked' => (bool) $website->bandwidth_blocked,
@@ -549,7 +550,7 @@ class WebsiteController extends Controller
             // server does not apply to the source: the agent reports the copy. The member
             // address of the source is unique: the copy gets its own address when it joins a
             // network.
-            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
+            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'sftp_shell', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
                 'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'mesh_address'])->withoutRelations();
             $copy->fill([
                 'name' => $name,

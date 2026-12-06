@@ -205,6 +205,11 @@ export interface ResourceUse {
 
 export interface SftpAccess {
   enabled: boolean;
+  /**
+   * The SSH shell: a shell, commands such as rsync and Git, and SFTP run in the container of
+   * the website. It has effect only when SFTP is on and the plan includes the SSH shell.
+   */
+  shell: boolean;
   host: string;
   port: number;
   username: string;
@@ -1757,9 +1762,11 @@ export interface WebsiteCommand {
   /**
    * "run": the action "Run a command". "terminal": a command that a user typed in the web
    * terminal. It has no exit code and no output: the recording of the session has the output.
+   * "ssh": a command of an SSH session. It has no output. The first command of a session with
+   * no shell gets the exit code of the session when the session ends.
    */
-  source: "run" | "terminal";
-  /** The session of the web terminal of a command from the terminal. */
+  source: "run" | "ssh" | "terminal";
+  /** The session of the web terminal or of SSH of a command from a session. */
   sessionId: string | null;
   command: string;
   /** "done": the command ran. "failed": the command did not start. */
@@ -1780,13 +1787,23 @@ export interface WebsiteCommand {
 }
 
 /** A page of the command log, the newest command first. */
-/** A session of the web terminal of a website. */
+/** A session of the web terminal or of the SSH shell of a website. */
 export interface TerminalSession {
   id: string;
   websiteId: string;
+  /** "web": the web terminal. "ssh": a session of the SSH shell. */
+  kind: "web" | "ssh";
+  /**
+   * The kind of an SSH session: "shell" (a shell with a terminal), "command" (a command with a
+   * terminal), "exec" (a command or a shell with no terminal) or "sftp". Null for the web terminal.
+   */
+  mode: "shell" | "command" | "exec" | "sftp" | null;
   /** "opening": the server connects. "failed": the terminal did not open. */
   state: "opening" | "open" | "ended" | "failed";
-  /** Who opened the terminal. A user who must not see the person gets a role name in its place. */
+  /**
+   * Who opened the terminal. A user who must not see the person gets a role name in its place.
+   * An SSH session has "SSH key", the client address and no job.
+   */
   actor: string;
   ip: string | null;
   jobId: string | null;
@@ -1794,6 +1811,7 @@ export interface TerminalSession {
   endReason: string | null;
   exitCode: number | null;
   commandCount: number;
+  /** A session with no terminal ("exec" and "sftp") has no recording. */
   hasRecording: boolean;
   /** True when the recording stopped at its maximum size (1 MiB). */
   recordingCut: boolean;

@@ -1356,11 +1356,21 @@ paths:
       summary: Set the SFTP access of a website
       description: >-
         Spec section 10. The owner signs in with the user name of the website and an SSH key.
-        The server refuses passwords, and allows only SFTP, in the directory of the website. To
-        turn on SFTP, give at least one key. SFTP does not turn on for a website that the panel
-        could not make (422) or for a suspended customer (409). A suspension turns SFTP off and
-        stops the open sessions. When the suspension ends, the websites that had SFTP get it
-        again with the same keys.
+        The server refuses passwords. With no SSH shell, the server allows only SFTP, in the
+        directory of the website. With the SSH shell, a shell, commands such as rsync and Git,
+        and SFTP run in the container of the website, and the website must run. The command log
+        keeps the command line of each SSH session and the commands typed in a terminal. To turn
+        on SFTP, give at least one key. SFTP does not turn on for a website that the panel could
+        not make (422) or for a suspended customer (409). The SSH shell needs the plan switch
+        `ssh_shell` and a built-in image (422). The panel checks them when a request turns on
+        the shell, also while SFTP is off, and when a request turns on SFTP with the shell. A
+        request that turns on SFTP with no value for `shell` turns off a shell that the plans or
+        the image do not allow. A change of the plan of the website, or of its image, turns off
+        a shell that they do not allow. When the plan of the reseller loses the switch, the
+        website keeps the shell, but the panel refuses its SSH sessions other than SFTP. A
+        suspension turns SFTP off and stops the open sessions. When the suspension ends, the
+        websites that had SFTP get it again with the same keys and the same SSH shell, if the
+        plans and the image still allow the shell.
       requestBody:
         required: true
         content:
@@ -1370,7 +1380,8 @@ paths:
               required: [enabled]
               properties:
                 enabled: { type: boolean }
-                authorizedKeys: { type: array, maxItems: 20, items: { type: string, description: 'One OpenSSH public key, for example "ssh-ed25519 AAAA... me@laptop".' } }
+                shell: { type: boolean, description: 'The SSH shell. It has effect only when SFTP is on. With no value, the website keeps the value of the newest change of the SFTP access, also when the job of that change is not complete. But a request that turns on SFTP turns off a stored shell that the plans or the image do not allow.' }
+                authorizedKeys: { type: array, maxItems: 20, description: 'With no value, the website keeps the keys of the newest change of the SFTP access.', items: { type: string, description: 'One OpenSSH public key, for example "ssh-ed25519 AAAA... me@laptop".' } }
       responses:
         '202':
           description: The job sets the access.
@@ -1383,7 +1394,14 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: The customer of the website is suspended. }
-        '422': { $ref: '#/components/responses/Invalid' }
+        '422':
+          description: >-
+            The request is not valid. The error `plan` tells that a plan does not include the
+            SSH shell. The error `shell` tells that the image of the website is not a built-in
+            image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
 
   /v1/websites/{websiteId}/domains/{name}:
     parameters:
@@ -2808,12 +2826,13 @@ paths:
       description: >-
         Each command that a user ran in the container of the website, with who ran it, when,
         from which address and the result. The log also has each command that a user typed in the
-        web terminal. The newest command is first. The list has no output: get one command for
-        its output. A user who is not an administrator sees a command of an administrator or of
-        the provider with the name "Administrator" or "Your provider" and with no address.
+        web terminal, and each command of an SSH session. The newest command is first. The list
+        has no output: get one command for its output. A user who is not an administrator sees a
+        command of an administrator or of the provider with the name "Administrator" or "Your
+        provider" and with no address.
       parameters:
-        - { name: source, in: query, schema: { type: string, enum: [run, terminal] } }
-        - { name: sessionId, in: query, description: Only the commands of this session of the web terminal., schema: { type: string } }
+        - { name: source, in: query, schema: { type: string, enum: [run, ssh, terminal] } }
+        - { name: sessionId, in: query, description: Only the commands of this session of the web terminal or of the SSH shell., schema: { type: string } }
         - { name: q, in: query, description: A part of the command text., schema: { type: string, maxLength: 200 } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
@@ -3315,10 +3334,10 @@ paths:
       - { $ref: '#/components/parameters/WebsiteId' }
     get:
       tags: [Commands]
-      summary: List the sessions of the web terminal of a website
+      summary: List the sessions of the web terminal and of the SSH shell of a website
       description: >-
         The newest session is first. The commands of a session are in the command log (source
-        "terminal").
+        "terminal" or "ssh").
       parameters:
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
@@ -3380,7 +3399,7 @@ paths:
                   path: { type: string, example: /api/terminal/01m82jppdpt215s2n6f4p03hwd/browser }
                   ticket: { type: string, description: The ticket of the browser for the terminal relay. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, its customer is suspended, or 2 terminals of the website are open.' }
+        '409': { description: 'The website does not run, its customer is suspended, or 2 terminals of the website are open. The SSH sessions do not count.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/terminal-sessions/{sessionId}:
@@ -11682,13 +11701,60 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /agent/v1/ssh-sessions:
+    post:
+      tags: [Agent]
+      summary: Open an SSH session of a website
+      description: >-
+        sshd in the SFTP container of the server checks the key. Before anything runs, the agent
+        asks the panel to open the session. The panel checks the SSH shell and SFTP of the
+        website, its image, its plan (not for the mode `sftp`), the suspension of its customer
+        and whether the website runs. Then it adds the session, and the command to the command
+        log. A refusal or no answer means that nothing runs. The agent then reports the session
+        with the routes of the terminal sessions.
+      security:
+        - agentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [websiteId, unixUser, mode]
+              properties:
+                websiteId: { type: string }
+                unixUser: { type: string }
+                mode: { type: string, enum: [shell, command, exec, sftp], description: '"shell" and "command" have a terminal. "exec" is a shell or a command with no terminal, for example rsync or Git.' }
+                command: { type: [string, 'null'], maxLength: 8000, description: 'The line for the command log. It is necessary for the modes "command" and "exec", and not permitted for the modes "shell" and "sftp".' }
+                term: { type: [string, 'null'], description: The terminal type, for example xterm-256color. }
+                cols: { type: [integer, 'null'], minimum: 10, maximum: 1000, description: Only with a terminal. }
+                rows: { type: [integer, 'null'], minimum: 2, maximum: 500, description: Only with a terminal. }
+                clientAddress: { type: [string, 'null'], description: The address of the SSH client. }
+      responses:
+        '201':
+          description: The session is open.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessionId: { type: string }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { description: No website on the server of the agent has this ID and this Unix user. }
+        '409': { description: 'The website must not have the session now. The message is a text for the user, for example "The SSH shell of this website is off. Turn it on in the panel.".' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: 'More than 150 requests in one minute for the website, or more than 1200 requests in one minute from the server. A request that is not valid also counts.' }
+
   /agent/v1/terminal-sessions/{id}/commands:
     parameters:
       - { $ref: '#/components/parameters/Id' }
     post:
       tags: [Agent]
-      summary: Add commands of the web terminal to the command log
-      description: The agent sends the commands of an open session every 2 seconds.
+      summary: Add commands of a session to the command log
+      description: >-
+        The agent sends the commands of an open session of the web terminal or of the SSH shell
+        every 2 seconds. With no new commands, it sends an empty list every 30 seconds: the panel
+        then knows that the session is open. A session with no report for 10 minutes ended.
       security:
         - agentToken: []
       requestBody:
@@ -11704,7 +11770,7 @@ paths:
         '200': { description: Recorded. }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { description: No session of a website on the server of the agent has this ID. }
-        '409': { description: The session ended. }
+        '409': { description: 'The session ended, or the website must not have it now, for example after a change of the plan, a suspension or a stop. The message is the reason, a text for the user. The panel does not record the commands. The agent closes the session.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /agent/v1/terminal-sessions/{id}/end:
@@ -11712,8 +11778,10 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     post:
       tags: [Agent]
-      summary: Report the end of a session of the web terminal
-      description: A second report of the end of a session has no effect.
+      summary: Report the end of a session of the web terminal or of the SSH shell
+      description: >-
+        A second report of the end of a session has no effect. The command of an SSH session in
+        the mode `command` or `exec` gets the exit code of the session.
       security:
         - agentToken: []
       requestBody:
@@ -11725,9 +11793,9 @@ paths:
               required: [reason, commands]
               properties:
                 reason: { type: string, maxLength: 2000 }
-                exitCode: { type: [integer, 'null'], description: The exit code of the shell. Null when the shell did not end by itself. }
+                exitCode: { type: [integer, 'null'], description: The exit code of the shell or of the command. Null when it did not end by itself. }
                 commands: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/TerminalCommand' }, description: The commands that the panel did not get yet. }
-                recording: { type: string, description: The output in the asciicast v2 format, at most 1 MiB. }
+                recording: { type: string, description: The output in the asciicast v2 format, at most 1 MiB. Empty for a session with no terminal. }
                 recordingCut: { type: boolean }
                 startedAt: { type: string, format: date-time }
                 endedAt: { type: string, format: date-time }
@@ -13185,6 +13253,7 @@ components:
       type: object
       properties:
         enabled: { type: boolean }
+        shell: { type: boolean, description: 'The SSH shell: a shell, commands and SFTP in the container of the website. It has effect only when SFTP is on.' }
         host: { type: [string, 'null'] }
         port: { type: integer, description: The SFTP port of the server of the website. The default is 2200. }
         username: { type: string }
@@ -13378,8 +13447,8 @@ components:
       properties:
         id: { type: string }
         websiteId: { type: string }
-        source: { type: string, enum: [run, terminal], description: '"run" is the action "Run a command" of the panel, the API and the CLI. "terminal" is a command that a user typed in the web terminal: it has no exit code and no output.' }
-        sessionId: { type: [string, 'null'], description: The session of the web terminal of a command from the terminal. }
+        source: { type: string, enum: [run, ssh, terminal], description: '"run" is the action "Run a command" of the panel, the API and the CLI. "terminal" is a command that a user typed in the web terminal: it has no exit code and no output. "ssh" is a command of an SSH session: it has no output, and the command that the SSH client gave gets the exit code at the end of the session.' }
+        sessionId: { type: [string, 'null'], description: The session of a command from the web terminal or from the SSH shell. }
         command: { type: string }
         state: { type: string, enum: [running, done, failed], description: '"done": the command ran. "failed": the command did not start.' }
         exitCode: { type: [integer, 'null'] }
@@ -13396,8 +13465,10 @@ components:
       properties:
         id: { type: string }
         websiteId: { type: string }
-        state: { type: string, enum: [opening, open, ended, failed], description: '"opening": the agent connects. "failed": the terminal did not open.' }
-        actor: { type: string, description: The user who opened the terminal, as in the audit log. }
+        kind: { type: string, enum: [web, ssh], description: '"web" is the web terminal. "ssh" is the SSH shell.' }
+        mode: { type: [string, 'null'], enum: [shell, command, exec, sftp, null], description: 'The kind of an SSH session. "shell" and "command" have a terminal and a recording. "exec" is a shell or a command with no terminal, for example rsync or Git. Null for the web terminal.' }
+        state: { type: string, enum: [opening, open, ended, failed], description: '"opening": the agent connects. "failed": the terminal did not open. A session with no report of the agent for 10 minutes is "ended".' }
+        actor: { type: string, description: 'The user who opened the terminal, as in the audit log. "SSH key" for an SSH session.' }
         ip: { type: [string, 'null'], description: The address of the client. Null when the user must not see it. }
         jobId: { type: [string, 'null'] }
         endReason: { type: [string, 'null'], description: 'The text that the browser showed at the end, for example "The shell ended.".' }
@@ -13412,7 +13483,7 @@ components:
       type: object
       required: [command, at]
       properties:
-        command: { type: string, maxLength: 2000 }
+        command: { type: string, maxLength: 8000, description: 'The command log keeps 2000 characters of a command of the web terminal, and an SSH command in full. The panel trims the command. It skips a command that is then empty, and records the other commands of the report.' }
         at: { type: string, format: date-time }
     Deploy:
       type: object

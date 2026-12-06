@@ -726,6 +726,12 @@
       "echo": false,
       "message": "Use 40 letters and digits."
     },
+    "terminalType": {
+      "what": "terminal type",
+      "doc": "The terminal type (TERM) of an SSH session with a terminal, for example \"xterm-256color\". The agent uses \"xterm-256color\" for a type that does not agree.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+      "message": "Enter a terminal type of up to 64 letters, digits, \".\", \"_\", \"+\" and \"-\", for example xterm-256color."
+    },
     "timeZone": {
       "what": "time zone",
       "doc": "The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP.",
@@ -1105,6 +1111,10 @@
     "signInPaths": {
       "doc": "The largest number of sign-in paths of a website.",
       "value": 20
+    },
+    "sshCommandChars": {
+      "doc": "The longest command of an SSH session, in characters. The agent refuses a longer command, so that the command log does not cut a command.",
+      "value": 8000
     },
     "storageKeyGrants": {
       "doc": "The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets).",
