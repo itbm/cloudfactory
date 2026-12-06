@@ -168,6 +168,12 @@ The product specification, section 6.4, gives the requirements.
 - The search of the container log runs as the website user, with the same limits as the file
   manager. The agent removes the control characters from each entry (finding G5-09), and the
   CLI removes them again before it writes to a terminal.
+- The visitor statistics are off by default. When they are on, the agent keeps no IP address
+  and no full user agent: it keeps the path with no query, the host of the referrer, the
+  country, the family of the browser and the name of a robot. The hash of a visitor uses a
+  random salt of the day. The salt is in a file of mode `0600`, and the agent deletes it at
+  the end of the day. The agent deletes the statistics of a website when they go off or when
+  the website goes. Refer to [visitor-statistics.md](visitor-statistics.md#privacy).
 
 ## WordPress
 
@@ -203,6 +209,24 @@ The product specification, section 6.4, gives the requirements.
 - WordPress does not update itself: the panel writes `AUTOMATIC_UPDATER_DISABLED` to
   `wp-config.php`. The panel does each update with a restore point and a health check, in
   the maintenance window of the server or when a user starts it.
+- A sign-in link of WordPress works one time, for 5 minutes from when the agent writes it.
+  The link always uses `https`, and the host is the name or a verified domain of the
+  website. The panel does not keep the token of the link. The site keeps only the SHA-256
+  hash of the token, and the must-use plugin `cloudfactory-sign-in.php` removes it at the
+  first sign-in. The job of the link is not in
+  the history of WP-CLI commands. A user with access to the website can sign in as each user
+  of the site. This gives the user no new rights: the user can change the code of the site.
+- A new password of a WordPress user goes to WP-CLI on standard input. The API gives it one
+  time, and the panel removes it from the job when the job ends.
+- The debug mode never sets `WP_DEBUG_LOG` to `true`, because each visitor can read
+  `wp-content/debug.log`. It sets `WP_DEBUG_DISPLAY` and `WP_DEBUG_LOG` to `false` before
+  `WP_DEBUG`, so the visitors never see the errors.
+- The access list of wp-admin is a rule of the edge proxy, not of WordPress. Thus a plugin
+  with an error cannot open wp-admin. The rule also covers the paths after a PHP file, for
+  example `/wp-login.php/x`, because PHP runs the first PHP file in the path. Refer to
+  [wordpress.md](wordpress.md#access-to-wp-admin).
+- The sign-in limit and the password-protected paths also cover the paths after a PHP file
+  in the list, for example `/xmlrpc.php/x`.
 - A token needs the scope `websites:write` for WordPress, and also `databases:write` to
   install WordPress, because the install makes a database. For a suspended customer, the
   panel refuses each WordPress change.
@@ -337,8 +361,29 @@ The product specification, section 6.4, gives the requirements.
   embedded IAM API on the S3 port, WebDAV, SFTP, the Iceberg endpoint and the Lance endpoint
   are off.
 - A new storage instance has no S3 key. SeaweedFS refuses each request with no key of the
-  identity file, also a request with no signature. Root owns the identity file, and only the
-  group of the Unix user of the storage instance can read it.
+  identity file `s3.json`, also a request with no signature. Root owns the identity file and
+  its directory. Only the group of the Unix user of the storage instance can read them, so
+  SeaweedFS can read the keys but cannot change them.
+- The panel keeps each secret key of an S3 key encrypted with `APP_KEY`. It shows the secret
+  key one time only: in the answer to the request that makes the key. The list and the details
+  of a key show only the access key ID.
+- The job that the panel keeps does not have the secret keys. The panel adds the current keys
+  only when it sends the job to the agent.
+- The worker of the agent gives the keys to the root helper on its socket, not on a command
+  line. The root helper examines each key and each grant, and writes `s3.json` itself. The
+  commands of `weed shell` go on its standard input.
+- No key has the S3 action `Admin`. A key cannot make or remove a bucket, and it cannot change
+  the ACLs or the policy of a bucket. Thus a key cannot make a bucket or an object public. Each
+  action of a key applies only to the buckets of its grants. The IAM API is off, so a key
+  cannot make keys.
+- The panel accepts a grant only for a bucket in the storage instance of the key.
+- The automatic creation of buckets is off (`-s3.autoCreateBucket=false`). An upload to a
+  bucket that does not exist does not make the bucket. Only the panel makes buckets, so each
+  bucket name is unique on all storage servers.
+- The route of the edge proxy sends each request to a storage instance by its path only. The
+  route does not keep the customers apart. The storage instance keeps them apart: it has only
+  the keys of its own customer. Thus a request with a key of a different customer gets the
+  status 403. Refer to [storage.md](storage.md#the-edge-proxy).
 - The Unix user of a storage instance has a UID from 10000 to 19999. The firewall refuses each
   new connection of these users, so SeaweedFS cannot open a connection to the internet, to a
   private network or to a service of the server.
@@ -618,7 +663,7 @@ not trust it:
   not available"). The proxy does not connect to the port of the stopped website, and the
   page shows no data of the server.
 - The edge proxy can protect a website with a firewall, IP address rules, password-protected
-  paths and a sign-in limit. Refer to
+  paths, a sign-in limit and an access list of wp-admin. Refer to
   [architecture.md](architecture.md#protection-of-a-website).
 - The API never gives the password hashes of the protected paths. The audit log records each
   change of the protection with the parts that changed, but not the addresses or the
@@ -750,9 +795,28 @@ These rules apply to the three lists:
   (`s3-<id>`) from the ID, the customer, the port and the limits of the storage instance. The
   worker cannot give a path, the text of the unit or the identity file. Refer to
   [Storage](#storage).
+- For the buckets and the keys of a storage instance, the worker gives the ID of the storage
+  instance, a bucket name and the keys (`storage.bucket` and `storage.keys`). The root helper
+  examines the bucket name, each key and each grant. It makes the commands of `weed shell`
+  and the identity file itself. It runs `weed shell` only as the Unix user of the storage
+  instance, in its own container.
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
+- On the panel server, the root helper updates the panel only to the version of its own agent
+  release (G20). The worker gives only the version, the ID of the job and a flag to put back
+  the previous agent binary. The root helper makes the image names from the registry of its
+  settings, and the signature policy of Podman refuses an image that the release key did not
+  sign. Before it stops the panel, it compares the migrations of the release again, because
+  the worker can skip that step. It writes the units of the panel from its own settings, and
+  it keeps the copy of the panel database in its data directory. The worker cannot give the
+  text of a unit, a path or a database command.
+- The root helper puts back the previous agent binary for a failed update of the panel only
+  when the panel has a different version from the agent, and the previous binary is there.
+  This is the same binary that systemd puts back when the agent stops five times. It does not
+  start to put back a copy of the panel database that is older than 3 hours. It continues a
+  rollback that stopped, for example with the agent, only in the first hour after the start of
+  the rollback. A worker thus cannot stop a rollback and continue it much later.
 - The service goes back to the previous agent binary when the agent stops five times in
   five minutes. After the update from a release with no root helper, the root helper
   removes that previous binary when the worker has operated for 10 minutes. Thus a person
@@ -773,6 +837,8 @@ The worker can read these files of the agent:
   agent.
 - The TLS key of the agent in `/var/lib/cloudfactory/pki/` (mode `0640`, group `cf-agent`).
 - The records of the jobs in `/var/lib/cloudfactory/jobs/`. The worker owns this directory.
+- The archives and the progress files of the app installs in `/var/lib/cloudfactory/apps/`.
+  The worker owns this directory (mode `0700`).
 
 A person who controls the worker cannot do these things:
 
@@ -851,11 +917,13 @@ each row of each table.
 | restic repository passwords, one for each server | Encrypted with `APP_KEY`. The panel sends a password only to its server. Only an administrator can show the passwords, and the audit log records each view. |
 | TOTP secret of a user | Encrypted with `APP_KEY`. A secret that is not set up yet is encrypted in the cache. |
 | Job data, which can hold database passwords for the agent | Encrypted with `APP_KEY`. The panel removes the passwords when the job is complete. |
+| The secrets of an app, and the passwords of an install until the panel sends the install job | Encrypted with `APP_KEY`. |
 | Sessions, if the panel keeps one | Encrypted with `APP_KEY` (`SESSION_ENCRYPT`). |
 | User passwords | Bcrypt hash. |
 | Sign-in and API tokens | SHA-256 hash. The panel shows a token one time only. |
 | Agent tokens and join tokens | SHA-256 hash. |
 | Database passwords | Not kept. The panel shows a new password one time only. |
+| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only, and sends it only to the storage server of the key. |
 | SFTP | No passwords. SFTP accepts SSH keys only. The panel keeps the public keys. The SFTP container keeps its own host keys in `/var/lib/cloudfactory/sftp-host-keys` (mode `0700`). |
 
 The shared variables of a project and of its environments are encrypted with `APP_KEY`, as the
@@ -865,12 +933,23 @@ environment and of the website to the job when it sends the job to the agent. Ea
 access to a website of the project can read the shared variables in its container, so a team
 member with a list of websites cannot use projects. Refer to [projects.md](projects.md).
 
+The credentials of a secret manager account are encrypted with `APP_KEY`. The API gives only
+the names of the credentials, never the values (`api/tests/Feature/SecretManagerTest.php`). The
+panel keeps no value of a variable that comes from a secret manager. It reads the value when
+it sends a job to the agent, so the value is not in the database, not in `agent_jobs.payload`,
+not in the log, not in the audit log and not in an account export. The panel connects only to
+a public address of a secret manager, with no redirects and a time limit. Only an
+administrator can set an address in a private network. A new address needs the credentials
+again, so the panel never sends the credentials that it keeps to a different host. Refer to
+[secret-managers.md](secret-managers.md#security).
+
 These secrets are files, not rows in the database. Each file has mode 0600 or is in a
 directory with mode 0700:
 
 - `APP_KEY` in `/var/lib/cloudfactory/panel/panel.env`. Anyone with this key can decrypt the
   secrets above. Keep a copy of this file in a safe place. If you lose it, you must enter
-  the backup credentials again, and users must set up TOTP again.
+  the backup credentials again, users must set up TOTP again, and the customers must remove
+  their S3 keys and make new keys.
 - The private key of the panel for mutual TLS, in `/var/lib/cloudfactory/panel/pki/panel.key`.
 - The private key of the panel CA, in `/var/lib/cloudfactory/caddy/caddy/pki/authorities/cloudfactory/`.
 
@@ -1095,7 +1174,8 @@ Obey these rules:
   session of the user also has. A plugin does not give a member more access than its team
   role.
 - The settings that apply to all customers need the scope `platform`: the plans, the default
-  brand, the backup policy, the secondary DNS servers and the single sign-on providers.
+  brand and its DNS template, the backup policy, the secondary DNS servers and the single
+  sign-on providers.
 - A request that shows a secret needs the write scope, also when the request is a `GET`: the
   password of the backup repository (`platform:write`), the TSIG key of a secondary DNS server
   (`platform:write`) and the TSIG key of the zone transfers (`dns:write`).
@@ -1282,6 +1362,11 @@ session and go back to your own session.
   would go over the network with no encryption. An `http://` address is permitted only for
   the same computer (`localhost` or a loopback address).
 - `cf logout` deletes the session in the panel, then removes the token from the computer.
+- `cf mcp` gives the API to an AI tool. It offers only the tools of the scopes of the token,
+  and only read tools without `--allow-writes`. A path argument must be an ID, so that a model
+  cannot change the route of a request. The model does not get the webhook address and the
+  webhook secret of the deploys. Content that the model reads can contain prompt injection, so
+  use a token with only read scopes. Refer to [mcp.md](mcp.md#safety).
 - `cf NAME` runs `cf-NAME` from the `PATH` only when `cf` has no command `NAME`, so a plugin
   cannot replace a command of `cf`. The program gets the token of your sign-in.
 
@@ -1400,9 +1485,10 @@ What the boundary does not protect:
 
 ## Packs
 
-A pack adds a website runtime or a database engine ([packs.md](packs.md)). A pack is data:
-names, usual commands, a port, a data directory and images with digests. The panel and the
-agent never run a program that a manifest names.
+A pack adds a website runtime, a database engine or an app ([packs.md](packs.md)). A pack is
+data: names, usual commands, a port, a data directory, images with digests, and for an app,
+archives with hashes and commands. The panel and the agent never run a program of a manifest on
+the host. They run the commands of an app only in the containers of the website.
 
 - **Approval.** Only an administrator installs, updates or removes a pack, adds a trusted key
   or turns on the developer mode for packs. An install, an update and the developer mode need
@@ -1435,6 +1521,17 @@ agent never run a program that a manifest names.
   `/cf/manage` of the image, with `podman exec` in that container. It puts in the input only
   names and passwords that it checked. The password of the administrator of the engine is in
   a file that only root and the Unix user of the database server can read.
+- **Apps.** The agent takes the app from the pack that it checked. It refuses an install job
+  when the hash of the manifest is different. It downloads an archive only from a public
+  address with HTTPS, with no proxy, and checks the SHA-256 hash that the signature covers. The
+  worker keeps the archives in `/var/lib/cloudfactory/apps/`, which the website user cannot
+  open. The Unix user of the website unpacks the archives, in a unit with the limits of the
+  website. The unpack writes no more than the disk limit of the website, also on a server with
+  no disk quotas. The commands of the app run in a build container or in the container of the
+  website, with the isolation of each website. The passwords and the secrets of the install go
+  to the commands in a file of mode `0600`, not on a command line. The panel keeps them
+  encrypted, and removes the passwords from the job when the job ends. Refer to
+  [The app contract cf-app/1](packs.md#the-app-contract-cf-app1).
 - **Ports.** Each database pack gets its own block of host ports. The agent publishes a port
   only on the private address of the customer, and the host firewall lets only the websites
   of the customer connect to it.
@@ -1450,6 +1547,9 @@ Known limits:
 - The image of a database pack has all the data of its database servers. A publisher that you
   do not trust can read or change that data. Install only the database packs of publishers
   that you trust.
+- The commands of an app have the rights of the website. They can connect to the internet and
+  to the database servers of the customer, and can download code that the signature does not
+  cover. Install only the app packs of publishers that you trust.
 - A person who gets the private key of a publisher can sign a new version of its packs. Do
   not install a new version until the publisher has a new key. To stop trusting the old key,
   remove its packs, then remove the key.
@@ -1818,6 +1918,10 @@ These items stay open in release 0.1:
   `disk-quotas` or `database-disk-limits` as a part of the server that is off, with the
   number of these websites or database servers. To give them a limit, turn on the user
   quotas.
+- **Servers with no disk I/O limits.** When the agent does not find the disk of the websites,
+  for example on ZFS, a website with a directory gets no disk I/O and disk operations limits.
+  Such a website can use all of the disk speed of the server, and the other websites become
+  slow. The panel shows `disk-io-limits` as a part of the server that is off.
 - **Home directory of a website with a disk image.** The disk image limits the files of the
   website. It does not limit the home directory of the website user, which has the files of
   Podman, the log file of the website (10 MB at most) and, for a custom image, the copy of

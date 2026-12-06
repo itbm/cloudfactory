@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'application',
     'backup_excludes',
     'backups_enabled',
+    'bandwidth_blocked',
     'bandwidth_bytes',
     'bandwidth_month',
     'command',
@@ -34,11 +35,13 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'install_command',
     'kind',
     'limits',
+    'limits_not_applied',
     'malware_scan_schedule',
     'managed_by_terraform',
     'moving_to_server_id',
     'name',
     'php_ini',
+    'php_workers',
     'plan_id',
     'previous_image_id',
     'previous_image_tag',
@@ -53,6 +56,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'stopped_by_suspension',
     'unix_user',
     'usage',
+    'visitor_stats',
     'worker_mode',
 ])]
 // The API never gives the values of the environment variables, or the password hashes of the
@@ -122,8 +126,11 @@ class Website extends Model
             'edge' => 'array',
             'extensions' => 'array',
             'php_ini' => 'array',
+            'php_workers' => 'integer',
             'image_pin' => 'array',
             'limits' => 'array',
+            'limits_not_applied' => 'array',
+            'bandwidth_blocked' => 'boolean',
             'usage' => 'array',
             'managed_by_terraform' => 'boolean',
             'sftp_enabled' => 'boolean',
@@ -134,6 +141,7 @@ class Website extends Model
             'sftp_closed_by_suspension' => 'boolean',
             'environment' => 'encrypted:array',
             'security' => 'array',
+            'visitor_stats' => 'boolean',
         ];
     }
 
@@ -264,6 +272,12 @@ class Website extends Model
     public function uptimeChecks(): HasMany
     {
         return $this->hasMany(UptimeCheck::class)->oldest()->orderBy('id');
+    }
+
+    /** The app of an app pack that the panel installed in the website (App\Services\Apps\Apps). */
+    public function app(): HasOne
+    {
+        return $this->hasOne(WebsiteApp::class);
     }
 
     public function gitSource(): HasOne

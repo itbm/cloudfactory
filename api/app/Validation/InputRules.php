@@ -87,6 +87,9 @@ final class InputRules
     /** The password of a database user. The panel makes it. It has only letters and digits, so that it needs no quotation marks in a command, in SQL or in a connection address. */
     public const DATABASE_PASSWORD = '/^(?:^[A-Za-z0-9]{16,64}$)/D';
 
+    /** The password hash of a database user from a backup: mysql_native_password for MariaDB, SCRAM-SHA-256 for PostgreSQL, or SHA-256 in hexadecimal for Valkey. The agent reads it during a backup. The panel gives it back to the agent when it makes the user again. */
+    public const DATABASE_PASSWORD_HASH = '/^(?:^(\\*[0-9A-F]{40}|SCRAM-SHA-256\\$[0-9]{1,7}:[A-Za-z0-9+\\/]{4,88}={0,2}\\$[A-Za-z0-9+\\/]{43}=:[A-Za-z0-9+\\/]{43}=|[0-9a-f]{64})$)/D';
+
     /** The digest of an image. An empty digest is permitted. */
     public const DIGEST = '/^(?:\\z|(?:^sha256:[0-9a-f]{64}$))/D';
 
@@ -186,6 +189,27 @@ final class InputRules
     /** The value "next" of a search in the logs, which the agent makes. The search then gives the older entries. */
     public const LOG_CURSOR = '/^(?=[\\s\\S]{0,512}\\z)(?:^[A-Za-z0-9_-]+$)/D';
 
+    /** The name of the HTTP header with the credential of an HTTP log intake, for example "Authorization". It is an HTTP token. The headers that HTTP itself uses are not available. */
+    public const LOG_FORWARD_HEADER = '/^(?=[\\s\\S]{0,64}\\z)(?![\\s\\S]*?(?:^(?i:host|connection|content-(length|type|encoding)|transfer-encoding|te|trailer|upgrade|expect|keep-alive|proxy-.*)$))(?:^[A-Za-z0-9!#$%&\'*+.^_`|~-]+$)/D';
+
+    /** The address of an HTTP log intake. The agent sends the entries to it as NDJSON with POST. It uses HTTPS. It has no user name and no password: the credential is in a header. The host is a DNS name or a public IP address (the agent and the panel check the address). */
+    public const LOG_FORWARD_HTTP_URL = '/^(?=[\\s\\S]{0,500}\\z)(?![\\s\\S]*?(?:\\/\\.\\.?(\\/|\\?|$)))(?:^https:\\/\\/(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(\\/[A-Za-z0-9._~!$&\'()*+,;=:@%-]*)*(\\?([A-Za-z0-9._~!$&\'()*+,;=:@%-]|[\\/?])*)?$)/D';
+
+    /** The address of the push API of Grafana Loki. It uses HTTPS, and its path ends with "/loki/api/v1/push". It has no user name and no password. The host is a DNS name or a public IP address (the agent and the panel check the address). */
+    public const LOG_FORWARD_LOKI_URL = '/^(?=[\\s\\S]{0,500}\\z)(?![\\s\\S]*?(?:\\/\\.\\.?\\/))(?:^https:\\/\\/(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(\\/[A-Za-z0-9._~!$&\'()*+,;=:@%-]+)*\\/loki\\/api\\/v1\\/push$)/D';
+
+    /** A password, a token or the value of a header of a log forwarder. It has only printable ASCII characters, on one line. */
+    public const LOG_FORWARD_SECRET = '/^(?=[\\s\\S]{0,4096}\\z)(?:^[\\x20-\\x7e]+$)/D';
+
+    /** The address of a syslog server that receives syslog over TLS (RFC 5425): "syslog+tls://host:port". The port is necessary. The host is a DNS name or a public IP address (the agent and the panel check the address). */
+    public const LOG_FORWARD_SYSLOG_URL = '/^(?=[\\s\\S]{0,300}\\z)(?:^syslog\\+tls:\\/\\/(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\]):([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$)/D';
+
+    /** The tenant of a Loki server (the header X-Scope-OrgID). A Loki server with more than one tenant needs it. */
+    public const LOG_FORWARD_TENANT = '/^(?=[\\s\\S]{0,150}\\z)(?:^[A-Za-z0-9!._*\'()|-]+$)/D';
+
+    /** The user name of HTTP basic authentication of a Loki server, for example the number of the user of Grafana Cloud. It has printable ASCII characters, with no space and no colon. */
+    public const LOG_FORWARD_USER = '/^(?=[\\s\\S]{0,200}\\z)(?:^[!-9;-~]+$)/D';
+
     /** The words of a search in the logs of a website. It is on one line and has no control characters. A word that starts with "-" must not be in an entry, and words in double quotation marks are one word. */
     public const LOG_SEARCH = '/^(?=[\\s\\S]{0,200}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
 
@@ -261,6 +285,15 @@ final class InputRules
     /** A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree. */
     public const SSH_PRIVATE_KEY = '/^(?=[\\s\\S]{0,8192}\\z)(?:^-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n([A-Za-z0-9+\\/=]{1,76}\\n)+-----END (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n?$)/D';
 
+    /** The access key ID of an S3 key of a storage instance. The panel makes it: 20 capital letters and digits. */
+    public const STORAGE_ACCESS_KEY = '/^(?:^[A-Z0-9]{20}$)/D';
+
+    /** The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status. */
+    public const STORAGE_BUCKET = '/^(?![\\s\\S]*?(?:^xn--))(?![\\s\\S]*?(?:^sthree-))(?![\\s\\S]*?(?:-s3alias$))(?![\\s\\S]*?(?:--ol-s3$))(?![\\s\\S]*?(?:--x-s3$))(?![\\s\\S]*?(?:--table-s3$))(?![\\s\\S]*?(?:^(filemeta|healthz|readyz|status)$))(?:^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$)/D';
+
+    /** The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits. */
+    public const STORAGE_SECRET_KEY = '/^(?:^[A-Za-z0-9]{40}$)/D';
+
     /** The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP. */
     public const TIME_ZONE = '/^(?:^[A-Za-z][A-Za-z0-9_+-]{0,31}(\\/[A-Za-z0-9_+-]{1,32}){0,2}$)/D';
 
@@ -276,8 +309,14 @@ final class InputRules
     /** An agent version, for example "0.1.0". */
     public const VERSION = '/^(?=[\\s\\S]{0,32}\\z)(?:^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$)/D';
 
+    /** The name of a website: its first domain, or the short name of a website with no domain, for example a background worker. */
+    public const WEBSITE_NAME = '/^(?=[\\s\\S]{0,253}\\z)(?:^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$)/D';
+
     /** The language of a WordPress site, as a WordPress locale, for example en_GB or de_DE_formal. */
     public const WORDPRESS_LOCALE = '/^(?=[\\s\\S]{0,20}\\z)(?:^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]+)?$)/D';
+
+    /** The address of the ZIP file of a WordPress plugin or theme that is not in the directory of wordpress.org: https:// and a host name, with no user name, no password and no space. WP-CLI downloads the file in the container of the website. */
+    public const WORDPRESS_PACKAGE_URL = '/^(?=[\\s\\S]{0,1000}\\z)(?:^https:\\/\\/[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?\\/[A-Za-z0-9._~!$&\'()*+,;=:@%\\/?-]*$)/D';
 
     /** The name of a WordPress plugin or theme: the name of its directory in wp-content. It cannot start with "-", so that WP-CLI does not read it as an option. */
     public const WORDPRESS_SLUG = '/^(?![\\s\\S]*?(?:\\.\\.))(?:^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$)/D';
@@ -319,6 +358,7 @@ final class InputRules
         'databaseName' => self::DATABASE_NAME,
         'databaseNameSuffix' => self::DATABASE_NAME_SUFFIX,
         'databasePassword' => self::DATABASE_PASSWORD,
+        'databasePasswordHash' => self::DATABASE_PASSWORD_HASH,
         'digest' => self::DIGEST,
         'dnsCaa' => self::DNS_CAA,
         'dnsDs' => self::DNS_DS,
@@ -352,6 +392,13 @@ final class InputRules
         'ipv4' => self::IPV4,
         'ipv6' => self::IPV6,
         'logCursor' => self::LOG_CURSOR,
+        'logForwardHeader' => self::LOG_FORWARD_HEADER,
+        'logForwardHttpUrl' => self::LOG_FORWARD_HTTP_URL,
+        'logForwardLokiUrl' => self::LOG_FORWARD_LOKI_URL,
+        'logForwardSecret' => self::LOG_FORWARD_SECRET,
+        'logForwardSyslogUrl' => self::LOG_FORWARD_SYSLOG_URL,
+        'logForwardTenant' => self::LOG_FORWARD_TENANT,
+        'logForwardUser' => self::LOG_FORWARD_USER,
         'logSearch' => self::LOG_SEARCH,
         'mailAddress' => self::MAIL_ADDRESS,
         'mailLocalPart' => self::MAIL_LOCAL_PART,
@@ -377,12 +424,17 @@ final class InputRules
         'sshKey' => self::SSH_KEY,
         'sshKnownHosts' => self::SSH_KNOWN_HOSTS,
         'sshPrivateKey' => self::SSH_PRIVATE_KEY,
+        'storageAccessKey' => self::STORAGE_ACCESS_KEY,
+        'storageBucket' => self::STORAGE_BUCKET,
+        'storageSecretKey' => self::STORAGE_SECRET_KEY,
         'timeZone' => self::TIME_ZONE,
         'tsigName' => self::TSIG_NAME,
         'tsigSecret' => self::TSIG_SECRET,
         'unixUser' => self::UNIX_USER,
         'version' => self::VERSION,
+        'websiteName' => self::WEBSITE_NAME,
         'wordpressLocale' => self::WORDPRESS_LOCALE,
+        'wordpressPackageUrl' => self::WORDPRESS_PACKAGE_URL,
         'wordpressSlug' => self::WORDPRESS_SLUG,
         'wordpressTitle' => self::WORDPRESS_TITLE,
         'wordpressUser' => self::WORDPRESS_USER,
@@ -417,6 +469,7 @@ final class InputRules
         'databaseName' => 'Use 2 to 63 lower-case letters, digits and underscores. Start with a letter.',
         'databaseNameSuffix' => 'Use 1 to 32 lower-case letters, digits and underscores. Start with a letter or a digit.',
         'databasePassword' => 'Use 16 to 64 letters and digits.',
+        'databasePasswordHash' => 'Enter a password hash from a backup.',
         'digest' => 'Enter a digest: sha256: and 64 hexadecimal digits in lower case.',
         'dnsCaa' => 'Enter the flags, the tag and the value in quotation marks, for example: 0 issue "letsencrypt.org".',
         'dnsDs' => 'Enter the key tag, the algorithm, the digest type and the digest, for example: 12345 13 2 and 64 hexadecimal digits. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2 (SHA-256) or 4 (SHA-384).',
@@ -450,6 +503,13 @@ final class InputRules
         'ipv4' => 'Enter an IPv4 address, for example 203.0.113.10.',
         'ipv6' => 'Enter an IPv6 address in lower-case letters, for example 2001:db8::10.',
         'logCursor' => 'Use the value next of an earlier search.',
+        'logForwardHeader' => 'Enter a header name of up to 64 letters, digits and the signs ! # $ % & \' * + . ^ _ ` | ~ -, for example Authorization. Host, Content-Type and the other headers of HTTP are not available.',
+        'logForwardHttpUrl' => 'Enter an HTTPS address with no user name or password, for example https://api.axiom.co/v1/datasets/web/ingest.',
+        'logForwardLokiUrl' => 'Enter an HTTPS address that ends with /loki/api/v1/push, for example https://logs-prod-012.grafana.net/loki/api/v1/push.',
+        'logForwardSecret' => 'Enter 1 to 4096 characters on one line: letters, digits, spaces and the signs of a US keyboard.',
+        'logForwardSyslogUrl' => 'Enter an address such as syslog+tls://logs.example.com:6514. The agent uses TLS only, and the port is necessary.',
+        'logForwardTenant' => 'Enter up to 150 letters, digits and the signs ! . _ * \' ( ) | -.',
+        'logForwardUser' => 'Enter up to 200 letters, digits and signs, with no space and no colon.',
         'logSearch' => 'Enter at most 200 characters on one line.',
         'mailAddress' => 'Enter a mail address in lower-case letters, for example sales@example.com.',
         'mailLocalPart' => 'Use 1 to 64 lower-case letters, digits, dots, hyphens and underscores. Start and end with a letter or a digit.',
@@ -475,12 +535,17 @@ final class InputRules
         'sshKey' => 'Enter one public SSH key on one line, for example: ssh-ed25519 AAAA... name. Do not put options before the key.',
         'sshKnownHosts' => 'Paste the public host keys of the SFTP server, one key on each line, for example the output of ssh-keyscan -p PORT HOST.',
         'sshPrivateKey' => 'Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----.',
+        'storageAccessKey' => 'Use 20 capital letters and digits.',
+        'storageBucket' => 'Use 3 to 63 lower-case letters, digits and "-". Start and end with a letter or a digit. Do not use the names filemeta, healthz, readyz and status.',
+        'storageSecretKey' => 'Use 40 letters and digits.',
         'timeZone' => 'Enter a time zone, for example Europe/London.',
         'tsigName' => 'Enter a key name in lower-case letters, digits, "-" and ".", for example cf-transfer.example.net.',
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',
         'unixUser' => 'Use a name such as acme_x7k2: a letter, at most 15 letters or digits, an underscore, and 4 letters or digits.',
         'version' => 'Enter a version, for example 0.1.0.',
+        'websiteName' => 'Enter the name of the website.',
         'wordpressLocale' => 'Enter a WordPress locale, for example en_GB.',
+        'wordpressPackageUrl' => 'Enter the https:// address of a ZIP file, for example https://example.com/plugin.zip.',
         'wordpressSlug' => 'Enter the name of a plugin or a theme, for example akismet.',
         'wordpressTitle' => 'Enter a title of 1 to 100 characters on one line.',
         'wordpressUser' => 'Use 3 to 60 letters, digits, dots, underscores, hyphens and @ signs. Do not use admin or administrator.',
@@ -652,6 +717,9 @@ final class InputRules
     /** The largest number of status codes or of methods in a search in the logs. */
     public const MAX_LOG_FILTERS = 10;
 
+    /** The largest number of log forwarders of a website. */
+    public const MAX_LOG_FORWARDERS = 10;
+
     /** The shortest time in seconds that the page cache keeps a page of a website. */
     public const MIN_LOW_CACHE_TTL = 60;
 
@@ -673,6 +741,9 @@ final class InputRules
     /** The largest number of users of one password-protected path. */
     public const MAX_PATH_USERS = 10;
 
+    /** The largest number of PHP workers of a website: the PHP-FPM processes or the FrankenPHP threads. */
+    public const MAX_PHP_WORKERS = 256;
+
     /** The largest number of password-protected paths of a website. */
     public const MAX_PROTECTED_PATHS = 20;
 
@@ -682,8 +753,20 @@ final class InputRules
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
 
-    /** The largest number of plugins that the agent installs with a new WordPress site. */
+    /** The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets). */
+    public const MAX_STORAGE_KEY_GRANTS = 1000;
+
+    /** The largest number of S3 keys of one storage instance. */
+    public const MAX_STORAGE_KEYS = 100;
+
+    /** The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request. */
+    public const MAX_WORDPRESS_DEFAULTS = 10;
+
+    /** The largest number of plugins of the request to install a new WordPress site. */
     public const MAX_WORDPRESS_PLUGINS = 10;
+
+    /** The largest number of WP-CLI commands in one change of a WordPress site. */
+    public const MAX_WORDPRESS_STEPS = 50;
 
     /** The largest number of plugins or themes in one update of a WordPress site. */
     public const MAX_WORDPRESS_UPDATES = 200;

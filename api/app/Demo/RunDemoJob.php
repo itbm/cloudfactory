@@ -16,6 +16,7 @@ use App\Services\JobOutcome;
 use App\Services\Mesh;
 use App\Services\Packs\PackManifest;
 use App\Services\PanelCertificate;
+use App\Services\PanelUpdates;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -176,6 +177,25 @@ class RunDemoJob implements ShouldQueue
         return array_combine($names, array_map(fn ($n) => hash('sha256', $n.random_bytes(8)), $names));
     }
 
+    /**
+     * G15: the password hash of each MariaDB and Valkey user of a backup, so that a restore of
+     * a deleted website keeps the users. A PostgreSQL user gets a new password.
+     */
+    private static function userHashes(array $p): array
+    {
+        $hashes = [];
+        foreach ($p['users'] ?? [] as $u) {
+            $name = ($u['engine'] ?? '').':'.($u['name'] ?? '');
+            match ($u['engine'] ?? '') {
+                'mariadb' => $hashes[$name] = '*'.strtoupper(sha1($name)),
+                Database::VALKEY => $hashes[$name] = hash('sha256', $name),
+                default => null,
+            };
+        }
+
+        return $hashes;
+    }
+
     public static function result(AgentJob $job): array
     {
         $p = $job->payload;
@@ -186,7 +206,7 @@ class RunDemoJob implements ShouldQueue
             AgentAction::CreateDatabase => ($p['engine'] ?? '') === Database::VALKEY ? ['number' => self::freeValkeyNumber($job)] : [],
             // The demo agent sends the parts of an account export, as a real agent does.
             AgentAction::ExportWebsite => DemoExport::send($job),
-            AgentAction::Backup => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(40, 900) * 1024 ** 2, 'dumps' => self::dumps($p), 'forgotten' => []],
+            AgentAction::Backup => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(40, 900) * 1024 ** 2, 'dumps' => self::dumps($p), 'userHashes' => self::userHashes($p), 'forgotten' => []],
             AgentAction::BackupMailbox => self::mailboxBackup($p),
             AgentAction::BackupPanel => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(8, 60) * 1024 ** 2, 'forgotten' => []],
             // The demonstration has all messages of each backup in the mailbox already.
@@ -211,6 +231,8 @@ class RunDemoJob implements ShouldQueue
             // The fingerprint of the demonstration is not the fingerprint of the key.
             AgentAction::SetMailbox => ($p['publicKey'] ?? '') !== '' ? ['encryption' => ['fingerprints' => [strtoupper(sha1($p['publicKey']))], 'type' => 'OpenPGP v4: X25519', 'expiresAt' => null, 'warnings' => []]] : [],
             AgentAction::SetMailDomain => ['records' => DemoMailDns::records((string) ($p['domain'] ?? ''), (string) $job->server->mail_hostname)],
+            AgentAction::ConfigureWordPress => DemoWordPressTools::result($job),
+            AgentAction::InstallApp => DemoApps::result($job),
             AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::StageWordPress => DemoWordPress::result($job),
             AgentAction::PublishStaticCopy => ['staticCopy' => ['files' => 180 + crc32((string) $job->website_id) % 400]],
             AgentAction::RunCronJob => ['cronJobId' => $p['cronJob']['id'] ?? '', 'exitCode' => 0, 'output' => "Running scheduled tasks.\nDone in 0.4 s.", 'ranAt' => now()->toIso8601String()],
@@ -234,7 +256,9 @@ class RunDemoJob implements ShouldQueue
                 'rewritten' => isset($p['wordpressConfig']) ? [$p['wordpressConfig']] : [],
             ],
             AgentAction::ImportMail => ['messages' => 140 * count($p['mailboxes'] ?? []), 'failed' => []],
-            AgentAction::UpdateAgent => ['version' => config('cloudfactory.agent.latest_version')],
+            AgentAction::UpdateAgent => ['version' => $p['version'] ?? config('cloudfactory.agent.latest_version')],
+            // The demonstration agent changes no panel. The panel of the demonstration keeps its version.
+            AgentAction::UpdatePanel => ['version' => $p['version'] ?? ''],
             AgentAction::ScanWebsite => ($website = Website::find($job->website_id)) ? DemoSite::scan($website) : [],
             // Each peer answers through its tunnel.
             AgentAction::SetMesh => ['mesh' => [
@@ -286,6 +310,10 @@ class RunDemoJob implements ShouldQueue
     /** No real agent reports the use of a new website, so the demo agent gives it some. */
     private static function afterSuccess(AgentJob $job): void
     {
+        // The new agent of the panel server reports when it starts, and an update of the panel continues.
+        if ($job->action === AgentAction::UpdateAgent && $job->server->local) {
+            PanelUpdates::reported($job->server, (string) ($job->payload['version'] ?? ''));
+        }
         if ($job->action === AgentAction::CreateWebsite && $job->website_id) {
             Website::whereKey($job->website_id)->update(['usage' => json_encode([
                 'cpuPercent' => 2, 'memoryBytes' => 96 * 1024 ** 2, 'diskBytes' => 48 * 1024 ** 2, 'processes' => 6,

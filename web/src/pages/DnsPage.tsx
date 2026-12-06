@@ -1,12 +1,13 @@
-import { Check, Circle, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, Circle, Cloud, LoaderCircle } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
 import { contextCustomers, inContext, visibleWebsites } from "../api/selectors";
 import { cancelDnssecRollover, checkDnsZone, createDnsZone, deleteDnsRecord, deleteDnsZone, exportDnsZone, importDnsZone, saveDnsRecord, setDnssec, showDnsZone, startDnssecRollover, syncDnsZone, type DnsImportResult } from "../api/store";
+import type { DnsTemplateResult } from "../api/dnsTemplates";
 import type { DnsRecord, DnsRecordType, DnssecParent, DnssecRolloverStep, DnsZone, State } from "../api/types";
 import { Topbar } from "../components/Layout";
-import { Card, Empty, Field, FormError, JobError, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
+import { Card, Empty, Field, FormError, JobError, Modal, PageHeader, RowMenu, Status, TableWrap, Toggle } from "../components/ui";
 import { relativeTime } from "../lib/format";
 import { DNS_DELEGATION, DNS_PRIORITY_TYPES, DNS_RECORD_TYPES, DNS_ZONE_STATUS, jobActive, ttlText } from "../lib/labels";
 import { AccountsCard, delegationText, DNSSEC_ALGORITHMS, DS_DIGESTS, MoveDialog, ProviderCard, usableAccounts } from "./DnsProviders";
@@ -22,6 +23,8 @@ export function DnsPage() {
   const { id } = useParams();
   return id ? <ZonePage id={id} /> : <ZoneList />;
 }
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const ROLLOVER_STEPS = ["Publish the new key on the DNS servers", "Give the new DS record to the registrar", "Sign with both keys, then remove the old key"];
 const ROLLOVER_STEP_INDEX: Record<DnssecRolloverStep, number> = { publish: 0, submit: 1, retire: 2 };
@@ -247,13 +250,20 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
   // "": the name servers of the panel.
   const [accountId, setAccountId] = useState(() => panel ? "" : accounts[0]?.id ?? "");
   const [importRecords, setImportRecords] = useState(true);
+  const [applyTemplate, setApplyTemplate] = useState(true);
+  // The zone is made, and the panel did not add some records of the DNS template.
+  const [made, setMade] = useState<{ id: string; template: DnsTemplateResult } | null>(null);
   const account = accounts.find((a) => a.id === accountId);
   const create = useAction(createDnsZone);
   const customer = customers.find((c) => c.id === customerId);
   const own = state.dnsZones.filter((z) => z.customerId === customerId).length;
   const allowed = state.plans.find((p) => p.id === customer?.planId)?.dnsZones;
   const full = allowed !== undefined && own >= allowed;
+  // The template of the customer that the user selects: each brand can have a different template.
+  const template = state.dnsTemplateRecords[customerId] ?? 0;
+  const templateHint = useId();
 
+  if (made) return <TemplateSkippedDialog template={made.template} onOpen={() => { onClose(); navigate(`/dns/${made.id}`); }} />;
   return (
     <Modal
       title="New DNS zone"
@@ -262,11 +272,14 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
     >
       <form id="new-zone" noValidate onSubmit={async (e) => {
         e.preventDefault();
-        const r = await create.run(name, customerId, account?.id, importRecords);
-        if (r.ok) {
-          onClose();
-          navigate(`/dns/${r.value}`);
+        const r = await create.run(name, customerId, account?.id, importRecords, applyTemplate);
+        if (!r.ok) return;
+        if (r.value.template && r.value.template.skipped.length > 0) {
+          setMade({ id: r.value.id, template: r.value.template });
+          return;
         }
+        onClose();
+        navigate(`/dns/${r.value.id}`);
       }}>
         <FormError error={create.error} shown={["name", "customerId", "accountId"]} />
         {customers.length > 1 && (
@@ -303,12 +316,53 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
         {account && (
           <label className="check" style={{ marginTop: 10 }}><input type="checkbox" checked={importRecords} onChange={(e) => setImportRecords(e.target.checked)} />Copy the records that {account.providerName} has for the domain now</label>
         )}
+        {template > 0 && (
+          <>
+            <label className="check" style={{ marginTop: 10 }}><input type="checkbox" aria-describedby={templateHint} checked={applyTemplate} onChange={(e) => setApplyTemplate(e.target.checked)} />Add the records of the DNS template</label>
+            {/* The hint is not in a field, thus it has the classes of the other help texts of the dialog. */}
+            <p id={templateHint} className="muted small" style={{ marginTop: 0 }}>
+              {plural(template, "record", "records")}, for example the mail records of the brand. You can change or remove them later.
+              {account && importRecords && ` The zone gets the template only when ${account.providerName} has no records for the domain.`}
+            </p>
+          </>
+        )}
         <p className="muted small" style={{ marginTop: 14 }}>
           {account
             ? `The panel makes the address records of the websites of the customer that have a domain in the zone. ${account.providerName} keeps the name server records. The domain continues to use its current DNS provider until you change the name servers at the registrar.`
             : "The panel makes the name server records of the zone, and the address records of the websites of the customer that have a domain in the zone. The domain continues to use its current DNS provider until you change the name servers at the registrar."}
         </p>
       </form>
+    </Modal>
+  );
+}
+
+/** Shows the records of the DNS template that the panel did not add to the new zone, with the reasons. */
+function TemplateSkippedDialog({ template, onOpen }: { template: DnsTemplateResult; onOpen: () => void }) {
+  return (
+    <Modal
+      wide
+      title="The DNS zone is ready"
+      onClose={onOpen}
+      footer={<button type="button" className="btn btn-primary" onClick={onOpen}>Open the zone</button>}
+    >
+      <p role="status">
+        {template.added.length > 0 && <>The zone got {plural(template.added.length, "record", "records")} of the DNS template. </>}
+        <strong>The panel did not add {plural(template.skipped.length, "record", "records")} of the template.</strong> You can add records to the zone yourself.
+      </p>
+      <TableWrap>
+        <table>
+          <caption className="visually-hidden">Records of the DNS template that the panel did not add</caption>
+          <thead><tr><th scope="col">Record</th><th scope="col">Text and reason</th></tr></thead>
+          <tbody>
+            {template.skipped.map((s, i) => (
+              <tr key={`${i}-${s.line}-${s.code}`}>
+                <td className="nowrap">{s.line}</td>
+                <td style={{ maxWidth: 480, overflowWrap: "anywhere" }}><code>{s.text}</code><span className="cell-sub">{s.reason}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
     </Modal>
   );
 }
@@ -577,12 +631,15 @@ function ZonePage({ id }: { id: string }) {
                 {records.map((r) => (
                   <tr key={r.id}>
                     <td><code>{r.name}</code>{r.name !== "@" && <span className="cell-sub">{full(r.name)}</span>}</td>
-                    <td><span className="tag">{r.type}</span></td>
+                    <td>
+                      <span className="tag">{r.type}</span>
+                      {r.proxied && <span className="cell-sub" style={{ display: "flex", alignItems: "center", gap: 4 }}><Cloud size={14} aria-hidden="true" />Proxied</span>}
+                    </td>
                     <td style={{ maxWidth: 440, overflowWrap: "anywhere" }}>
                       <code>{r.value}</code>
                       {r.priority !== undefined && <span className="cell-sub">{priorityText(r)}</span>}
                     </td>
-                    <td className="nowrap">{ttlText(r.ttl)}</td>
+                    <td className="nowrap">{r.proxied ? <>Automatic<span className="cell-sub">{ttlText(r.ttl)} without the proxy</span></> : ttlText(r.ttl)}</td>
                     <td className="muted nowrap">{r.managed === "ns" ? (provider ? `${provider.name}: name server` : "Panel: name server") : r.managed === "website" ? "Panel: website" : r.managed === "acme" ? "Panel: certificate" : "You"}</td>
                     <td className="cell-actions">
                       {!locked && r.managed !== "ns" && r.managed !== "acme" && (
@@ -600,7 +657,7 @@ function ZonePage({ id }: { id: string }) {
             </table>
           </TableWrap>
           <p className="card-body muted small" style={{ paddingTop: 12 }}>
-            <code>@</code> is the domain itself. {provider ? `The name server records of the zone come from ${provider.name}, and you cannot change them.` : "The panel keeps the name server records of the zone, and you cannot change them."} While the panel gets a certificate with DNS validation, the zone has a TXT record <code>_acme-challenge</code> of the panel for some minutes. When you change a record that the panel made for a website, the record becomes yours and the panel does not change it again.
+            <code>@</code> is the domain itself. {provider ? `The name server records of the zone come from ${provider.name}, and you cannot change them.` : "The panel keeps the name server records of the zone, and you cannot change them."} While the panel gets a certificate with DNS validation, the zone has a TXT record <code>_acme-challenge</code> of the panel for some minutes. When you change the name, the value or the TTL of a record that the panel made for a website, the record becomes yours and the panel does not change it again.{provider?.proxy && ` ${provider.name} sends the web traffic of a proxied name to the server. The panel gets a certificate with DNS validation for each proxied domain of a website.`}
           </p>
         </Card>
       </main>
@@ -690,7 +747,6 @@ function ImportDialog({ zone, onClose }: { zone: DnsZone; onClose: () => void })
   const [fileError, setFileError] = useState<string | null>(null);
   const run = useAction(importDnsZone);
   const picker = useRef<HTMLInputElement>(null);
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   return (
     <Modal
@@ -793,7 +849,7 @@ function ImportDialog({ zone, onClose }: { zone: DnsZone; onClose: () => void })
   );
 }
 
-const VALUE_HELP: Record<DnsRecordType, { label: string; placeholder: string; hint: string }> = {
+export const VALUE_HELP: Record<DnsRecordType, { label: string; placeholder: string; hint: string }> = {
   A: { label: "IPv4 address", placeholder: "203.0.113.10", hint: "The IPv4 address that the name points to." },
   AAAA: { label: "IPv6 address", placeholder: "2001:db8::10", hint: "The IPv6 address that the name points to." },
   CNAME: { label: "Target", placeholder: "shop.example.net", hint: "The host name that the name is an alias of. A name with a CNAME record has no other records." },
@@ -825,13 +881,16 @@ const VALUE_HELP: Record<DnsRecordType, { label: string; placeholder: string; hi
 };
 
 /** The priority under the value of a record. The priority 0 of an HTTPS or SVCB record is the alias mode. */
-const priorityText = (r: { type: DnsRecordType; priority?: number }) =>
+export const priorityText = (r: { type: DnsRecordType; priority?: number }) =>
   r.priority === 0 && (r.type === "HTTPS" || r.type === "SVCB") ? "Priority 0 (alias mode)" : `Priority ${r.priority}`;
 
-/** The first priority of a new record. An HTTPS or SVCB record usually starts at 1. */
-const firstPriority = (type: DnsRecordType) => (type === "HTTPS" || type === "SVCB" ? "1" : "10");
+/** The record types that can go through the proxy of a DNS provider, for example Cloudflare. */
+export const PROXY_TYPES: DnsRecordType[] = ["A", "AAAA", "CNAME"];
 
-const TTLS = [300, 900, 3600, 14400, 86400];
+/** The first priority of a new record. An HTTPS or SVCB record usually starts at 1. */
+export const firstPriority = (type: DnsRecordType) => (type === "HTTPS" || type === "SVCB" ? "1" : "10");
+
+export const TTLS = [300, 900, 3600, 14400, 86400];
 
 function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRecord; onClose: () => void }) {
   const [type, setType] = useState<DnsRecordType>(record?.type ?? "A");
@@ -839,7 +898,10 @@ function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRe
   const [value, setValue] = useState(record?.value ?? "");
   const [ttl, setTtl] = useState(record?.ttl ?? 3600);
   const [priority, setPriority] = useState(record?.priority !== undefined ? String(record.priority) : firstPriority(record?.type ?? "A"));
+  const [proxied, setProxied] = useState(record?.proxied ?? false);
   const save = useAction(saveDnsRecord);
+  // The proxy of the DNS provider of the zone, for example Cloudflare.
+  const proxy = zone.provider?.proxy && PROXY_TYPES.includes(type) ? zone.provider.name : undefined;
   const help = VALUE_HELP[type];
   const withPriority = DNS_PRIORITY_TYPES.includes(type);
   const serviceBinding = type === "HTTPS" || type === "SVCB";
@@ -857,12 +919,12 @@ function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRe
     >
       <form id="dns-record" noValidate onSubmit={async (e) => {
         e.preventDefault();
-        const r = await save.run(zone.id, { type, name, value, ttl, priority: withPriority ? Math.round(+priority) : undefined }, record?.id);
+        const r = await save.run(zone.id, { type, name, value, ttl, priority: withPriority ? Math.round(+priority) : undefined, proxied: proxy ? proxied : undefined }, record?.id);
         if (r.ok) onClose();
       }}>
         <FormError error={save.error} shown={["type", "name", "value", "ttl", "priority"]} />
         {record?.managed === "website" && (
-          <p className="muted" style={{ marginBottom: 12 }}>The panel made this record for a website. After your change, the record is yours, and the panel does not change it when the website moves to a different server.</p>
+          <p className="muted" style={{ marginBottom: 12 }}>The panel made this record for a website. After a change of the name, the value or the TTL, the record is yours, and the panel does not change it when the website moves to a different server. A change of only the proxy keeps the record of the website.</p>
         )}
         <div className="form-row">
           {!record && (
@@ -899,7 +961,7 @@ function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRe
               {(p) => <input {...p} className="input" type="number" min={0} max={65535} value={priority} onChange={(e) => setPriority(e.target.value)} />}
             </Field>
           )}
-          <Field label="TTL" hint="The time that a resolver keeps the record." error={save.error?.fields.ttl}>
+          <Field label="TTL" hint={proxy && proxied ? `${proxy} uses an automatic TTL while the proxy is on. The panel keeps this TTL for the time when the proxy is off.` : "The time that a resolver keeps the record."} error={save.error?.fields.ttl}>
             {(p) => (
               <select {...p} className="select" value={ttl} onChange={(e) => setTtl(+e.target.value)}>
                 {ttls.map((t) => <option key={t} value={t}>{ttlText(t)}</option>)}
@@ -907,6 +969,14 @@ function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRe
             )}
           </Field>
         </div>
+        {proxy && (
+          <div className="field" style={{ marginTop: 14 }}>
+            <Toggle checked={proxied} label={`Proxy through ${proxy}`} onChange={setProxied}>Proxy through {proxy}</Toggle>
+            <p className="hint">
+              {proxy} answers for the name with its own addresses, and sends the web traffic (HTTP and HTTPS) to the value of this record. Visitors do not see the address of the server. Other traffic, for example email or SSH, does not go through the proxy: use the proxy only for websites. The TTL is automatic while the proxy is on.
+            </p>
+          </div>
+        )}
       </form>
     </Modal>
   );

@@ -32,6 +32,8 @@ func projectPanel(t *testing.T, projects string) (*httptest.Server, *[]string) {
 			case "/api/v1/websites":
 				w.Write([]byte(`{"data":[{"id":"W1","name":"shop.example","status":"running","environment":["APP_ENV","DATABASE_URL"],` +
 					`"project":{"id":"P1","name":"Shop","environmentId":"E1","environmentName":"production","variables":["APP_ENV","LOG_LEVEL","MAIL_FROM_ADDRESS"]}}]}`))
+			case "/api/v1/websites/W1/secret-references":
+				w.Write([]byte(`{"data":[]}`))
 			case "/api/v1/database-servers":
 				w.Write([]byte(`{"data":[{"id":"D1","name":"mariadb-1","engine":"mariadb","status":"running","project":null}]}`))
 			case "/api/v1/jobs/J1":
@@ -225,12 +227,12 @@ func TestEnvListShowsTheNamesFromTheProject(t *testing.T) {
 	if out.String() != want {
 		t.Errorf("output:\n%s\nwant:\n%s", out, want)
 	}
-	// The JSON output keeps the names of the variables of the website only.
+	// The JSON output keeps the names of the variables of the website and its references only.
 	out.Reset()
 	if err := a.dispatch(ctx, []string{"env", "list", "shop.example", "--json"}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(strings.Fields(out.String()), "") != `{"environment":["APP_ENV","DATABASE_URL"]}` {
+	if strings.Join(strings.Fields(out.String()), "") != `{"environment":["APP_ENV","DATABASE_URL"],"secretReferences":[]}` {
 		t.Errorf("JSON output:\n%s", out)
 	}
 	a.json = false

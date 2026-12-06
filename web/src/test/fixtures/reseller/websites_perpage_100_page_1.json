@@ -7,6 +7,7 @@
                 "id": "01m7cqzs80jjfnwd0000000007",
                 "name": "cornerbakery.example.org",
                 "application": "WordPress",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000002",
                 "serverId": "01m7cqzs807rnxfq0000000002",
                 "movingToServerId": null,
@@ -42,6 +43,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2027-01-13"
@@ -55,7 +58,7 @@
                     "processes": 100,
                     "bandwidthBytes": 107374182400
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 7,
                     "memoryBytes": 272629760,
@@ -63,6 +66,7 @@
                     "processes": 14
                 },
                 "bandwidthBytes": 14259718159,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "cornerbakery.example.org",
@@ -110,6 +114,7 @@
                 "id": "01m7cqzs80jjfnwd0000000009",
                 "name": "events.harbourbooks.example.net",
                 "application": "Laravel",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000003",
                 "serverId": "01m7cqzs807rnxfq0000000003",
                 "movingToServerId": null,
@@ -145,6 +150,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": "public",
                     "supportEndsAt": "2029-12-31"
@@ -158,7 +165,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": null,
                 "usage": {
                     "cpuPercent": 0,
                     "memoryBytes": 0,
@@ -166,6 +173,7 @@
                     "processes": 0
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "events.harbourbooks.example.net",
@@ -198,6 +206,7 @@
                 "id": "01m7cqzs80jjfnwd0000000008",
                 "name": "harbourbooks.example.net",
                 "application": "WooCommerce",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000003",
                 "serverId": "01m7cqzs807rnxfq0000000002",
                 "movingToServerId": null,
@@ -241,6 +250,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2028-12-31"
@@ -254,7 +265,7 @@
                     "processes": 200,
                     "bandwidthBytes": 536870912000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 22,
                     "memoryBytes": 671088640,
@@ -262,6 +273,7 @@
                     "processes": 31
                 },
                 "bandwidthBytes": 516469817344,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "harbourbooks.example.net",
@@ -294,6 +306,7 @@
                 "id": "01m7cqzs80jjfnwd0000000006",
                 "name": "northwind.example.com",
                 "application": "WordPress",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000001",
                 "serverId": "01m7cqzs807rnxfq0000000002",
                 "movingToServerId": null,
@@ -329,6 +342,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2029-12-31"
@@ -342,7 +357,7 @@
                     "processes": 400,
                     "bandwidthBytes": 2147483648000
                 },
-                "diskLimitApplied": true,
+                "limitsNotApplied": [],
                 "usage": {
                     "cpuPercent": 12,
                     "memoryBytes": 398458880,
@@ -350,6 +365,7 @@
                     "processes": 19
                 },
                 "bandwidthBytes": 18419801769,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "northwind.example.com",
@@ -382,6 +398,7 @@
                 "id": "01m7cqzs80jjfnwd000000000e",
                 "name": "reports.northwind.example.com",
                 "application": "Django",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000001",
                 "serverId": "01m7cqzs807rnxfq0000000001",
                 "movingToServerId": null,
@@ -412,6 +429,8 @@
                     "workerMode": false,
                     "extensions": [],
                     "phpIni": [],
+                    "phpWorkers": null,
+                    "phpWorkersLimit": null,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2030-10-31"
@@ -425,7 +444,10 @@
                     "processes": 400,
                     "bandwidthBytes": 2147483648000
                 },
-                "diskLimitApplied": false,
+                "limitsNotApplied": [
+                    "diskBytes",
+                    "inodes"
+                ],
                 "usage": {
                     "cpuPercent": 4,
                     "memoryBytes": 272629760,
@@ -433,6 +455,7 @@
                     "processes": 7
                 },
                 "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
                 "domains": [
                     {
                         "name": "reports.northwind.example.com",

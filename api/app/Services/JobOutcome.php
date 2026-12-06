@@ -23,6 +23,7 @@ use App\Models\Snapshot;
 use App\Models\TerminalSession;
 use App\Models\Website;
 use App\Models\WebsiteCommand;
+use App\Services\Apps\Apps;
 use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
@@ -90,11 +91,9 @@ class JobOutcome
     }
 
     /**
-     * The job is complete. $step is the step of the last event of the agent: for a job that
-     * failed, the step that failed. The panel keeps the step of the job when it has no step,
-     * for example after a time-out.
-     *
      * @param  array<string, mixed>  $result
+     * @param  int|null  $step  The step that failed, from the final report of the agent. The
+     *                          report of the start of the step can be lost.
      */
     public function finish(AgentJob $job, JobState $state, ?string $error = null, array $result = [], ?int $step = null): void
     {
@@ -132,7 +131,11 @@ class JobOutcome
             // A preview of a pull request: the first deploy after the website, or a deploy again.
             Previews::jobFinished($job, $state === JobState::Succeeded);
             // The storage servers and the storage instances of the customers.
-            StorageOutcome::jobFinished($job, $state === JobState::Succeeded);
+            StorageOutcome::jobFinished($job, $state === JobState::Succeeded, $result);
+            // G20: the next stage of an update of the panel.
+            PanelUpdates::jobFinished($job, $state === JobState::Succeeded, $error);
+            // The visitor statistics of a website are on or off.
+            VisitorStats::jobFinished($job, $state === JobState::Succeeded);
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
                 Zones::jobFinished($job, $state === JobState::Succeeded);
             }
@@ -142,6 +145,8 @@ class JobOutcome
             if ($job->action === AgentAction::SetPacks && $state === JobState::Succeeded) {
                 Packs::jobFinished($job, $result);
             }
+            // The install of an app: the next job of the chain, or the result.
+            Apps::jobFinished($job, $state === JobState::Succeeded, $result);
             // FR-206: the WordPress sites, and the install that waits for a new website.
             WordPress::jobFinished($job, $state === JobState::Succeeded, $result);
             // A change of the files or the database of a website empties its page cache.
@@ -161,6 +166,14 @@ class JobOutcome
             if ($state === JobState::Succeeded && in_array($job->action, [AgentAction::CreateWebsite, AgentAction::DeleteWebsite, AgentAction::ReceiveWebsite, AgentAction::AddDomain, AgentAction::RemoveDomain], true)) {
                 app(Certificates::class)->serverChanged($job->server, $job->customer_id);
             }
+            // G15: the removal after the last backup, and the next step of a restore of a
+            // deleted website or mailbox.
+            WebsiteRemoval::backupFinished($job);
+            WebsiteRebuild::jobFinished($job);
+            WebsiteRebuild::removalFailed($job);
+            MailboxRestore::jobFinished($job, $state === JobState::Succeeded);
+            // G04: the next step of the recovery of a lost server.
+            ServerRecoveries::jobFinished($job);
             // A job of an import: the next parts of the import can start.
             if ($job->import_id !== null) {
                 app(Runner::class)->jobFinished($job, $state === JobState::Succeeded, $result);
@@ -360,6 +373,10 @@ class JobOutcome
     private function mailboxRemoved(array $p): void
     {
         $mailbox = Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::REMOVING)->first();
+        // G15: a user can restore the mailbox while its backups stay.
+        if ($mailbox) {
+            MailboxRestore::recordDeleted($mailbox);
+        }
         if ($mailbox?->delete()) {
             MailPolicy::addressRemoved($mailbox);
             MailboxSnapshot::where('mailbox_id', $p['mailboxId'])->whereNull('remove_after')
@@ -414,13 +431,17 @@ class JobOutcome
                 'image_id' => $p['previousImageId'] ?? $website->image_id,
                 'image_tag' => $p['previousTag'] ?? $website->image_tag,
             ]),
-            // Batch 1, finding 4: an item that the agent did not make is not in the panel.
-            AgentAction::CreateDatabase => $this->removeNewDatabase($website, $p),
-            AgentAction::SetDatabaseUser => ($p['create'] ?? false) ? $website?->databaseUsers()->where(['engine' => $p['engine'] ?? '', 'name' => $p['name'] ?? ''])->delete() : null,
+            // Batch 1, finding 4: an item that the agent did not make is not in the panel. G04:
+            // a recovery keeps the item, and "Try again" makes it.
+            AgentAction::CreateDatabase => isset($p[ServerRecoveries::THEN]) ? null : $this->removeNewDatabase($website, $p),
+            AgentAction::SetDatabaseUser => ($p['create'] ?? false) && ! isset($p[ServerRecoveries::THEN]) ? $website?->databaseUsers()->where(['engine' => $p['engine'] ?? '', 'name' => $p['name'] ?? ''])->delete() : null,
             // The domain stays, so that the owner can see the error and check the DNS again.
             AgentAction::AddDomain => Domain::where('name', $p['domain'] ?? '')->update(['certificate_state' => 'failed']),
             // The power change did not complete. The website has its old state.
             AgentAction::SetWebsitePower => $website?->moveTo(($p['power'] ?? '') === 'start' ? WebsiteStatus::Stopped : WebsiteStatus::Running),
+            // The agent keeps the bandwidth block that it had. The panel shows that state, and a
+            // later report sends the new state again.
+            AgentAction::SetBandwidthBlock => $website && BandwidthBlocks::failed($job, $website),
             AgentAction::Reboot => $job->server->update(['state' => 'degraded']),
             // The command failed, or it did not start. The error has the end of its output.
             AgentAction::RunCronJob => self::cronRan($job, preg_match('/exit code (-?\d+)/', (string) $job->error, $m) ? (int) $m[1] : -1, (string) preg_replace('/^the command ended with exit code -?\d+: /', '', (string) $job->error)),
@@ -535,6 +556,9 @@ class JobOutcome
         // A website that moved has the backups of its databases on the server still.
         Snapshot::where('server_id', $job->server_id)->whereIn('website_id', $moved)->where('part', Snapshot::WEBSITE)->delete();
         MailboxSnapshot::where('server_id', $job->server_id)->whereNotNull('remove_after')->whereIn('mailbox_id', array_filter((array) ($p['forgetMailboxIds'] ?? []), 'is_string'))->delete();
+        // G15: a deleted website or mailbox with no backups now cannot be restored.
+        WebsiteRebuild::backupsGone(array_values($deleted));
+        MailboxRestore::backupsGone(array_values(array_filter((array) ($p['forgetMailboxIds'] ?? []), 'is_string')));
     }
 
     /**
@@ -563,6 +587,8 @@ class JobOutcome
         if (array_key_exists('dnsPointsHere', $result)) {
             $website->domains()->where('name', $website->name)->update(['dns_points_here' => (bool) $result['dnsPointsHere']]);
         }
+        app(LogForwarding::class)->websiteMoved($website);
+        app(VisitorStats::class)->websiteMoved($website);
         app(Zones::class)->websiteMoved($website);
         $jobs = app(JobDispatcher::class);
         // The databases stay: the job has no databases to remove.
@@ -579,6 +605,8 @@ class JobOutcome
                 'files_only' => true,
             ]);
         }
+        // The new server gets the current state of the bandwidth block.
+        app(BandwidthBlocks::class)->moved($website, (bool) ($p['bandwidthBlocked'] ?? false));
         $this->changedWhileMoving($website, (array) ($p['website'] ?? []));
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
 
@@ -614,6 +642,8 @@ class JobOutcome
             "Remove the incomplete copy of {$website->name}", $website);
         Mesh::refreshLater();
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
+        // The old server keeps its bandwidth block. A change while the website moved reaches it now.
+        app(BandwidthBlocks::class)->sync($website);
 
         return true;
     }
@@ -633,7 +663,7 @@ class JobOutcome
         }
         $changed = (array) ($sent['phpIni'] ?? []) != (array) $now['phpIni']
             || PhpIni::memoryChangesFile((array) $now['phpIni'], (int) ($sent['limits']['memoryBytes'] ?? 0), (int) ($now['limits']['memoryBytes'] ?? 0));
-        foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'documentRoot', 'command'] as $field) {
+        foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'phpWorkers', 'documentRoot', 'command'] as $field) {
             $changed = $changed || ($sent[$field] ?? null) != $now[$field];
         }
         if ($changed) {
@@ -849,6 +879,8 @@ class JobOutcome
                 'files_only' => false,
             ]);
         }
+        // G15: a user can restore the website while its backups stay.
+        WebsiteRebuild::recordDeleted($website);
 
         return (bool) $website->delete();
     }
@@ -869,6 +901,8 @@ class JobOutcome
             'databases' => collect($p['databases'] ?? [])->map(fn ($d) => ($d['engine'] ?? '').':'.($d['name'] ?? ''))->values()->all(),
             // CF-06: the restore checks each dump against the hash from the backup.
             'dump_hashes' => self::dumpHashes($result['dumps'] ?? []),
+            // G15: the password hashes of the database users, for a restore of a deleted website.
+            'user_hashes' => WebsiteRebuild::userHashes($p, $result),
         ]);
         // FR-902: the agent removed the snapshots that the retention policy does not keep.
         $forgotten = array_filter((array) ($result['forgotten'] ?? []), 'is_string');
@@ -924,6 +958,14 @@ class JobOutcome
         // WordPress: the passwords of an install, and the arguments of a WP-CLI command, which
         // can have a password. The panel keeps the command with no passwords (WordPress::redact).
         unset($payload['adminPassword'], $payload['databasePassword'], $payload['args']);
+        // The passwords and the secrets of the install of an app.
+        unset($payload['values']);
+        // The WordPress tools: the standard input of a command can have a password.
+        foreach (['steps', 'undo'] as $list) {
+            if (is_array($payload[$list] ?? null)) {
+                $payload[$list] = array_map(fn ($step) => is_array($step) ? array_diff_key($step, ['stdin' => true]) : $step, $payload[$list]);
+            }
+        }
         // The token and the webhook secret of a plugin that the panel runs.
         if (is_array($payload['website'] ?? null)) {
             unset($payload['website']['environment']);

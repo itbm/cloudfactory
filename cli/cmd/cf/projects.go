@@ -331,12 +331,14 @@ func (a *app) projects(ctx context.Context, sub string, args []string) error {
 // projectEnv runs "cf env list|set|unset --project PROJECT [--environment ENVIRONMENT]": the
 // shared variables of a project or of an environment of the project. Each website whose
 // variables change gets a new container, with no stop. As for a website, a value is not an
-// argument: it comes from CF_VALUE or stdin.
+// argument: it comes from CF_VALUE, stdin or --from ACCOUNT:PATH#KEY (a secret manager).
 func (a *app) projectEnv(ctx context.Context, sub string, args []string) error {
 	fs := flag.NewFlagSet("env "+sub, flag.ContinueOnError)
 	project := fs.String("project", "", "the project: a name or an ID")
 	environment := fs.String("environment", "", "an environment of the project. With none, the command uses the variables of the project.")
-	if err := fs.Parse(args); err != nil {
+	from := fs.String("from", "", "set: the value comes from a secret manager, as ACCOUNT:PATH#KEY")
+	rest, err := parseAnywhere(fs, args)
+	if err != nil {
 		return err
 	}
 	if *project == "" {
@@ -345,11 +347,15 @@ func (a *app) projectEnv(ctx context.Context, sub string, args []string) error {
 	if sub != "list" && sub != "set" && sub != "unset" {
 		return fmt.Errorf("unknown command env %s", sub)
 	}
+	if given(fs, "from") && sub != "set" {
+		return errors.New("only cf env set takes --from")
+	}
 	p, err := a.findProject(ctx, *project)
 	if err != nil {
 		return err
 	}
 	names := ids(p["environment"])
+	refs := secretRefs(p["secretReferences"])
 	path := "/projects/" + url.PathEscape(cell(p["id"])) + "/environment"
 	of := "project " + cell(p["name"])
 	if given(fs, "environment") {
@@ -358,20 +364,22 @@ func (a *app) projectEnv(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		names = ids(e["environment"])
+		refs = secretRefs(e["secretReferences"])
 		path = "/project-environments/" + url.PathEscape(cell(e["id"])) + "/environment"
 		of = fmt.Sprintf("environment %s of the project %s", cell(e["name"]), cell(p["name"]))
 	}
-	rest := fs.Args()
+	refsPath := strings.TrimSuffix(path, "/environment") + "/secret-references"
 	switch sub {
 	case "list":
 		if a.json {
-			return a.printJSON(map[string]any{"environment": names})
+			return a.printJSON(map[string]any{"environment": names, "secretReferences": refs})
 		}
-		if len(names) == 0 {
+		lines := withRefs(names, refs)
+		if len(lines) == 0 {
 			fmt.Fprintf(a.out, "The %s has no shared variables.\n", of)
 		}
-		for _, name := range names {
-			fmt.Fprintln(a.out, name)
+		for _, line := range lines {
+			fmt.Fprintln(a.out, line)
 		}
 		return nil
 	case "set":
@@ -380,7 +388,16 @@ func (a *app) projectEnv(ctx context.Context, sub string, args []string) error {
 		}
 		// A second word can be a value. The shell history keeps it, so cf does not use it.
 		if len(rest) > 1 {
-			return errors.New("give one name. The value comes from CF_VALUE or stdin, not from an argument")
+			return errors.New("give one name. The value comes from CF_VALUE, stdin or --from, not from an argument")
+		}
+		if given(fs, "from") {
+			owner, _ := p["customerId"].(string)
+			body, err := a.refChange(ctx, rest[0], *from, owner)
+			if err != nil {
+				return err
+			}
+			return a.projectChange(ctx, http.MethodPatch, refsPath, body,
+				fmt.Sprintf("The variable %s of the %s gets its value from the secret manager.", rest[0], of))
 		}
 		value, err := a.secret("CF_VALUE", "Value of "+rest[0]+": ")
 		if err != nil {
@@ -392,43 +409,53 @@ func (a *app) projectEnv(ctx context.Context, sub string, args []string) error {
 	if err := need(rest, 1, "the name of the variable"); err != nil {
 		return err
 	}
-	vars := map[string]any{}
-	for _, name := range rest {
-		vars[name] = nil
+	values, removed := splitRefs(rest, refs)
+	if len(removed) > 0 {
+		if err := a.projectChange(ctx, http.MethodPatch, refsPath, map[string]any{"references": removed},
+			fmt.Sprintf("The secret references are removed from the %s.", of)); err != nil {
+			return err
+		}
 	}
-	return a.projectChange(ctx, http.MethodPatch, path, map[string]any{"variables": vars},
+	if len(values) == 0 {
+		return nil
+	}
+	return a.projectChange(ctx, http.MethodPatch, path, map[string]any{"variables": values},
 		fmt.Sprintf("The variables are removed from the %s.", of))
 }
 
-// websiteEnvNames gives the names of the variables of a website. A name that the website gets
-// from its project shows the project and the environment.
-func websiteEnvNames(w client.Website) []string {
-	own := map[string]bool{}
+// websiteEnvNames gives the names of the variables of a website. A reference shows the
+// location of its value. A name that the website gets from its project shows the project and
+// the environment.
+func websiteEnvNames(w client.Website, refs []secretRef) []string {
+	notes := map[string][]string{}
 	for _, name := range w.Environment {
-		own[name] = true
+		notes[name] = nil
 	}
-	lines := map[string]string{}
-	for _, name := range w.Environment {
-		lines[name] = name
+	for _, r := range refs {
+		notes[r.Name] = []string{"from the secret manager " + r.from()}
 	}
 	if w.Project != nil {
 		from := w.Project.Name + "/" + w.Project.EnvironmentName
 		for _, name := range w.Project.Variables {
-			if own[name] {
-				lines[name] = fmt.Sprintf("%s (replaces the value from project %s)", name, from)
+			if note, own := notes[name]; own {
+				notes[name] = append(note, "replaces the value from project "+from)
 			} else {
-				lines[name] = fmt.Sprintf("%s (from project %s)", name, from)
+				notes[name] = []string{"from project " + from}
 			}
 		}
 	}
-	names := make([]string, 0, len(lines))
-	for name := range lines {
+	names := make([]string, 0, len(notes))
+	for name := range notes {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	out := make([]string, 0, len(names))
 	for _, name := range names {
-		out = append(out, lines[name])
+		if len(notes[name]) == 0 {
+			out = append(out, name)
+			continue
+		}
+		out = append(out, name+" ("+strings.Join(notes[name], ", ")+")")
 	}
 	return out
 }

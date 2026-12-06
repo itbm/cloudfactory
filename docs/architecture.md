@@ -244,10 +244,18 @@ The container unit of a website sets these limits:
 - Memory, CPU, process, disk I/O and disk operation (IOPS) limits from the plan of the
   website. These limits are systemd properties of the service (`MemoryMax`, `CPUQuota`,
   `TasksMax`, `IOReadBandwidthMax`, `IOWriteBandwidthMax`, `IOReadIOPSMax` and
-  `IOWriteIOPSMax`), not Podman options. The I/O and IOPS limits need the disk of the
-  websites: on a server where the agent does not find that disk, they do not apply. Each gVisor container
-  starts with `--runtime-flag=ignore-cgroups`, so the sandbox stays in the cgroup of its
-  service. Without this flag, runsc makes its own cgroup and must write
+  `IOWriteIOPSMax`), not Podman options. The I/O and IOPS limits of a website with a disk
+  image name the mount point of the image, and systemd finds the loop device of the image
+  when it applies the limit. Thus a restart of the server that gives the image a different
+  loop device does not change the unit. The I/O and IOPS limits of a website with a directory
+  name the disk of `/srv/cloudfactory/sites`. The agent finds that disk at its start: a whole
+  disk or a device-mapper volume, not a partition. For btrfs, it removes the subvolume from
+  the source of the mount. When the agent does not find the disk, for example on ZFS, a
+  website with a directory gets no I/O and IOPS limits. For a change of the limits
+  (`systemctl set-property`), the root helper accepts an I/O limit only with a device in
+  `/dev` or with the mount point of the disk image of the same website user. Each gVisor
+  container starts with `--runtime-flag=ignore-cgroups`, so the sandbox stays in the cgroup of
+  its service. Without this flag, runsc makes its own cgroup and must write
   `/sys/fs/cgroup/cgroup.subtree_control`, which a rootless user cannot do. A change of the
   limits in the panel uses `systemctl set-property` on the running service and also changes
   the unit.
@@ -275,8 +283,10 @@ website.
   copy, a health check and the switch. If the command fails, the website does not change. A
   change of the version with an install command also runs the install command first, with the
   new version.
-- The build container has a read-only root, `HOME=/tmp`, and the same limits as the website. The
-  package managers keep their caches in `/tmp`.
+- The build container has a read-only root, `HOME=/tmp`, and the same limits and the same hosts
+  file as the website. The package managers keep their caches in `/tmp`. `systemd-run` starts
+  the build container with `--expand-environment=no`, so `${NAME}` and `$$` in a command go to
+  `sh` as they are.
 - When the start command stops, systemd starts the container again (`Restart=always`).
 
 #### Environment variables
@@ -330,6 +340,31 @@ only in a container of the website (refer to
   never changes a rule of the installer, and adds no rule for a repository that a rule of the
   installer covers.
 
+### Apps from packs
+
+The panel installs the app of an app pack in a new website ([apps.md](apps.md)). It sends the
+jobs `CreateWebsite`, `CreateDatabase` and `InstallApp`, one after the other. When
+`CreateWebsite` fails, the panel keeps the data of the `InstallApp` job, encrypted. Then
+**Try again** on the website continues the install, when the hash of the manifest of the app
+pack is still the same.
+
+- The job `InstallApp` has the ID of the website, the name of the website (`domain`), the slug
+  of the pack, the SHA-256 hash of the manifest, the database engine and the values of the
+  install. The records of the agent have only the verified domains (CF-03), so the panel gives
+  the name in the job, as for WordPress. The agent checks the name with the rule `domain`.
+- The step **Start the app** does the steps of a runtime change with the start command of the
+  app, also when the command is the same: the first container started before the unpack, so
+  it serves the welcome page of the image. The step does not check `/`. The step **Check the
+  app** then checks `health` for at most `startTimeout` seconds.
+- The worker keeps the downloaded archives and the progress file of each install in
+  `<dataDir>/apps/`: the directory `<website ID>/` and the file `<website ID>.json`. The worker
+  owns the directory (mode `0700`).
+- The agent removes these files at the end of the install, after a failed install, and when it
+  removes the website. Thus an install that nothing continues, for example after the panel
+  failed its job, leaves no files on the server.
+- After a failed `InstallApp` job, the panel shows the website as stopped only when the agent
+  started the job. The agent stops the container only in a job that it started.
+
 ### Disk limit of a website
 
 The Unix user of a website owns the files of the website. The type of the disk limit comes
@@ -363,13 +398,20 @@ website does not stop.
 
 1. The root helper makes the Unix user. Then it makes the file `<user>.img` with the size of
    the disk limit, and makes an ext4 file system in it. The file is sparse: it uses only the
-   disk space that the website uses.
+   disk space that the website uses. The file system has the ext4 feature `quota` for user
+   quotas (`mkfs.ext4 -O quota -E quotatype=usrquota`). It has one inode for each 4 KiB
+   (`-i 4096`), so that it has the inodes of the files limit from the disk limit. With no
+   `-i`, an image of 512 MiB or more gets one inode for each 16 KiB. The inode tables use
+   about 6% of the image.
 2. A systemd mount unit (`srv-cloudfactory-sites-<user>.mount`) mounts the file as a loop
    device on the directory of the website user, now and at each start of the server. The
    mount is a part of `local-fs.target`, so it is there before the user manager of the
-   website starts the container. The mount has the options `nodev` and `nosuid`. With the
-   option `discard`, the file gives the disk space of removed files back to the server.
-3. The root helper makes the directory `app` in that file system.
+   website starts the container. The mount has the options `nodev`, `nosuid` and `usrquota`.
+   With the option `discard`, the file gives the disk space of removed files back to the
+   server.
+3. The root helper sets the files limit of the website user: a user quota in the file system
+   of the image, with no limit of the disk space. The size of the image is the disk limit.
+4. The root helper makes the directory `app` in that file system.
 
 These rules apply to a website with a disk image:
 
@@ -378,6 +420,14 @@ These rules apply to a website with a disk image:
 - When the mount is not there, the directory `app` is not there, and Podman does not start
   the container. Thus a website never starts with an empty directory in place of its files.
 - A larger limit makes the file system larger while the website operates.
+- A change of the limits sets the files limit in the image again. The worker sends only the
+  Unix user and the limits (the root operation `site.inodes`). The root helper finds the
+  mount point from the name of the user, and refuses when the directory is not the top
+  directory of a file system.
+- A file system cannot get more inodes. `resize2fs` keeps one inode for each 4 KiB. A files
+  limit that is larger than the inodes of the image does not apply, and the status report
+  tells the panel. Examples: a files limit that is larger than one file for each 4 KiB of the
+  disk limit, and the smallest files limit (65,536 files) in an image of less than 256 MiB.
 - For a smaller limit, the agent first compares the disk space that the website uses with the
   new limit. If the files need more space, the job fails, the website does not stop, and the
   disk keeps its size. If not, the agent stops the website, closes its SFTP sessions, makes
@@ -408,8 +458,24 @@ A website keeps the type of disk that it started with:
 The status report of the agent has the part `disk-quotas`. The part is on when the server
 applies the disk limit of each website: with user quotas, or when each website with a disk
 limit has a disk image. If not, the part is off, and its text gives the cause: no loop
-devices, or the number of websites with a disk limit and no disk image. The panel then shows
-"Not applied on this server" next to the disk limit of each website of that server.
+devices, or the number of websites with a disk limit and no disk image.
+
+The status report also has the part `disk-io-limits`. The part is on when the agent found the
+disk of `/srv/cloudfactory/sites`, or when each website with a disk I/O or a disk operations
+limit has a disk image and a new website gets a disk image. If not, the part is off, and its
+text gives the cause, the number of these websites with no disk image, and the fix. At its
+start, the agent writes the unit of each website with a directory and one of these limits
+again (`ApplyIOLimits`). Thus the limits apply to the disk that the agent found at this start,
+also when it is a different disk.
+
+For each website, the status report gives the limits that the server does not apply now
+(`limitsNotApplied`): `diskBytes`, `diskIoBytesPerSecond`, `diskIops` and `inodes`. It gives
+only the limits that are not 0. The files limit of 0 is the limit from the disk limit, so the
+report gives `inodes` also for a website with only a disk limit. The agent checks the type of
+disk of each website, and the number of inodes of each disk image (`tune2fs -l`), every 30
+minutes, and after a change of the disk limit. The panel keeps the list in `websites.limits_not_applied`, and shows "Not applied on
+this server" next to each of these limits. Refer to
+[plans.md](plans.md#how-the-server-applies-the-limits).
 
 The disk images of the websites and of the database servers use the same code
 (`agent/internal/actions/loopdisk.go`).
@@ -466,12 +532,63 @@ for the log search of the panel.
   the logs directory has more than 4 GiB. The worker owns the directory (mode `0700`).
 - The agent removes the access log of a website when it removes the website.
 
+### Log forwarding
+
+The worker of the agent can also send the logs of a website to services of the customer: a
+syslog server over TLS, Grafana Loki or an HTTP log intake (`agent/internal/logship`). Refer
+to [log-forwarding.md](log-forwarding.md).
+
+```text
+                              ┌──► tap ──► visitor statistics ──► <dataDir>/stats/<website ID>/<day>.json
+                              │            (20,000 entries)
+ Caddy (cf-edge) ──► sitelogs.Receiver ──► tap ──┐
+                                                 ├──► queue of each forwarder ──► syslog+tls / Loki / HTTPS
+ website.log ──► cf-agent log-follow ──► worker ─┘     (10,000 entries or 4 MiB)
+              (as the website user)
+```
+
+- The receiver gives each entry of the access log to its taps (`sitelogs.Receiver.Taps`)
+  after it parses the entry. The tap of the log forwarding copies the entry to the bounded
+  queue of each forwarder of the website, and returns at once. A full queue drops the entry
+  and counts it. All queues of the server together have at most 64 MiB.
+- For the output and the errors, the worker starts `cf-agent log-follow <file>` as the
+  website user, as for the log search. The command writes each new line of the file as JSON
+  to its standard output. It starts at the end of the file, and follows the inode and the
+  offset when Podman starts a new file. The root helper has no new form for it.
+- The worker connects only to public addresses. It checks each address of the host when it
+  connects, uses no proxy and does not follow redirects.
+- The worker keeps the forwarders of each website in `<dataDir>/logship/<website ID>.json`
+  (mode `0600`). The panel sends the full list after each change (`SetLogForwarding`).
+
+### Visitor statistics
+
+The worker of the agent counts the requests of the websites that have statistics on
+(`agent/internal/visitorstats`). The upper path of the diagram above is the statistics.
+Refer to [visitor-statistics.md](visitor-statistics.md).
+
+- The tap of the statistics puts each entry of the access log in a queue of 20,000 entries,
+  and returns at once. A full queue drops the entry and counts it.
+- The aggregator keeps the current day of each website in memory: the counters, the top
+  lists (space-saving, 1,000 items) and a HyperLogLog sketch of the visitors (16,384
+  registers). It writes the day to `<dataDir>/stats/<website ID>/<YYYY-MM-DD>.json` (mode
+  `0600`) each minute and when the worker stops. A day that ended keeps the 100 largest
+  items of each list and the estimate of the visitors, with no registers.
+- The hash of a visitor is SHA-256 of a random salt of the day, the IP address and the user
+  agent. The salt is in `<dataDir>/stats/salt-<YYYY-MM-DD>` (mode `0600`). The worker
+  deletes it at the end of the day (UTC).
+- The worker finds the country in a MaxMind DB file (`visitorstats.Geo`): the DB-IP Country
+  Lite database, which it downloads each month to `<dataDir>/geoip`, or a local file (the
+  setting `geoip`). It opens a new file with no restart.
+- The panel turns the statistics on or off with the job `SetVisitorStats`, and reads a range
+  of days with `GetVisitorStats`. The panel keeps only the switch (`websites.visitor_stats`).
+
 ### Protection of a website
 
-The edge proxy can protect a website that has domains. The protection has four parts: a
-firewall, IP address rules, password-protected paths and a sign-in limit. The user sets them
-on the **Security** tab of the website, with `cf security` or with
-`/v1/websites/{id}/security`.
+The edge proxy can protect a website that has domains. The protection has five parts: a
+firewall, IP address rules, password-protected paths, a sign-in limit and the access list of
+wp-admin. The user sets them on the **Security** tab of the website, with `cf security` or with
+`/v1/websites/{id}/security`. The access list of wp-admin is on the **WordPress** tab
+([wordpress.md](wordpress.md#access-to-wp-admin)).
 
 The panel keeps the protection in the column `security` of the website. The job
 `SetWebsiteSecurity` sends it to the agent, and the panel also adds it to each job that makes
@@ -483,6 +600,8 @@ The route of a protected website has these steps, in this order:
 1. The block list. The edge proxy refuses a request from an address in the list with the
    status 403.
 2. The allow list. When the list has addresses, the edge proxy refuses a request from each
+   other address with the status 403. Then the access list of wp-admin: when it has
+   addresses, the edge proxy refuses a request for `wp-admin` or `wp-login.php` from each
    other address with the status 403.
 3. The sign-in limit. The handler `rate_limit` (caddy-ratelimit) counts the POST requests to
    the sign-in paths from each client address in a window of 1 minute. After the limit, the
@@ -539,8 +658,9 @@ available" to all visitors.
 ### Maintenance mode and the pages of the brand
 
 The edge proxy can give a maintenance page in place of a website, and it gives a page of the
-brand for a stopped or a suspended website. The panel makes the pages with the brand of the
-customer. Refer to [edge.md](edge.md).
+brand for a stopped or a suspended website and for a website that used its bandwidth for the
+month. The panel makes the pages with the brand of the customer. Refer to [edge.md](edge.md)
+and to [plans.md](plans.md#bandwidth-block).
 
 ### Page cache
 
@@ -1670,6 +1790,12 @@ An archive can take a long time, so the panel makes a job for each archive opera
   file has no more lines. With `summary`, the agent also counts all the entries that agree
   with the search: the sources, the status classes, the size of the answers, and the 5
   paths and the 5 clients with the most requests.
+- The live view of the web panel (`web/src/features/useLiveLogs.ts`) does not use a stream.
+  Every 3 seconds, it sends the same search with `from` at one second before its newest
+  entry. It removes the duplicates and keeps the newest 500 entries. It pauses when the page
+  is not visible and when the user scrolls down the list. After a failed request, it waits
+  3, 6, 12 and 24 seconds, and then 30 seconds. After a validation error, for example an
+  incorrect client filter, it stops until the search changes.
 - An administrator can search the server log, the requests that are not for a website
   (`GET /api/v1/servers/{id}/access-log`).
 
@@ -1985,10 +2111,12 @@ The job `InstallWordPress` has these steps:
    updates, not WordPress. For Apache, the agent writes the rewrite rules to `.htaccess`.
    FrankenPHP sends each request with no file to `index.php`. The passwords go to WP-CLI on
    standard input, not in the arguments.
-5. **Install plugins.** `wp plugin install --activate` for each plugin of the install request
-   (`wordpress.plugins` in the API, up to 10 slugs from WordPress.org). A plugin that does not
-   install does not stop the job: WordPress works without it. The result of the job gives the
-   error of each such plugin, and the WordPress tab shows them.
+5. **Install plugins.** `wp plugin install --activate` for each plugin of the plan, and then
+   for each plugin of the install request (`wordpress.plugins` in the API, up to 10 slugs
+   from WordPress.org). A plugin that does not install does not stop the job: WordPress works
+   without it. The result of the job gives the error of each such plugin, and the WordPress
+   tab shows them. Then `wp theme install --activate` for the theme of the plan, with a check
+   that WordPress loads. Refer to [wordpress.md](wordpress.md#defaults-of-a-plan).
 6. **Check WordPress.** The agent reads the versions and the updates.
 
 The site address is `https://<website name>`. A domain that is not verified is not in the
@@ -2089,6 +2217,17 @@ The copy has its own record of the site, with the status `copying` until the job
 complete. The automatic updates of the copy are off. When `StageWordPress` fails, the copy
 still uses its database copy: the **WordPress** tab shows the error, and the owner can use
 WP-CLI.
+
+### WordPress tools
+
+The **WordPress** tab also changes the plugins, the themes, the users and the debug mode of a
+site that is ready, and makes one-time sign-in links. Each change is a job
+`ConfigureWordPress`: the agent runs a list of WP-CLI commands with no shell, and then reads
+the site again. After an activation, the agent makes sure that WordPress loads, and runs the
+undo commands when it does not. A sign-in link adds the must-use plugin
+`cloudfactory-sign-in.php`, which signs in with the token of the link one time. A plan can
+give plugins and a theme to each new site: the job `InstallWordPress` installs them after
+WordPress. Refer to [wordpress.md](wordpress.md).
 
 ## Uptime checks
 
@@ -2823,6 +2962,10 @@ the two servers at the same time.
 - While the website moves, the panel refuses each change of the website with HTTP status
   409. A suspension, a rollout and the nightly backup wait for the end of the move. A change
   of the plan goes to the new server at the end of the move.
+- The new server gets the bandwidth block with the website (`bandwidth_blocked` in
+  `ReceiveWebsite`), so a blocked website is not open on it. The block can end while the
+  website moves. At the end of the move, the panel sends the current state of the block to the
+  new server (refer to [plans.md](plans.md#bandwidth-block)).
 - The panel does not start a move while a job of the website or of its staging copy is not
   complete, or while an import of the customer runs on the old server.
 - The backups of the files from before the move are in the repository of the old server. The
@@ -2902,11 +3045,11 @@ The agent does this with the networks:
 3. The worker does the two steps again after each change of the websites and the database
    servers, and when the agent starts.
 
-The container of a website has the hosts file of the website as its `/etc/hosts`. The agent
-changes the file in place, so a container that operates gets a new name with no restart. A
-website from an earlier release has the three names of the engines in its unit. It gets the
-hosts file, and thus the network names, when the agent writes its unit again: at the next
-restart, deploy or change of the runtime.
+The container of a website and its build containers have the hosts file of the website as their
+`/etc/hosts`. The agent changes the file in place, so a container that operates gets a new name
+with no restart. A website from an earlier release has the three names of the engines in its
+unit. It gets the hosts file, and thus the network names, when the agent writes its unit again:
+at the next restart, deploy or change of the runtime.
 
 ### The path of a connection
 
@@ -3015,7 +3158,13 @@ updated websites back to the old tag.
 - **Edge proxy and SFTP.** A new agent version brings new images for the edge proxy and the
   SFTP container. The agent starts each of them again when its unit changed.
 - **Panel.** The installation script of a new release, or `cf-agent panel update`, changes the
-  panel containers to the images of the version of the agent. Refer to
+  panel containers to the images of the version of the agent. An administrator can also
+  update the panel from the panel. The panel then sends these jobs to the agent of the panel
+  server: `CheckPanelUpdate`, a backup of the kind `update` (`BackupPanel`) unless the
+  administrator updates with no backup, `UpdateAgent` when the agent does not have the
+  release, and `UpdatePanel`. If a step of `UpdatePanel` fails, the agent puts back the
+  previous panel. When this update installed a new agent, the agent also puts back the
+  previous agent. Refer to
   [installation.md](installation.md#update-to-a-new-release).
 
 ## Backups
@@ -3247,7 +3396,9 @@ of the browser with the certificate of the panel domain.
 
 Each night, after the backups of the websites, the panel starts a backup of the panel
 (`BackupPanel`) on the panel server. The installer makes one before an update
-(`cf-agent panel backup --kind update`), and an administrator can make one at any time.
+(`cf-agent panel backup --kind update`). An update from the panel makes one after the check of
+the release, unless the administrator updates with no backup. An administrator can make one at
+any time.
 
 ```text
  root helper ──► pg_dump in cf-panel-db ──► /var/lib/cloudfactory/panel-backup/panel.dump
@@ -3266,9 +3417,13 @@ Each night, after the backups of the websites, the panel starts a backup of the 
   retention applies to the snapshots of one kind.
 - `cf-agent panel restore` runs as root, with no panel. It restores a snapshot into a
   directory that only root can read, stops the panel, puts back the files with the owners of
-  this server, loads the dump with `pg_restore --single-transaction`, and starts the panel
-  (`agent/internal/actions/panelrestore.go`). The API applies the migrations of a later
-  release when it starts.
+  this server, puts back the database, and starts the panel
+  (`agent/internal/actions/panelrestore.go`). pg_restore writes the SQL of the dump. psql then
+  empties the schema `public` and runs that SQL in one transaction, so an error leaves the
+  database as it was, and the tables of a later release go. The same transaction sets an update
+  of the panel that the backup has in the state `running` to `failed`
+  (`restorePanelDatabase` and `panelStopUpdateSQL` in `agent/internal/actions/panelupdate.go`).
+  The API applies the migrations of a later release when it starts.
 
 ### The panel certificate
 

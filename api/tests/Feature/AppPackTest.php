@@ -131,6 +131,8 @@ class AppPackTest extends TestCase
             'an archive with a private address' => $this->manifest([], ['archives' => [['url' => 'https://10.0.0.5/app.tar.gz', 'sha256' => str_repeat('0', 64)]]]),
             'an administrator with no setup' => $this->manifest([], ['setup' => []]),
             'a variable of the loader' => $this->manifest([], ['environment' => ['LD_PRELOAD' => '/app/x.so']]),
+            // The agent refuses the cron jobs of the website (CronSchedule).
+            'a cron range that goes down' => $this->manifest([], ['cron' => [['schedule' => '0 22-2 * * *', 'command' => 'node job.js']]]),
         ] as $name => $manifest) {
             $this->assertSame(422, $this->postJson('/api/v1/packs/preview', ['manifest' => $manifest, 'signature' => $this->sign($manifest)])->status(), $name);
         }

@@ -20,7 +20,8 @@ use Illuminate\Validation\ValidationException;
  *
  * The panel keeps the value in the column "edge" of the website, and adds it to each job with
  * the website (AgentClient), with the pages that the panel makes with the brand of the customer
- * (EdgePages): the maintenance page and the page of a stopped website.
+ * (EdgePages): the maintenance page, the page of a stopped website and the page of a bandwidth
+ * block.
  */
 final class WebsiteEdge
 {
@@ -64,7 +65,8 @@ final class WebsiteEdge
 
     /**
      * The value for the agent (WebsiteEdge in edge.proto). It always has the page of a stopped
-     * website, so that a stop gets the page of the brand.
+     * website, so that a stop gets the page of the brand. It has the bandwidth page while the
+     * website has a bandwidth block (BandwidthBlocks).
      *
      * @return array<string, mixed>
      */
@@ -72,6 +74,9 @@ final class WebsiteEdge
     {
         $m = self::of($website)['maintenance'];
         $out = ['stoppedPage' => EdgePages::stoppedPage($website)];
+        if ($website->bandwidth_blocked) {
+            $out['bandwidthPage'] = EdgePages::bandwidthPage($website);
+        }
         if ($m['enabled']) {
             $out['maintenance'] = ['allow' => $m['allow'], 'page' => EdgePages::maintenancePage($website)];
         }
@@ -89,14 +94,14 @@ final class WebsiteEdge
 
     /**
      * The values that the panel adds to a job, as for the protection: the settings for a change
-     * of the settings and for a start or a stop, and the first page of a new website. Thus a job
-     * that waited in the queue does not undo a later change.
+     * of the settings, for a start or a stop and for a bandwidth block, and the first page of a
+     * new website. Thus a job that waited in the queue does not undo a later change.
      *
      * @return array<string, mixed>
      */
     public static function forJob(AgentJob $job): array
     {
-        $uses = [AgentAction::CreateWebsite, AgentAction::SetWebsiteEdge, AgentAction::SetWebsitePower];
+        $uses = [AgentAction::CreateWebsite, AgentAction::SetBandwidthBlock, AgentAction::SetWebsiteEdge, AgentAction::SetWebsitePower];
         if (! in_array($job->action, $uses, true) || ! $job->website_id) {
             return [];
         }
@@ -105,8 +110,9 @@ final class WebsiteEdge
             return [];
         }
 
+        // A new website with an app gets no default page: the agent installs the app in it.
         return $job->action === AgentAction::CreateWebsite
-            ? ['defaultPage' => EdgePages::newWebsitePage($website)]
+            ? ($website->app()->exists() ? [] : ['defaultPage' => EdgePages::newWebsitePage($website)])
             : ['edge' => self::forAgent($website)];
     }
 

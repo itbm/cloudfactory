@@ -2,8 +2,10 @@
 // live.ts maps the answers of the API to these types.
 
 import type { ThemeChoice } from "../lib/theme";
+import type { WebsiteApp } from "./apps";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
+import type { SecretRef } from "./secrets";
 
 export type Role = "administrator" | "reseller" | "owner";
 
@@ -77,6 +79,10 @@ export interface Runtime {
   workerMode: boolean;
   extensions: string[];
   phpIni: Record<string, string>;
+  /** The number of PHP workers of the website. Null means the limit of the plan (php_workers). */
+  phpWorkers?: number | null;
+  /** The PHP worker limit of the plan of the website. Null for a website that is not PHP and for a background worker. */
+  phpWorkersLimit?: number | null;
   /** The previous image, kept so that the owner can go back in one action (FR-303). */
   previous?: { imageId: string; phpVersion?: PhpVersion; tag: string };
   /** The directory in /app that the web server serves. "." is /app. The default is "public". */
@@ -185,6 +191,9 @@ export interface Limits {
   bandwidthBytes?: number;
 }
 
+/** A limit that a server can fail to apply to a website. The agent reports it (docs/plans.md). */
+export type UnappliedLimit = "diskBytes" | "diskIoBytesPerSecond" | "diskIops" | "inodes";
+
 export interface ResourceUse {
   cpuPercent: number;
   memoryBytes: number;
@@ -208,6 +217,8 @@ export interface Website {
   id: string;
   name: string;
   application: string;
+  /** The app of an app pack that the panel installed in the website (docs/apps.md). */
+  app?: WebsiteApp;
   customerId: string;
   serverId: string;
   /** The server that receives the website, while the status is "moving". */
@@ -236,14 +247,19 @@ export interface Website {
   planId: string;
   limits: Limits;
   /**
-   * False when the server of the website does not apply the disk limit of each website: its
-   * file system has no user quotas, and a website has no disk image. No value when the server
+   * The limits that the server of the website does not apply now, from the last report of the
+   * agent (docs/plans.md). Empty when the server applies all limits. No value when the server
    * did not report it.
    */
-  diskLimitApplied?: boolean;
+  limitsNotApplied?: UnappliedLimit[];
   use: ResourceUse;
   /** The traffic of the website in the current calendar month (UTC), in and out. */
   bandwidthBytes: number;
+  /**
+   * True when the website used its bandwidth limit for the current calendar month (UTC). The
+   * edge proxy then gives a page to the visitors that says that the website is not available.
+   */
+  bandwidthBlocked: boolean;
   /** True when the edge proxy gives the maintenance page to the visitors (docs/edge.md). */
   maintenance: boolean;
   domains: Domain[];
@@ -396,7 +412,8 @@ export interface RuntimeImage {
 
 export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
 
-export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining";
+/** "lost": an administrator recovered the server onto different servers (G04). Its agent cannot report again. */
+export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining" | "lost";
 
 export type HostUpdatePolicy = "security" | "all" | "manual";
 
@@ -485,6 +502,8 @@ export interface DnsRecord {
   ttl: number;
   /** Only a record of a type in DNS_PRIORITY_TYPES (lib/labels) has a priority. */
   priority?: number;
+  /** The proxy of the DNS provider, for example Cloudflare. Only for an A, AAAA or CNAME record of a zone at a provider with a proxy. */
+  proxied?: boolean;
   /** A record that the panel made: a name server of the zone, the address of a website, or a TXT record of the DNS validation of a certificate while the order runs. */
   managed?: "ns" | "website" | "acme";
 }
@@ -619,6 +638,8 @@ export interface DnsZoneProvider {
   name: string;
   /** The record types that the provider takes. The zone can have only records of these types. */
   types: DnsRecordType[];
+  /** True when the provider has a proxy for A, AAAA and CNAME records, for example Cloudflare. */
+  proxy: boolean;
   /** The last change at the provider. */
   state: "ok" | "pending" | "failed";
   error?: string;
@@ -641,6 +662,8 @@ export interface DnsProvider {
   /** True when the provider can sign the zones. */
   dnssec: boolean;
   types: DnsRecordType[];
+  /** True when the provider has a proxy for A, AAAA and CNAME records. */
+  proxy: boolean;
   credentials: { id: string; label: string; secret: boolean; optional: boolean; hint: string }[];
 }
 
@@ -659,6 +682,7 @@ export interface DnsAccount {
   account?: string;
   dnssec: boolean;
   types: DnsRecordType[];
+  proxy: boolean;
   /** The values of the fields that are not secret. A secret field is null. */
   credentials: Record<string, string | null>;
   /** The zones that use the account. */
@@ -1089,6 +1113,14 @@ export interface Plan {
   serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
+  /** The plugins and the theme of each new WordPress site of the plan (docs/wordpress.md#defaults-of-a-plan). */
+  wordpressDefaults?: PlanWordPressDefaults;
+}
+
+/** Slugs from WordPress.org. A null theme: the WordPress default theme. */
+export interface PlanWordPressDefaults {
+  plugins: string[];
+  theme: string | null;
 }
 
 /**
@@ -1394,6 +1426,8 @@ export interface State {
   dnsProviders: DnsProvider[];
   /** The secondary DNS servers of the panel. Only an administrator has them. */
   dnsSecondaries?: DnsSecondaries;
+  /** The number of records of the DNS template that a new zone of each customer gets, by the ID of the customer. A customer with no template is not in it. */
+  dnsTemplateRecords: Record<string, number>;
   /** The DNS zones of the customers that the user can see. */
   dnsZones: DnsZone[];
   /** The account exports that the user can see. A token with no exports scope sees none. */
@@ -1561,6 +1595,8 @@ export interface WebsiteSecurity {
   ipRules: { allow: string[]; block: string[] };
   protectedPaths: { path: string; users: { name: string }[] }[];
   signInLimit: { requestsPerMinute: number; paths: string[] };
+  /** With addresses, only these addresses open /wp-admin and /wp-login.php. */
+  wordpressAdmin: { allow: string[] };
 }
 
 /** A change of the protection. Each part replaces the part that the website has. */
@@ -1570,6 +1606,7 @@ export interface WebsiteSecurityChange {
   /** A user with no password keeps the password that the same user of the same path has. */
   protectedPaths?: { path: string; users: { name: string; password?: string | null }[] }[];
   signInLimit?: { requestsPerMinute: number; paths?: string[] };
+  wordpressAdmin?: { allow: string[] };
 }
 
 /** A request that the firewall blocked or detected. */
@@ -1674,6 +1711,8 @@ export interface WordPressSite {
   databaseId: string | null;
   plugins: WordPressItem[];
   themes: WordPressItem[];
+  /** WP_DEBUG in wp-config.php at the last check, or null when the panel does not know it. */
+  debug: boolean | null;
   checkedAt: string | null;
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;
@@ -1707,6 +1746,8 @@ export interface WordPressState {
   commands: WpCliCommand[];
   /** The ID of the open WordPress job of the website, or null. */
   busy: string | null;
+  /** The plugins and the theme that the plan of the website gives to a new install. */
+  planDefaults?: PlanWordPressDefaults;
 }
 
 /** One entry of the command log of a website: a command that a user ran with "Run a command". */
@@ -1806,6 +1847,8 @@ export interface GitSource {
   deployQueued: boolean;
   /** The names of the secrets. The API does not give the values. */
   secrets: string[];
+  /** The secrets whose values are in a secret manager. */
+  secretReferences: SecretRef[];
 }
 
 export interface Release {

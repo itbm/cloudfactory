@@ -359,6 +359,20 @@
         "abcdefghijklmnop\\"
       ]
     },
+    "databasePasswordHash": {
+      "valid": [
+        "*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9",
+        "SCRAM-SHA-256$4096:c2FsdHNhbHRzYWx0c2FsdA==$dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=:dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=",
+        "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"
+      ],
+      "invalid": [
+        "",
+        "*6bb4837eb74329105ee4568dda7dc67ed2ca2ad9",
+        "md5c0b41b1bfd2ffd02c2a4a4d3c3b7f0a1",
+        "5E884898DA28047151D0E56F8DC6292773603D0D6AABBDD62A11EF721D1542D8",
+        "x'; DROP USER root; --"
+      ]
+    },
     "digest": {
       "valid": [
         "",
@@ -1251,6 +1265,34 @@
       "valid": ["eyJhIjp7ImYiOiIyMDI2In19", "a-b_C9", { "repeat": [["a", 512]] }],
       "invalid": ["", "a b", "a+b", "a/b", "a=", { "repeat": [["a", 513]] }]
     },
+    "logForwardHeader": {
+      "valid": ["Authorization", "X-Api-Key", "DD-API-KEY", "x_token", { "repeat": [["a", 64]] }],
+      "invalid": ["", "Host", "content-type", "Content-Length", "Transfer-Encoding", "Connection", "proxy-authorization", "X Key", "X-Key:", "X-Key\n", { "repeat": [["a", 65]] }]
+    },
+    "logForwardHttpUrl": {
+      "valid": ["https://api.axiom.co/v1/datasets/web/ingest", "https://in.logs.betterstack.com", "https://in.logs.betterstack.com/", "https://logs.example.com:8443/intake?timestamp-field=at", "https://203.0.113.7/ingest", "https://[2001:db8::1]:443/x"],
+      "invalid": ["", "http://logs.example.com/ingest", "https://user:pass@logs.example.com/ingest", "https://logs.example.com/../ingest", "https://logs.example.com/a b", "https://logs.example.com/#x", "https://localhost/ingest", "https://logs.example.com:0/x", "https://logs.example.com:65536/x", "ftp://logs.example.com", "https://logs.example.com/x\n", { "repeat": ["https://logs.example.com/", ["a", 480]] }]
+    },
+    "logForwardLokiUrl": {
+      "valid": ["https://logs-prod-012.grafana.net/loki/api/v1/push", "https://loki.example.com:3100/loki/api/v1/push", "https://gateway.example.com/tenant-a/loki/api/v1/push"],
+      "invalid": ["", "http://loki.example.com/loki/api/v1/push", "https://loki.example.com/loki/api/v1/query", "https://loki.example.com/", "https://user:pass@loki.example.com/loki/api/v1/push", "https://loki.example.com/loki/api/v1/push?x=1", "https://loki.example.com/../loki/api/v1/push", "https://loki/loki/api/v1/push"]
+    },
+    "logForwardSecret": {
+      "valid": ["glc_eyJvIjoiMTIzNCJ9", "Bearer xaat-1234-abcd", "pass word!", { "repeat": [["a", 4096]] }],
+      "invalid": ["", "line\nbreak", "tab\there", "caf\u00e9", { "repeat": [["a", 4097]] }]
+    },
+    "logForwardSyslogUrl": {
+      "valid": ["syslog+tls://logs.papertrailapp.com:12345", "syslog+tls://logs.example.com:6514", "syslog+tls://203.0.113.7:6514", "syslog+tls://[2001:db8::1]:6514"],
+      "invalid": ["", "syslog://logs.example.com:514", "syslog+tcp://logs.example.com:514", "syslog+tls://logs.example.com", "syslog+tls://logs.example.com:6514/", "syslog+tls://user@logs.example.com:6514", "syslog+tls://logs.example.com:0", "syslog+tls://logs:6514", "https://logs.example.com"]
+    },
+    "logForwardTenant": {
+      "valid": ["tenant-1", "team_a", "a|b", { "repeat": [["a", 150]] }],
+      "invalid": ["", "a b", "a/b", "a\nb", { "repeat": [["a", 151]] }]
+    },
+    "logForwardUser": {
+      "valid": ["123456", "user@example.com", "loki-writer", { "repeat": [["a", 200]] }],
+      "invalid": ["", "a b", "a:b", "a\nb", "caf\u00e9", { "repeat": [["a", 201]] }]
+    },
     "logSearch": {
       "valid": ["/checkout", "500 -bot", "\"PHP Fatal error\" stock", "café", { "repeat": [["a", 200]] }],
       "invalid": ["", "a\nb", "a\tb", "a\u0000b", "a\u007fb", { "repeat": [["a", 201]] }]
@@ -1623,6 +1665,18 @@
         {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\n", ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", 115], "-----END OPENSSH PRIVATE ", "KEY-----\n"]}
       ]
     },
+    "storageAccessKey": {
+      "valid": ["CF0123456789ABCDEFGH", "AKIAIOSFODNN7EXAMPLE"],
+      "invalid": ["", "cf0123456789abcdefgh", "CF0123456789ABCDEFG", "CF0123456789ABCDEFGHI", "CF0123456789ABCDEF/H", "CF0123456789ABCDEFGH\n"]
+    },
+    "storageBucket": {
+      "valid": ["acme-photos", "abc", "a1b", "123", "photos-2026", "status-files", "my-healthz", {"repeat": [["a", 63]]}],
+      "invalid": ["", "ab", "Acme", "acme.photos", "acme_photos", "-acme", "acme-", "acme photos", "acme/photos", "acme*", "xn--acme", "sthree-acme", "acme-s3alias", "acme--ol-s3", "acme--x-s3", "acme--table-s3", "filemeta", "healthz", "readyz", "status", "acme\n", {"repeat": [["a", 64]]}]
+    },
+    "storageSecretKey": {
+      "valid": ["wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY12", {"repeat": [["A", 40]]}],
+      "invalid": ["", {"repeat": [["A", 39]]}, {"repeat": [["A", 41]]}, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY1\n"]
+    },
     "timeZone": {
       "valid": ["UTC", "Europe/London", "America/Argentina/Buenos_Aires", "Asia/Kolkata", "America/Port-au-Prince"],
       "invalid": ["", "/Europe", "Europe/", "Europe//London", "../etc/passwd", "Europe/London\n", "Europe London", "A/B/C/D", "Europe/London;x"]
@@ -1681,9 +1735,17 @@
         }
       ]
     },
+    "websiteName": {
+      "valid": ["shop.acme.example.com", "orders-1c16.internal", "worker", "a"],
+      "invalid": ["", "Shop.example.com", "-shop.example.com", "shop..example.com", "shop.example.com.", "shop example", "shop_example", { "repeat": [["a.", 127]] }]
+    },
     "wordpressLocale": {
       "valid": ["en_GB", "de_DE_formal", "fr_FR", "ja", "pt_PT_ao90", "haw_US"],
       "invalid": ["", "EN_GB", "en-GB", "en_GBR", "e", "english", "en_GB\n"]
+    },
+    "wordpressPackageUrl": {
+      "valid": ["https://example.com/plugin.zip", "https://downloads.example.org:8443/themes/shop-2.1.zip?key=abc&v=2", "https://cdn.example.com/a%20b/plugin.zip"],
+      "invalid": ["", "http://example.com/plugin.zip", "https://user:pw@example.com/plugin.zip", "https://example.com", "https://-x.example/p.zip", "https://example.com/a b.zip", "https://example.com/\"x.zip", "ftp://example.com/p.zip", "/tmp/plugin.zip", "https://example.com/p.zip\n", {"repeat": ["https://example.com/", ["a", 990]]}]
     },
     "wordpressSlug": {
       "valid": ["akismet", "woocommerce", "twentytwentyfive", "hello", "my_plugin.v2", "Plugin-Name"],
