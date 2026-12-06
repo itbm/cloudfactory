@@ -44,6 +44,7 @@ enum AgentAction: string
     case OpenTerminal = 'OpenTerminal';
     case PrepareMailNode = 'PrepareMailNode';
     case PruneBackups = 'PruneBackups';
+    case PublishStaticCopy = 'PublishStaticCopy';
     case PurgeWebsiteCache = 'PurgeWebsiteCache';
     case Reboot = 'Reboot';
     case ReceiveDatabaseServer = 'ReceiveDatabaseServer';
@@ -69,6 +70,7 @@ enum AgentAction: string
     case SetLogForwarding = 'SetLogForwarding';
     case SetMailAlias = 'SetMailAlias';
     case SetMailDomain = 'SetMailDomain';
+    case SetMailDomainPolicy = 'SetMailDomainPolicy';
     case SetMailNode = 'SetMailNode';
     case SetMailServer = 'SetMailServer';
     case SetMailSettings = 'SetMailSettings';
@@ -131,6 +133,7 @@ enum AgentAction: string
             self::OpenTerminal => ['Open the terminal'],
             self::PrepareMailNode => ['Make keys'],
             self::PruneBackups => ['Remove backups of deleted and moved websites, and of deleted mailboxes', 'Remove unused data'],
+            self::PublishStaticCopy => ['Install Staatic', 'Publish static copy', 'Purge page cache'],
             self::PurgeWebsiteCache => ['Purge the page cache'],
             self::Reboot => ['Drain the edge proxy', 'Stop containers', 'Reboot', 'Start containers', 'Check all services'],
             self::ReceiveDatabaseServer => ['Prepare database server', 'Receive data', 'Start database server'],
@@ -156,6 +159,7 @@ enum AgentAction: string
             self::SetLogForwarding => ['Save the log forwarders'],
             self::SetMailAlias => ['Set address'],
             self::SetMailDomain => ['Add domain', 'Make DKIM keys'],
+            self::SetMailDomainPolicy => ['Set catch-all address', 'Set sender rules'],
             self::SetMailNode => ['Make private network', 'Start cluster store', 'Start database'],
             self::SetMailServer => ['Start mail server', 'Start webmail', 'Open mail ports', 'Get TLS certificate'],
             self::SetMailSettings => ['Set spam filter', 'Set outbound relay'],

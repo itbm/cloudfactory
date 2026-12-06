@@ -8,11 +8,13 @@ use App\Models\AgentJob;
 use App\Models\GitSource;
 use App\Models\Server;
 use App\Models\Website;
+use App\Services\Backups\BackupDownloads;
 use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
 use App\Services\Packs\Packs;
+use App\Services\Projects\Variables;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -70,6 +72,8 @@ class AgentClient
                 ]] : []),
                 // G05: a backup of the panel gets the shared key, and no password.
                 ...PanelBackups::credentialsFor($job),
+                // G18: the download of a backup reads the repository of its server.
+                ...BackupDownloads::credentialsFor($job, $server),
                 ...($job->action === AgentAction::Deploy ? self::deploySecrets($job) : []),
                 // The ticket of the terminal relay is not in the job either.
                 ...($job->action === AgentAction::OpenTerminal ? TerminalTickets::forAgent($job, $server) : []),
@@ -98,7 +102,8 @@ class AgentClient
             return $payload;
         }
         $website = Website::whereKey($job->website_id)->first();
-        $variables = $website?->variables() ?? [];
+        // The variables of the project of the website, of its environment and of the website.
+        $variables = $website ? Variables::forWebsite($website) : [];
         if ($variables) {
             $payload['website']['environment'] = (object) $variables;
         }

@@ -220,7 +220,7 @@ export function retryLoad(): Promise<void> {
 }
 
 /** Loads the state after a change. A load that started before the change does not count. */
-async function reload(): Promise<void> {
+export async function reload(): Promise<void> {
   await loading;
   return refresh();
 }
@@ -1923,7 +1923,7 @@ export interface DnsRecordInput {
   name: string;
   value: string;
   ttl: number;
-  /** Only for an MX or an SRV record. */
+  /** Only for a type in DNS_PRIORITY_TYPES (lib/labels). */
   priority?: number;
 }
 

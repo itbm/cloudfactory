@@ -454,19 +454,60 @@ deleted data for a set time, do one of these steps at the storage provider:
 
 Give no key the permission to change the settings of the bucket.
 
+#### Backup schedule and excluded paths
+
+Each website has one scheduled backup each day, at the time of the backup policy. A plan can
+have more backups each day:
+
+1. Open **Plans** and edit the plan.
+2. In **Backups each day**, type 1, 2, 3, 4, 6, 8, 12 or 24.
+3. Select **Save plan**.
+
+The first backup is at the time of the policy. The other backups are at the same interval
+after it. For example, with 4 backups each day and the time 03:00, the backups are at 03:00,
+09:00, 15:00 and 21:00 UTC. A website with a backup in progress gets its next backup at the
+next time.
+
+The retention policy keeps all backups of the last 24 hours of a website with more than one
+backup each day. After that time, the daily, weekly and monthly numbers apply. To change the
+number of hours, type it in **Keep hourly backups (hours)**, or use
+`cf backups policy set --hourly HOURS`. 0 keeps only the daily, weekly and monthly backups.
+
+A website can leave paths out of its backups, for example a cache:
+
+1. Open the website, and then open **Backups**.
+2. In **Paths to leave out of the backups**, type one path on each line, for example
+   `/public/wp-content/cache`. A path includes all its files and folders.
+3. Select **Save settings**.
+
+With the CLI, use `cf backups settings WEBSITE --exclude PATH`. A website can have up to 20
+paths. A restore keeps the files in an excluded path. With **Remove files that are not in the
+backup**, the restore deletes them.
+
+An administrator or a reseller can turn off the scheduled backups of a website: clear
+**Make scheduled backups of this website**, or use `cf backups settings WEBSITE --off`. A user
+can still make a backup of the website. The retention policy removes the scheduled backups
+of the website in time.
+
 #### What the panel keeps
 
-- **Nightly backups.** The retention policy on the **Backups** page gives the number of daily,
-  weekly and monthly backups of each website and of each mailbox.
+- **Scheduled backups.** The retention policy on the **Backups** page gives the number of
+  daily, weekly and monthly backups of each website and of each mailbox, and the hours in
+  which the panel keeps all backups of a website with more than one backup each day.
 - **Manual backups.** The panel keeps the 10 newest manual backups of each website and of each
   mailbox. The retention policy does not remove them. To change the number, set
   `CF_MANUAL_BACKUPS` in `/var/lib/cloudfactory/panel/panel.env` and restart the panel
   services.
-- **Deleted websites.** The backups of a deleted website stay in the repository for 30 days.
-  In this time, you can restore them with restic. To change the time, set
-  `CF_DELETED_WEBSITE_BACKUP_DAYS`.
-- **Deleted mailboxes.** The backups of a deleted mailbox stay in the repository for 30 days.
-  To change the time, set `CF_DELETED_MAILBOX_BACKUP_DAYS`.
+- **Deleted websites.** Before the agent removes a website, it makes a last backup of the
+  website. The backups of a deleted website stay in the repository for 30 days. In this time,
+  a user can restore the website. Refer to
+  [Restore a deleted website](#restore-a-deleted-website). To change the time, set
+  `CF_DELETED_WEBSITE_BACKUP_DAYS`. With 0, the panel keeps no record of a deleted website.
+- **Deleted mailboxes.** Before the mail server removes a mailbox, it makes a last backup of
+  the mailbox. The backups of a deleted mailbox stay in the repository for 30 days. In this
+  time, a user can restore the mailbox. Refer to
+  [Restore a deleted mailbox](#restore-a-deleted-mailbox). To change the time, set
+  `CF_DELETED_MAILBOX_BACKUP_DAYS`.
 
 Each Sunday, each server removes the backups of the websites and the mailboxes that were
 deleted more than 30 days ago, and the data that no snapshot uses. A server that is offline
@@ -493,6 +534,17 @@ server of the website. The panel shows the other databases of the backup, with t
 
 With an API token, a restore of the databases needs the scope `databases:write`.
 
+#### Download a backup
+
+A user can download a snapshot as an archive in the format of an account export:
+
+1. Open the website, and then open **Backups**.
+2. In the row of the snapshot, select **Download…**, and then **Prepare download**.
+3. When the state is **Ready**, select **Download**.
+
+With the CLI, use `cf backups download WEBSITE SNAPSHOT_ID`. To load the archive into a panel,
+import it. Refer to [account-export.md](account-export.md#download-a-backup).
+
 #### Restore a mailbox
 
 The panel makes a backup of all folders and messages of each mailbox each night. To restore
@@ -510,6 +562,76 @@ The restore adds each message of the backup that the mailbox does not have, in i
 does not change or remove a message of the mailbox, so you can restore the same backup again.
 A message that is larger than the mail server accepts stays in the backup. The list of backups
 shows the result of the last restore of each backup.
+
+#### Restore a deleted website
+
+The panel keeps the record of a deleted website while its backups stay. The record has the
+settings of the website, its domains, databases, database users, cron jobs and SFTP access.
+To restore a deleted website:
+
+1. Open **Websites**.
+2. In **Recently deleted websites**, select **Restore…** in the row of the website.
+3. Select **Restore website**.
+
+With the CLI, run `cf websites deleted` to show the deleted websites, and
+`cf websites undelete WEBSITE` to restore one.
+
+The website gets the same ID and the same Unix user on its server. The restore has these
+steps:
+
+1. The agent makes the website.
+2. The agents make the databases, each in the database server that it was in.
+3. The agents make the database users, with the password hash from the newest backup. The
+   application then connects with the password in its configuration.
+4. The agents restore the files and the databases from the newest backup of each server.
+5. The agent restores the cron jobs and SFTP access.
+
+When a step fails, the restore stops, and the list shows the error. Correct the cause, and
+then select **Try again**, or run `cf websites undelete WEBSITE` again. Only the jobs that
+failed run again.
+
+Before the restore starts, the panel checks these conditions:
+
+- The server of the website operates. The panel restores the website only on its server.
+- The server has a backup of the files of the website.
+- No different website has the name, the Unix user or a domain of the website.
+- Each database server of the website operates, and no different website has the name of a
+  database or of a database user.
+- The plan of the customer has space for the website and its databases.
+
+Some parts do not come back as they were:
+
+- A PostgreSQL user, or a user of a database server of a pack, gets a new password when the
+  backup has no password hash of it. Set its password again in **Databases**.
+- A Valkey database can get a different number. Check the number in **Databases**.
+- The website is a member of the network `default` of the customer. Add it to the other
+  networks again.
+- A team member with a list of websites does not get the website in the list again.
+
+An administrator and a reseller can restore a deleted website. An owner can restore a deleted
+website only when the plan has the switch `self_restore`. With an API token, a restore needs
+the scope `websites:write`, and also `databases:write` when the website has databases.
+
+#### Restore a deleted mailbox
+
+The panel keeps the record of a deleted mailbox while its backups stay. To restore a deleted
+mailbox:
+
+1. Open **Email**.
+2. In **Recently deleted mailboxes**, select **Restore…** in the row of the mailbox.
+3. Select **Restore mailbox**.
+4. Copy the new password. The panel shows it one time.
+
+With the CLI, run `cf mail mailboxes deleted` to show the deleted mailboxes, and
+`cf mail mailboxes undelete ADDRESS` to restore one.
+
+The mailbox gets the same ID, the same size and the same encryption keys, and a new password.
+When the mail server has the mailbox, it restores the messages of the newest backup. The
+private key of an encrypted mailbox keeps the password from before the removal. The aliases
+and the forwarders of the mailbox do not come back. Add them again.
+
+An owner can restore a deleted mailbox only when the plan has the switch `self_restore`.
+With an API token, a restore needs the scope `mail:write`.
 
 #### Back up and restore the panel
 
@@ -1124,7 +1246,8 @@ cf dns records example.com
 - Copy the other records that the domain uses at its current DNS provider to the zone. Then
   set the name servers of the panel at the registrar of the domain. The page of the zone
   shows if the registrar has them. `cf dns check example.com` checks again.
-- The types are A, AAAA, CNAME, MX, TXT, SRV, CAA and NS. A TTL is from 60 seconds to 7 days.
+- Refer to [dns.md](dns.md#record-types) for the record types and the form of their values.
+  A TTL is from 60 seconds to 7 days.
 - If a different customer has a zone for the domain or for a name above or below it, the
   panel gives a TXT record. Add the record at the current DNS provider of the domain to prove
   that you control the domain, and then make the zone again.
@@ -1153,7 +1276,8 @@ records that the zone does not have. It does not change or remove a record of th
 panel does not import these lines:
 
 - The SOA record and the NS records of the zone itself. The panel makes these records.
-- Records of other types than A, AAAA, CNAME, MX, TXT, SRV, CAA and NS, for example PTR.
+- Records of a type that the panel does not have, for example PTR. Refer to
+  [dns.md](dns.md#record-types).
 - Names that are not in the zone, and records of a class that is not `IN`.
 - `$INCLUDE` and `$GENERATE`. Put the records of these lines in the file.
 - The A, AAAA and CNAME records of a name that a website of the panel has. The panel makes

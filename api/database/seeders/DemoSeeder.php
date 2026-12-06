@@ -406,7 +406,7 @@ class DemoSeeder extends Seeder
                     'serial' => $serial, 'state' => 'ok', 'nameServers' => $cloudflare, 'active' => ! $handover,
                     'dnssec' => ['state' => 'off', 'ds' => []], 'changes' => ['added' => 0, 'changed' => 1, 'removed' => 0],
                     'syncedAt' => now()->subHours(2)->toIso8601String(), 'triedAt' => now()->subHours(2)->toIso8601String(),
-                    'imported' => $handover ? null : ['added' => 4, 'existing' => 0, 'skipped' => [['line' => 7, 'text' => 'www 300 HTTPS 1 . alpn="h2"', 'code' => 'invalid', 'reason' => 'Select one of these types: A, AAAA, CNAME, MX, TXT, SRV, CAA, NS.']]],
+                    'imported' => $handover ? null : ['added' => 4, 'existing' => 0, 'skipped' => [['line' => 7, 'text' => 'office 300 LOC 51 30 12.748 N 0 7 39.611 W 0.00m', 'code' => 'invalid', 'reason' => 'Select one of these types: '.implode(', ', InputRules::DNS_RECORD_TYPES).'.']]],
                 ],
             ]);
             $zone->created_at = now()->subDays($days);
@@ -913,6 +913,8 @@ class DemoSeeder extends Seeder
         $record('acme.example.com', '@', 'TXT', 'v=spf1 include:_spf.mail.example -all');
         $record('acme.example.com', '_dmarc', 'TXT', 'v=DMARC1; p=quarantine; rua=mailto:dmarc@acme.example.com');
         $record('acme.example.com', '@', 'CAA', '0 issue "letsencrypt.org"');
+        $record('acme.example.com', '@', 'HTTPS', '. alpn=h3,h2', 1);
+        $record('acme.example.com', '_443._tcp', 'TLSA', '3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66');
         $record('acme.example.com', 'status', 'CNAME', 'acme.status.example', null, 300);
         $record('acme.example.com', '_sip._tcp', 'SRV', '5 5060 sip.voice.example', 10);
         $record('acme.example.com', 'vpn', 'A', '198.51.100.24');
