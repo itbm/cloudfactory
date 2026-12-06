@@ -81,9 +81,9 @@ type StorageRecord struct {
 	VCPUs       float64 `json:"vcpus,omitempty"`
 	MemoryBytes int64   `json:"memoryBytes,omitempty"`
 	DiskBytes   int64   `json:"diskBytes,omitempty"`
-	// Removing is set when a removal of the storage instance starts. The agent then does not
-	// start the storage instance again: a removal that failed possibly removed a part of the
-	// data. Only a new record from the panel (SetStorageInstance) clears it.
+	// Removing is set when a removal of the storage instance stopped it. The agent then does
+	// not start the storage instance again: a removal that failed possibly removed a part of
+	// the data. Only a new record from the panel (SetStorageInstance) clears it.
 	Removing bool `json:"removing,omitempty"`
 }
 
@@ -202,10 +202,13 @@ func (d *Deps) DeleteStorageInstance(req *agentv1.DeleteStorageInstanceRequest) 
 			lock := d.storageLock(key)
 			lock.Lock()
 			defer lock.Unlock()
-			if err := d.markStorageRemoving(key); err != nil {
+			if err := d.stopStorage(ctx, key); err != nil {
 				return err
 			}
-			return d.stopStorage(ctx, key)
+			// When this step fails, the panel gives the storage instance its old status. The record
+			// has no mark, so the start of the agent and the next job of the storage instance start
+			// it again. After this step, the panel can only make it again.
+			return d.markStorageRemoving(key)
 		}},
 		{Name: "Remove data", Do: func(ctx context.Context) error {
 			lock := d.storageLock(key)

@@ -4053,7 +4053,10 @@ paths:
         instances of the customer cannot be more than the S3 storage of its plan (the limit
         `storage_bytes` of the plan). The response is 422 when the new disk limit is more than
         the free S3 storage of the plan, when the panel removes the storage instance, and when a
-        job of the storage instance is in progress, for example a job of a bucket or a key.
+        job of the storage instance is in progress, for example a job of a bucket or a key. When
+        the storage instance has the status `failed`, the change makes it again with the new
+        limits, and also its buckets and its keys, as the retry does. If that job fails, the
+        storage instance keeps the new limits and gets the status `failed` again.
       requestBody:
         required: true
         content:
@@ -4075,6 +4078,7 @@ paths:
                   job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The storage instance has the status `failed`, and the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Storage]

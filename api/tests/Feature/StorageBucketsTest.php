@@ -343,27 +343,42 @@ class StorageBucketsTest extends TestCase
 
     public function test_a_storage_instance_that_failed_keeps_its_buckets_and_makes_them_again(): void
     {
-        $bucket = $this->withBucket();
-        $instance = $bucket->storageInstance;
-        $this->actingWith($this->user());
-        $key = $this->postJson('/api/v1/storage-keys', ['name' => 'Uploads', 'grants' => [['bucketId' => $bucket->id, 'access' => 'read']]])->assertAccepted();
-        $this->finish($key->json('job.id'));
+        foreach (['retry', 'change'] as $how) {
+            $bucket = $this->withBucket();
+            $instance = $bucket->storageInstance;
+            $this->actingWith($this->user());
+            $key = $this->postJson('/api/v1/storage-keys', ['name' => 'Uploads', 'grants' => [['bucketId' => $bucket->id, 'access' => 'read']]])->assertAccepted();
+            $this->finish($key->json('job.id'));
 
-        // A removal that fails in "Remove data" makes the storage instance "failed".
-        $this->finish($this->deleteJson("/api/v1/storage-instances/{$instance->id}")->assertAccepted()->json('job.id'), JobState::Failed, 1);
-        $this->assertSame('failed', $instance->fresh()->status);
-        // A job of a bucket would start SeaweedFS again.
-        $this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertJsonValidationErrors(['storageBucket' => 'could not make the storage instance']);
+            // A removal that fails in "Remove data" makes the storage instance "failed".
+            $this->finish($this->deleteJson("/api/v1/storage-instances/{$instance->id}")->assertAccepted()->json('job.id'), JobState::Failed, 1);
+            $this->assertSame('failed', $instance->fresh()->status);
+            // A job of a bucket would start SeaweedFS again.
+            $this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertJsonValidationErrors(['storageBucket' => 'could not make the storage instance']);
 
-        // "Try again" also makes the buckets and the keys again: the data is possibly gone.
-        $before = AgentJob::count();
-        $this->postJson("/api/v1/storage-instances/{$instance->id}/retry")->assertAccepted();
-        $jobs = AgentJob::orderBy('id')->skip($before)->take(10)->get();
-        $this->assertSame([AgentAction::SetStorageInstance, AgentAction::SetStorageBucket, AgentAction::SetStorageKeys], $jobs->pluck('action')->all());
-        $this->assertSame('Create bucket acme-photos', $jobs[1]->title);
-        $this->assertSame('creating', $bucket->fresh()->status);
-        $this->assertSame('pending', StorageKey::findOrFail($key->json('storageKey.id'))->status);
-        $this->assertSame(StorageKey::findOrFail($key->json('storageKey.id'))->version, $jobs[2]->payload['keysVersion']);
+            // "Try again" and a change of the limits also make the buckets and the keys again:
+            // the data is possibly gone.
+            $before = AgentJob::count();
+            if ($how === 'retry') {
+                $this->postJson("/api/v1/storage-instances/{$instance->id}/retry")->assertAccepted();
+            } else {
+                $limits = [...$instance->limits, 'vcpus' => $instance->limits['vcpus'] == 1 ? 2 : 1];
+                $this->patchJson("/api/v1/storage-instances/{$instance->id}", ['limits' => $limits])->assertOk()->assertJsonPath('storageInstance.status', 'starting');
+                $this->assertEquals($limits, $instance->fresh()->limits);
+            }
+            $jobs = AgentJob::orderBy('id')->skip($before)->take(10)->get();
+            $this->assertSame([AgentAction::SetStorageInstance, AgentAction::SetStorageBucket, AgentAction::SetStorageKeys], $jobs->pluck('action')->all(), $how);
+            $this->assertTrue($jobs[0]->payload['create'], $how);
+            $this->assertSame('Create bucket acme-photos', $jobs[1]->title);
+            $this->assertSame('creating', $bucket->fresh()->status);
+            $this->assertSame('pending', StorageKey::findOrFail($key->json('storageKey.id'))->status);
+            $this->assertSame(StorageKey::findOrFail($key->json('storageKey.id'))->version, $jobs[2]->payload['keysVersion']);
+
+            // The next run starts with no storage.
+            StorageKey::query()->delete();
+            StorageBucket::query()->delete();
+            StorageInstance::query()->delete();
+        }
     }
 
     public function test_a_removed_storage_instance_removes_its_buckets_and_keys(): void

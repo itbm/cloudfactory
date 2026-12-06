@@ -333,8 +333,22 @@ func TestDeleteStorageBucketRemovesTheGrantsFirst(t *testing.T) {
 		t.Errorf("edge routes after a removal that failed: %+v", paths)
 	}
 	f.Rules = f.Rules[:len(f.Rules)-1]
-	// The agent does not start a storage instance that a removal stopped: not for the removal
-	// of a bucket, and not at its start.
+	// A stop that fails does not mark the record: the panel gives the storage instance its old
+	// status, and the agent starts it again.
+	if record, _, _ := d.State.StorageInstance(storageKey1); record.Removing {
+		t.Error("a stop that failed marked the record for removal")
+	}
+	// A removal that fails after the stop marks the record. The agent then does not start the
+	// storage instance: not for the removal of a bucket, and not at its start.
+	linger := "loginctl disable-linger " + host.StorageInstanceUser(storageKey1)
+	f.Rules = append(f.Rules, execx.Rule{Prefix: linger, Err: errors.New("loginctl failed")})
+	if err := run(t)(d.DeleteStorageInstance(&agentv1.DeleteStorageInstanceRequest{JobId: jobID, StorageInstance: storageID})); err == nil {
+		t.Fatal("the removal of the data failed, but the job succeeded")
+	}
+	f.Rules = f.Rules[:len(f.Rules)-1]
+	if paths := edge.sites[storageRoute].Paths; len(paths) != 1 || paths[0].Paths[0] != "/acme-backups" {
+		t.Errorf("edge routes after a removal that failed: %+v", paths)
+	}
 	if record, _, _ := d.State.StorageInstance(storageKey1); !record.Removing {
 		t.Error("the record is not marked for removal")
 	}

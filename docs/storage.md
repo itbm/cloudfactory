@@ -142,6 +142,11 @@ SeaweedFS again. If the data needs more space than the new limit, the job fails 
 storage instance keeps its old limits. If SeaweedFS does not start with the new limits, the
 storage instance also keeps its old limits.
 
+If the storage instance has the status **Failed**, a change of the limits makes it again with
+the new limits, as **Try again** does. It also makes the buckets and the keys again. If this job
+fails, the storage instance keeps the new limits, and its status is **Failed** again. You cannot
+make the storage instance of a suspended customer again.
+
 ## Remove a storage instance
 
 1. Go to **Storage**.
@@ -582,11 +587,13 @@ make or change a key.
 - To remove a bucket, the agent first writes the keys with no grants for the bucket. Then it
   runs `s3.bucket.delete` and makes sure that the bucket is not in the list. SeaweedFS removes
   the objects and the volumes of the bucket.
-- When a removal of a storage instance starts, the agent marks the record of the storage
-  instance. The agent then does not start the storage instance again, also not at the start of
-  the agent. A later removal of a bucket fails. A job that makes a bucket or writes the keys
-  has the record of the panel: it makes the storage instance again and removes the mark. The
-  panel sends these jobs only after an administrator made the storage instance again.
+- When a removal of a storage instance stopped SeaweedFS, the agent marks the record of the
+  storage instance. The agent then does not start the storage instance again, also not at the
+  start of the agent. A later removal of a bucket fails. A job that makes a bucket or writes
+  the keys has the record of the panel: it makes the storage instance again and removes the
+  mark. The panel sends these jobs only after an administrator made the storage instance
+  again. If the stop fails, the agent does not mark the record, and the storage instance gets
+  its previous status again.
 - The agent keeps the storage instance of each bucket in its state. The edge proxy gets a route
   for each bucket from this record. The jobs of different storage instances run at the same
   time. A lock in the agent makes each change of the route one step, so that a job does not
