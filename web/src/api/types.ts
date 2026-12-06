@@ -3,6 +3,7 @@
 
 import type { ThemeChoice } from "../lib/theme";
 import type { InterfacePreferences } from "./interface";
+import type { DatabaseServerProject, WebsiteProject } from "./projects";
 
 export type Role = "administrator" | "reseller" | "owner";
 
@@ -227,6 +228,8 @@ export interface Website {
   installCommand: string | null;
   /** The names of the environment variables. The API never gives the values. */
   environment: string[];
+  /** The project and the environment of the website, with the names of the variables that it gets from them. */
+  project?: WebsiteProject | null;
   createdAt: string;
   status: WebsiteStatus;
   runtime: Runtime;
@@ -941,6 +944,8 @@ export interface DatabaseServer {
   databases: number;
   /** The number of databases that the plan of the database server allows. */
   maxDatabases: number;
+  /** The project and the environment of the database server. */
+  project?: DatabaseServerProject | null;
   createdAt: string;
 }
 
@@ -1005,6 +1010,8 @@ export interface BackupPolicy {
   daily: number;
   weekly: number;
   monthly: number;
+  /** G18: the hours in which the panel keeps each scheduled backup of a website with more than one backup each day. */
+  hourly?: number;
   time: string;
   target: string;
   /** The restic environment variables. The panel sends them and never reads them back. */
@@ -2111,6 +2118,49 @@ export interface PackImage {
  */
 export interface PackDatabase { contract: string; port: number; dataDir: string; firstPort: number; lastPort: number; databaseServers: number }
 
+/**
+ * The app of an app pack (cf-pack/3, cf-app/1), with the defaults of the contract. The panel
+ * installs the app in a new website with a built-in runtime. The first runtime, version and
+ * database are the defaults.
+ */
+export interface PackApp {
+  contract: string;
+  version: string;
+  runtimes: { runtime: "frankenphp" | "apache-php-fpm" | "node" | "python"; versions: string[] }[];
+  /**
+   * The engines that the customer can select, the first is the default. An engine is "mariadb",
+   * "postgresql", "none" or the name of a database pack. [{ engine: "none" }] when the app has
+   * no database.
+   */
+  databases: { engine: string; environment: Record<string, string> }[];
+  fields: ("title" | "adminUser" | "adminEmail" | "locale" | "timezone")[];
+  /** The names of more secrets. Each one gives the placeholder {secret.NAME}. */
+  secrets: string[];
+  /** The smallest memory limit and disk limit of the website in MiB. */
+  minMemory: string | null;
+  minDisk: string | null;
+  /** Null for Node.js and Python. */
+  documentRoot: string | null;
+  phpExtensions: string[];
+  archives: { url: string; sha256: string; path: string; strip: string }[];
+  build: string[];
+  /** The start command of a Node.js or Python website. Null for PHP. */
+  start: string | null;
+  /** The environment variables of the website. A value can have placeholders, for example {url}. */
+  environment: Record<string, string>;
+  setup: string[];
+  cron: { schedule: string; command: string }[];
+  /** The commands before each backup of the files, and after each restore of the files. */
+  backup: string[];
+  restore: string[];
+  adminPath: string;
+  health: string;
+  /** A text that the answer of the health check must contain. */
+  healthContains: string | null;
+  /** The longest wait in seconds for the health check after a start. */
+  startTimeout: string;
+}
+
 /** The state of a pack on a web server: the server loaded it, waits for it, or failed to load it. */
 export interface PackServer { id: string; name: string; version: string | null; state: "installed" | "pending" | "failing" }
 
@@ -2123,12 +2173,15 @@ export interface Pack {
   description: string | null;
   signed: boolean;
   signedBy: PackSigner | null;
-  /** runtime: the pack adds a website runtime. database: the pack adds a database engine. */
-  kind: "runtime" | "database";
-  /** The keys are empty for a database pack. */
+  /** runtime: the pack adds a website runtime. database: the pack adds a database engine. app: the pack adds an app. */
+  kind: "runtime" | "database" | "app";
+  /** The keys are empty for a database pack and an app pack. */
   runtime: PackRuntime;
-  /** Null for a runtime pack. */
+  /** Null for a runtime pack and an app pack. */
   database: PackDatabase | null;
+  /** Null for a runtime pack and a database pack. */
+  app: PackApp | null;
+  /** An app pack has no images. */
   images: PackImage[];
   servers: PackServer[];
   installedBy: string | null;
@@ -2139,7 +2192,7 @@ export interface Pack {
 /** A manifest as the panel reads it, before an install. */
 export interface PackManifest {
   contract: string;
-  kind: "runtime" | "database";
+  kind: "runtime" | "database" | "app";
   slug: string;
   name: string;
   version: string;
@@ -2147,5 +2200,6 @@ export interface PackManifest {
   description: string;
   runtime: PackRuntime;
   database: { contract: string; port: number; dataDir: string } | null;
+  app: PackApp | null;
   images: { version: string; ref: string; repository: string; tag: string; digest: string; supportEndsAt: string | null }[];
 }

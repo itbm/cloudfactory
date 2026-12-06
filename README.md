@@ -97,6 +97,7 @@ the script before you run it.
 - [Installation](docs/installation.md)
 - [Server groups and the placement of new websites](docs/server-groups.md)
 - [Private networks: a guide for customers](docs/private-networks.md)
+- [Projects: environments and shared variables](docs/projects.md)
 - [Container images of the customers](docs/container-images.md)
 - [Import an account from a different panel](docs/imports.md)
 - [Email notifications](docs/email-notifications.md)
