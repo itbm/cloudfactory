@@ -17,9 +17,11 @@ port=${PORT:-20000}
 superuser=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 password=Website$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
 dump=$(mktemp)
+rows=$(mktemp)
+written=$(mktemp)
 
 cleanup() {
-	rm -f "$dump"
+	rm -f "$dump" "$rows" "$written"
 	# -v: the base image has the volume /data/configdb too.
 	"$engine" rm -f -v "$name" >/dev/null 2>&1 || true
 	"$engine" volume rm -f "$volume" >/dev/null 2>&1 || true
@@ -193,6 +195,11 @@ expect create-database '{"name":"shop_c3d4_app"}' '{}'
 { echo '{"name":"shop_c3d4_app"}'; cat "$dump"; } | "$engine" exec -i "$name" /cf/manage restore >/dev/null || fail "restore"
 expect set-user "{\"user\":\"shop_c3d4_app\",\"password\":\"$password\",\"databases\":[{\"name\":\"shop_c3d4_app\",\"access\":\"readwrite\"}]}" '{}'
 [ "$(notes shop_c3d4_app "$password" shop_c3d4_app)" = '{"_id":1,"body":"first"}' ] || fail "the copy has no data"
+# An input that is not an archive does not change the database.
+if printf '%s\n%s\n' '{"name":"shop_c3d4_app"}' 'not an archive' | "$engine" exec -i "$name" /cf/manage restore >/dev/null 2>&1; then
+	fail "restore: no error for an input that is not an archive"
+fi
+[ "$(notes shop_c3d4_app "$password" shop_c3d4_app)" = '{"_id":1,"body":"first"}' ] || fail "an input that is not an archive changed the copy"
 [ "$("$engine" run --rm --network host --entrypoint mongoexport "$image" --quiet --collection=audit.log \
 	--uri="$(uri shop_c3d4_app "$password" shop_c3d4_app)" 2>/dev/null)" = '{"_id":1,"event":"login"}' ] || fail "the copy has no collection audit.log"
 # A restore replaces the data, and the users keep their access.
@@ -206,6 +213,48 @@ if "$engine" run --rm --network host --entrypoint mongoexport "$image" --quiet -
 	fail "the restore kept a collection that is not in the dump"
 fi
 echo "ok: restore"
+
+# one COLLECTION QUERY: a website reads one document of a collection of the copy.
+one() {
+	"$engine" run --rm --network host --entrypoint mongoexport "$image" --quiet --collection="$1" --query="$2" \
+		--limit=1 --uri="$(uri shop_c3d4_app "$password" shop_c3d4_app)" 2>/dev/null
+}
+
+# A website writes during a restore, after the restore removed the database and before
+# mongorestore loads a collection. mongorestore drops each collection before it loads it. Thus
+# the collection gets only the data of the dump. The test stops the dump in the first of two
+# large collections. Then the website writes a document of the dump to the second collection.
+awk 'BEGIN { for (i = 0; i < 20000; i++) printf "{\"_id\":%d,\"body\":\"%0100d\"}\n", i, 0 }' >"$rows"
+for collection in big_a big_b; do
+	"$engine" run --rm -i --network host --entrypoint mongoimport "$image" --quiet --collection="$collection" \
+		--uri="$(uri shop_c3d4_app "$password" shop_c3d4_app)" <"$rows" >/dev/null 2>&1 || fail "the website user cannot add documents"
+done
+manage dump '{"name":"shop_c3d4_app"}' >"$dump" || fail "dump"
+# The last name in the archive is the end of the collection that mongorestore loads last.
+second=$(grep -ao -e big_a -e big_b "$dump" | tail -n 1)
+first=big_a
+if [ "$second" = big_a ]; then
+	first=big_b
+fi
+part=$(($(wc -c <"$dump") / 4))
+{
+	echo '{"name":"shop_c3d4_app"}'
+	head -c "$part" "$dump"
+	for _ in $(seq 1 30); do
+		if [ -n "$(one "$first" '{}')" ] && [ -z "$(one "$second" '{}')" ]; then
+			printf '%s\n' '{"_id":0,"body":"website"}' | "$engine" run --rm -i --network host --entrypoint mongoimport "$image" \
+				--quiet --mode=upsert --collection="$second" --uri="$(uri shop_c3d4_app "$password" shop_c3d4_app)" >/dev/null 2>&1 &&
+				echo written >"$written"
+			break
+		fi
+		sleep 1
+	done
+	tail -c +"$((part + 1))" "$dump"
+} | "$engine" exec -i "$name" /cf/manage restore >/dev/null || fail "a restore while a website writes"
+[ -s "$written" ] || fail "the website did not write during the restore"
+[ "$(one "$second" '{"_id":0}')" = "{\"_id\":0,\"body\":\"$(printf '%0100d' 0)\"}" ] ||
+	fail "the restore kept a document that the website wrote during the restore: $(one "$second" '{"_id":0}')"
+echo "ok: restore while a website writes"
 
 # The access of the users goes with the database: a new database with the same name is empty
 # for them. The user stays.

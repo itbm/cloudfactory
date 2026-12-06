@@ -19,6 +19,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,9 +79,10 @@ var mechanisms = bson.A{"SCRAM-SHA-256"}
 
 // The codes of the errors of the server that the program expects.
 const (
-	codeUserNotFound = 11
-	codeUnauthorized = 13
-	codeDuplicateKey = 11000
+	codeUserNotFound    = 11
+	codeUnauthorized    = 13
+	codeNamespaceExists = 48
+	codeDuplicateKey    = 11000
 )
 
 // maxLine is the limit of the first line of stdin.
@@ -657,10 +659,77 @@ func (m *manager) dump(ctx context.Context, s session, stdout io.Writer, name st
 	})
 }
 
+// archiveMagic is the first 4 bytes of an archive of mongodump.
+var archiveMagic = []byte{0x6d, 0xe2, 0x99, 0x81}
+
+// blockEnd ends a block of an archive: the prelude, or a part of the documents of a collection.
+var blockEnd = []byte{0xff, 0xff, 0xff, 0xff}
+
+// maxPrelude is the limit of the prelude of an archive.
+const maxPrelude = 64 << 20
+
+var errNotArchive = errors.New("the dump is not an archive of mongodump")
+
+// prelude reads the prelude at the start of an archive of mongodump: the magic number, a header
+// document, and one document for each collection, with its name. It gives the bytes that it
+// read and the names of the collections.
+func prelude(r io.Reader) ([]byte, []string, error) {
+	var read bytes.Buffer
+	in := io.TeeReader(io.LimitReader(r, maxPrelude), &read)
+	magic := make([]byte, 4)
+	if _, err := io.ReadFull(in, magic); err != nil || !bytes.Equal(magic, archiveMagic) {
+		return nil, nil, errNotArchive
+	}
+	var names []string
+	for header := true; ; header = false {
+		size := make([]byte, 4)
+		if _, err := io.ReadFull(in, size); err != nil {
+			return nil, nil, errNotArchive
+		}
+		if bytes.Equal(size, blockEnd) {
+			return read.Bytes(), names, nil
+		}
+		n := binary.LittleEndian.Uint32(size)
+		if n < 5 || n > maxPrelude {
+			return nil, nil, errNotArchive
+		}
+		doc := make([]byte, n)
+		copy(doc, size)
+		if _, err := io.ReadFull(in, doc[4:]); err != nil {
+			return nil, nil, errNotArchive
+		}
+		if err := bson.Raw(doc).Validate(); err != nil {
+			return nil, nil, errNotArchive
+		}
+		if header {
+			continue
+		}
+		name, ok := bson.Raw(doc).Lookup("collection").StringValueOK()
+		if !ok {
+			return nil, nil, errNotArchive
+		}
+		names = append(names, name)
+	}
+}
+
 // restore replaces all data of a database with an archive from stdin. dropDatabase removes
 // the collections that are not in the archive too. The users keep their roles on the
 // database, and stay in their own databases.
+//
+// The website can write while the restore runs. Thus mongorestore drops each collection
+// immediately before it loads it (--drop), as the DROP TABLE lines of a dump of MySQL do.
+// Otherwise a collection that the website makes again keeps the documents of the website, and
+// a document with the _id of a document of the archive stops the restore. mongorestore reads
+// the list of the collections of the database only once, before the first collection, and
+// --drop drops only the collections of that list. Thus the program makes each collection of
+// the archive before mongorestore starts. mongorestore then makes each collection again with
+// its options from the archive.
 func (m *manager) restore(ctx context.Context, s session, stdout io.Writer, name string, archive io.Reader) error {
+	// An input that is not an archive stops before the database changes.
+	head, collections, err := prelude(archive)
+	if err != nil {
+		return err
+	}
 	if err := s.command(ctx, name, bson.D{{Key: "dropDatabase", Value: 1}}, nil); err != nil {
 		return err
 	}
@@ -669,9 +738,20 @@ func (m *manager) restore(ctx context.Context, s session, stdout io.Writer, name
 	if err := writeRegistry(ctx, s, bson.D{{Key: "update", Value: registry}, {Key: "updates", Value: updates}}); err != nil {
 		return err
 	}
-	err := m.withConfig(func(config string) error {
-		return m.run.run(ctx, archive, io.Discard, "mongorestore", "--config="+config, "--archive", "--stopOnError", "--bypassDocumentValidation",
-			"--numParallelCollections=1", "--nsFrom=$db$.$collection$", "--nsTo="+name+".$collection$")
+	for _, c := range collections {
+		// mongorestore makes the collections of the server itself, for example system.buckets.
+		if strings.HasPrefix(c, "system.") {
+			continue
+		}
+		// The website can make the collection first. mongorestore drops it too.
+		err := s.command(ctx, name, bson.D{{Key: "create", Value: c}}, nil)
+		if err != nil && !hasCode(err, codeNamespaceExists) {
+			return err
+		}
+	}
+	err = m.withConfig(func(config string) error {
+		return m.run.run(ctx, io.MultiReader(bytes.NewReader(head), archive), io.Discard, "mongorestore", "--config="+config, "--archive", "--drop", "--stopOnError",
+			"--bypassDocumentValidation", "--numParallelCollections=1", "--nsFrom=$db$.$collection$", "--nsTo="+name+".$collection$")
 	})
 	if err != nil {
 		return err

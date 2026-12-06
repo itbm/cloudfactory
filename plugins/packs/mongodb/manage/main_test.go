@@ -324,8 +324,28 @@ func TestRefusesInputThatIsNotValid(t *testing.T) {
 	}
 }
 
+// testArchive is an archive of mongodump: the prelude with the collections, then some data.
+func testArchive(t *testing.T, collections ...string) string {
+	t.Helper()
+	b := append([]byte{}, archiveMagic...)
+	docs := []bson.D{{{Key: "concurrent_collections", Value: int32(1)}, {Key: "version", Value: "0.1"}}}
+	for _, c := range collections {
+		docs = append(docs, bson.D{{Key: "db", Value: "shop_a1b2_app"}, {Key: "collection", Value: c}, {Key: "metadata", Value: "{}"},
+			{Key: "size", Value: int32(0)}, {Key: "type", Value: "collection"}})
+	}
+	for _, d := range docs {
+		raw, err := bson.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = append(b, raw...)
+	}
+	b = append(b, blockEnd...)
+	return string(b) + "binary\ndata\x00\n"
+}
+
 func TestDumpAndRestoreStreamTheData(t *testing.T) {
-	archive := "\x6d\xe2\x99\x81\x00binary\ndata\x00\n"
+	archive := testArchive(t, "notes", "audit.log", "system.buckets.weather")
 	f := &fakeServer{
 		answers: map[string]string{`"distinct"`: `{"values":["shop_a1b2_app"],"ok":1}`},
 		output:  map[string]string{"mongodump": archive},
@@ -352,19 +372,49 @@ func TestDumpAndRestoreStreamTheData(t *testing.T) {
 	if err != nil || out != "{}\n" {
 		t.Fatalf("restore = %q, %v", out, err)
 	}
-	// The restore removes all collections first, and adds the name to the registry. The archive
-	// after the first line goes to mongorestore, with no change, into the database of the restore.
-	if f.calls[0] != `27017 admin shop_c3d4_copy: {"dropDatabase":1}` ||
-		f.calls[1] != `27017 admin admin: {"update":"cf_databases","updates":[{"q":{"_id":"shop_c3d4_copy"},"u":{"_id":"shop_c3d4_copy"},"upsert":true}]}` {
-		t.Errorf("calls = %q", f.calls)
+	// The restore removes all collections first, and adds the name to the registry. Then it
+	// makes each collection of the prelude of the archive, but not a collection of the server.
+	// mongorestore drops each one again immediately before it loads it, because the website can
+	// write during the restore. The archive after the first line goes to mongorestore, with no
+	// change, into the database of the restore.
+	want := []string{
+		`27017 admin shop_c3d4_copy: {"dropDatabase":1}`,
+		`27017 admin admin: {"update":"cf_databases","updates":[{"q":{"_id":"shop_c3d4_copy"},"u":{"_id":"shop_c3d4_copy"},"upsert":true}]}`,
+		`27017 admin shop_c3d4_copy: {"create":"notes"}`,
+		`27017 admin shop_c3d4_copy: {"create":"audit.log"}`,
 	}
-	want := " --archive --stopOnError --bypassDocumentValidation --numParallelCollections=1 --nsFrom=$db$.$collection$ --nsTo=shop_c3d4_copy.$collection$\n" + archive
-	if got := f.calls[2]; !strings.HasPrefix(got, "mongorestore --config=") || !strings.HasSuffix(got, want) {
+	if len(f.calls) != 5 || strings.Join(f.calls[:4], "\n") != strings.Join(want, "\n") {
+		t.Fatalf("calls = %q", f.calls)
+	}
+	args := " --archive --drop --stopOnError --bypassDocumentValidation --numParallelCollections=1 --nsFrom=$db$.$collection$ --nsTo=shop_c3d4_copy.$collection$\n" + archive
+	if got := f.calls[4]; !strings.HasPrefix(got, "mongorestore --config=") || !strings.HasSuffix(got, args) {
 		t.Errorf("call = %q", got)
+	}
+
+	// The website made a collection first: the restore continues.
+	f.calls = nil
+	f.fail = map[string]error{`{"create":"notes"}`: serverError(codeNamespaceExists, "Collection shop_c3d4_copy.notes already exists.")}
+	if out, err := manage("restore", `{"name":"shop_c3d4_copy"}`+"\n"+archive); err != nil || out != "{}\n" || len(f.calls) != 5 {
+		t.Errorf("restore = %q, %v, calls = %q", out, err, f.calls)
+	}
+	f.fail = map[string]error{`{"create":"notes"}`: serverError(73, "Invalid collection name")}
+	if _, err := manage("restore", `{"name":"shop_c3d4_copy"}`+"\n"+archive); err == nil {
+		t.Error("a failed create must be an error")
 	}
 	f.fail = map[string]error{"mongorestore": errors.New("exit status 1")}
 	if _, err := manage("restore", `{"name":"shop_c3d4_copy"}`+"\n"+archive); err == nil {
 		t.Error("a failed mongorestore must be an error")
+	}
+
+	// An input that is not an archive, or a prelude with no end, does not change the database.
+	f.calls, f.fail = nil, nil
+	for _, in := range []string{"", "binary\ndata\n", archive[:4], archive[:len(archive)-30], string(archiveMagic) + "\x03\x00\x00\x00"} {
+		if _, err := manage("restore", `{"name":"shop_c3d4_copy"}`+"\n"+in); err == nil || !strings.Contains(err.Error(), "not an archive") {
+			t.Errorf("restore %q: err = %v", in, err)
+		}
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("calls = %q", f.calls)
 	}
 }
 

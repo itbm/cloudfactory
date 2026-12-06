@@ -110,6 +110,15 @@ first. Then a new database with the same name gives no access to them. The users
   `mongorestore` loads the archive and changes the name of the database to the name of the
   restore. Thus a dump loads into a database of a different name, for example for a staging
   website.
+- `restore` reads the start of the archive (the prelude) before it changes the database. If
+  the input is not an archive of `mongodump`, the database does not change.
+- The website can write to the database while a restore runs. Thus `mongorestore` removes
+  each collection immediately before it loads the collection (`--drop`). The data that the
+  website writes to a collection before this step does not stay.
+- `mongorestore` gets the list of the collections only one time, before it loads the first
+  collection. `--drop` removes only the collections of this list. Thus `restore` makes each
+  collection of the archive before `mongorestore` starts. Then `mongorestore` makes each
+  collection again with the options from the archive.
 - The users keep their roles after a restore.
 - A dump is not a snapshot. On a standalone server, `mongodump` reads each collection at a
   different time.
