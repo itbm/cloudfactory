@@ -11,9 +11,10 @@ import {
   type WordPressInstall,
   type WordPressUpdateInput,
 } from "../../api/store";
-import type { WordPressAdmin, WordPressCorePolicy, WordPressItem, WordPressSite, WpCliCommand, Website } from "../../api/types";
+import type { PlanWordPressDefaults, WordPressAdmin, WordPressCorePolicy, WordPressItem, WordPressSite, WpCliCommand, Website } from "../../api/types";
 import { Card, ConfirmButton, Empty, Field, FormError, Live, Modal, Status, TableWrap, Toggle } from "../../components/ui";
 import { longDate, relativeTime } from "../../lib/format";
+import { planDefaultsText } from "../../features/PlanWordPressFields";
 import { jobActive } from "../../lib/labels";
 import { CopyField } from "./AccessTab";
 import { MaintenanceCard } from "./MaintenanceCard";
@@ -104,7 +105,7 @@ export function WordPressTab({ website }: { website: Website }) {
   if (!load.data) {
     return load.error ? <FormError error={load.error} /> : <p className="muted" aria-busy="true">Loading…</p>;
   }
-  const { wordpress: site, commands, busy } = load.data;
+  const { wordpress: site, commands, busy, planDefaults } = load.data;
   const running = website.status === "running";
 
   return (
@@ -113,7 +114,7 @@ export function WordPressTab({ website }: { website: Website }) {
       {!running && website.status !== "starting" && <div className="alert alert-warning" role="status"><span>The website does not run. Start it before you change WordPress.</span></div>}
       {busy && site?.status !== "installing" && site?.status !== "checking" && site?.status !== "copying" && <div className="alert alert-info" role="status"><span>WordPress has a job on this website now. The page shows the result when it is complete.</span><Live /></div>}
       {!site || site.status === "failed" ? (
-        <InstallCard website={website} site={site} disabled={!running || !!busy} onInstalled={(a) => { setAdmin(a); load.reload(); }} onChecked={load.reload} />
+        <InstallCard website={website} site={site} planDefaults={planDefaults} disabled={!running || !!busy} onInstalled={(a) => { setAdmin(a); load.reload(); }} onChecked={load.reload} />
       ) : site.status === "installing" || site.status === "checking" || site.status === "copying" ? (
         <Card title="WordPress" actions={<Live />}>
           <div className="card-body">
@@ -137,14 +138,18 @@ const PROGRESS = {
   copying: "The panel makes the WordPress copy. It connects WordPress to the database copy, changes the site address to the address of this website, and asks search engines not to index the copy.",
 };
 
-function InstallCard({ website, site, disabled, onInstalled, onChecked }: {
+function InstallCard({ website, site, planDefaults, disabled, onInstalled, onChecked }: {
   website: Website;
   site: WordPressSite | null;
+  planDefaults?: PlanWordPressDefaults;
   disabled: boolean;
   onInstalled: (admin: WordPressAdmin) => void;
   onChecked: () => void;
 }) {
   const [input, setInput] = useState(emptyInstall);
+  // The API gives the defaults of the plan of the website: the plan can be different from the
+  // plan of the customer, and an owner sees only some plans.
+  const defaults = planDefaultsText(planDefaults);
   const install = useAction(async () => {
     const r = await installWordPress(website.id, input);
     onInstalled(r.admin);
@@ -162,7 +167,7 @@ function InstallCard({ website, site, disabled, onInstalled, onChecked }: {
       <Card title="Install WordPress">
         <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void install.run(); }}>
           <p className="muted" style={{ marginBottom: 14 }}>
-            The panel makes a MariaDB database and a user for WordPress, downloads the latest WordPress and installs it in the document root. The document root must be empty, or have only the default page of the panel.
+            The panel makes a MariaDB database and a user for WordPress, downloads the latest WordPress and installs it in the document root. The document root must be empty, or have only the default page of the panel.{defaults && ` ${defaults}`}
           </p>
           <FormError error={install.error} shown={["title", "adminUser", "adminEmail", "locale"]} />
           <WordPressFields value={input} onChange={setInput} errors={errors} />

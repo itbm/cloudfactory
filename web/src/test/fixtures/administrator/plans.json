@@ -41,6 +41,10 @@
                 "dnsZones": 50,
                 "networks": 10,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
                     "container_images": true,
                     "dns": true,
@@ -91,6 +95,13 @@
                 "dnsZones": 10,
                 "networks": 3,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [
+                        "wordfence",
+                        "redis-cache"
+                    ],
+                    "theme": "astra"
+                },
                 "features": {
                     "container_images": true,
                     "dns": true,
@@ -137,6 +148,10 @@
                 "dnsZones": 2,
                 "networks": 0,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
                     "container_images": false,
                     "dns": true,

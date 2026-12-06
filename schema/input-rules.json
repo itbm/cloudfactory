@@ -758,8 +758,12 @@
       "doc": "The largest number of sign-in paths of a website.",
       "value": 20
     },
+    "wordpressDefaults": {
+      "doc": "The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request.",
+      "value": 10
+    },
     "wordpressPlugins": {
-      "doc": "The largest number of plugins that the agent installs with a new WordPress site.",
+      "doc": "The largest number of plugins of the request to install a new WordPress site.",
       "value": 10
     },
     "wordpressSteps": {

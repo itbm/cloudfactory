@@ -2471,6 +2471,12 @@ paths:
                   wordpress: { oneOf: [{ $ref: '#/components/schemas/WordPress' }, { type: 'null' }] }
                   commands: { type: array, items: { $ref: '#/components/schemas/WpCliCommand' } }
                   busy: { type: [string, 'null'], description: The ID of the WordPress job that is open now. }
+                  planDefaults:
+                    type: object
+                    description: The plugins and the theme that the plan of the website gives to a new install (wordpressDefaults of the plan).
+                    properties:
+                      plugins: { type: array, items: { type: string } }
+                      theme: { type: [string, 'null'] }
         '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [WordPress]
@@ -2790,7 +2796,7 @@ paths:
   /v1/websites/{websiteId}/wordpress/themes/{name}:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
-      - { $ref: '#/components/parameters/WordPressItemName' }
+      - { $ref: '#/components/parameters/WordPressThemeName' }
     patch:
       tags: [WordPress]
       summary: Activate a theme
@@ -9033,8 +9039,16 @@ components:
       name: name
       in: path
       required: true
-      description: The name of the plugin or the theme, as the list of the site gives it.
+      description: The name of the plugin, as the list of the site gives it.
       schema: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$', example: akismet }
+    WordPressThemeName:
+      name: name
+      in: path
+      required: true
+      description: >-
+        The name of the theme, as the list of the site gives it. A theme in a subdirectory of
+        wp-content/themes has one "/" in its name, for example agency/client. Encode it as %2F.
+      schema: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9_][A-Za-z0-9._-]{0,99})?$', example: astra }
     UsageRange:
       name: range
       in: query
@@ -10099,7 +10113,7 @@ components:
           type: array
           maxItems: 10
           uniqueItems: true
-          description: The plugins from WordPress.org that the panel installs and activates after WordPress. A plugin that does not install does not stop the install. The site then gives the error.
+          description: The plugins from WordPress.org that the panel installs and activates after WordPress and after the plugins of the plan (wordpressDefaults of the plan). A plugin of the plan and of the request installs one time. A plugin that does not install does not stop the install. The site then gives the error. The theme of the plan installs after the plugins.
           items: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$' }
           example: [woocommerce]
     WordPressAdmin:
@@ -11848,6 +11862,18 @@ components:
           description: >-
             The server group of the new websites of the plan. Null: each server that is not in
             a reserved group. A request with no value keeps the group of the plan.
+        wordpressDefaults:
+          type: object
+          additionalProperties: false
+          description: >-
+            The plugins and the theme that the agent installs in each new WordPress site of the
+            plan. The plugins of the plan install before the plugins of the install request. The
+            theme installs after all plugins, and the agent activates it. A request replaces the
+            plugins and the theme together. A request with no value keeps the defaults of the
+            plan. No plugins and a null theme remove the defaults.
+          properties:
+            plugins: { type: array, maxItems: 10, uniqueItems: true, items: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$' }, description: WordPress.org slugs. }
+            theme: { type: [string, 'null'], pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$', description: A WordPress.org slug. The agent activates the theme. }
         databaseLimits:
           $ref: '#/components/schemas/DatabaseLimits'
           description: >-

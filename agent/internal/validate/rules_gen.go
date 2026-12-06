@@ -1073,7 +1073,10 @@ const MaxSignInLimit = 600
 // MaxSignInPaths: The largest number of sign-in paths of a website.
 const MaxSignInPaths = 20
 
-// MaxWordpressPlugins: The largest number of plugins that the agent installs with a new WordPress site.
+// MaxWordpressDefaults: The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request.
+const MaxWordpressDefaults = 10
+
+// MaxWordpressPlugins: The largest number of plugins of the request to install a new WordPress site.
 const MaxWordpressPlugins = 10
 
 // MaxWordpressSteps: The largest number of WP-CLI commands in one change of a WordPress site.

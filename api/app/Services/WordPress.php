@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
+use App\Plans\WordPressDefaults;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Support\Carbon;
@@ -68,6 +69,7 @@ final class WordPress
      * Makes the database and the user of a new WordPress site, and the record of the site with
      * the install request. The install request has the passwords: it is encrypted, and the
      * panel removes it when it sends the install job. The caller runs this in a transaction.
+     * The site also gets the plugins and the theme of the plan of the website (WordPressDefaults).
      *
      * @param  array{title: string, adminUser: string, adminEmail: string, locale?: string|null, plugins?: list<string>}  $input
      * @return array{0: WordPressSite, 1: string} The site and the password of the administrator.
@@ -102,7 +104,7 @@ final class WordPress
             'adminPassword' => $password,
             'locale' => $input['locale'] ?? 'en_GB',
             'url' => "https://{$website->name}",
-            'plugins' => array_values($input['plugins'] ?? []),
+            ...self::withDefaults($website, $input['plugins'] ?? []),
         ];
         $site = WordPressSite::updateOrCreate(['website_id' => $website->id], [
             'database_id' => $database->id,
@@ -113,6 +115,21 @@ final class WordPress
         ]);
 
         return [$site, $password];
+    }
+
+    /**
+     * The plugins of an install: the plugins of the plan first, then the plugins of the request,
+     * each one time. With the theme of the plan.
+     *
+     * @param  list<string>  $plugins
+     * @return array{plugins: list<string>, theme?: string}
+     */
+    private static function withDefaults(Website $website, array $plugins): array
+    {
+        $defaults = WordPressDefaults::of($website->plan);
+
+        return ['plugins' => array_values(array_unique([...$defaults['plugins'], ...$plugins]))]
+            + ($defaults['theme'] !== null ? ['theme' => $defaults['theme']] : []);
     }
 
     /**
@@ -413,19 +430,31 @@ final class WordPress
     }
 
     /**
-     * The text of the plugins that did not install with WordPress, or null. WordPress works
-     * without them, so the install succeeds and the site shows the text.
+     * The text of the plugins and of the theme of the plan that did not install with WordPress,
+     * or null. WordPress works without them, so the install succeeds and the site shows the text.
+     * The theme comes first. Each plugin error gets a part of the space, so that the text names
+     * each plugin.
      *
      * @param  array<string, mixed>  $result
      */
     private static function pluginErrors(array $result): ?string
     {
         $errors = array_values(array_filter((array) ($result['pluginErrors'] ?? []), 'is_string'));
-        if ($errors === []) {
+        $theme = is_string($result['themeError'] ?? null) && $result['themeError'] !== '' ? $result['themeError'] : null;
+        if ($errors === [] && $theme === null) {
             return null;
         }
+        $text = $theme === null ? [] : ['WordPress is installed, but the theme of the plan did not install or did not load. Activate a theme on the WordPress tab. '.rtrim(Str::limit($theme, 500, ''), '.').'.'];
+        if ($errors !== []) {
+            $errors = array_slice($errors, 0, InputRules::MAX_WORDPRESS_DEFAULTS + InputRules::MAX_WORDPRESS_PLUGINS);
+            $one = count($errors) === 1;
+            // Each error gets a part of 4000 characters, so that the text names each plugin.
+            $each = min(300, intdiv(4000, count($errors)) - 2);
+            $text[] = ($theme === null ? 'WordPress is installed, but '.($one ? 'a plugin' : 'some plugins') : ($one ? 'A plugin' : 'Some plugins')).' did not install. Install '.($one ? 'it' : 'them').' on the WordPress tab. '
+                .implode(' ', array_map(fn (string $e) => rtrim(Str::limit($e, $each, ''), '.').'.', $errors));
+        }
 
-        return Str::limit('WordPress is installed, but '.(count($errors) === 1 ? 'a plugin' : 'some plugins').' did not install. Install '.(count($errors) === 1 ? 'it' : 'them').' on the WordPress tab. '.implode(' ', array_map(fn (string $e) => rtrim(Str::limit($e, 300, ''), '.').'.', array_slice($errors, 0, InputRules::MAX_WORDPRESS_PLUGINS))), 2000, '');
+        return implode(' ', $text);
     }
 
     /**

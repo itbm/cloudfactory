@@ -14,6 +14,7 @@ use App\Models\Website;
 use App\Plans\PlanFeature;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
+use App\Plans\WordPressDefaults;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
@@ -105,6 +106,8 @@ class PlanController extends Controller
     {
         $d = $request->validate([
             ...PlanFeatures::rules(),
+            // The plugins and the theme of each new WordPress site of the plan.
+            ...WordPressDefaults::rules(),
             'name' => ['required', 'string', 'max:100'],
             'websites' => ['required', 'integer', 'min:1', 'max:1000000'],
             'mailboxes' => ['required', 'integer', 'min:0', 'max:1000000'],
@@ -159,6 +162,7 @@ class PlanController extends Controller
             ...(array_key_exists('serverGroupId', $d) ? ['server_group_id' => $d['serverGroupId']] : []),
             // The switches and limits: a request can give only some of them.
             'features' => PlanFeatures::merge($d['features'] ?? [], $plan->features ?? []),
+            ...WordPressDefaults::fromRequest($d),
             ...(isset($d['databaseLimits']) ? ['database_limits' => [
                 'vcpus' => (float) $d['databaseLimits']['vcpus'],
                 'memoryBytes' => (int) $d['databaseLimits']['memoryBytes'],
@@ -247,6 +251,8 @@ class PlanController extends Controller
             'networks' => $p->networks ?? 0,
             // The server group of the new websites of the plan. Null: each server that is not reserved.
             'serverGroupId' => $p->server_group_id,
+            // The plugins and the theme from WordPress.org of each new WordPress site of the plan.
+            'wordpressDefaults' => WordPressDefaults::of($p),
             // The value of each switch and limit (GET /v1/plan-features).
             'features' => (object) PlanFeatures::values($p->features),
         ];

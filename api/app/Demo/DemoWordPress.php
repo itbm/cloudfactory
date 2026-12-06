@@ -41,7 +41,7 @@ final class DemoWordPress
         $p = $job->payload;
 
         return match ($job->action) {
-            AgentAction::InstallWordPress => ['wordpress' => self::withPlugins(self::withUrl(self::NEW_SITE, $job), (array) ($p['plugins'] ?? []))],
+            AgentAction::InstallWordPress => ['wordpress' => DemoWordPressTools::withTheme(self::withPlugins(self::withUrl(self::NEW_SITE, $job), (array) ($p['plugins'] ?? [])), $p['theme'] ?? null)],
             AgentAction::CheckWordPress, AgentAction::RestoreWordPress => ['wordpress' => $current],
             AgentAction::UpdateWordPress => ['before' => $current, 'wordpress' => self::updated($current, (string) ($p['core'] ?? ''), (array) ($p['plugins'] ?? []), (array) ($p['themes'] ?? []))],
             AgentAction::RunWpCli => ['exitCode' => 0, 'output' => self::output($current, $job), 'ranAt' => now()->toIso8601String(), 'wordpress' => $current],

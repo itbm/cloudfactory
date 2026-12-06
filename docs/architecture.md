@@ -1683,10 +1683,12 @@ The job `InstallWordPress` has these steps:
    updates, not WordPress. For Apache, the agent writes the rewrite rules to `.htaccess`.
    FrankenPHP sends each request with no file to `index.php`. The passwords go to WP-CLI on
    standard input, not in the arguments.
-5. **Install plugins.** `wp plugin install --activate` for each plugin of the install request
-   (`wordpress.plugins` in the API, up to 10 slugs from WordPress.org). A plugin that does not
-   install does not stop the job: WordPress works without it. The result of the job gives the
-   error of each such plugin, and the WordPress tab shows them.
+5. **Install plugins.** `wp plugin install --activate` for each plugin of the plan, and then
+   for each plugin of the install request (`wordpress.plugins` in the API, up to 10 slugs
+   from WordPress.org). A plugin that does not install does not stop the job: WordPress works
+   without it. The result of the job gives the error of each such plugin, and the WordPress
+   tab shows them. Then `wp theme install --activate` for the theme of the plan, with a check
+   that WordPress loads. Refer to [wordpress.md](wordpress.md#defaults-of-a-plan).
 6. **Check WordPress.** The agent reads the versions and the updates.
 
 The site address is `https://<website name>`. A domain that is not verified is not in the
@@ -1795,8 +1797,9 @@ site that is ready, and makes one-time sign-in links. Each change is a job
 `ConfigureWordPress`: the agent runs a list of WP-CLI commands with no shell, and then reads
 the site again. After an activation, the agent makes sure that WordPress loads, and runs the
 undo commands when it does not. A sign-in link adds the must-use plugin
-`cloudfactory-sign-in.php`, which signs in with the token of the link one time. Refer to
-[wordpress.md](wordpress.md).
+`cloudfactory-sign-in.php`, which signs in with the token of the link one time. A plan can
+give plugins and a theme to each new site: the job `InstallWordPress` installs them after
+WordPress. Refer to [wordpress.md](wordpress.md).
 
 ## Uptime checks
 

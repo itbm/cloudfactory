@@ -1075,6 +1075,14 @@ export interface Plan {
   serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
+  /** The plugins and the theme of each new WordPress site of the plan (docs/wordpress.md#defaults-of-a-plan). */
+  wordpressDefaults?: PlanWordPressDefaults;
+}
+
+/** Slugs from WordPress.org. A null theme: the WordPress default theme. */
+export interface PlanWordPressDefaults {
+  plugins: string[];
+  theme: string | null;
 }
 
 /**
@@ -1696,6 +1704,8 @@ export interface WordPressState {
   commands: WpCliCommand[];
   /** The ID of the open WordPress job of the website, or null. */
   busy: string | null;
+  /** The plugins and the theme that the plan of the website gives to a new install. */
+  planDefaults?: PlanWordPressDefaults;
 }
 
 /** One entry of the command log of a website: a command that a user ran with "Run a command". */

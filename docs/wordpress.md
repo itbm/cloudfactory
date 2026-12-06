@@ -2,12 +2,14 @@
 
 This document describes the tools on the **WordPress** tab of a site that is ready: the
 plugins and the themes, the users, the one-time sign-in links, the debug mode and the access
-to wp-admin. For the install, the updates, the restore point, WP-CLI and the staging copy,
+to wp-admin. It also describes the plugins and the theme that a plan gives to each new
+WordPress site. For the install, the updates, the restore point, WP-CLI and the staging copy,
 refer to [architecture.md](architecture.md#wordpress-sites). For the maintenance mode, refer
 to [edge.md](edge.md#maintenance-mode).
 
-Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the sign-in
-plugin and the access rule of wp-admin in the edge container. The test
+Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the install
+of the theme of a plan, the sign-in plugin and the access rule of wp-admin in the edge
+container. The test
 `TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image.
 
 ## How a change runs
@@ -130,7 +132,8 @@ How the link works:
 1. The panel makes a random token of 32 bytes.
 2. The job writes the must-use plugin `cloudfactory-sign-in.php` to the site. It writes the
    SHA-256 hash of the token, the user and the end time to the option
-   `cloudfactory_sign_in`. The job is not in the history of WP-CLI commands.
+   `cloudfactory_sign_in`. The job is not in the history of WP-CLI commands. When a different
+   file has the name of the plugin, the job stops and does not replace that file.
 3. The panel gives the link `https://<site>/wp-login.php?cloudfactory-sign-in=<token>`. The
    panel does not keep the token. The link always uses `https`. It uses the address of the
    site in WordPress only when that address is the name of the website or a verified domain
@@ -220,6 +223,38 @@ cf wordpress admin-access shop.example.com 192.0.2.10 198.51.100.0/24
 cf wordpress admin-access shop.example.com --all
 ```
 
+## Defaults of a plan
+
+A plan can have plugins and a theme for each new WordPress site. The agent installs them when
+it installs WordPress in a website of the plan. The sites that have WordPress do not change.
+
+- The plugins of the plan install first, then the plugins of the install request. A plugin
+  that is in the plan and in the request installs one time. The agent activates each plugin.
+- A plan can have 10 plugins. An install request can have 10 more.
+- The theme installs after the plugins. The agent activates the theme, and then it checks
+  that WordPress loads. When WordPress does not load, the agent activates the previous theme
+  again.
+- A plugin or a theme that does not install does not stop the install. The site is ready, and
+  the **WordPress** tab shows the error. Install or activate the item on the tab.
+- Each plugin and the theme is a name from WordPress.org, for example `wordfence`. The
+  address of a ZIP file is not possible.
+
+The **Install WordPress** card and the **New website** page show the plugins and the theme of
+the plan.
+
+To set the defaults of a plan (administrators only):
+
+1. Open **Plans**.
+2. Click **Edit** on the row of the plan.
+3. In **New WordPress sites**, type the plugins in **Plugins**. Separate them with spaces or
+   commas.
+4. Type the theme in **Theme**.
+5. Click **Save plan**.
+
+To remove the defaults, clear **Plugins** and **Theme**, and save the plan.
+
+![The fields New WordPress sites of a plan](screenshots/wordpress/18-plan-defaults.png)
+
 ## The API
 
 | Request | What it does |
@@ -235,5 +270,8 @@ cf wordpress admin-access shop.example.com --all
 | `POST /v1/websites/{id}/wordpress/sign-in` | Makes a sign-in link: `{"userId": 3}`, or `{}` for the administrator. |
 | `PATCH /v1/websites/{id}/wordpress` | Turns the debug mode on or off: `{"debug": true}`. |
 | `PATCH /v1/websites/{id}/security` | Changes the access list of wp-admin: `{"wordpressAdmin": {"allow": ["192.0.2.10"]}}`. |
+| `PATCH /v1/plans/{id}` | Changes the defaults of a plan: `{"wordpressDefaults": {"plugins": ["wordfence"], "theme": "astra"}}`, with the other fields of the plan. A request with no `wordpressDefaults` keeps them. |
 
-Each change gives the status 202 with the job. Refer to `openapi/openapi.yaml`.
+Each change of a website gives the status 202 with the job. A theme in a subdirectory of
+`wp-content/themes` has one `/` in its name, for example `agency/client`. Encode it as `%2F` in
+the path. Refer to `openapi/openapi.yaml`.

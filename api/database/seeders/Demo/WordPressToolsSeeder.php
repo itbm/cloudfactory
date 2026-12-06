@@ -2,13 +2,15 @@
 
 namespace Database\Seeders\Demo;
 
+use App\Models\Plan;
 use App\Models\WordPressSite;
 use Illuminate\Support\Str;
 
 /**
  * The WordPress tools (docs/wordpress.md): the users of the WordPress sites from the last check,
  * and the debug mode. Corner Bakery has the debug mode on, because the update of Elementor
- * failed. Only the office of Acme opens wp-admin on the website of Acme.
+ * failed. Only the office of Acme opens wp-admin on the website of Acme. The plan Business
+ * installs two plugins and a theme in each new WordPress site.
  */
 class WordPressToolsSeeder extends AreaSeeder
 {
@@ -38,5 +40,6 @@ class WordPressToolsSeeder extends AreaSeeder
         }
         $acme = $this->website('acme.example.com');
         $acme->update(['security' => [...($acme->security ?? []), 'adminAllow' => ['192.0.2.10', '198.51.100.0/24']]]);
+        Plan::where('name', 'Business')->firstOrFail()->update(['wordpress_defaults' => ['plugins' => ['wordfence', 'redis-cache'], 'theme' => 'astra']]);
     }
 }

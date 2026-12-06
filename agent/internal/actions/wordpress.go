@@ -343,8 +343,11 @@ func checkInstall(req *agentv1.InstallWordPressRequest) error {
 	if validate.DatabasePassword(req.GetDatabasePassword()) != nil || validate.DatabasePassword(req.GetAdminPassword()) != nil {
 		errs = append(errs, errors.New("each password must have 16 to 64 letters and digits"))
 	}
-	if len(req.GetPlugins()) > validate.MaxWordpressPlugins {
-		errs = append(errs, fmt.Errorf("an install can have %d plugins", validate.MaxWordpressPlugins))
+	if len(req.GetPlugins()) > validate.MaxWordpressDefaults+validate.MaxWordpressPlugins {
+		errs = append(errs, fmt.Errorf("an install can have %d plugins", validate.MaxWordpressDefaults+validate.MaxWordpressPlugins))
+	}
+	if req.GetTheme() != "" {
+		errs = append(errs, validate.WordpressSlug(req.GetTheme()))
 	}
 	for _, slug := range req.GetPlugins() {
 		errs = append(errs, validate.WordpressSlug(slug))
@@ -391,6 +394,7 @@ func (d *Deps) InstallWordPress(req *agentv1.InstallWordPressRequest) (jobs.Job,
 	}
 	var inv wpInventory
 	var pluginErrors []string
+	themeError := ""
 	steps := []jobs.Step{
 		{Name: "Check the website", Do: func(ctx context.Context) error {
 			site, err := d.wordpressSite(req.GetWebsiteId())
@@ -484,6 +488,9 @@ else echo used; fi`, "sh", d.siteRoot(site), wpDefaultPage, req.GetDatabaseName(
 				return err
 			}
 			pluginErrors = d.wpInstallPlugins(ctx, site, req.GetPlugins())
+			if req.GetTheme() != "" && ctx.Err() == nil {
+				themeError = d.wpInstallTheme(ctx, site, req.GetTheme())
+			}
 			// A job that stops is not a plugin error.
 			return ctx.Err()
 		}},
@@ -500,6 +507,9 @@ else echo used; fi`, "sh", d.siteRoot(site), wpDefaultPage, req.GetDatabaseName(
 		result := map[string]any{"wordpress": inv.result()}
 		if len(pluginErrors) > 0 {
 			result["pluginErrors"] = pluginErrors
+		}
+		if themeError != "" {
+			result["themeError"] = themeError
 		}
 		return result
 	}}, nil

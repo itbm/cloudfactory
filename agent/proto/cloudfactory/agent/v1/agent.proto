@@ -1609,9 +1609,15 @@ message InstallWordPressRequest {
   // the name later, when the owner verifies the domain.
   string url = 12;
   // The slugs of the plugins from WordPress.org that the agent installs and activates after
-  // WordPress, for example "woocommerce". Up to 10. A plugin that does not install does not stop
-  // the install: the result gives its error.
+  // WordPress, for example "woocommerce". Up to 20: the plugins of the plan, then the plugins
+  // of the request. A plugin that does not install does not stop the install: the result gives
+  // its error.
   repeated string plugins = 13;
+  // The slug of a theme from WordPress.org that the agent installs and activates after the
+  // plugins: the theme of the plan. When WordPress does not load with the theme, the agent
+  // activates the previous theme again. A theme that does not install does not stop the
+  // install: the result gives its error.
+  string theme = 14;
 }
 
 message CheckWordPressRequest {

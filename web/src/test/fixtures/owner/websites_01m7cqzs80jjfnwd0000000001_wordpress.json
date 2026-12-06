@@ -119,6 +119,13 @@
                 "jobId": "01m7cqzs802ghns6000000000j"
             }
         ],
-        "busy": null
+        "busy": null,
+        "planDefaults": {
+            "plugins": [
+                "wordfence",
+                "redis-cache"
+            ],
+            "theme": "astra"
+        }
     }
 }

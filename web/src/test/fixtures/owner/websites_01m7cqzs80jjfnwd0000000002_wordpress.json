@@ -62,6 +62,13 @@
             "error": null
         },
         "commands": [],
-        "busy": null
+        "busy": null,
+        "planDefaults": {
+            "plugins": [
+                "wordfence",
+                "redis-cache"
+            ],
+            "theme": "astra"
+        }
     }
 }

@@ -9,6 +9,7 @@ use App\Models\AgentJob;
 use App\Models\Website;
 use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
+use App\Plans\WordPressDefaults;
 use App\Services\Audit;
 use App\Services\WordPress;
 use App\Services\WordPressTools;
@@ -29,7 +30,10 @@ class WordPressController extends Controller
 {
     use WordPressAccess;
 
-    /** The WordPress site of a website, or null, and the last WP-CLI commands. */
+    /**
+     * The WordPress site of a website, or null, and the last WP-CLI commands. With the plugins
+     * and the theme that the plan of the website gives to a new install.
+     */
     public function show(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->findWebsite($request, $websiteId);
@@ -39,6 +43,7 @@ class WordPressController extends Controller
             'wordpress' => $site ? WordPress::resource($site) : null,
             'commands' => $this->presentCommands($request, $website->wordpressCommands()->with('user')->limit(20)->get()),
             'busy' => $this->busyJob($website)?->id,
+            'planDefaults' => WordPressDefaults::of($website->plan),
         ]);
     }
 

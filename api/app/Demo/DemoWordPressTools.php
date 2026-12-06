@@ -101,6 +101,23 @@ final class DemoWordPressTools
     }
 
     /**
+     * A new site with the theme of its plan: the theme is active (WordPressDefaults).
+     *
+     * @param  array<string, mixed>  $inventory
+     * @return array<string, mixed>
+     */
+    public static function withTheme(array $inventory, mixed $theme): array
+    {
+        if (! is_string($theme) || $theme === '') {
+            return $inventory;
+        }
+        $themes = self::deactivateThemes(array_values(array_filter((array) ($inventory['themes'] ?? []), fn ($t) => ($t['name'] ?? null) !== $theme)));
+        $themes[] = ['name' => $theme, 'title' => Str::headline($theme), 'status' => 'active', 'version' => '1.0.0'];
+
+        return ['themes' => $themes] + $inventory;
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $items
      * @return list<array<string, mixed>>
      */

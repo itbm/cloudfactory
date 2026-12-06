@@ -522,7 +522,10 @@ final class InputRules
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
 
-    /** The largest number of plugins that the agent installs with a new WordPress site. */
+    /** The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request. */
+    public const MAX_WORDPRESS_DEFAULTS = 10;
+
+    /** The largest number of plugins of the request to install a new WordPress site. */
     public const MAX_WORDPRESS_PLUGINS = 10;
 
     /** The largest number of WP-CLI commands in one change of a WordPress site. */
