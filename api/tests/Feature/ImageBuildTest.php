@@ -423,6 +423,36 @@ class ImageBuildTest extends TestCase
         $this->assertSame(['registry.example/acme/storefront:2.0', 'sha256:'.str_repeat('3', 64)], array_values(array_intersect_key(JobDispatcher::websitePayload($failing->fresh(), built: false)['website'], ['image' => 1, 'imageDigest' => 1])));
     }
 
+    public function test_the_new_version_after_an_update_waits_for_a_deploy_that_started_during_the_update(): void
+    {
+        $customer = $this->customer($this->plan(['features' => ['container_images' => true]]));
+        $image = $this->image(['name' => 'Storefront', 'family' => 'custom', 'php_version' => null, 'reference' => 'registry.example/acme/storefront', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 8080, 'custom' => true, 'available_tag' => '2.0', 'available_digest' => 'sha256:'.str_repeat('3', 64)]);
+        $server = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        $website = $this->website($customer, $server, $image, 'shop.example');
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->connect($website, ['buildMode' => 'commands']);
+        $this->deploy($website, null);
+        $rollout = app(RolloutEngine::class)->start($image->fresh());
+        $update = AgentJob::where('rollout_id', $rollout->id)->sole();
+
+        // A deploy starts while the update runs. It has the version of before the update.
+        $answer = $this->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json();
+        $deploy = AgentJob::findOrFail($answer['job']['id']);
+        $this->assertSame(['registry.example/acme/storefront:1.0', self::DIGEST], [$deploy->payload['website']['image'], $deploy->payload['website']['imageDigest']]);
+        $this->finish($update, JobState::Succeeded);
+        // The new version goes to the server when the deploy is complete, not before it: a job
+        // now would have the release of before the deploy.
+        $this->assertSame(0, AgentJob::where('website_id', $website->id)->where('action', AgentAction::SetRuntime)->whereNull('rollout_id')->count());
+
+        $this->finish($deploy, JobState::Succeeded, ['commit' => str_repeat('b', 40), 'imageId' => '']);
+        $again = AgentJob::where('website_id', $website->id)->where('action', AgentAction::SetRuntime)->whereNull('rollout_id')->sole();
+        $this->assertSame(['registry.example/acme/storefront:2.0', 'sha256:'.str_repeat('3', 64)], [$again->payload['website']['image'], $again->payload['website']['imageDigest']]);
+        $this->assertSame($website->fresh()->document_root, $again->payload['website']['documentRoot']);
+        $this->assertStringContainsString($answer['release']['id'], $again->payload['website']['documentRoot']);
+        $this->assertSame(['image_tag' => '1.0', 'image_pin' => ['digest' => self::DIGEST]], $again->payload['revert']);
+    }
+
     public function test_a_move_keeps_only_the_built_image_that_the_website_runs(): void
     {
         $website = $this->site();

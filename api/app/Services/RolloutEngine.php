@@ -101,14 +101,11 @@ class RolloutEngine
             $locked->changeTo(RolloutState::RolledBack);
 
             // Jobs that the agent has not started do not run. The website stays on the version
-            // that it had before the job (the "revert" of the job). A job that ended at this
-            // moment keeps its result: jobFinished then puts its website back.
-            $stopped = AgentJob::where('rollout_id', $locked->id)->where('state', JobState::Queued->value)->get()
-                ->filter(fn (AgentJob $job) => $job->moveTo(JobState::Failed, ['error' => 'Stopped by the roll back.', 'finished_at' => now()]));
-            foreach ($stopped as $job) {
-                Website::whereKey($job->website_id)->where('image_id', $locked->image_id)
-                    ->update($job->payload['revert'] ?? ['image_tag' => $locked->from_tag]);
-            }
+            // that it has: the panel changes the website only when its job succeeds (updated). A
+            // job that ended at this moment keeps its result: jobFinished then puts its website
+            // back.
+            AgentJob::where('rollout_id', $locked->id)->where('state', JobState::Queued->value)->get()
+                ->each(fn (AgentJob $job) => $job->moveTo(JobState::Failed, ['error' => 'Stopped by the roll back.', 'finished_at' => now()]));
 
             // A website that changed to a different image after its update keeps that image.
             foreach (Website::whereIn('id', $locked->updated_ids)->where('image_id', $locked->image_id)->get() as $website) {
@@ -178,31 +175,46 @@ class RolloutEngine
     }
 
     /**
-     * The update of a website succeeded. The image keeps the old digest until the end of the
-     * rollout, so the website keeps the new digest in its pin: its later jobs run the new
-     * version too. An empty digest pulls the tag. The pin comes only now: a job that the panel
-     * sends while the update runs has the version of before the update, which is correct when
-     * the update fails.
+     * The update of a website succeeded. The website gets the new tag, and the digest of the job
+     * in its pin: the image keeps the old digest until the end of the rollout. An empty digest
+     * pulls the tag. The panel changes the website only now, so a job that it sends while the
+     * update runs has the version of before the update, which is correct when the update fails.
      *
      * The agent runs such a job after the update, and the payload of a job does not change. So
-     * when an open job of the website has a different version, the panel sends the new version
-     * again after that job.
+     * the panel sends the new version again after that job. When a deploy or a go back is in
+     * progress, the panel sends it when that job is complete, with the release of that job
+     * (ImageBuilds::sendAfterJob). When this change fails, the website gets the version of the
+     * last such job, unless the website changed after this change (revertIf).
      */
     private function updated(Rollout $rollout, AgentJob $job): void
     {
         $website = Website::with(['image', 'domains', 'server'])->find($job->website_id);
-        if ($website === null || $website->image_id !== $rollout->image_id || $website->image_tag !== $rollout->to_tag) {
+        if ($website === null || $website->image_id !== $rollout->image_id) {
             return;
         }
-        $digest = (string) $rollout->image->available_digest;
-        $website->update(['image_pin' => ['digest' => $digest]]);
-        $image = $rollout->image->reference.':'.$rollout->to_tag;
-        $behind = AgentJob::where('website_id', $website->id)->whereKeyNot($job->id)->whereNull('finished_at')->get(['id', 'payload'])
-            ->contains(fn (AgentJob $open) => str_starts_with((string) ($open->payload['website']['image'] ?? ''), $rollout->image->reference.':')
-                && ($open->payload['website']['image'] !== $image || (string) ($open->payload['website']['imageDigest'] ?? '') !== $digest));
-        if ($behind) {
-            $this->dispatcher->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website), "Update {$rollout->image->name} to {$rollout->to_tag}", $website, $rollout->to_tag);
+        // The deploy or the go back first, and then the website: the order of JobOutcome.
+        $deploy = ImageBuilds::lockOpenJob($website);
+        $version = ['digest' => (string) ($job->payload['website']['imageDigest'] ?? '')];
+        $website->update(['image_tag' => $rollout->to_tag, 'image_pin' => $version]);
+
+        $reference = $rollout->image->reference.':';
+        $last = AgentJob::where('website_id', $website->id)->whereKeyNot($job->id)->whereNull('finished_at')
+            ->orderBy('created_at')->orderBy('id')->get(['id', 'payload'])
+            ->filter(fn (AgentJob $open) => str_starts_with((string) ($open->payload['website']['image'] ?? ''), $reference)
+                && ($open->payload['website']['image'] !== $reference.$rollout->to_tag || (string) ($open->payload['website']['imageDigest'] ?? '') !== $version['digest']))
+            ->last();
+        if ($last === null) {
+            return;
         }
+        $title = "Update {$rollout->image->name} to {$rollout->to_tag}";
+        $more = [
+            'revert' => ['image_tag' => substr((string) $last->payload['website']['image'], strlen($reference)), 'image_pin' => ['digest' => (string) ($last->payload['website']['imageDigest'] ?? '')]],
+            'revertIf' => ['image_id' => $rollout->image_id, 'image_pin' => $version],
+        ];
+        if ($deploy !== null && ImageBuilds::sendAfterJob($website, $title, $rollout->to_tag, $more)) {
+            return;
+        }
+        $this->dispatcher->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + $more, $title, $website, $rollout->to_tag);
     }
 
     private function stageBusy(Rollout $rollout): bool
@@ -225,11 +237,12 @@ class RolloutEngine
             // The digest only: the HTTP port and the start command of an image of an
             // administrator apply to all its websites when the administrator changes them.
             $before = ['digest' => (string) $rollout->image->digest];
-            $after = ['digest' => (string) $rollout->image->available_digest];
+            // A new tag with no known digest does not keep the digest of the old tag.
+            $digest = $rollout->image->available_digest ?? ($rollout->to_tag === $rollout->image->tag ? $rollout->image->digest : null);
+            $after = ['digest' => (string) $digest];
             $rollout->image->update([
                 'tag' => $rollout->to_tag,
-                // A new tag with no known digest does not keep the digest of the old tag.
-                'digest' => $rollout->image->available_digest ?? ($rollout->to_tag === $rollout->image->tag ? $rollout->image->digest : null),
+                'digest' => $digest,
                 'available_tag' => null,
                 'available_digest' => null,
             ]);
@@ -305,17 +318,15 @@ class RolloutEngine
 
         $image = $rollout->image;
         foreach (Website::whereIn('id', $next)->get() as $website) {
-            // The version of before the job. A website that fails its health check, or whose job
-            // the roll back stops, gets it again. The website gets the pin of the new version
-            // when the job succeeds (updated).
-            $revert = ['image_id' => $image->id, 'image_tag' => $website->currentTag(), 'image_pin' => $website->image_pin];
-            $website->update(['image_tag' => $rollout->to_tag]);
+            // The website keeps its tag and its pin until the job succeeds (updated). Thus a job
+            // that fails, or that the roll back stops, changes nothing in the panel (an empty
+            // "revert").
             $payload = JobDispatcher::websitePayload($website);
             $payload['website']['image'] = $image->reference.':'.$rollout->to_tag;
             $payload['website']['imageDigest'] = $image->available_digest;
             $payload['previousImageId'] = $image->id;
-            $payload['previousTag'] = $revert['image_tag'];
-            $payload['revert'] = $revert;
+            $payload['previousTag'] = $website->currentTag();
+            $payload['revert'] = [];
             $payload['healthCheck'] = JobDispatcher::HEALTH_CHECK;
             $this->dispatcher->dispatch($website->server, AgentAction::SetRuntime, $payload, "Update {$image->name} to {$rollout->to_tag}", $website, $rollout->to_tag, $rollout->id);
         }
