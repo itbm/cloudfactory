@@ -1,9 +1,10 @@
 import { Check, Circle, Cloud, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
 import { contextCustomers, inContext, visibleWebsites } from "../api/selectors";
 import { cancelDnssecRollover, checkDnsZone, createDnsZone, deleteDnsRecord, deleteDnsZone, exportDnsZone, importDnsZone, saveDnsRecord, setDnssec, showDnsZone, startDnssecRollover, syncDnsZone, type DnsImportResult } from "../api/store";
+import type { DnsTemplateResult } from "../api/dnsTemplates";
 import type { DnsRecord, DnsRecordType, DnssecParent, DnssecRolloverStep, DnsZone, State } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Empty, Field, FormError, JobError, Modal, PageHeader, RowMenu, Status, TableWrap, Toggle } from "../components/ui";
@@ -22,6 +23,8 @@ export function DnsPage() {
   const { id } = useParams();
   return id ? <ZonePage id={id} /> : <ZoneList />;
 }
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const ROLLOVER_STEPS = ["Publish the new key on the DNS servers", "Give the new DS record to the registrar", "Sign with both keys, then remove the old key"];
 const ROLLOVER_STEP_INDEX: Record<DnssecRolloverStep, number> = { publish: 0, submit: 1, retire: 2 };
@@ -247,13 +250,20 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
   // "": the name servers of the panel.
   const [accountId, setAccountId] = useState(() => panel ? "" : accounts[0]?.id ?? "");
   const [importRecords, setImportRecords] = useState(true);
+  const [applyTemplate, setApplyTemplate] = useState(true);
+  // The zone is made, and the panel did not add some records of the DNS template.
+  const [made, setMade] = useState<{ id: string; template: DnsTemplateResult } | null>(null);
   const account = accounts.find((a) => a.id === accountId);
   const create = useAction(createDnsZone);
   const customer = customers.find((c) => c.id === customerId);
   const own = state.dnsZones.filter((z) => z.customerId === customerId).length;
   const allowed = state.plans.find((p) => p.id === customer?.planId)?.dnsZones;
   const full = allowed !== undefined && own >= allowed;
+  // The template of the customer that the user selects: each brand can have a different template.
+  const template = state.dnsTemplateRecords[customerId] ?? 0;
+  const templateHint = useId();
 
+  if (made) return <TemplateSkippedDialog template={made.template} onOpen={() => { onClose(); navigate(`/dns/${made.id}`); }} />;
   return (
     <Modal
       title="New DNS zone"
@@ -262,11 +272,14 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
     >
       <form id="new-zone" noValidate onSubmit={async (e) => {
         e.preventDefault();
-        const r = await create.run(name, customerId, account?.id, importRecords);
-        if (r.ok) {
-          onClose();
-          navigate(`/dns/${r.value}`);
+        const r = await create.run(name, customerId, account?.id, importRecords, applyTemplate);
+        if (!r.ok) return;
+        if (r.value.template && r.value.template.skipped.length > 0) {
+          setMade({ id: r.value.id, template: r.value.template });
+          return;
         }
+        onClose();
+        navigate(`/dns/${r.value.id}`);
       }}>
         <FormError error={create.error} shown={["name", "customerId", "accountId"]} />
         {customers.length > 1 && (
@@ -303,12 +316,53 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
         {account && (
           <label className="check" style={{ marginTop: 10 }}><input type="checkbox" checked={importRecords} onChange={(e) => setImportRecords(e.target.checked)} />Copy the records that {account.providerName} has for the domain now</label>
         )}
+        {template > 0 && (
+          <>
+            <label className="check" style={{ marginTop: 10 }}><input type="checkbox" aria-describedby={templateHint} checked={applyTemplate} onChange={(e) => setApplyTemplate(e.target.checked)} />Add the records of the DNS template</label>
+            {/* The hint is not in a field, thus it has the classes of the other help texts of the dialog. */}
+            <p id={templateHint} className="muted small" style={{ marginTop: 0 }}>
+              {plural(template, "record", "records")}, for example the mail records of the brand. You can change or remove them later.
+              {account && importRecords && ` The zone gets the template only when ${account.providerName} has no records for the domain.`}
+            </p>
+          </>
+        )}
         <p className="muted small" style={{ marginTop: 14 }}>
           {account
             ? `The panel makes the address records of the websites of the customer that have a domain in the zone. ${account.providerName} keeps the name server records. The domain continues to use its current DNS provider until you change the name servers at the registrar.`
             : "The panel makes the name server records of the zone, and the address records of the websites of the customer that have a domain in the zone. The domain continues to use its current DNS provider until you change the name servers at the registrar."}
         </p>
       </form>
+    </Modal>
+  );
+}
+
+/** Shows the records of the DNS template that the panel did not add to the new zone, with the reasons. */
+function TemplateSkippedDialog({ template, onOpen }: { template: DnsTemplateResult; onOpen: () => void }) {
+  return (
+    <Modal
+      wide
+      title="The DNS zone is ready"
+      onClose={onOpen}
+      footer={<button type="button" className="btn btn-primary" onClick={onOpen}>Open the zone</button>}
+    >
+      <p role="status">
+        {template.added.length > 0 && <>The zone got {plural(template.added.length, "record", "records")} of the DNS template. </>}
+        <strong>The panel did not add {plural(template.skipped.length, "record", "records")} of the template.</strong> You can add records to the zone yourself.
+      </p>
+      <TableWrap>
+        <table>
+          <caption className="visually-hidden">Records of the DNS template that the panel did not add</caption>
+          <thead><tr><th scope="col">Record</th><th scope="col">Text and reason</th></tr></thead>
+          <tbody>
+            {template.skipped.map((s, i) => (
+              <tr key={`${i}-${s.line}-${s.code}`}>
+                <td className="nowrap">{s.line}</td>
+                <td style={{ maxWidth: 480, overflowWrap: "anywhere" }}><code>{s.text}</code><span className="cell-sub">{s.reason}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
     </Modal>
   );
 }
@@ -693,7 +747,6 @@ function ImportDialog({ zone, onClose }: { zone: DnsZone; onClose: () => void })
   const [fileError, setFileError] = useState<string | null>(null);
   const run = useAction(importDnsZone);
   const picker = useRef<HTMLInputElement>(null);
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   return (
     <Modal
@@ -796,7 +849,7 @@ function ImportDialog({ zone, onClose }: { zone: DnsZone; onClose: () => void })
   );
 }
 
-const VALUE_HELP: Record<DnsRecordType, { label: string; placeholder: string; hint: string }> = {
+export const VALUE_HELP: Record<DnsRecordType, { label: string; placeholder: string; hint: string }> = {
   A: { label: "IPv4 address", placeholder: "203.0.113.10", hint: "The IPv4 address that the name points to." },
   AAAA: { label: "IPv6 address", placeholder: "2001:db8::10", hint: "The IPv6 address that the name points to." },
   CNAME: { label: "Target", placeholder: "shop.example.net", hint: "The host name that the name is an alias of. A name with a CNAME record has no other records." },
@@ -828,16 +881,16 @@ const VALUE_HELP: Record<DnsRecordType, { label: string; placeholder: string; hi
 };
 
 /** The priority under the value of a record. The priority 0 of an HTTPS or SVCB record is the alias mode. */
-const priorityText = (r: { type: DnsRecordType; priority?: number }) =>
+export const priorityText = (r: { type: DnsRecordType; priority?: number }) =>
   r.priority === 0 && (r.type === "HTTPS" || r.type === "SVCB") ? "Priority 0 (alias mode)" : `Priority ${r.priority}`;
 
 /** The record types that can go through the proxy of a DNS provider, for example Cloudflare. */
-const PROXY_TYPES: DnsRecordType[] = ["A", "AAAA", "CNAME"];
+export const PROXY_TYPES: DnsRecordType[] = ["A", "AAAA", "CNAME"];
 
 /** The first priority of a new record. An HTTPS or SVCB record usually starts at 1. */
-const firstPriority = (type: DnsRecordType) => (type === "HTTPS" || type === "SVCB" ? "1" : "10");
+export const firstPriority = (type: DnsRecordType) => (type === "HTTPS" || type === "SVCB" ? "1" : "10");
 
-const TTLS = [300, 900, 3600, 14400, 86400];
+export const TTLS = [300, 900, 3600, 14400, 86400];
 
 function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRecord; onClose: () => void }) {
   const [type, setType] = useState<DnsRecordType>(record?.type ?? "A");

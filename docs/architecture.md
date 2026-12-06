@@ -466,6 +466,8 @@ syslog server over TLS, Grafana Loki or an HTTP log intake (`agent/internal/logs
 to [log-forwarding.md](log-forwarding.md).
 
 ```text
+                              ┌──► tap ──► visitor statistics ──► <dataDir>/stats/<website ID>/<day>.json
+                              │            (20,000 entries)
  Caddy (cf-edge) ──► sitelogs.Receiver ──► tap ──┐
                                                  ├──► queue of each forwarder ──► syslog+tls / Loki / HTTPS
  website.log ──► cf-agent log-follow ──► worker ─┘     (10,000 entries or 4 MiB)
@@ -484,6 +486,28 @@ to [log-forwarding.md](log-forwarding.md).
   connects, uses no proxy and does not follow redirects.
 - The worker keeps the forwarders of each website in `<dataDir>/logship/<website ID>.json`
   (mode `0600`). The panel sends the full list after each change (`SetLogForwarding`).
+
+### Visitor statistics
+
+The worker of the agent counts the requests of the websites that have statistics on
+(`agent/internal/visitorstats`). The upper path of the diagram above is the statistics.
+Refer to [visitor-statistics.md](visitor-statistics.md).
+
+- The tap of the statistics puts each entry of the access log in a queue of 20,000 entries,
+  and returns at once. A full queue drops the entry and counts it.
+- The aggregator keeps the current day of each website in memory: the counters, the top
+  lists (space-saving, 1,000 items) and a HyperLogLog sketch of the visitors (16,384
+  registers). It writes the day to `<dataDir>/stats/<website ID>/<YYYY-MM-DD>.json` (mode
+  `0600`) each minute and when the worker stops. A day that ended keeps the 100 largest
+  items of each list and the estimate of the visitors, with no registers.
+- The hash of a visitor is SHA-256 of a random salt of the day, the IP address and the user
+  agent. The salt is in `<dataDir>/stats/salt-<YYYY-MM-DD>` (mode `0600`). The worker
+  deletes it at the end of the day (UTC).
+- The worker finds the country in a MaxMind DB file (`visitorstats.Geo`): the DB-IP Country
+  Lite database, which it downloads each month to `<dataDir>/geoip`, or a local file (the
+  setting `geoip`). It opens a new file with no restart.
+- The panel turns the statistics on or off with the job `SetVisitorStats`, and reads a range
+  of days with `GetVisitorStats`. The panel keeps only the switch (`websites.visitor_stats`).
 
 ### Protection of a website
 
@@ -2933,7 +2957,13 @@ updated websites back to the old tag.
 - **Edge proxy and SFTP.** A new agent version brings new images for the edge proxy and the
   SFTP container. The agent starts each of them again when its unit changed.
 - **Panel.** The installation script of a new release, or `cf-agent panel update`, changes the
-  panel containers to the images of the version of the agent. Refer to
+  panel containers to the images of the version of the agent. An administrator can also
+  update the panel from the panel. The panel then sends these jobs to the agent of the panel
+  server: `CheckPanelUpdate`, a backup of the kind `update` (`BackupPanel`) unless the
+  administrator updates with no backup, `UpdateAgent` when the agent does not have the
+  release, and `UpdatePanel`. If a step of `UpdatePanel` fails, the agent puts back the
+  previous panel. When this update installed a new agent, the agent also puts back the
+  previous agent. Refer to
   [installation.md](installation.md#update-to-a-new-release).
 
 ## Backups
@@ -3165,7 +3195,9 @@ of the browser with the certificate of the panel domain.
 
 Each night, after the backups of the websites, the panel starts a backup of the panel
 (`BackupPanel`) on the panel server. The installer makes one before an update
-(`cf-agent panel backup --kind update`), and an administrator can make one at any time.
+(`cf-agent panel backup --kind update`). An update from the panel makes one after the check of
+the release, unless the administrator updates with no backup. An administrator can make one at
+any time.
 
 ```text
  root helper ──► pg_dump in cf-panel-db ──► /var/lib/cloudfactory/panel-backup/panel.dump
@@ -3184,9 +3216,13 @@ Each night, after the backups of the websites, the panel starts a backup of the 
   retention applies to the snapshots of one kind.
 - `cf-agent panel restore` runs as root, with no panel. It restores a snapshot into a
   directory that only root can read, stops the panel, puts back the files with the owners of
-  this server, loads the dump with `pg_restore --single-transaction`, and starts the panel
-  (`agent/internal/actions/panelrestore.go`). The API applies the migrations of a later
-  release when it starts.
+  this server, puts back the database, and starts the panel
+  (`agent/internal/actions/panelrestore.go`). pg_restore writes the SQL of the dump. psql then
+  empties the schema `public` and runs that SQL in one transaction, so an error leaves the
+  database as it was, and the tables of a later release go. The same transaction sets an update
+  of the panel that the backup has in the state `running` to `failed`
+  (`restorePanelDatabase` and `panelStopUpdateSQL` in `agent/internal/actions/panelupdate.go`).
+  The API applies the migrations of a later release when it starts.
 
 ### The panel certificate
 
