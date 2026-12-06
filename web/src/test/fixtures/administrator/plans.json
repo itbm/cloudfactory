@@ -57,6 +57,8 @@
                     "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
+                    "storage_buckets": 20,
+                    "storage_bytes": 107374182400,
                     "terminal": true,
                     "visitor_stats": true,
                     "wordpress": true
@@ -119,6 +121,8 @@
                     "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
+                    "storage_buckets": 5,
+                    "storage_bytes": 26843545600,
                     "terminal": true,
                     "visitor_stats": true,
                     "wordpress": true
@@ -173,6 +177,8 @@
                     "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
+                    "storage_buckets": 0,
+                    "storage_bytes": 10737418240,
                     "terminal": true,
                     "visitor_stats": true,
                     "wordpress": true

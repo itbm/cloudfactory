@@ -80,6 +80,24 @@
                 "default": true
             },
             {
+                "key": "storage_buckets",
+                "kind": "limit",
+                "label": "S3 buckets",
+                "description": "The number of S3 buckets of the customer. 0 turns S3 storage off.",
+                "default": 0,
+                "unit": "count",
+                "max": 1000
+            },
+            {
+                "key": "storage_bytes",
+                "kind": "limit",
+                "label": "S3 storage",
+                "description": "The disk space for all S3 buckets of the customer.",
+                "default": 10737418240,
+                "unit": "bytes",
+                "max": 1125899906842624
+            },
+            {
                 "key": "terminal",
                 "kind": "switch",
                 "label": "Web terminal and commands",

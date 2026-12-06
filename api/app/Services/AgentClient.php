@@ -16,6 +16,7 @@ use App\Services\Dns\Zones;
 use App\Services\Packs\Packs;
 use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
+use App\Services\Storage\StorageKeys;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -57,6 +58,8 @@ class AgentClient
                 ...Zones::keysFor($job),
                 // The secondary DNS servers and their TSIG secrets are not in the job either.
                 ...Secondaries::forAgent($job),
+                // The S3 keys of a storage instance, with their secret keys, are not in the job.
+                ...StorageKeys::forAgent($job),
                 // The credentials of the object storage and the password of the repository are not
                 // in the job. The panel adds the current values each time that it sends the job.
                 // Second audit, finding F08: a server with its own key gets that key only.
