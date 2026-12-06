@@ -415,6 +415,43 @@ class BandwidthBlockTest extends TestCase
         $this->assertSame([$new->id, true], [$job->server_id, $job->payload['blocked']]);
     }
 
+    public function test_a_new_month_during_a_move_ends_the_block_with_its_reason(): void
+    {
+        $this->moveServer($this->srv, 'web-1', '203.0.113.1');
+        $new = $this->moveServer($this->server(), 'web-2', '203.0.113.2');
+        $this->blocked();
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+        $this->actingWith($this->admin);
+        $this->postJson("/api/v1/websites/{$this->site->id}/move", ['serverId' => $new->id])->assertAccepted();
+
+        // The first report of the new month comes while the website moves: the block waits.
+        $this->travelTo(Carbon::parse('2026-12-01 00:05:00', 'UTC'));
+        $this->report();
+        $this->assertTrue($this->site->fresh()->bandwidth_blocked);
+
+        app(JobOutcome::class)->finish(AgentJob::where('action', AgentAction::ReceiveWebsite->value)->sole(), JobState::Succeeded, null, []);
+        $this->assertFalse($this->site->fresh()->bandwidth_blocked);
+        $this->assertSame('shop.example: A new month started.', AuditEntry::where('action', 'Unblocked website traffic')->sole()->target);
+        $this->assertStringContainsString('ended. A new month started.', NotificationDelivery::where('event', 'website.bandwidth_unblocked')->where('recipient', $this->owner->email)->sole()->body);
+    }
+
+    public function test_a_new_month_during_a_failed_move_ends_the_block_with_its_reason(): void
+    {
+        $this->moveServer($this->srv, 'web-1', '203.0.113.1');
+        $new = $this->moveServer($this->server(), 'web-2', '203.0.113.2');
+        $this->blocked();
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+        $this->actingWith($this->admin);
+        $this->postJson("/api/v1/websites/{$this->site->id}/move", ['serverId' => $new->id])->assertAccepted();
+
+        $this->travelTo(Carbon::parse('2026-12-01 00:05:00', 'UTC'));
+        $this->report();
+        app(JobOutcome::class)->finish(AgentJob::where('action', AgentAction::ReceiveWebsite->value)->sole(), JobState::Failed, 'the tunnel closed', []);
+        $this->assertSame($this->srv->id, $this->site->fresh()->server_id);
+        $this->assertFalse($this->site->fresh()->bandwidth_blocked);
+        $this->assertSame('shop.example: A new month started.', AuditEntry::where('action', 'Unblocked website traffic')->sole()->target);
+    }
+
     /** A server that can receive a website through the tunnel between the servers. */
     private function moveServer(Server $server, string $name, string $address): Server
     {

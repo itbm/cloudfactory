@@ -163,7 +163,7 @@ final class BandwidthBlocks
         $reason = match (true) {
             $blocked => '',
             $limit <= 0 => 'The website has no bandwidth limit now.',
-            $newMonth || $website->bandwidth_month !== self::month($now) => 'A new month started.',
+            $newMonth || $website->bandwidth_month !== self::month($now) || self::blockedBefore($website, $now) => 'A new month started.',
             default => 'The bandwidth limit is larger than the traffic of this month now.',
         };
         Audit::system($blocked ? 'Blocked website traffic' : 'Unblocked website traffic', $blocked ? "{$website->name}: {$amount}" : "{$website->name}: {$reason}", $website->customer_id);
@@ -181,6 +181,20 @@ final class BandwidthBlocks
         }
 
         return true;
+    }
+
+    /**
+     * True when the panel blocked the website in a month before the month of $now. The traffic
+     * of that month blocked the website, so the block ends because a new month started. The
+     * first report of the new month does not end the block of a website that moves: the block
+     * ends at the end of the move (moved and sync), with no flag of the new month.
+     */
+    private static function blockedBefore(Website $website, ?Carbon $now): bool
+    {
+        $job = AgentJob::where('website_id', $website->id)->where('action', AgentAction::SetBandwidthBlock->value)
+            ->orderByDesc('id')->cursor()->first(fn (AgentJob $job) => (bool) ($job->payload['blocked'] ?? false));
+
+        return $job?->created_at !== null && $job->created_at->copy()->utc()->format('Y-m') < self::month($now);
     }
 
     private static function limit(Website $website): int
