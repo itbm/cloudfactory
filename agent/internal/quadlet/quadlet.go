@@ -917,9 +917,12 @@ func PanelUnits(p Panel) map[string]string {
 			append([]string{"ContainerName=cf-panel-api", "Image=" + api,
 				fmt.Sprintf("PublishPort=%s:%d:8080", ServiceAddress, p.APIPort),
 				fmt.Sprintf("PublishPort=%s:%d:8443", ServiceAddress, p.AgentPort)}, env...)...),
-		// The API makes the tables when it starts. The two other containers need them.
+		// The API makes the tables when it starts. The two other containers need them. The
+		// worker takes a message to a chat or webhook channel (the queue "notifications") only
+		// when the queue "default" is empty, so that a slow address of a customer does not stop
+		// the jobs to the agents.
 		"cf-panel-queue.container": unit("Cloudfactory panel queue worker", []string{database, "cf-panel-api.service"},
-			append([]string{"ContainerName=cf-panel-queue", "Image=" + api, "Exec=php artisan queue:work --tries=5"}, env...)...),
+			append([]string{"ContainerName=cf-panel-queue", "Image=" + api, "Exec=php artisan queue:work --queue=default,notifications --tries=5"}, env...)...),
 		"cf-panel-scheduler.container": unit("Cloudfactory panel scheduler", []string{database, "cf-panel-api.service"},
 			append([]string{"ContainerName=cf-panel-scheduler", "Image=" + api, "Exec=php artisan schedule:work"}, env...)...),
 		"cf-panel-terminal.container": unit("Cloudfactory panel terminal relay", nil,
