@@ -277,12 +277,13 @@ steps:
 
 When a step fails, the agent undoes the changes of the job:
 
-- When the step **Turn on the object cache** started, the agent removes the drop-in. It
-  deactivates the plugin when the site did not use it before. A failure before this step
-  does not change the plugin and the drop-in of the site.
-- The agent removes its lines from `wp-config.php`. When it cannot remove the drop-in, for
-  example because MariaDB does not answer, the lines stay with `WP_REDIS_DISABLED`, which turns
-  off the drop-in.
+- When the step **Turn on the object cache** started, or when `wp-config.php` has lines of the
+  panel from an earlier job, the agent removes the drop-in. It deactivates the plugin when the
+  panel activated it. Otherwise, the plugin and the drop-in of the site do not change.
+- When WordPress does not load, the agent removes the drop-in file directly, as the website
+  user.
+- The agent removes its lines from `wp-config.php`. When it cannot remove the drop-in, the
+  lines stay with `WP_REDIS_DISABLED`, which turns off the drop-in.
 - The agent removes the Valkey database. The panel then removes the database from the list
   of the databases.
 
@@ -329,8 +330,10 @@ job shows the error of PHP.
   it. The copy never uses the Valkey database of the live site.
 - A roll back of an update keeps the object cache as it is now. The restore point can be from
   before a change of the object cache. Thus the agent writes the connection to
-  `wp-config.php` again, activates the plugin and copies its drop-in, or it removes the object
-  cache of the restore point. Then it clears the object cache.
+  `wp-config.php` again, clears the object cache, and then activates the plugin and copies its
+  drop-in when the restore removed them. When the object cache is off, the agent removes the
+  drop-in and deactivates the plugin that the restore put back. A drop-in and a plugin that the
+  site had before the roll back stay.
 - After you restore a backup of the database, clear the object cache with
   `cf wordpress cli shop.example.com -- cache flush`.
 - After a move of the website to a different server, the Valkey database stays on the old

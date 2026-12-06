@@ -590,19 +590,22 @@ func (d *Deps) putBackRestorePoint(ctx context.Context, site *Site, s dbServer, 
 	if err := d.putBackFilesAndDatabase(ctx, site, s, name); err != nil {
 		return err
 	}
+	var err error
 	if known {
-		if err := d.keepObjectCache(ctx, site, cache); err != nil {
-			return err
-		}
+		err = d.keepObjectCacheConfig(ctx, site, cache)
 	}
 	// The object cache has the values of the database before the restore. A site with no
-	// object cache has nothing to flush.
+	// object cache has nothing to flush. The flush runs before the commands that load the
+	// plugins, which would read these values.
 	if name != "" {
 		if _, err := d.wp(ctx, site, "", append([]string{"cache", "flush"}, wpMaintenance...)...); err != nil {
 			slog.Warn("no flush of the object cache after the restore point", "website", site.ID, "err", err)
 		}
 	}
-	return nil
+	if known && err == nil {
+		err = d.keepObjectCachePlugin(ctx, site, cache)
+	}
+	return err
 }
 
 // putBackFilesAndDatabase puts back the files and the database of the restore point.

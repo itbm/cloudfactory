@@ -4616,7 +4616,8 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The database server moves, or the object cache of WordPress uses the Valkey database (docs/wordpress.md#object-cache).' }
+        '409': { description: 'The website moves to a different server, or the object cache of WordPress uses the Valkey database (docs/wordpress.md#object-cache).' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/databases/{databaseId}/dumps:
     parameters:
@@ -5009,7 +5010,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/DatabaseUserJob' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The object cache of WordPress uses the Valkey user (docs/wordpress.md#object-cache).' }
+        '409': { description: 'The website moves to a different server, or the object cache of WordPress uses the Valkey user (docs/wordpress.md#object-cache).' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Databases]

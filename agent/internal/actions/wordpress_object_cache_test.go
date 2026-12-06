@@ -265,6 +265,51 @@ func TestObjectCacheOnUndoesAFailedChange(t *testing.T) {
 	if f.Called(wpCmd+"plugin activate") || !f.Called(wpCmd+"plugin deactivate redis-cache") {
 		t.Errorf("calls: %v", f.Calls)
 	}
+
+	// An earlier undo could not remove the drop-in, and left WP_REDIS_DISABLED with the line
+	// of the activation. The next job fails before it changes WordPress, and the agent still
+	// cannot remove the drop-in: the block stays.
+	disabled, err := putObjectCacheBlock(siteConfig, append(objectCacheLines("", "", 0, 0), objectCacheActivated))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, f, v = withObjectCache(t, disabled,
+		execx.Rule{Prefix: wpCmd + "eval " + objectCacheRemoveDropIn, Err: errors.New("exit status 1: Error: Error establishing a database connection.")})
+	v.passwords[cacheName] = "Differentpassword12345"
+	v.rules[cacheName] = []string{"on", "db=1"}
+	if err := run(t)(d.SetWordPressObjectCache(objectCacheRequest(true))); err == nil {
+		t.Fatal("no error")
+	}
+	if f.Called(asSite+"sh -c "+writeWPConfigScript) || f.Called(wpCmd+"plugin deactivate") || !f.Called(wpCmd+"eval "+objectCacheRemoveDropIn) {
+		t.Errorf("calls: %v", f.Calls)
+	}
+	// When the agent can remove the drop-in, it removes the block and deactivates the plugin
+	// that the panel activated.
+	d, f, v = withObjectCache(t, disabled)
+	v.passwords[cacheName] = "Differentpassword12345"
+	v.rules[cacheName] = []string{"on", "db=1"}
+	if err := run(t)(d.SetWordPressObjectCache(objectCacheRequest(true))); err == nil {
+		t.Fatal("no error")
+	}
+	if _, in := lastInput(f, asSite+"sh -c "+writeWPConfigScript); in != siteConfig || !f.Called(wpCmd+"plugin deactivate redis-cache") {
+		t.Errorf("wp-config.php = %q, calls %v", in, f.Calls)
+	}
+
+	// WordPress does not load, because the drop-in has no settings: the agent removes the
+	// drop-in from the host as the website user, and removes the block.
+	d, f, _ = withObjectCache(t, siteConfig,
+		execx.Rule{Prefix: wpCmd + "eval " + objectCacheCheck, Err: errors.New("exit status 1: Error: Connection refused")},
+		execx.Rule{Prefix: wpCmd + "eval " + objectCacheRemoveDropIn, Err: errors.New("exit status 1: Error: Connection refused")},
+		execx.Rule{Prefix: asSite + "sh -c " + removeDropInFileScript, Output: "removed\n"})
+	if err := run(t)(d.SetWordPressObjectCache(objectCacheRequest(true))); err == nil {
+		t.Fatal("no error")
+	}
+	if call, _ := called(f, asSite+"sh -c "+removeDropInFileScript); !strings.HasSuffix(call, " sh "+d.Host.AppDir("acme_x7k2")+"/public") {
+		t.Errorf("call = %q", call)
+	}
+	if _, in := lastInput(f, asSite+"sh -c "+writeWPConfigScript); strings.Contains(in, "WP_REDIS_DISABLED") || !f.Called(wpCmd+"plugin deactivate redis-cache") {
+		t.Errorf("wp-config.php = %q, calls %v", in, f.Calls)
+	}
 }
 
 func TestObjectCacheOff(t *testing.T) {
@@ -339,7 +384,9 @@ func TestObjectCacheRefusesBadRequests(t *testing.T) {
 		"a short password":                  func(r *agentv1.SetWordPressObjectCacheRequest) { r.Password = "short" },
 		"a MariaDB server":                  func(r *agentv1.SetWordPressObjectCacheRequest) { r.DatabaseServer = databaseServer("mariadb") },
 		"no database server":                func(r *agentv1.SetWordPressObjectCacheRequest) { r.DatabaseServer = nil },
-		"a different Unix user":             func(r *agentv1.SetWordPressObjectCacheRequest) { r.UnixUser, r.Database = "other_ab12", "other_ab12_wpcache" },
+		"a different Unix user": func(r *agentv1.SetWordPressObjectCacheRequest) {
+			r.UnixUser, r.Database = "other_ab12", "other_ab12_wpcache"
+		},
 	} {
 		bad := proto.Clone(objectCacheRequest(true)).(*agentv1.SetWordPressObjectCacheRequest)
 		change(bad)
@@ -491,8 +538,55 @@ func TestARestorePointKeepsTheObjectCache(t *testing.T) {
 	if f.Called(asSite+"sh -c "+writeWPConfigScript) || f.Called(wpCmd+"eval "+objectCacheRemoveDropIn) || f.Called(wpCmd+"redis enable") {
 		t.Errorf("calls: %v", f.Calls)
 	}
-}
 
+	// A block with only WP_REDIS_DISABLED is an object cache that is off: the block stays, and
+	// the plugin and the drop-in do not change.
+	disabled, err := putObjectCacheBlock(siteConfig, objectCacheLines("", "", 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f = restore(t, disabled, siteConfig)
+	if _, in := called(f, asSite+"sh -c "+writeWPConfigScript); in != disabled || f.Called(wpCmd+"plugin install") || f.Called(wpCmd+"plugin activate") || f.Called(wpCmd+"redis enable") {
+		t.Errorf("wp-config.php = %q, calls %v", in, f.Calls)
+	}
+
+	// wp-config.php is above the document root, so the restore point does not have it. The
+	// restore puts back the drop-in and the active plugin of a time with the object cache on.
+	f = restore(t, siteConfig, siteConfig,
+		execx.Rule{Prefix: wpCmd + "eval " + objectCacheStateCode, Output: "cf-drop-in:none cf-plugin:inactive"},
+		execx.Rule{Prefix: wpCmd + "plugin is-active redis-cache"})
+	if !f.Called(wpCmd+"eval "+objectCacheRemoveDropIn) || !f.Called(wpCmd+"plugin deactivate redis-cache") || f.Called(asSite+"sh -c "+writeWPConfigScript) {
+		t.Errorf("calls: %v", f.Calls)
+	}
+	// A site with its own Redis Object Cache and no block of the panel keeps it.
+	f = restore(t, siteConfig, siteConfig,
+		execx.Rule{Prefix: wpCmd + "eval " + objectCacheStateCode, Output: "cf-drop-in:redis cf-plugin:active"},
+		execx.Rule{Prefix: wpCmd + "plugin is-active redis-cache"})
+	if f.Called(wpCmd+"eval "+objectCacheRemoveDropIn) || f.Called(wpCmd+"plugin deactivate") {
+		t.Errorf("calls: %v", f.Calls)
+	}
+
+	// With the database: the flush comes before the commands that load the plugins. When the
+	// drop-in and the plugin are back already, the agent does not run them.
+	d, f, _ := withObjectCache(t, on, execx.Rule{Prefix: asSite + "sh -c [ -f \"$1/files.tar.gz\" ]", Output: "files\ndatabase\n"})
+	customerServers(t, d, "mariadb")
+	if err := run(t)(d.RestoreWordPress(&agentv1.RestoreWordPressRequest{JobId: jobID2, WebsiteId: websiteID,
+		Database: &agentv1.DatabaseRef{Engine: "mariadb", Name: "acme_x7k2_wp", DatabaseServer: mariaServerID}})); err != nil {
+		t.Fatal(err)
+	}
+	flush := callIndex(f.Calls, wpCmd+"cache flush")
+	if activate := callIndex(f.Calls, wpCmd+"plugin activate redis-cache"); flush < 0 || activate < flush {
+		t.Errorf("flush %d, activate %d: %v", flush, activate, f.Calls)
+	}
+	d, f, _ = withObjectCache(t, on, execx.Rule{Prefix: wpCmd + "eval " + objectCacheStateCode, Output: "cf-drop-in:redis cf-plugin:active"})
+	f.Rules = append([]execx.Rule{{Prefix: asSite + "sh -c [ -f \"$1/files.tar.gz\" ]", Output: "files\n"}}, f.Rules...)
+	if err := run(t)(d.RestoreWordPress(&agentv1.RestoreWordPressRequest{JobId: jobID2, WebsiteId: websiteID})); err != nil {
+		t.Fatal(err)
+	}
+	if f.Called(wpCmd+"plugin activate") || f.Called(wpCmd+"redis enable") || f.Called(asSite+"sh -c "+writeWPConfigScript) {
+		t.Errorf("calls: %v", f.Calls)
+	}
+}
 
 // The script that writes wp-config.php keeps the mode of the file, leaves no temporary file
 // and replaces the file of a symbolic link.

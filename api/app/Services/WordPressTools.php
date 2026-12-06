@@ -107,6 +107,7 @@ final class WordPressTools
         }
         if (! $active) {
             WordPressObjectCache::refusePluginChange($site, $kind, $name);
+
             return self::dispatch($site, "Deactivate the WordPress plugin {$name}", self::deactivation($name), ['purgeCache' => true], $userId);
         }
 

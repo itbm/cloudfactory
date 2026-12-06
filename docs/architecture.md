@@ -2112,8 +2112,9 @@ file. The connection sets `WP_REDIS_GRACEFUL`, so WordPress operates with no obj
 Valkey does not answer. The panel refuses a removal and a new password for the Valkey database
 while the object cache uses it. A staging copy gets its own Valkey database, and the job
 `StageWordPress` clears the object cache. A roll back of an update keeps the object cache as
-it is: the agent reads the block before it puts back the restore point, and makes the site
-agree with it again after. Refer to [wordpress.md](wordpress.md#object-cache).
+it is: the agent reads the block, the drop-in and the plugin before it puts back the restore
+point, and makes the site agree with them again after. Refer to
+[wordpress.md](wordpress.md#object-cache).
 
 ## Uptime checks
 
