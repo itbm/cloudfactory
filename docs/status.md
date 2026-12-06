@@ -182,7 +182,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/DatabaseServers.php`, `api/app/Http/Controllers/Api/DatabaseServerController.php`, `agent/internal/actions/dbserver.go`, `agent/internal/actions/dbdisk.go`, `web/src/features/DatabaseServersPanel.tsx`, `cli/cmd/cf/dbservers.go`
 
-- Storage servers (part 2 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. Each customer has one storage instance on a storage server: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The first bucket of a customer makes its storage instance, or an administrator makes it. A customer makes S3 buckets and S3 keys. Each key has grants for the buckets of its storage instance, with read access or write access, and the panel shows its secret key one time only. The edge proxy sends the requests for each bucket to its storage instance. The plan limits the number of buckets (`storage_buckets`) and the S3 storage (`storage_bytes`). The page **Storage**, `cf storage`, `cf storage buckets`, `cf storage keys`, `/v1/storage-instances`, `/v1/storage-buckets` and `/v1/storage-keys`. Not done yet: uploads with an ACL header (for example from Laravel and Flysystem), the website variables, the presigned links, the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor, the memory use, the jobs of the buckets and the keys with a real SeaweedFS, and the routes of the buckets in the edge proxy
+- Storage servers (part 3 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. Each customer has one storage instance on a storage server: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The first bucket of a customer makes its storage instance, or an administrator makes it. A customer makes S3 buckets and S3 keys. Each key has grants for the buckets of its storage instance, with read access or write access, and the panel shows its secret key one time only. A key can set ACLs that are not public, so uploads from Laravel and Flysystem operate: each bucket has a public access block, and the edge proxy refuses the requests for a bucket with no signature. A website with a runtime can get a bucket and a key in its environment variables, for the AWS SDKs and the `s3` disk of Laravel. The panel adds the variables when it sends a job of the website. The bucket browser of the panel lists and removes objects with the panel key of the storage instance, and uploads and downloads them with presigned links. Each bucket has CORS origins. The edge proxy sends the requests for each bucket to its storage instance. The plan limits the number of buckets (`storage_buckets`) and the S3 storage (`storage_bytes`). The page **Storage**, the tab **Storage** of a website, `cf storage`, `cf storage buckets`, `cf storage keys`, `cf storage objects`, `cf storage website`, `/v1/storage-instances`, `/v1/storage-buckets` (with its objects and links), `/v1/storage-keys` and `/v1/websites/{id}/storage`. Not done yet: the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor, the memory use, the jobs of the buckets and the keys with a real SeaweedFS, the ACL rules, the public access block and the CORS rule with a real SeaweedFS (a fake S3 server only), the bucket browser and the presigned links with a real SeaweedFS, a Laravel website with the storage variables, the routes of the buckets in the edge proxy, and the refusal of the requests with no signature in a real Caddy
 
   Where:
 
@@ -190,22 +190,31 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Http/Controllers/Api/StorageBucketController.php`
   - `api/app/Http/Controllers/Api/StorageInstanceController.php`
   - `api/app/Http/Controllers/Api/StorageKeyController.php`
+  - `api/app/Http/Controllers/Api/StorageObjectController.php`
   - `api/app/Http/Controllers/Api/StorageServerController.php`
+  - `api/app/Http/Controllers/Api/WebsiteStorageController.php`
   - `api/app/Plans/Features/StorageBuckets.php`
   - `api/app/Plans/Features/StorageBytes.php`
   - `agent/internal/actions/storage.go`
+  - `agent/internal/actions/storagebucketconfig.go`
   - `agent/internal/actions/storagebucketroot.go`
   - `agent/internal/actions/storagebuckets.go`
   - `agent/internal/actions/storageroot.go`
+  - `agent/internal/actions/storagesigv4.go`
   - `agent/internal/caddy/storage.go`
   - `agent/internal/quadlet/storage.go`
   - `images/seaweedfs`
   - `web/src/pages/StoragePage.tsx`
+  - `web/src/pages/website/StorageTab.tsx`
+  - `web/src/features/StorageBrowser.tsx`
   - `web/src/features/StorageBucketsCard.tsx`
   - `web/src/features/StorageKeysCard.tsx`
   - `web/src/features/StorageServerCard.tsx`
   - `cli/cmd/cf/storage.go`
   - `cli/cmd/cf/storagebuckets.go`
+  - `cli/cmd/cf/storagecors.go`
+  - `cli/cmd/cf/storageobjects.go`
+  - `cli/cmd/cf/storagewebsite.go`
   - `docs/storage.md`
 
 - Email: an administrator turns on a mail server (Stalwart) for a server. A customer adds mail domains with their DNS records, mailboxes with a size limit, aliases and forwarders. The email page shows the mailboxes that are 90% full or more. The plan gives the number and the total size of the mailboxes
@@ -280,6 +289,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/MailPolicy.php`
   - `web/src/pages/MailPolicy.tsx`
   - `cli/cmd/cf/mailpolicy.go`
+
+- Virus scan of incoming mail: an administrator turns on the virus scan in the mail settings of a server. ClamAV (clamd and clamav-milter) examines each message from the internet in the container `cf-mail-scan`, after the spam filter. The mail server refuses a message with malware (550). While the scanner does not operate, the mail server asks the senders to send again later (451). Mail that the users of the server send is not scanned. The scanner uses the signatures of the malware scan read-only, and the agent updates them each 3 hours. A stopped scanner makes the server degraded. The Servers page, `cf servers mail-settings SERVER --virus-scan=true` and `/v1/servers/{id}/mail/settings`
+
+  Where:
+
+  - `agent/internal/actions/mailscan.go`
+  - `agent/internal/quadlet/mailscan.go`
+  - `agent/internal/stalwart/milter.go`
+  - `images/scan`
 
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
@@ -368,6 +386,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/WordPress.php`
   - `agent/internal/actions/wordpress_staging.go`
   - `web/src/pages/website/WordPressTab.tsx`
+
+- WordPress object cache: the plugin Redis Object Cache with a Valkey database of the website, which the panel makes and removes. A staging copy gets its own Valkey database. The **WordPress** tab, `cf wordpress object-cache` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md#object-cache). Not tested on a real server
+
+  Where:
+
+  - `api/app/Services/WordPressObjectCache.php`
+  - `agent/internal/actions/wordpress_object_cache.go`
+  - `web/src/pages/website/ObjectCacheCard.tsx`
+  - `cli/cmd/cf/wordpress_tools.go`
 
 - WordPress tools: install plugins and themes from WordPress.org or from the `https://` address of a ZIP file, activate, deactivate and delete them, with a check that WordPress loads after an activation and an undo when it does not. The users of the site, a new password for a user, one-time sign-in links to wp-admin for 5 minutes, the debug mode with no errors for the visitors, and an access list of IP addresses for wp-admin in the edge proxy. The plugins and the theme of a plan for each new WordPress site. The **WordPress** tab, `cf wordpress` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md). Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the install of the theme of a plan, the sign-in plugin and the access rule of wp-admin in the edge container. `TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image
 
@@ -893,7 +920,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Passkeys**: The `cf` CLI cannot add or use a passkey: it signs in with a password and TOTP. Passkeys do not work on a panel that has no domain, for example on an IP address. Nobody has tested the passkeys of Windows Hello and of Android on a real panel yet.
 
-- **Email on a real server**: The tests of the mail server use a Stalwart container with Docker, not the unit of the agent with Podman and gVisor. Nobody has turned on email on a real server yet. Test these items there: the first start in the recovery mode, the nftables redirect of the mail ports, the rules for the user `cf-mail`, the copy of the certificate from the edge proxy, and delivery to and from other mail servers. Also test the spam filter with real mail, and delivery through an outbound relay. A mail cluster has the default spam settings and no relay.
+- **Email on a real server**: The tests of the mail server use a Stalwart container with Docker, not the unit of the agent with Podman and gVisor. Nobody has turned on email on a real server yet. Test these items there: the first start in the recovery mode, the nftables redirect of the mail ports, the rules for the user `cf-mail`, the copy of the certificate from the edge proxy, and delivery to and from other mail servers. Also test the spam filter with real mail, and delivery through an outbound relay. Test the virus scan there: the connection of the mail server in gVisor to its virus scanner through `169.254.77.1`, the firewall set `service_access`, and the memory of the scanner with all the signatures. A mail cluster has the default spam settings, no relay and no virus scan.
 
 - **Delivery log on a real server**: The tests use the lines of a real Stalwart 1.1.1 and a journal file. Nobody has read the journal of a real mail container with Podman and gVisor yet. Test that the journal has the lines of `cf-mail.service` with the user `cf-mail`. The spam filter, the milters and the hooks write some refusals with no sender and no recipients: the agent takes them from the earlier lines of the same SMTP connection, so a refusal can show no recipient when those lines are more than 500 lines before it. Entries of a mail server with much traffic can need several pages ("Load older entries"). The owner of a forwarder sees the delivery to a destination only when the destination is in a domain of the owner, and the owner of a mailbox does not see the replies of its autoresponder.
 

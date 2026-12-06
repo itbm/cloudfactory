@@ -880,7 +880,7 @@ export interface ServerStorage {
   instances: number;
 }
 
-/** The spam filter and the outbound relay of a mail server. An administrator sets them. */
+/** The spam filter, the outbound relay and the virus scan of a mail server. An administrator sets them. */
 export interface MailSettings {
   /** True: the mail server gives each new message a spam score. */
   spamFilter: boolean;
@@ -890,6 +890,8 @@ export interface MailSettings {
   rejectScore: number | null;
   /** Null: the mail server sends each message to the mail server of the recipient (port 25). */
   relay: { host: string; port: number; username: string | null; hasPassword: boolean } | null;
+  /** True: ClamAV examines each message from the internet, and the mail server refuses a message with malware. */
+  virusScan: boolean;
 }
 
 /** The values that change the settings. Leave out the password of the relay to keep it. */
@@ -898,6 +900,7 @@ export interface MailSettingsInput {
   spamScore: number;
   rejectScore: number | null;
   relay: { host: string; port: number; username: string | null; password?: string | null } | null;
+  virusScan: boolean;
 }
 
 /** The step of a member in the setup of its mail cluster. */
@@ -1727,12 +1730,21 @@ export interface WordPressSite {
   themes: WordPressItem[];
   /** WP_DEBUG in wp-config.php at the last check, or null when the panel does not know it. */
   debug: boolean | null;
+  /** The object cache: Redis Object Cache with a Valkey database of the website (docs/wordpress.md#object-cache). */
+  objectCache: WordPressObjectCache;
   checkedAt: string | null;
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;
   /** The files with no uploads, and the database, from before the last update. */
   restorePoint: { at: string; version: string | null; database: boolean } | null;
   error: string | null;
+}
+
+/** The object cache of a WordPress site. The database is there from the request to turn it on until it is off. */
+export interface WordPressObjectCache {
+  on: boolean;
+  databaseId: string | null;
+  database: string | null;
 }
 
 /** One WP-CLI command that a user ran, with its output. */

@@ -589,7 +589,7 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 				return err
 			}
 			// A WordPress copy connects to its database copy (wordpress_staging.go).
-			return d.connectWordPressCopy(ctx, req)
+			return d.connectWordPressCopy(ctx, req, valkeyNumbers)
 		}},
 		{Name: "Pull and check image signature", Do: func(ctx context.Context) error {
 			return d.pullImage(ctx, w)

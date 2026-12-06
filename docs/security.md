@@ -639,7 +639,10 @@ terminal. These rules apply:
 
 ## Storage
 
-> Not tested on a real server.
+> Not tested on a real server. The requests to the S3 API of SeaweedFS (the public access
+> block, the CORS rule, and the requests of the panel) have tests with a fake S3 server only.
+> The route of the edge proxy that refuses the requests with no signature has a test of its
+> configuration only. The ACL rules come from the source of SeaweedFS 4.55.
 
 - Each customer has its own storage instance on a storage server: one SeaweedFS process in
   its own gVisor sandbox, with its own Unix user and its own limits for the CPU, the memory
@@ -654,22 +657,90 @@ terminal. These rules apply:
   server and the filer listen only on `127.0.0.1` in the container. The IAM API, the
   embedded IAM API on the S3 port, WebDAV, SFTP, the Iceberg endpoint and the Lance endpoint
   are off.
-- A new storage instance has no S3 key. SeaweedFS refuses each request with no key of the
-  identity file `s3.json`, also a request with no signature. Root owns the identity file and
-  its directory. Only the group of the Unix user of the storage instance can read them, so
-  SeaweedFS can read the keys but cannot change them.
+- The first identity file of a new storage instance has only the identity `cf-agent`, and no
+  key of a customer. SeaweedFS refuses each request that has no key of the identity file
+  `s3.json`, with two exceptions. It answers the preflight request of a browser (`OPTIONS`)
+  with the CORS rule of the bucket. It lets a request with no signature read an object with a
+  public ACL, but the public access block of each bucket stops this. Root owns the identity
+  file and its directory. Only the group of the Unix user of the storage instance can read
+  them, so SeaweedFS can read the keys but cannot change them.
 - The panel keeps each secret key of an S3 key encrypted with `APP_KEY`. It shows the secret
   key one time only: in the answer to the request that makes the key. The list and the details
   of a key show only the access key ID.
 - The job that the panel keeps does not have the secret keys. The panel adds the current keys
   only when it sends the job to the agent.
-- The worker of the agent gives the keys to the root helper on its socket, not on a command
-  line. The root helper examines each key and each grant, and writes `s3.json` itself. The
-  commands of `weed shell` go on its standard input.
-- No key has the S3 action `Admin`. A key cannot make or remove a bucket, and it cannot change
-  the ACLs or the policy of a bucket. Thus a key cannot make a bucket or an object public. Each
+- The worker of the agent gives the keys and the panel key to the root helper on its socket,
+  not on a command line. The root helper examines each key, each grant and the panel key, and
+  writes `s3.json` itself. The commands of `weed shell` go on its standard input.
+- No key has the S3 action `Admin` or `DeleteBucket`. A key cannot make or remove a bucket,
+  and it cannot change the public access block, the policy or the CORS rule of a bucket. Each
   action of a key applies only to the buckets of its grants. The IAM API is off, so a key
   cannot make keys.
+- A key with the access `write` has the S3 actions `WriteAcp` and `ReadAcp`, and a key with
+  the access `read` has `ReadAcp`. SeaweedFS examines `WriteAcp` for each upload with an ACL
+  header, also `x-amz-acl: private`, and Laravel (Flysystem) sends an ACL with each upload.
+  Each bucket has a public access block with its four values true.
+  SeaweedFS then refuses each public ACL (a grant to `AllUsers` or `AuthenticatedUsers`, for
+  example `public-read`) with the status 403, and ignores the public ACLs when it reads an
+  object. Thus a key can set only ACLs that are not public, and it cannot make an object or a
+  bucket public. Refer to [storage.md](storage.md#acls).
+- The agent sets the public access block in the step **Configure bucket** of the job of the
+  bucket. This step comes before the step that gives the bucket its route in the edge proxy.
+- The edge proxy refuses each request for a bucket with no signature, with the status 403:
+  a request with no `Authorization` header and with no query parameter that makes SeaweedFS
+  examine a presigned link (`X-Amz-Credential` or `AWSAccessKeyId`). SeaweedFS reads a request
+  with only `X-Amz-Signature` or `Signature` as a request with no signature, so the edge proxy
+  refuses it too. The query parser of Go reads no parameter of a query with more than 10000
+  parameters, so the edge proxy also refuses a request with no `Authorization` header and a
+  query of 1000 parameters or more. `OPTIONS` and `POST` go to SeaweedFS: a preflight request
+  has no signature, and a form upload has its signature in the body. This check does not
+  depend on the access control of SeaweedFS. The edge proxy removes the `Connection` header
+  before it sends a request, so that the proxy cannot remove the `Authorization` header that
+  the check found. The edge proxy does not examine the signature: SeaweedFS does. The edge
+  proxy does not change the `Host` header or the path, because the signature includes them.
+  Refer to [storage.md](storage.md#requests-with-no-signature).
+- Each storage instance has the identity `cf-agent` with the S3 action `Admin` for all its
+  buckets. Only the root helper uses it, to set the public access block and the CORS rule of
+  a bucket. The root helper makes its key one time with `crypto/rand`, and keeps it in
+  `config/cf-agent.json` (mode 0600, owner root). The worker of the agent and the panel never
+  get the secret key. The worker gives only the ID of the storage instance, the port, the
+  bucket and the CORS origins (`storage.bucket.config`), and the root helper examines them
+  again. The root helper sends the requests only to the private service address. SeaweedFS
+  also reads the key in `s3.json`, and the key also operates through the edge proxy. A person
+  who reads `s3.json` or `cf-agent.json` thus controls all the buckets of that storage
+  instance.
+- Each storage instance has a panel key, the identity `cf-panel`, with the S3 actions `List`,
+  `Read`, `Tagging` and `Write` for all its buckets. The panel uses it for the bucket browser
+  and the presigned links. The panel keeps its secret key encrypted with `APP_KEY`, and no API
+  answer has it. The panel sends it only to the storage server of the storage instance, in the
+  jobs that write the keys. The panel key has no `Admin`, `DeleteBucket`, `ReadAcp` or
+  `WriteAcp` action. A storage instance has the buckets of one customer only, so the panel key
+  gives access only to the data of that customer. Refer to
+  [storage.md](storage.md#the-panel-key).
+- A presigned link of the panel is valid for 1 minute to 7 days. Anyone with the link can
+  download that object, or upload it with a link for `put`, until the link expires. The panel
+  cannot cancel a link. The audit log records each link and each removal of an object.
+- The panel refuses an object key with a control character, a `/` at the start, `//`, or a
+  part `.` or `..`. The edge proxy cleans such a path, and could send the request to a
+  different bucket.
+- SeaweedFS starts with `-s3.allowedOrigins=` with no value. A bucket with no CORS rule thus
+  gives no access to a browser on a different origin. The default of SeaweedFS is all origins.
+  Each bucket gets a CORS rule with the origins of the panel and the origins of the customer.
+  A CORS rule gives no access alone: each request also needs a key or a presigned link.
+- The storage variables of a website are not in `websites.environment`, in the jobs in the
+  database, in the exports, in the previews or in the staging copies. The panel adds them only
+  when it sends a job with the website, and only while the key of the website is active. The
+  key of a website has a write grant for the bucket of the website only. The panel never shows
+  its secret key. Refer to [storage.md](storage.md#website-storage).
+- A user who turns the storage of a website on or off needs write access to the websites and
+  to the storage (`websites:write` and `storage:write`). Of the team roles, only Manager has
+  the two scopes. A user who can change a website can
+  read its environment variables, for example in the web terminal. Without the second scope, a
+  Collaborator could attach a bucket of the customer to a website and read a write key for it.
+  A team member with a list of websites cannot turn the storage on or off.
+- Each removal of a website removes the key of the website, also the removal of a preview.
+  The panel refuses to turn on the storage of a website while its removal runs, and removes a
+  key of the website again when the agent has removed the website.
 - The panel accepts a grant only for a bucket in the storage instance of the key.
 - The automatic creation of buckets is off (`-s3.autoCreateBucket=false`). An upload to a
   bucket that does not exist does not make the bucket. Only the panel makes buckets, so each
@@ -711,7 +782,8 @@ terminal. These rules apply:
 - The mail server opens connections only to the DNS and to the ports 25, 465, 587 and 2525 of
   public addresses. The ports 465, 587 and 2525 are for an outbound relay. It cannot connect
   to a service of the server, to a private network or to the metadata service of a cloud
-  provider.
+  provider. The one exception is its virus scanner on `169.254.77.1:19028`, while the virus
+  scan is on.
 - The panel keeps the password of an outbound relay encrypted with the key of the
   application. The job record does not have it: the panel adds it each time that it sends the
   job. The API never shows it again.
@@ -735,6 +807,32 @@ terminal. These rules apply:
   store of the mail server. It has no capabilities, cannot get new privileges, and has a
   read-only root file system. The worker cannot run a program as `cf-webmail` or in its
   container.
+- The virus scanner of the mail runs as the Unix user `cf-mail-scan`, not as `cf-mail` or
+  `cf-scan`. clamd reads hostile mail, so it runs in gVisor. It has no capabilities, cannot
+  get new privileges, and has a read-only root file system. It cannot read the data store of
+  the mail server.
+- The scanner mounts the signatures read-only. Only `cf-scan` can change them. Thus a message
+  that attacks clamd cannot change the signatures of the malware scan of the websites.
+- The scanner opens no connection: the firewall refuses each new connection of
+  `cf-mail-scan`. The firewall keeps the port of the scanner (`169.254.77.1:19028`) for root
+  and the mail server (the set `service_access`). The edge proxy cannot connect to it.
+- When the agent brings a new scan image, the root helper stops the scanner and removes the
+  rules of the scanner from the firewall. Then it pulls the image as `cf-mail-scan`, and puts
+  the rules back. During this time, the mail from the internet gets a 451.
+- The worker cannot run a program as `cf-mail-scan` or in its container. The root helper lets
+  it only pull the scan image of this agent version, and start and stop the service.
+- The virus scan examines only the mail from the internet. The mail that a user of the server
+  sends is not scanned. When the scanner does not operate, the mail server asks the senders
+  to send again later (451). It does not accept mail while the scanner does not answer. A
+  mail cluster has no virus scan. Refer to
+  [architecture.md](architecture.md#virus-scan-of-incoming-mail).
+- ClamAV does not examine the content after its size limits or the content of an encrypted
+  archive. It marks such a message as clean. A clean result does not prove that a message
+  has no malware.
+- The scanner keeps the messages that it examines, and the files that it unpacks from them,
+  in a tmpfs of at most 512 MiB. The tmpfs is in the memory limit of the unit (3 GiB). When
+  the tmpfs is full, the message gets a 451, and the scanner continues to operate. Thus
+  large messages from the internet do not stop the scanner.
 - The edge proxy sends only the JMAP and DAV paths of the mail host name to the mail server.
   The JMAP path is also the path of the management API. Thus the edge proxy refuses a
   request that signs in as the administrator of the mail server (`admin`), with status 403.
@@ -970,6 +1068,8 @@ not trust it:
 - The service user `cf-scan` updates the signatures. The worker can run only `podman image
   exists` and `podman pull` with the scan image as `cf-scan`, and start or reload its units.
   It cannot run a program of its choice as `cf-scan`.
+- The virus scanner of the mail (`cf-mail-scan`) also uses the signatures. It reads them, and
+  cannot change them. Refer to [Email](#email).
 - A scan changes no file. The owner of the website deletes a file that the scan found.
 - A scan does not find all malware. It finds only the malware of the ClamAV signatures. A
   clean scan does not prove that a website is safe.
@@ -1030,7 +1130,7 @@ helper does only the work of three lists:
 | --- | --- |
 | Commands | A program as the Unix user of a website (`runuser -u <user>`), also in a PTY for the web terminal and the SSH shell, or with separate pipes and an exit code for an SSH command. A command of a fixed form as the Unix user of a database server or as `cf-edge`, for example a database client in the container of that database server. Some root commands with fixed arguments: the commands of the status report, the updates of the operating system, the reboot, and restic with paths that the root helper examines. |
 | Operations | Root work that has a name, for example `user.ensure`, `unit.write`, `user.quota`, `site.resize` and `db.prepare`. Each operation has typed values, and the root helper examines each value. |
-| Connections | The admin socket of the edge proxy, and some ports on the private service address and on the database network. One of these ports is the management API of the mail server. |
+| Connections | The admin socket of the edge proxy, and some ports on the private service address and on the database network. One of these ports is the management API of the mail server. A different one is the virus scanner of the mail: the worker only checks that it answers. |
 
 These rules apply to the three lists:
 
@@ -1061,10 +1161,12 @@ These rules apply to the three lists:
   worker cannot give a path, the text of the unit or the identity file. Refer to
   [Storage](#storage).
 - For the buckets and the keys of a storage instance, the worker gives the ID of the storage
-  instance, a bucket name and the keys (`storage.bucket` and `storage.keys`). The root helper
-  examines the bucket name, each key and each grant. It makes the commands of `weed shell`
-  and the identity file itself. It runs `weed shell` only as the Unix user of the storage
-  instance, in its own container.
+  instance, a bucket name, the CORS origins and the keys (`storage.bucket`,
+  `storage.bucket.config` and `storage.keys`). The root helper examines the bucket name, the
+  origins, each key and each grant. It makes the commands of `weed shell`, the identity file
+  and the signed requests of the bucket configuration itself. It runs `weed shell` only as the
+  Unix user of the storage instance, in its own container. Only the root helper has the key of
+  the identity `cf-agent`.
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
@@ -1195,7 +1297,8 @@ each row of each table.
 | Sign-in and API tokens | SHA-256 hash. The panel shows a token one time only. |
 | Agent tokens and join tokens | SHA-256 hash. |
 | Database passwords | Not kept. The panel shows a new password one time only. |
-| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only, and sends it only to the storage server of the key. |
+| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only. It sends it to the storage server of the key, and the key of a website also to the server of the website, as an environment variable. |
+| Secret keys of the panel keys of the storage instances | Encrypted with `APP_KEY`. The panel uses them for its bucket browser, and sends them only to the storage server of the storage instance. |
 | SFTP | No passwords. SFTP accepts SSH keys only. The panel keeps the public keys. The SFTP container keeps its own host keys in `/var/lib/cloudfactory/sftp-host-keys` (mode `0700`). |
 
 The shared variables of a project and of its environments are encrypted with `APP_KEY`, as the
@@ -1221,7 +1324,8 @@ directory with mode 0700:
 - `APP_KEY` in `/var/lib/cloudfactory/panel/panel.env`. Anyone with this key can decrypt the
   secrets above. Keep a copy of this file in a safe place. If you lose it, you must enter
   the backup credentials again, users must set up TOTP again, and the customers must remove
-  their S3 keys and make new keys.
+  their S3 keys and make new keys. The panel keys of the storage instances also stop working,
+  and the panel cannot make new panel keys yet.
 - The private key of the panel for mutual TLS, in `/var/lib/cloudfactory/panel/pki/panel.key`.
 - The private key of the panel CA, in `/var/lib/cloudfactory/caddy/caddy/pki/authorities/cloudfactory/`.
 
@@ -2064,6 +2168,11 @@ The table also limits the outgoing connections:
   service address. Only root and the user `cf-panel` can connect to the database of the panel.
   The worker of the agent (the user `cf-agent`) has no rule. It gets a connection only from
   the root helper (refer to [The root helper of the agent](#the-root-helper-of-the-agent)).
+- Each element of the set `service_access` is a Unix user and a port on the private service
+  address that the user can also connect to. The agent writes the elements in its files.
+  With the virus scan of the mail, the file `mail.nft` adds the user `cf-mail` and the port
+  of its virus scanner (19028). The file also refuses the edge proxy for this port. Thus
+  only root and the mail server can connect to the scanner.
 - Each customer has one address of the database network `169.254.80.0/20` on a server for
   its database servers. Only root and the website users can connect to this network. The
   set `database_access` has one element for each website and each database server of its
@@ -2084,6 +2193,9 @@ The table also limits the outgoing connections:
   opens the mail ports 25, 465, 587 and 993 and redirects them to the ports of the mail
   container. The chain `mail` gets each new connection of the user `cf-mail`. It permits DNS
   and the ports 25, 465, 587 and 2525 of public addresses, and refuses all other connections.
+  With the virus scan, the file also refuses each new connection of the user `cf-mail-scan`.
+  The root helper removes the rules of the scanner while it pulls a new scan image. Refer to
+  [Email](#email).
 - The chain `webmail` gets each new connection of the user `cf-webmail`. It permits DNS, the
   edge proxy of the server (port 443, which the firewall sends to 8443) and port 443 of public
   addresses. It refuses all other addresses of the server and the private networks.

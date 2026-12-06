@@ -20,6 +20,7 @@ use App\Services\Previews;
 use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
 use App\Services\SessionAccess;
+use App\Services\Storage\StorageWebsites;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use App\Validation\PhpIni;
@@ -274,6 +275,7 @@ class RuntimeController extends Controller
                 $env[$name] = $value;
             }
         }
+        StorageWebsites::checkVariables($website, $env);
         if (count($env) > InputRules::MAX_ENVIRONMENT_VARIABLES) {
             throw ValidationException::withMessages(['variables' => 'A website can have '.InputRules::MAX_ENVIRONMENT_VARIABLES.' environment variables. Remove one first.']);
         }

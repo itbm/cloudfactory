@@ -1853,7 +1853,9 @@ REDIS_DB=3
 REDIS_CACHE_DB=3
 ```
 
-Example for WordPress with the plugin Redis Object Cache (`wp-config.php`):
+For a WordPress site that is ready, the panel can do this for you: turn on the object cache
+on the **WordPress** tab (refer to [wordpress.md](wordpress.md#object-cache)). To set the
+plugin Redis Object Cache yourself, use this example (`wp-config.php`):
 
 ```php
 define( 'WP_REDIS_HOST', 'valkey.internal' );
@@ -2172,10 +2174,11 @@ before you run the script on a server with websites:
 
 A server is **degraded** when its agent answers but a necessary service does not run. The
 necessary services are the agent (`cf-agent`), SSH (`ssh`), the SFTP container (`cf-sftp`), the
-edge proxy (`cf-edge.service`) and the firewall rules (`firewall`). The page of the server shows
-each service that does not run, the reason, and the command that repairs it when there is one.
-A degraded server continues to do work: it gets new websites when no healthy server is
-available, and it makes backups and installs scheduled updates.
+edge proxy (`cf-edge.service`) and the firewall rules (`firewall`). While the virus scan of
+incoming mail is on, the virus scanner (`mail-virus-scan`) is also necessary. The page of the
+server shows each service that does not run, the reason, and the command that repairs it when
+there is one. A degraded server continues to do work: it gets new websites when no healthy
+server is available, and it makes backups and installs scheduled updates.
 
 A server is also degraded when the panel cannot connect to its agent. The page of the server
 shows the address and the reason. Each job for such a server fails, and a new website goes to a
@@ -2213,7 +2216,11 @@ user cannot have the access "anywhere".
 The firewall has an output rule for the private service address `169.254.77.1`. Only root and
 the edge proxy (`cf-edge`) can open a new connection to a port there. So a website cannot
 connect to a different website on the server. The port of the panel database is different:
-only root and the containers of the panel (`cf-panel`) can connect to it.
+only root and the containers of the panel (`cf-panel`) can connect to it. Each element of
+the set `service_access` is a Unix user and a port there that the user can also connect to.
+The agent writes the elements. With the virus scan of the mail, it adds the mail server
+(`cf-mail`) and the port of its virus scanner (19028). It also refuses the edge proxy for
+that port. Thus only root and the mail server can connect to the virus scanner.
 
 The firewall also has rules for the database network:
 
