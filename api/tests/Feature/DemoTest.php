@@ -13,11 +13,13 @@ use App\Models\Database;
 use App\Models\Image;
 use App\Models\MailDomain;
 use App\Models\Server;
+use App\Models\Setting;
 use App\Models\User;
 use App\Models\Website;
 use App\Providers\DemoServiceProvider;
 use App\Services\AgentClient;
 use App\Services\JobOutcome;
+use App\Services\PanelUpdates;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -225,6 +227,29 @@ class DemoTest extends TestCase
         $this->assertSame(JobState::Succeeded, $this->runJob($updates)->state);
         // The policy "all" keeps the held container tools (FR-1113).
         $this->assertSame(['podman'], array_column($server->fresh()->pending_updates, 'name'));
+    }
+
+    /** G20: the demo agent runs each stage of an update of the panel, and the new agent reports. */
+    public function test_the_demo_agent_updates_the_panel(): void
+    {
+        $this->seed(DemoSeeder::class);
+        config(['cloudfactory.agent.latest_version' => DemoSeeder::AGENT]);
+        $this->signInAs('admin@example.com');
+        $release = $this->getJson('/api/v1/panel/update')->assertOk()->assertJsonPath('blocked', null)->json('release.version');
+
+        $jobId = $this->postJson('/api/v1/panel/update', ['version' => $release])->assertStatus(202)->json('job.id');
+        $actions = [];
+        while ($jobId !== null && count($actions) < 5) {
+            $job = $this->runJob($jobId);
+            $this->assertSame(JobState::Succeeded, $job->state);
+            $actions[] = $job->action->value;
+            $jobId = Setting::get(PanelUpdates::SETTING)['jobId'];
+            if ($jobId === $job->id) {
+                break;
+            }
+        }
+        $this->assertSame(['CheckPanelUpdate', 'BackupPanel', 'UpdateAgent', 'UpdatePanel'], $actions);
+        $this->getJson('/api/v1/panel/update')->assertJsonPath('update.state', 'done')->assertJsonPath('update.toVersion', $release);
     }
 
     /**

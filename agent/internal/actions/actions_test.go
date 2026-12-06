@@ -51,6 +51,10 @@ type fakeEdge struct {
 	certs []caddy.Certificate
 	// purges are the hosts of each purge of the page cache.
 	purges [][]string
+	// panelRoutes are the domain and the method of each ApplyPanel. failPanelRoute is the
+	// error of ApplyPanel.
+	panelRoutes    []string
+	failPanelRoute error
 }
 
 func (f *fakeEdge) Purge(_ context.Context, hosts []string) error {
@@ -95,6 +99,12 @@ func (f *fakeEdge) SetPanelCertificate(_ context.Context, _, method string) erro
 	f.panel = method
 	f.methods = append(f.methods, method)
 	return nil
+}
+func (f *fakeEdge) ApplyPanel(_ context.Context, domain, method string, _, _, _ int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.panelRoutes = append(f.panelRoutes, domain+" "+method)
+	return f.failPanelRoute
 }
 func (f *fakeEdge) PanelCARoot(context.Context) (string, error) {
 	f.mu.Lock()
@@ -918,7 +928,7 @@ func TestRestoreDatabaseChecksTheHashAndUsesATemporaryUser(t *testing.T) {
 			restore = c
 		}
 	}
-	if !strings.Contains(restore, "mariadb --sandbox --user=cfdefiner_") || strings.Contains(restore, "--user=root") || !strings.HasSuffix(restore, "--batch acme_x7k2_shop") {
+	if !strings.Contains(restore, "mariadb --sandbox --local-infile=0 --user=cfdefiner_") || strings.Contains(restore, "--user=root") || !strings.HasSuffix(restore, "--batch acme_x7k2_shop") {
 		t.Errorf("restore command = %q", restore)
 	}
 	in := strings.Join(f.Inputs, "")

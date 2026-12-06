@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Agent\AgentController;
+use App\Http\Controllers\Agent\DatabaseDumpFileController;
 use App\Http\Controllers\Agent\ExportPartController;
 use App\Http\Controllers\Agent\JoinController;
 use App\Http\Controllers\Agent\TerminalController;
@@ -25,6 +26,7 @@ use App\Http\Controllers\Api\DeletedWebsiteController;
 use App\Http\Controllers\Api\DeployController;
 use App\Http\Controllers\Api\DnsAccountController;
 use App\Http\Controllers\Api\DnsSecondaryController;
+use App\Http\Controllers\Api\DnsTemplateController;
 use App\Http\Controllers\Api\DnsZoneController;
 use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\FileController;
@@ -48,6 +50,7 @@ use App\Http\Controllers\Api\NotificationTemplateController;
 use App\Http\Controllers\Api\PackController;
 use App\Http\Controllers\Api\PanelBackupController;
 use App\Http\Controllers\Api\PanelCertificateController;
+use App\Http\Controllers\Api\PanelUpdateController;
 use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\PlanController;
@@ -254,6 +257,7 @@ Route::prefix('v1')->group(function () {
         Route::middleware('scope:databases')->group(function () {
             Route::get('websites/{websiteId}/databases', [DatabaseController::class, 'index']);
             Route::post('websites/{websiteId}/databases', [DatabaseController::class, 'store']);
+            Route::patch('websites/{websiteId}/databases/{databaseId}', [DatabaseController::class, 'update']);
             Route::delete('websites/{websiteId}/databases/{databaseId}', [DatabaseController::class, 'destroy']);
             Route::post('websites/{websiteId}/database-users', [DatabaseUserController::class, 'store']);
             Route::patch('websites/{websiteId}/database-users/{userId}', [DatabaseUserController::class, 'update']);
@@ -373,6 +377,11 @@ Route::prefix('v1')->group(function () {
             Route::post('panel-backups', [PanelBackupController::class, 'store'])->middleware(['admin', 'throttle:10,1,post-panel-backups', 'scope:platform']);
         });
 
+        // G20: the update of the panel to a new release from the panel.
+        Route::get('panel/update', [PanelUpdateController::class, 'show'])->middleware(['admin', 'scope:platform']);
+        Route::post('panel/update', [PanelUpdateController::class, 'store'])->middleware(['admin', 'scope:platform', 'throttle:10,1,post-panel-update']);
+        Route::post('panel/update/check', [PanelUpdateController::class, 'check'])->middleware(['admin', 'scope:platform', 'throttle:10,1,post-panel-update-check']);
+
         Route::middleware(['admin', 'scope:servers'])->group(function () {
             Route::get('servers', [ServerController::class, 'index']);
             Route::post('servers/join-tokens', [ServerController::class, 'joinToken']);
@@ -449,11 +458,17 @@ Route::prefix('v1')->group(function () {
             Route::patch('customers/{id}', [CustomerController::class, 'update'])->middleware('throttle:customer-changes');
             Route::get('plan-features', [PlanController::class, 'features']);
             Route::get('plans', [PlanController::class, 'index']);
-            Route::post('plans', [PlanController::class, 'store'])->middleware(['admin', 'scope:platform']);
+            Route::post('plans', [PlanController::class, 'store'])->middleware(['throttle:plan-changes', 'scope:platform']);
             // White label: the default brand of the panel.
             Route::get('brand/default', [BrandController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
             Route::put('brand/default', [BrandController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
-            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['admin', 'scope:platform']);
+            // The DNS zone templates: the default template of the panel, and the template of a reseller.
+            Route::get('brand/default/dns-template', [DnsTemplateController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
+            Route::put('brand/default/dns-template', [DnsTemplateController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
+            Route::get('brand/dns-template', [DnsTemplateController::class, 'show']);
+            Route::put('brand/dns-template', [DnsTemplateController::class, 'update'])->middleware('throttle:10,1,put-brand-dns-template');
+            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['throttle:plan-changes', 'scope:platform']);
+            Route::delete('plans/{id}', [PlanController::class, 'destroy'])->middleware(['throttle:plan-changes', 'scope:platform']);
         });
 
         // Audit finding B5: the users who can sign in.
@@ -549,6 +564,10 @@ Route::prefix('agent/v1')->group(function () {
         Route::post('report', [AgentController::class, 'report']);
         // A piece of a part of an account export (AccountExports::receive).
         Route::put('export-parts/{id}', ExportPartController::class);
+        // The file of a database dump: a piece of an export, and the file of an import
+        // (DatabaseDumpFileController).
+        Route::put('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'upload']);
+        Route::get('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'download']);
         Route::post('terminal-sessions/{id}/commands', [TerminalController::class, 'commands']);
         Route::post('terminal-sessions/{id}/end', [TerminalController::class, 'end']);
         // The uploaded archive of an import, for a server with a download job of the import.

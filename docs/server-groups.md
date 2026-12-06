@@ -28,8 +28,10 @@ When a customer or a reseller makes a website, the panel does these steps:
 4. In each tier, it puts the servers in the order of the policy. The policy is the policy of the
    group of the plan, or the default policy for a plan with no group.
 5. It selects the first server that can run the image of the website. The image of a pack goes
-   only to a server whose agent loaded the pack. If no server can run the image, the panel
-   selects the first server, and then refuses the website with the cause.
+   only to a server whose agent loaded the pack. For a website with an app, it first tries the
+   servers whose agent can install apps and has the version of the app pack that the panel has.
+   If no server can run the image, the panel selects the first server, and then refuses the
+   website with the cause.
 
 A plan with a group never gets a server outside its group. If no server of the group is a
 candidate, the panel refuses the new website. An administrator sees this message: "No server in
@@ -126,7 +128,8 @@ gets the group and the location of its token.
 4. Select **Save plan**.
 
 The new websites of the plan go only to the servers of the group. The current websites of the
-plan stay on their servers. To move a website to a different server, use the action **Move to a
+plan stay on their servers. A plan that a reseller made has no group: its new websites go to the
+group of the plan of the reseller. To move a website to a different server, use the action **Move to a
 different server** of the website.
 
 ## Stop new websites on a server

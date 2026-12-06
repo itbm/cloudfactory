@@ -11,6 +11,7 @@ use App\Models\AgentJob;
 use App\Models\Image;
 use App\Models\Website;
 use App\Plans\Features\PhpWorkers;
+use App\Services\Apps\Apps;
 use App\Services\Audit;
 use App\Services\ContainerImages;
 use App\Services\JobDispatcher;
@@ -79,6 +80,8 @@ class RuntimeController extends Controller
             if ($image->kind() !== $website->image->kind()) {
                 throw ValidationException::withMessages(['imageId' => 'Select an image of the same kind.']);
             }
+            // A website with an app changes only to a runtime and a version of the app.
+            Apps::checkImage($website, $image);
             // R-02: as for a new website, only an administrator selects a custom image. The owner
             // can go back to the previous image, which only an administrator could select.
             ContainerImages::refuseUse($image, $website->customer, $request->user(), 'imageId');
@@ -127,6 +130,12 @@ class RuntimeController extends Controller
                 throw ValidationException::withMessages(['extensions' => "The {$plan->name} plan does not include: ".implode(', ', $extra).'.']);
             }
             $changes['extensions'] = array_values($data['extensions']);
+        }
+        // The ionCube loader is only in the built-in Apache and PHP-FPM images (Image::hasIonCube).
+        if (in_array('ioncube', $changes['extensions'] ?? $website->extensions, true) && ! $newImage->hasIonCube()) {
+            throw ValidationException::withMessages(isset($changes['image_id'])
+                ? ['imageId' => "{$newImage->name} does not have the ionCube loader. Turn off the extension ioncube first."]
+                : ['extensions' => 'The ionCube loader works only with the built-in Apache + PHP-FPM images, not with FrankenPHP or the images of packs. Change the runtime first.']);
         }
         if (isset($data['phpIni'])) {
             // CF-15: the table phpIni of schema/input-rules.json gives the settings and the range

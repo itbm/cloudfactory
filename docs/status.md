@@ -62,13 +62,19 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/PlanFeatureFields.tsx`
   - `docs/plans.md`
 
-- Limits of the disk operations (IOPS) and of the files (inodes) of each website, in the plan and for one website. Not tested on a real server: the cgroup IOPS limit and the inode limit of the user quota
+- Limits of each website, in the plan and for one website: CPU, memory, disk, disk I/O, disk operations (IOPS), files (inodes), processes and bandwidth of each month. A website with a disk image gets its disk I/O and disk operations limits on the loop device of the image, and its files limit in a user quota in the image. The status report of the agent gives the limits that the server does not apply to each website, and the panel shows "Not applied on this server" next to them. The optional part `disk-io-limits` of a server gives the cause and the fix. At the bandwidth limit, the edge proxy answers the visitors of the website with a page and the status 503 until the next month, and the container continues to operate. Refer to [plans.md](plans.md#how-the-server-applies-the-limits). Not tested on a real server: the cgroup IOPS limit, the inode limit of the user quota, the I/O limits on the loop device of a disk image, the user quota in the ext4 file system of a disk image, and the bandwidth block in the edge proxy
 
   Where:
 
   - `api/app/Plans/WebsiteLimits.php`
+  - `api/app/Services/BandwidthBlocks.php`
+  - `agent/internal/actions/bandwidth.go`
+  - `agent/internal/actions/observe.go`
+  - `agent/internal/actions/sitedisk.go`
+  - `agent/internal/caddy/pages.go`
   - `agent/internal/quadlet/quadlet.go`
   - `agent/internal/host/quota.go`
+  - `web/src/pages/WebsiteDetailPage.tsx`
 
 - Server groups and the placement of new websites: an administrator puts servers in groups and gives a plan a group. A plan with a group puts its new websites only on the servers of the group. Only the plans with a reserved group can use its servers. Each group has a placement policy (fewest websites, least load in the last 30 minutes, or random), and the plans with no group use the default policy. The switch **Accept new websites** of a server stops new websites, database servers and mail domains on the server. The join token of a new server can give its group and its location. The page **Server groups**, `cf server-groups` and `/v1/server-groups`. Not tested on a real server: the policy least load with the load numbers of real agents
 
@@ -81,6 +87,16 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/api/serverGroups.ts`
   - `cli/cmd/cf/servergroups.go`
   - `docs/server-groups.md`
+
+- Plans that resellers make for the customers below them. Each plan must fit in the plan of the reseller, and only the customers below the reseller can have it. The reseller or an administrator can delete a plan that nobody has. The mailboxes and the mail storage of all customers below a reseller count against the plan of the reseller, and the plan of each reseller above a customer must allow a switch. Refer to [plans.md](plans.md#plans-of-a-reseller)
+
+  Where:
+
+  - `api/app/Plans/ResellerPlanFit.php`
+  - `api/app/Http/Controllers/Api/PlanController.php`
+  - `api/app/Plans/MailTotals.php`
+  - `web/src/pages/PlansPage.tsx`
+  - `docs/plans.md`
 
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
@@ -166,20 +182,30 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/DatabaseServers.php`, `api/app/Http/Controllers/Api/DatabaseServerController.php`, `agent/internal/actions/dbserver.go`, `agent/internal/actions/dbdisk.go`, `web/src/features/DatabaseServersPanel.tsx`, `cli/cmd/cf/dbservers.go`
 
-- Storage servers (part 1 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. An administrator makes one storage instance for a customer: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The page **Storage**, `cf storage` and `/v1/storage-instances`. Not done yet: the buckets, the keys, the website variables, the presigned links, the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor and the memory use
+- Storage servers (part 2 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. Each customer has one storage instance on a storage server: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The first bucket of a customer makes its storage instance, or an administrator makes it. A customer makes S3 buckets and S3 keys. Each key has grants for the buckets of its storage instance, with read access or write access, and the panel shows its secret key one time only. The edge proxy sends the requests for each bucket to its storage instance. The plan limits the number of buckets (`storage_buckets`) and the S3 storage (`storage_bytes`). The page **Storage**, `cf storage`, `cf storage buckets`, `cf storage keys`, `/v1/storage-instances`, `/v1/storage-buckets` and `/v1/storage-keys`. Not done yet: uploads with an ACL header (for example from Laravel and Flysystem), the website variables, the presigned links, the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor, the memory use, the jobs of the buckets and the keys with a real SeaweedFS, and the routes of the buckets in the edge proxy
 
   Where:
 
   - `api/app/Services/Storage`
+  - `api/app/Http/Controllers/Api/StorageBucketController.php`
   - `api/app/Http/Controllers/Api/StorageInstanceController.php`
+  - `api/app/Http/Controllers/Api/StorageKeyController.php`
   - `api/app/Http/Controllers/Api/StorageServerController.php`
+  - `api/app/Plans/Features/StorageBuckets.php`
+  - `api/app/Plans/Features/StorageBytes.php`
   - `agent/internal/actions/storage.go`
+  - `agent/internal/actions/storagebucketroot.go`
+  - `agent/internal/actions/storagebuckets.go`
   - `agent/internal/actions/storageroot.go`
+  - `agent/internal/caddy/storage.go`
   - `agent/internal/quadlet/storage.go`
   - `images/seaweedfs`
   - `web/src/pages/StoragePage.tsx`
+  - `web/src/features/StorageBucketsCard.tsx`
+  - `web/src/features/StorageKeysCard.tsx`
   - `web/src/features/StorageServerCard.tsx`
   - `cli/cmd/cf/storage.go`
+  - `cli/cmd/cf/storagebuckets.go`
   - `docs/storage.md`
 
 - Email: an administrator turns on a mail server (Stalwart) for a server. A customer adds mail domains with their DNS records, mailboxes with a size limit, aliases and forwarders. The email page shows the mailboxes that are 90% full or more. The plan gives the number and the total size of the mailboxes
@@ -283,6 +309,26 @@ one feature. In the list **Where**, put one path on each line.
   - `docs/log-forwarding.md`
   - `web/src/features/LogForwarders.tsx`
 
+- Visitor statistics: an opt-in report for each website, which the agent makes from the access log of the edge proxy while it receives it: requests, page views, unique visitors, bytes, status codes, and the top pages, referrers, countries, browsers and robots, for each day in UTC. No IP address and no full user agent: pages with no query string, referrers as the host only, and unique visitors from a HyperLogLog sketch (16,384 registers) of SHA-256 of a daily salt, the address and the user agent. The salt is deleted at the end of the day, so the visitors of a range are the sum of the days. Robots are counted apart and are not in the page views, the visitors and the lists. The top lists use the space-saving algorithm (1,000 items, 100 kept). The agent keeps 400 days and deletes the files when the statistics go off or the website goes. Countries come from the DB-IP Country Lite database (CC BY 4.0), which the agent downloads each month while a website has statistics on, or from a local MaxMind DB file (the agent setting `geoip`). A queue of 20,000 entries drops and counts entries when it is full, so the edge proxy never waits. A plan switch (`visitor_stats`, default on). The **Statistics** tab of a website (7 days, 30 days, 90 days or 12 months), `cf stats` and `/v1/websites/{id}/visitor-stats`. After a move, the new server counts from the move. Not tested on a real server: the CPU cost and the memory use with real traffic volume, and the monthly download of the DB-IP database
+
+  Where:
+
+  - `agent/internal/visitorstats`
+  - `agent/internal/actions/visitorstats.go`
+  - `api/app/Http/Controllers/Api/VisitorStatsController.php`
+  - `api/app/Services/VisitorStats.php`
+  - `cli/cmd/cf/stats.go`
+  - `docs/visitor-statistics.md`
+  - `web/src/pages/website/StatisticsTab.tsx`
+
+- MCP server for AI tools (`cf mcp`): Claude Desktop, Claude Code and other AI tools call a curated list of tools of the panel API through the Model Context Protocol, on the standard input and output. It supports the protocol versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. It offers only the tools of the scopes and the role in `GET /v1/me`, and only the read tools without `--allow-writes`. `--tools` limits the list. An error of the API is a tool result with `isError`. A remote MCP endpoint with OAuth 2.1 is not part of this release. Not tested with a real AI tool: the tests use a fake panel, and a manual JSON-RPC session ran against the demo API. [docs/mcp.md](mcp.md)
+
+  Where:
+
+  - `cli/internal/mcp`
+  - `cli/cmd/cf/mcp.go`
+  - `docs/mcp.md`
+
 - File manager, logs, cron jobs and deploys from Git for each website, in the API, the agent, the web panel and the CLI. The file manager makes and extracts archives (zip, tar, tar.gz and tar.bz2) as jobs, and changes permissions, also for a full directory. The agent does all of this work as the Unix user of the website, and the root helper has no new operation for it
 
   Where: `api/app/Http/Controllers/Api/FileController.php`, `LogController.php`, `CronJobController.php`, `DeployController.php`, `agent/internal/actions/files.go`, `cron.go`, `deploy.go`, `agent/internal/sitefiles`, `web/src/features/FileManager.tsx`, `web/src/pages/website/`, `cli/cmd/cf/sitetools.go`
@@ -383,6 +429,21 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/Previews.php`, `api/app/Services/Deploys/PullRequest.php`, `api/app/Http/Controllers/Api/PreviewController.php`, `web/src/pages/website/PreviewsCard.tsx`, `cli/cmd/cf/previews.go`
 
+- The GitHub App: an administrator makes one GitHub App for the panel with the app manifest. A customer connects a GitHub account and selects a repository. The panel keeps a GitHub account only after it verified that the GitHub user who connected it controls the account: the user account itself, or admin access to each repository of the app on an organisation. Each deploy gets a token that can only read that repository, for one hour, and no deploy key. The webhook of the app starts the deploys and the previews. The panel shows the state of each deploy as a commit status and a GitHub deployment, and the address of each preview in one comment on the pull request. The app is optional. Not tested with a real GitHub App: the tests use fake answers of GitHub
+
+  Where:
+
+  - `api/app/Services/Git/`
+  - `api/app/Http/Controllers/Api/GitHubAppController.php`
+  - `api/app/Http/Controllers/Api/GitHubInstallationController.php`
+  - `api/app/Http/Controllers/Api/GitHubHookController.php`
+  - `api/app/Jobs/ReportCommitStatus.php`
+  - `api/app/Jobs/ReportPreviewComment.php`
+  - `agent/internal/actions/deploy.go`
+  - `web/src/features/GitHubApp.tsx`
+  - `cli/cmd/cf/github.go`
+  - [github-app.md](github-app.md)
+
 - Projects: a customer groups its websites and database servers in the environments of a project, for example `production`, `staging` and `preview`. The project and each environment have shared environment variables, encrypted in the panel. A website gets the variables of its project, then of its environment, then its own, with a maximum of 50 variables in total. A change starts a new container with no stop for each website whose variables change. A staging copy goes to the environment `staging`, and a preview to the environment `preview`. An account export puts the shared variables in the variables of each website. The page **Projects**, the card **Project** of a website, `cf projects`, `cf env --project` and `/v1/projects`. A team member with a list of websites cannot use projects. Not tested on a real server: nothing here needs a server except the new container, which is the existing job `SetRuntime`
 
   Where:
@@ -467,9 +528,45 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/dns.go`
   - `docs/dns.md`
 
+- DNS zone templates: a list of records that the panel adds to each new zone, for example the MX, SPF and DMARC records of the mail service. The administrator sets the default template in **Settings** > **Brand**, and a reseller sets the template of its brand on the **Brand** page, or with `cf dns template`. A zone gets the template of the brand of its customer, as for the brand itself, else the template of a reseller above, else the default template. The name and the value of a record can have the variables `{domain}`, `{ipv4}`, `{ipv6}` and `{mailHost}`. The panel checks the records when the user saves the template, and checks each record again when it adds it to a zone. A zone that copies the records of a DNS provider, a zone from an account import and a zone with **Add the records of the DNS template** off (`cf dns create --no-template`) do not get the template. The panel shows the records that a zone did not get, with the reason. Refer to [dns.md](dns.md#zone-templates). Not tested on a real server: the records of a template in a zone at an external DNS provider (the tests use a fake of the API)
+
+  Where:
+
+  - `api/app/Services/Dns/Templates.php`
+  - `api/app/Http/Controllers/Api/DnsTemplateController.php`
+  - `web/src/pages/DnsTemplateCard.tsx`
+  - `web/src/pages/DnsPage.tsx`
+  - `cli/cmd/cf/dnstemplates.go`
+  - `docs/dns.md`
+
 - Adminer for MariaDB and PostgreSQL databases: **Open in Adminer** in the web panel and `cf databases adminer`. Each customer has one Adminer container in gVisor on the panel server, which connects only to the database servers of the customer. The panel signs the user in with a temporary database user for one database, and removes the user after 60 minutes
 
   Where: `api/app/Services/DatabaseTools.php`, `api/app/Http/Controllers/Api/DatabaseToolController.php`, `images/adminer`, `web/src/features/DatabasesPanel.tsx`, `cli/cmd/cf/app.go`
+
+- PostgreSQL extensions for each database: pgvector, PostGIS and 10 extensions of PostgreSQL itself. A user turns them on when it makes a PostgreSQL database, and changes them later: the dialog **Extensions** in the web panel, `cf databases create --extension`, `cf databases extensions` and `PATCH /v1/websites/{websiteId}/databases/{databaseId}`. The agent makes the extensions in one transaction, and makes PostGIS and pgvector as the superuser. When objects use an extension that the user turned off, the change fails, and the database keeps its extensions. A backup records PostGIS and pgvector with each dump, and a restore and a staging copy make them before they load the dump. The dump of an account export has all the extensions. Not tested on a real server: the image `postgresql` with PostGIS and pgvector in gVisor
+
+  Where:
+
+  - `images/postgresql/Containerfile`
+  - `api/app/Services/DatabaseExtensions.php`
+  - `agent/internal/actions/dbextensions.go`
+  - `web/src/features/DatabaseExtensions.tsx`
+  - `cli/cmd/cf/dbextensions.go`
+  - `docs/databases.md`
+
+- Export and import of a database dump: a user exports a MariaDB, PostgreSQL or pack database as a dump file with gzip and downloads it, and imports a dump file into a MariaDB or PostgreSQL database with **Replace** or **Add**. The dialog **Export or import** in the web panel, `cf databases export`, `cf databases import`, `cf databases dumps` and the routes `/v1/websites/{websiteId}/databases/{databaseId}/dumps` and `/imports`. The agent sends an export to the panel in pieces while the dump operates. The browser and the CLI send an import in parts of 4 MiB. The agent loads a dump as a user of the one database: `mariadb --sandbox --local-infile=0`, or `psql` in restricted mode in one transaction with no statements of owners and privileges and of the extensions that the superuser made. `pg_restore` writes the SQL of a dump in the custom format. Before the upload, the panel refuses a dump that is larger than the free disk space of the database server with the choice **Replace** or **Add**. It keeps an export for 7 days, and one import that did not start for each database until it gets no part for 1 day. Not tested on a real server: real dumps and restores in the database containers in gVisor
+
+  Where:
+
+  - `api/app/Services/DatabaseDumps.php`
+  - `api/app/Http/Controllers/Api/DatabaseDumpController.php`
+  - `api/app/Services/Imports/PartUpload.php`
+  - `agent/internal/actions/dbdump.go`
+  - `agent/proto/cloudfactory/agent/v1/database_dumps.proto`
+  - `web/src/features/DatabaseDumps.tsx`
+  - `web/src/api/database-dumps.ts`
+  - `cli/cmd/cf/dbdumps.go`
+  - `docs/databases.md`
 
 - OpenAPI 3.1 document, with a test that compares it to the routes
 
@@ -499,7 +596,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/packs`, `agent/internal/actions/packs.go`, `api/app/Services/Packs`, `api/app/Http/Controllers/Api/PackController.php`, `web/src/pages/PacksPage.tsx`, `cli/cmd/cf/packs.go`, `agent/internal/actions/engine_pack.go`, `api/app/Services/DatabaseEngines.php`, `schema/pack-vectors.json`, `plugins/packs`, [packs.md](packs.md)
 
-- App packs: the stable contracts `cf-pack/3` and `cf-app/1` for an app that the panel installs in a new website, for example Joomla. An app pack has no images: it gives the runtimes and the database engines that the app can use, the archives with a SHA-256 hash, the build, start, setup, cron, backup and restore commands, the environment variables with placeholders, and the health check. The panel and the agent read app packs with the same rules and 248 shared test cases, also for null, escapes and levels of the JSON. An administrator installs an app pack as each other pack, and the review shows each address, each command and each variable. The panel refuses a `cf-pack/3` pack while a web server has an agent of an earlier release. The example app pack is `plugins/packs/example-app`, and the demo has a Joomla pack. Not done yet: the install of an app in a website, the app limit of a plan and the catalogue on the **Apps** page (refer to [The app contract cf-app/1](packs.md#the-app-contract-cf-app1))
+- App packs: the stable contracts `cf-pack/3` and `cf-app/1` for an app that the panel installs in a new website, for example Joomla. An app pack has no images: it gives the runtimes and the database engines that the app can use, the archives with a SHA-256 hash, the build, start, setup, cron, backup and restore commands, the environment variables with placeholders, and the health check. The panel and the agent read app packs with the same rules and 248 shared test cases, also for null, escapes and levels of the JSON. An administrator installs an app pack as each other pack, and the review shows each address, each command and each variable. The panel refuses a `cf-pack/3` pack while a web server has an agent of an earlier release. The example app pack is `plugins/packs/example-app`, and the demo has a Joomla pack. Refer to [The app contract cf-app/1](packs.md#the-app-contract-cf-app1)
 
   Where:
 
@@ -511,6 +608,30 @@ one feature. In the list **Where**, put one path on each line.
   - `schema/pack-vectors.json`
   - `plugins/packs/example-app`
   - [packs.md](packs.md#the-app-contract-cf-app1)
+
+- App installs: a customer installs the app of an app pack in a new website, for example Joomla. The **Apps** page, `GET /v1/apps` and `cf apps list` show the catalogue: each app with the runtime versions that the panel has, the database engines that the panel can make, and the plan values of the customer, which for a reseller include its customers. The panel places the website on a server whose agent has the same version of the app pack. It makes the website in maintenance mode, a database and its user on the server of the website, the secrets and the password of the first administrator, which the API gives one time. Then it sends the install job with the name of the website, so the domain does not have to be verified first. The agent takes the app from the pack that it checked, downloads the archives from public addresses only, checks their hashes, and lets the Unix user of the website unpack them, no more than the disk limit of the website. It runs the build and setup commands in the containers of the website, with the `PATH` and `CF_APP_DIR` of the start command and, for a build, the hosts file of the website. It gives them the secrets in a file of mode `0600`, removes the secrets from their output, and checks the health of the app. A file of progress makes sure that a restart of the agent never runs a command again. The agent removes the files of an install also when it removes the website. When the panel could not make the website, **Try again** continues the install. When the install is complete, the panel turns off the maintenance mode and adds the cron jobs of the app. The plan limit **Websites with an app** (`apps`) is 0 by default. The panel refuses a staging copy of an app website, WordPress on an app website, and a runtime that the app does not have. The panel and the agent refuse an app pack with a cron schedule whose range goes down. Not tested on a real server: the install in a gVisor container, with the download, the unpack with `systemd-run --user`, the build container and the setup commands with `podman exec`. Not done yet: the backup and restore commands of an app, the new values of the placeholders after a change of the domain or of the database password, and the build commands after a change of the runtime version (refer to [apps.md](apps.md))
+
+  Where:
+
+  - `agent/internal/actions/appinstall.go`
+  - `agent/internal/appunpack`
+  - `api/app/Http/Controllers/Api/AppController.php`
+  - `api/app/Plans/Features/Apps.php`
+  - `api/app/Services/Apps/Apps.php`
+  - `web/src/api/apps.ts`
+  - `web/src/features/AppInstall.tsx`
+  - `web/src/pages/AppsPage.tsx`
+  - `web/src/pages/NewWebsitePage.tsx`
+  - `cli/cmd/cf/apps.go`
+  - [apps.md](apps.md)
+
+- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla makes the tables, the first administrator and a public directory with only the entry files, and a cron job runs the scheduled tasks of Joomla. The tests of the agent and of the panel read each app pack of Cloudfactory. The install of Joomla with PHP 8.4 and PostgreSQL 16 was tested outside a container. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: the install with MariaDB, and the install in a gVisor container (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
+
+  Where:
+
+  - `plugins/packs/joomla`
+  - `agent/internal/packs/cloudfactory_apps_test.go`
+  - `api/tests/Feature/AppPacksOfCloudfactoryTest.php`
 
 - WooCommerce on install: for the application WooCommerce on the **New website** page, the panel installs WordPress and the WooCommerce plugin from WordPress.org. The install request has a list of up to 10 plugins (`wordpress.plugins`). A plugin that does not install does not stop the install: the site is ready and shows the error. Not tested on a real server: the download of a plugin from WordPress.org in a gVisor container
 
@@ -602,6 +723,17 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/ServerRecovery.tsx`
   - `cli/cmd/cf/recovery.go`
 
+- An update of the panel to a new release from the panel: the panel finds the newest signed release in its registry each day. An administrator selects **Update panel** on the page **Images and updates**, or runs `cf panel update`. The agent of the panel server checks the release and its database migrations, makes a backup of the panel unless the administrator updates with no backup, installs the agent of the release, and the new agent installs its own panel. If the installation of the panel fails, the agent puts back the previous panel, and the previous agent when the update installed a new agent. The host steps of `install.sh` do not run. Not tested on a real server: an update from one release to the next
+
+  Where:
+
+  - `agent/internal/actions/panelmigrations.go`
+  - `agent/internal/actions/panelupdate.go`
+  - `api/app/Services/PanelUpdates.php`
+  - `api/app/Services/ReleaseChecker.php`
+  - `cli/cmd/cf/panel.go`
+  - `web/src/features/PanelUpdateCard.tsx`
+
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
   Where: `agent/internal/migrate`, `agent/internal/actions/imports.go`, `api/app/Services/Imports`, `api/app/Http/Controllers/Api/ImportController.php`, `web/src/pages/ImportsPage.tsx`, `cli/cmd/cf/imports.go`, [imports.md](imports.md)
@@ -633,6 +765,17 @@ one feature. In the list **Where**, put one path on each line.
 - Images: FrankenPHP and Apache with PHP-FPM for PHP 8.4 and 8.5 (and PHP 8.2 and 8.3 in the packs of older PHP versions), Node.js and Python, the Caddy edge, the panel API and web, MariaDB, PostgreSQL, Valkey, SFTP and the mail server
 
   Where: `images/`
+
+- ionCube loader: the built-in Apache + PHP-FPM images have the ionCube loader 15.5.1. The plan extension `ioncube` turns it on for a website. FrankenPHP cannot load it. The panel refuses the extension for FrankenPHP, for the images of packs and for custom images. Not tested on a real server with gVisor. Refer to [php.md](php.md#the-ioncube-loader)
+
+  Where:
+
+  - `images/apache-php-fpm/Containerfile`
+  - `agent/internal/quadlet/phpini.go`
+  - `api/app/Models/Image.php`
+  - `api/app/Http/Controllers/Api/RuntimeController.php`
+  - `web/src/pages/website/RuntimeTab.tsx`
+  - [php.md](php.md#the-ioncube-loader)
 
 - php.ini editor: each PHP website can change 20 php.ini settings. The table `phpIni` of the input rules gives the type and the range of each setting, and the panel API and the agent check each value with it. The editor shows the error of each line and lists the settings. When the memory limit of the website is smaller than a value, the agent writes the memory limit in its place. Refer to [php.md](php.md)
 
@@ -673,7 +816,9 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/LogSearch.tsx`
   - `web/src/features/useLiveLogs.ts`
 
-- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
+- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website. For a Git host other than GitHub with the GitHub App, the panel does not show the address of a preview on the pull request.
+
+- **GitHub App**: The app operates only with github.com, not with GitHub Enterprise Server. The panel needs a public HTTPS address, with a certificate that GitHub trusts, for the callbacks and the webhook of the app. After a rename of a repository, change the repository of the website. The panel sends commit statuses and GitHub deployments, but no check runs. Nobody has tested the app with a real GitHub account yet: the tests use fake answers of GitHub. Refer to [github-app.md](github-app.md#limits).
 
 - **WordPress**: WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
 
@@ -709,6 +854,6 @@ one feature. In the list **Where**, put one path on each line.
 
 - **Tests on real servers**: The tests use fakes for the system commands. The Caddy routes have a test with a real edge container. Nobody has installed release 0.1 on a real Debian 13 or Ubuntu 26.04 server yet. Test these items on a real server: the Caddy admin socket in gVisor (`--runtime-flag=host-uds=create`), the route from the edge to a website through the private service address `169.254.77.1`, the MariaDB client host of a website container and the nftables rule between websites (all checked with Debian 13 packages in a container only, with cgroup v1 and no systemd), file owners with `--userns=keep-id` in gVisor, the shared image store with fuse-overlayfs under systemd and AppArmor, a restore with the PostgreSQL group roles, the firewall rules for the connections from the websites (checked with nftables in a network namespace only), the PostgreSQL container of the panel, the tunnels of the mesh with the WireGuard of the kernel (checked between network namespaces with `wireguard-go` only), the connection of a website to a database server on a different server by its network name (checked between network namespaces with `wireguard-go`, a gVisor container for the website and a test program in place of the database server), the connection of a website to a different website by its network name (checked the same way, with a test program in place of the website container), the move of a database server between two servers through the tunnel (checked with a pipe in place of the tunnel only), a reboot from the panel, `needrestart` after an update, backups to real object storage, the log file of a website container (`--log-opt path=` with the `k8s-file` driver in rootless Podman), the access log from the edge container in gVisor through pasta to `169.254.77.1:19514` (checked with Caddy 2.11.7 on the host only), a cron command and a command of **Run a command** with `podman exec` in gVisor (with the time limit of `timeout` in the container), the web terminal with `podman exec -it` in gVisor through the root helper (the PTY, `SIGHUP` to the shell when the connection closes, and the route of the edge proxy to the terminal relay with a WebSocket for 12 hours), and a deploy: the build container with `systemd-run --user`, a clone with the deploy key, and the switch to the new release.
 
-- **DNS: not complete**: The panel changes a DNSSEC key only when a user asks, not on a schedule. The panel does not take the record types PTR, SSHFP, NAPTR and LOC, or other SvcParams of HTTPS and SVCB records than the seven of RFC 9460 (for example `dohpath`). It does not take a list of ALPN IDs with a one-character ID before the last ID, because Knot DNS 3.3 cannot load it. DigitalOcean does not take DS, TLSA, HTTPS and SVCB records. Only the Cloudflare plugin has a proxy. The panel does not change the settings of a zone at Cloudflare, for example the SSL/TLS encryption mode, and it does not try again when the certificate of a proxied domain fails. Secondary DNS is only outbound: other DNS servers can copy the zones of the panel, but the panel does not copy a zone from a different server. Import a zone file to move a zone into the panel. The tests of the zone transfers, NOTIFY, the catalog zone and the change of the DNSSEC key use a real Knot DNS, but nobody has run the container `cf-dns` on a real server yet.
+- **DNS: not complete**: The panel changes a DNSSEC key only when a user asks, not on a schedule. The panel does not take the record types PTR, SSHFP, NAPTR and LOC, or other SvcParams of HTTPS and SVCB records than the seven of RFC 9460 (for example `dohpath`). It does not take a list of ALPN IDs with a one-character ID before the last ID, because Knot DNS 3.3 cannot load it. DigitalOcean does not take DS, TLSA, HTTPS and SVCB records. Only the Cloudflare plugin has a proxy. A DNS template has at most 50 records, and its SPF records cannot have `{ipv4}` or `{ipv6}`. A plan does not limit the number of records of a zone. An account export does not have the DNS template of a reseller, because it does not have the brand. The panel does not change the settings of a zone at Cloudflare, for example the SSL/TLS encryption mode, and it does not try again when the certificate of a proxied domain fails. Secondary DNS is only outbound: other DNS servers can copy the zones of the panel, but the panel does not copy a zone from a different server. Import a zone file to move a zone into the panel. The tests of the zone transfers, NOTIFY, the catalog zone and the change of the DNSSEC key use a real Knot DNS, but nobody has run the container `cf-dns` on a real server yet.
 
 - **Migration, Terraform**: Account import from CyberPanel and Virtualmin, and Terraform, are in releases 0.2 to 1.0.

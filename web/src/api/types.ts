@@ -2,6 +2,8 @@
 // live.ts maps the answers of the API to these types.
 
 import type { ThemeChoice } from "../lib/theme";
+import type { WebsiteApp } from "./apps";
+import type { GitSourceGitHub } from "./github";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
 import type { SecretRef } from "./secrets";
@@ -190,6 +192,9 @@ export interface Limits {
   bandwidthBytes?: number;
 }
 
+/** A limit that a server can fail to apply to a website. The agent reports it (docs/plans.md). */
+export type UnappliedLimit = "diskBytes" | "diskIoBytesPerSecond" | "diskIops" | "inodes";
+
 export interface ResourceUse {
   cpuPercent: number;
   memoryBytes: number;
@@ -213,6 +218,8 @@ export interface Website {
   id: string;
   name: string;
   application: string;
+  /** The app of an app pack that the panel installed in the website (docs/apps.md). */
+  app?: WebsiteApp;
   customerId: string;
   serverId: string;
   /** The server that receives the website, while the status is "moving". */
@@ -241,14 +248,19 @@ export interface Website {
   planId: string;
   limits: Limits;
   /**
-   * False when the server of the website does not apply the disk limit of each website: its
-   * file system has no user quotas, and a website has no disk image. No value when the server
+   * The limits that the server of the website does not apply now, from the last report of the
+   * agent (docs/plans.md). Empty when the server applies all limits. No value when the server
    * did not report it.
    */
-  diskLimitApplied?: boolean;
+  limitsNotApplied?: UnappliedLimit[];
   use: ResourceUse;
   /** The traffic of the website in the current calendar month (UTC), in and out. */
   bandwidthBytes: number;
+  /**
+   * True when the website used its bandwidth limit for the current calendar month (UTC). The
+   * edge proxy then gives a page to the visitors that says that the website is not available.
+   */
+  bandwidthBlocked: boolean;
   /** True when the edge proxy gives the maintenance page to the visitors (docs/edge.md). */
   maintenance: boolean;
   domains: Domain[];
@@ -969,6 +981,8 @@ export interface Database {
   /** The host name and the port that the app of the website connects to. */
   host?: string;
   port?: number;
+  /** PostgreSQL only: the extensions that the agent made in the database (docs/databases.md). */
+  extensions?: string[];
   /** Valkey only: the database number that the app selects. It is not known until the job that makes the database is complete. */
   number?: number;
   /** Valkey only: the number of keys, from the last report of the server. */
@@ -1074,6 +1088,10 @@ export interface PanelCertificate {
 export interface Plan {
   id: string;
   name: string;
+  /** The reseller that made the plan. Only the customers below it can have the plan. Null: a plan of the provider. */
+  resellerId?: string | null;
+  /** The name of that reseller. */
+  resellerName?: string | null;
   limits: Limits;
   websites: number;
   /** The number of mailboxes of a customer with the plan. */
@@ -1095,7 +1113,10 @@ export interface Plan {
    * does not give it.
    */
   networks?: number;
-  /** The server group of the new websites of the plan (api/serverGroups.ts). Null: each server that is not reserved. */
+  /**
+   * The server group of the new websites of the plan (api/serverGroups.ts). Null: each server
+   * that is not reserved. Always null for a user that is not an administrator.
+   */
   serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
@@ -1412,6 +1433,8 @@ export interface State {
   dnsProviders: DnsProvider[];
   /** The secondary DNS servers of the panel. Only an administrator has them. */
   dnsSecondaries?: DnsSecondaries;
+  /** The number of records of the DNS template that a new zone of each customer gets, by the ID of the customer. A customer with no template is not in it. */
+  dnsTemplateRecords: Record<string, number>;
   /** The DNS zones of the customers that the user can see. */
   dnsZones: DnsZone[];
   /** The account exports that the user can see. A token with no exports scope sees none. */
@@ -1819,6 +1842,8 @@ export type DeployTrigger = "manual" | "webhook" | "schedule";
 
 export interface GitSource {
   repository: string;
+  /** The GitHub account and the repository of a source that deploys with the GitHub App, or null. */
+  github: GitSourceGitHub | null;
   branch: string;
   /** The directory in the repository that the web server serves. */
   webDirectory: string;
@@ -1831,9 +1856,9 @@ export interface GitSource {
   buildCommands: string[];
   /** A command that changes the database. It runs before the switch. */
   migrationCommand: string | null;
-  /** The public key that gives read access to the repository. */
-  deployKey: string;
-  /** Only a token that can change websites gets the address and the secret. */
+  /** The public key that gives read access to the repository. Null for a source with a GitHub account. */
+  deployKey: string | null;
+  /** Only a token that can change websites gets the address and the secret. Null for a source with a GitHub account. */
   webhookUrl: string | null;
   webhookSecret: string | null;
   /** True when a push came during a deploy. The panel deploys it next. */
@@ -1897,6 +1922,8 @@ export interface Preview {
   /** The head branch of the pull request. */
   branch: string;
   url: string | null;
+  /** The comment of the panel on the pull request on GitHub, or null. */
+  commentUrl: string | null;
   /** The preview website. Null when the panel could not make it: "error" has the cause. */
   websiteId: string | null;
   name: string | null;

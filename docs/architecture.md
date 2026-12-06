@@ -237,10 +237,18 @@ The container unit of a website sets these limits:
 - Memory, CPU, process, disk I/O and disk operation (IOPS) limits from the plan of the
   website. These limits are systemd properties of the service (`MemoryMax`, `CPUQuota`,
   `TasksMax`, `IOReadBandwidthMax`, `IOWriteBandwidthMax`, `IOReadIOPSMax` and
-  `IOWriteIOPSMax`), not Podman options. The I/O and IOPS limits need the disk of the
-  websites: on a server where the agent does not find that disk, they do not apply. Each gVisor container
-  starts with `--runtime-flag=ignore-cgroups`, so the sandbox stays in the cgroup of its
-  service. Without this flag, runsc makes its own cgroup and must write
+  `IOWriteIOPSMax`), not Podman options. The I/O and IOPS limits of a website with a disk
+  image name the mount point of the image, and systemd finds the loop device of the image
+  when it applies the limit. Thus a restart of the server that gives the image a different
+  loop device does not change the unit. The I/O and IOPS limits of a website with a directory
+  name the disk of `/srv/cloudfactory/sites`. The agent finds that disk at its start: a whole
+  disk or a device-mapper volume, not a partition. For btrfs, it removes the subvolume from
+  the source of the mount. When the agent does not find the disk, for example on ZFS, a
+  website with a directory gets no I/O and IOPS limits. For a change of the limits
+  (`systemctl set-property`), the root helper accepts an I/O limit only with a device in
+  `/dev` or with the mount point of the disk image of the same website user. Each gVisor
+  container starts with `--runtime-flag=ignore-cgroups`, so the sandbox stays in the cgroup of
+  its service. Without this flag, runsc makes its own cgroup and must write
   `/sys/fs/cgroup/cgroup.subtree_control`, which a rootless user cannot do. A change of the
   limits in the panel uses `systemctl set-property` on the running service and also changes
   the unit.
@@ -268,8 +276,10 @@ website.
   copy, a health check and the switch. If the command fails, the website does not change. A
   change of the version with an install command also runs the install command first, with the
   new version.
-- The build container has a read-only root, `HOME=/tmp`, and the same limits as the website. The
-  package managers keep their caches in `/tmp`.
+- The build container has a read-only root, `HOME=/tmp`, and the same limits and the same hosts
+  file as the website. The package managers keep their caches in `/tmp`. `systemd-run` starts
+  the build container with `--expand-environment=no`, so `${NAME}` and `$$` in a command go to
+  `sh` as they are.
 - When the start command stops, systemd starts the container again (`Restart=always`).
 
 #### Environment variables
@@ -323,6 +333,31 @@ only in a container of the website (refer to
   never changes a rule of the installer, and adds no rule for a repository that a rule of the
   installer covers.
 
+### Apps from packs
+
+The panel installs the app of an app pack in a new website ([apps.md](apps.md)). It sends the
+jobs `CreateWebsite`, `CreateDatabase` and `InstallApp`, one after the other. When
+`CreateWebsite` fails, the panel keeps the data of the `InstallApp` job, encrypted. Then
+**Try again** on the website continues the install, when the hash of the manifest of the app
+pack is still the same.
+
+- The job `InstallApp` has the ID of the website, the name of the website (`domain`), the slug
+  of the pack, the SHA-256 hash of the manifest, the database engine and the values of the
+  install. The records of the agent have only the verified domains (CF-03), so the panel gives
+  the name in the job, as for WordPress. The agent checks the name with the rule `domain`.
+- The step **Start the app** does the steps of a runtime change with the start command of the
+  app, also when the command is the same: the first container started before the unpack, so
+  it serves the welcome page of the image. The step does not check `/`. The step **Check the
+  app** then checks `health` for at most `startTimeout` seconds.
+- The worker keeps the downloaded archives and the progress file of each install in
+  `<dataDir>/apps/`: the directory `<website ID>/` and the file `<website ID>.json`. The worker
+  owns the directory (mode `0700`).
+- The agent removes these files at the end of the install, after a failed install, and when it
+  removes the website. Thus an install that nothing continues, for example after the panel
+  failed its job, leaves no files on the server.
+- After a failed `InstallApp` job, the panel shows the website as stopped only when the agent
+  started the job. The agent stops the container only in a job that it started.
+
 ### Disk limit of a website
 
 The Unix user of a website owns the files of the website. The type of the disk limit comes
@@ -356,13 +391,20 @@ website does not stop.
 
 1. The root helper makes the Unix user. Then it makes the file `<user>.img` with the size of
    the disk limit, and makes an ext4 file system in it. The file is sparse: it uses only the
-   disk space that the website uses.
+   disk space that the website uses. The file system has the ext4 feature `quota` for user
+   quotas (`mkfs.ext4 -O quota -E quotatype=usrquota`). It has one inode for each 4 KiB
+   (`-i 4096`), so that it has the inodes of the files limit from the disk limit. With no
+   `-i`, an image of 512 MiB or more gets one inode for each 16 KiB. The inode tables use
+   about 6% of the image.
 2. A systemd mount unit (`srv-cloudfactory-sites-<user>.mount`) mounts the file as a loop
    device on the directory of the website user, now and at each start of the server. The
    mount is a part of `local-fs.target`, so it is there before the user manager of the
-   website starts the container. The mount has the options `nodev` and `nosuid`. With the
-   option `discard`, the file gives the disk space of removed files back to the server.
-3. The root helper makes the directory `app` in that file system.
+   website starts the container. The mount has the options `nodev`, `nosuid` and `usrquota`.
+   With the option `discard`, the file gives the disk space of removed files back to the
+   server.
+3. The root helper sets the files limit of the website user: a user quota in the file system
+   of the image, with no limit of the disk space. The size of the image is the disk limit.
+4. The root helper makes the directory `app` in that file system.
 
 These rules apply to a website with a disk image:
 
@@ -371,6 +413,14 @@ These rules apply to a website with a disk image:
 - When the mount is not there, the directory `app` is not there, and Podman does not start
   the container. Thus a website never starts with an empty directory in place of its files.
 - A larger limit makes the file system larger while the website operates.
+- A change of the limits sets the files limit in the image again. The worker sends only the
+  Unix user and the limits (the root operation `site.inodes`). The root helper finds the
+  mount point from the name of the user, and refuses when the directory is not the top
+  directory of a file system.
+- A file system cannot get more inodes. `resize2fs` keeps one inode for each 4 KiB. A files
+  limit that is larger than the inodes of the image does not apply, and the status report
+  tells the panel. Examples: a files limit that is larger than one file for each 4 KiB of the
+  disk limit, and the smallest files limit (65,536 files) in an image of less than 256 MiB.
 - For a smaller limit, the agent first compares the disk space that the website uses with the
   new limit. If the files need more space, the job fails, the website does not stop, and the
   disk keeps its size. If not, the agent stops the website, closes its SFTP sessions, makes
@@ -401,8 +451,24 @@ A website keeps the type of disk that it started with:
 The status report of the agent has the part `disk-quotas`. The part is on when the server
 applies the disk limit of each website: with user quotas, or when each website with a disk
 limit has a disk image. If not, the part is off, and its text gives the cause: no loop
-devices, or the number of websites with a disk limit and no disk image. The panel then shows
-"Not applied on this server" next to the disk limit of each website of that server.
+devices, or the number of websites with a disk limit and no disk image.
+
+The status report also has the part `disk-io-limits`. The part is on when the agent found the
+disk of `/srv/cloudfactory/sites`, or when each website with a disk I/O or a disk operations
+limit has a disk image and a new website gets a disk image. If not, the part is off, and its
+text gives the cause, the number of these websites with no disk image, and the fix. At its
+start, the agent writes the unit of each website with a directory and one of these limits
+again (`ApplyIOLimits`). Thus the limits apply to the disk that the agent found at this start,
+also when it is a different disk.
+
+For each website, the status report gives the limits that the server does not apply now
+(`limitsNotApplied`): `diskBytes`, `diskIoBytesPerSecond`, `diskIops` and `inodes`. It gives
+only the limits that are not 0. The files limit of 0 is the limit from the disk limit, so the
+report gives `inodes` also for a website with only a disk limit. The agent checks the type of
+disk of each website, and the number of inodes of each disk image (`tune2fs -l`), every 30
+minutes, and after a change of the disk limit. The panel keeps the list in `websites.limits_not_applied`, and shows "Not applied on
+this server" next to each of these limits. Refer to
+[plans.md](plans.md#how-the-server-applies-the-limits).
 
 The disk images of the websites and of the database servers use the same code
 (`agent/internal/actions/loopdisk.go`).
@@ -466,6 +532,8 @@ syslog server over TLS, Grafana Loki or an HTTP log intake (`agent/internal/logs
 to [log-forwarding.md](log-forwarding.md).
 
 ```text
+                              ┌──► tap ──► visitor statistics ──► <dataDir>/stats/<website ID>/<day>.json
+                              │            (20,000 entries)
  Caddy (cf-edge) ──► sitelogs.Receiver ──► tap ──┐
                                                  ├──► queue of each forwarder ──► syslog+tls / Loki / HTTPS
  website.log ──► cf-agent log-follow ──► worker ─┘     (10,000 entries or 4 MiB)
@@ -484,6 +552,28 @@ to [log-forwarding.md](log-forwarding.md).
   connects, uses no proxy and does not follow redirects.
 - The worker keeps the forwarders of each website in `<dataDir>/logship/<website ID>.json`
   (mode `0600`). The panel sends the full list after each change (`SetLogForwarding`).
+
+### Visitor statistics
+
+The worker of the agent counts the requests of the websites that have statistics on
+(`agent/internal/visitorstats`). The upper path of the diagram above is the statistics.
+Refer to [visitor-statistics.md](visitor-statistics.md).
+
+- The tap of the statistics puts each entry of the access log in a queue of 20,000 entries,
+  and returns at once. A full queue drops the entry and counts it.
+- The aggregator keeps the current day of each website in memory: the counters, the top
+  lists (space-saving, 1,000 items) and a HyperLogLog sketch of the visitors (16,384
+  registers). It writes the day to `<dataDir>/stats/<website ID>/<YYYY-MM-DD>.json` (mode
+  `0600`) each minute and when the worker stops. A day that ended keeps the 100 largest
+  items of each list and the estimate of the visitors, with no registers.
+- The hash of a visitor is SHA-256 of a random salt of the day, the IP address and the user
+  agent. The salt is in `<dataDir>/stats/salt-<YYYY-MM-DD>` (mode `0600`). The worker
+  deletes it at the end of the day (UTC).
+- The worker finds the country in a MaxMind DB file (`visitorstats.Geo`): the DB-IP Country
+  Lite database, which it downloads each month to `<dataDir>/geoip`, or a local file (the
+  setting `geoip`). It opens a new file with no restart.
+- The panel turns the statistics on or off with the job `SetVisitorStats`, and reads a range
+  of days with `GetVisitorStats`. The panel keeps only the switch (`websites.visitor_stats`).
 
 ### Protection of a website
 
@@ -561,8 +651,9 @@ available" to all visitors.
 ### Maintenance mode and the pages of the brand
 
 The edge proxy can give a maintenance page in place of a website, and it gives a page of the
-brand for a stopped or a suspended website. The panel makes the pages with the brand of the
-customer. Refer to [edge.md](edge.md).
+brand for a stopped or a suspended website and for a website that used its bandwidth for the
+month. The panel makes the pages with the brand of the customer. Refer to [edge.md](edge.md)
+and to [plans.md](plans.md#bandwidth-block).
 
 ### Page cache
 
@@ -780,7 +871,8 @@ when the user asks (`POST /v1/mail/domains/{id}/check`) and shows which records 
 
 The status report of the agent has the state of the mail server and the size of the messages
 of each mailbox. The plan of a customer gives the number of its mailboxes and the total size
-of these mailboxes.
+of these mailboxes. The mailboxes of the customers below a reseller also count against the plan
+of each reseller above them ([plans.md](plans.md#plans-of-a-reseller)).
 
 When a mailbox uses 90% of its size limit, the panel opens a usage alert (FR-603). At 98%, the
 alert becomes critical. When the mailbox uses less than 85%, the panel closes the alert. These
@@ -1717,7 +1809,9 @@ The trigger of the Git source is `manual`, `webhook` or `schedule`.
   different branch, a push of a tag and a removal of the branch give `ignored`. When a
   deploy is in progress, the panel keeps the commit of the push (`deploy_queued`). When the
   deploy is complete, the panel deploys the branch again, unless the deploy got that
-  commit (`Deploys::jobFinished`).
+  commit (`Deploys::jobFinished`). A source with a GitHub account gets its events from the
+  webhook of the GitHub App, `POST /api/v1/hooks/github` (refer to
+  [github-app.md](github-app.md#the-webhook-of-the-app)).
 - **schedule:** the command `cloudfactory:check-branches` runs each minute. It finds each
   source whose check is due (`check_minutes`, the default is 5). For each server, it sends
   one request `CheckBranches` to the agent, with at most 20 checks. This request does not
@@ -1726,6 +1820,56 @@ The trigger of the Git source is `manual`, `webhook` or `schedule`.
   commit of the last release, the panel deploys that commit. The panel deploys each commit
   one time: when the deploy of a commit fails, the next check does not deploy it again. The
   panel records the time and the error of the last check in `checked_at` and `check_error`.
+  For a source with a GitHub account, the panel reads the head of the branch through the
+  GitHub API, not through the agent (`BranchChecks::checkOnGitHub`). The panel sends the
+  requests to the agents first. After the first temporary error of GitHub, it stops the GitHub
+  checks of that run and records the error on the sources that it did not check.
+
+#### Deploys from GitHub with the GitHub App
+
+An administrator can make one GitHub App for the panel. A customer connects a GitHub account,
+and a Git source then uses a repository of that account with no deploy key. Refer to
+[github-app.md](github-app.md).
+
+The tables:
+
+- `github_apps`: the app of the panel, a maximum of one row. The private key, the client
+  secret and the webhook secret are encrypted with `APP_KEY`.
+- `github_installations`: the GitHub accounts of the customers. Each row is an installation of
+  the app on a GitHub user or organisation, and belongs to one customer. The state is
+  `active`, `suspended` or `removed`.
+- `git_sources`: `github_installation_id`, `github_repository_id` and `github_repository`
+  (`OWNER/NAME`). The address of a source with a GitHub account is
+  `https://github.com/OWNER/NAME.git`. The webhook token and secret of the source stay in the
+  table, but the panel does not use them.
+- `previews.github_comment_id`: the comment of the panel on the pull request.
+- `releases.github_status_commit` and `releases.github_deployment_id`: the commit that got the
+  status `pending`, and the GitHub deployment of the deploy.
+
+The deploy:
+
+1. The panel makes the release and the job `Deploy`, as for a different source. The job has no
+   token.
+2. When the panel sends the job, `AgentClient` gets a new installation token from GitHub
+   (`GitHubApp::deployToken`). The token can only read the contents of the repository, and
+   stops after one hour. It goes into `DeployRequest.git_token`. The request has no deploy key.
+3. In the step **Get the code**, the agent writes a Git configuration file with the token. It
+   mounts the file read-only as `/run/cf-git-config` in the build container, and sets
+   `GIT_CONFIG_GLOBAL=/run/cf-git-config`. Git sends the token only to `https://github.com/`.
+4. The agent removes the file after the fetch. The build and the migration do not get the
+   token.
+
+If the panel cannot get a token, the job fails with an error that starts with "The panel
+cannot get access to the GitHub repository:". After a temporary error of GitHub, the queue
+tries again to send the job. After the last attempt, the job fails with the same error.
+
+The feedback: `GitHubFeedback` dispatches the queued jobs `ReportCommitStatus` and
+`ReportPreviewComment` when a deploy goes into the queue (`DeployController::deploy`), starts
+(`JobOutcome::started`) and ends (`JobOutcome::finish`), and when the panel makes or removes a
+preview (`Previews`). The jobs send the commit status, the GitHub deployment and the comment.
+They do nothing in the demonstration mode. While a job `DeleteWebsite` of a preview website is
+open (`GitHubFeedback::removing`), the comment says "Removed" and the GitHub deployment becomes
+`inactive`, also when a deploy of the preview ends after the removal started.
 
 ### Previews of pull requests
 
@@ -1784,6 +1928,11 @@ How the panel makes a preview:
   panel removes all preview websites.
 - A CI pipeline can make a preview with `POST /api/v1/websites/<id>/previews`, or with
   `cf previews create`. This is for a Git host that the panel does not read.
+- For a Git source with a GitHub account, the webhook of the GitHub App gives the pull request
+  events, and the preview gets the GitHub account of the source. The panel writes one comment on
+  the pull request with the address and the state of the preview, and changes it after each
+  deploy (`previews.github_comment_id`). Refer to
+  [github-app.md](github-app.md#comment-on-the-pull-request).
 - The plugin events `website.created` and `website.removed` also occur for a preview.
 
 ## WordPress sites
@@ -2699,6 +2848,10 @@ the two servers at the same time.
 - While the website moves, the panel refuses each change of the website with HTTP status
   409. A suspension, a rollout and the nightly backup wait for the end of the move. A change
   of the plan goes to the new server at the end of the move.
+- The new server gets the bandwidth block with the website (`bandwidth_blocked` in
+  `ReceiveWebsite`), so a blocked website is not open on it. The block can end while the
+  website moves. At the end of the move, the panel sends the current state of the block to the
+  new server (refer to [plans.md](plans.md#bandwidth-block)).
 - The panel does not start a move while a job of the website or of its staging copy is not
   complete, or while an import of the customer runs on the old server.
 - The backups of the files from before the move are in the repository of the old server. The
@@ -2778,11 +2931,11 @@ The agent does this with the networks:
 3. The worker does the two steps again after each change of the websites and the database
    servers, and when the agent starts.
 
-The container of a website has the hosts file of the website as its `/etc/hosts`. The agent
-changes the file in place, so a container that operates gets a new name with no restart. A
-website from an earlier release has the three names of the engines in its unit. It gets the
-hosts file, and thus the network names, when the agent writes its unit again: at the next
-restart, deploy or change of the runtime.
+The container of a website and its build containers have the hosts file of the website as their
+`/etc/hosts`. The agent changes the file in place, so a container that operates gets a new name
+with no restart. A website from an earlier release has the three names of the engines in its
+unit. It gets the hosts file, and thus the network names, when the agent writes its unit again:
+at the next restart, deploy or change of the runtime.
 
 ### The path of a connection
 
@@ -2853,6 +3006,24 @@ Limits of this release:
 In this release, a network member is a database server. A later release adds websites as
 members, private websites, and networks with a name.
 
+### Database dumps
+
+A user exports one database as a dump file, or imports a dump file into one database (refer to
+[databases.md](databases.md#export-and-import-a-dump)). The panel keeps the files in
+`CF_EXPORT_PATH/database-dumps`, with the limits of the account exports.
+
+- An export is one `ExportDatabase` job on the server of the database server. The agent sends
+  the dump with gzip to the panel while the dump command operates, in pieces of 4 MiB
+  (`PUT /api/agent/v1/database-dumps/{id}/file`), as for an account export. The server keeps no
+  copy.
+- The browser and the CLI send the file of an import to the panel in parts of 4 MiB
+  (`App\Services\Imports\PartUpload`, as for the archive of an account import). Then an
+  `ImportDatabase` job with the ID of the dump downloads the file
+  (`GET /api/agent/v1/database-dumps/{id}/file`) to `/var/lib/cloudfactory/database-dumps`, and
+  loads it as the temporary user of a restore. The worker owns this directory (mode `0700`).
+- The scheduler runs `cloudfactory:expire-database-dumps` each hour. It removes the files that
+  expired, and fails a dump with no job after a day.
+
 ## Change of runtime without downtime
 
 The agent uses a blue and green method:
@@ -2891,7 +3062,13 @@ updated websites back to the old tag.
 - **Edge proxy and SFTP.** A new agent version brings new images for the edge proxy and the
   SFTP container. The agent starts each of them again when its unit changed.
 - **Panel.** The installation script of a new release, or `cf-agent panel update`, changes the
-  panel containers to the images of the version of the agent. Refer to
+  panel containers to the images of the version of the agent. An administrator can also
+  update the panel from the panel. The panel then sends these jobs to the agent of the panel
+  server: `CheckPanelUpdate`, a backup of the kind `update` (`BackupPanel`) unless the
+  administrator updates with no backup, `UpdateAgent` when the agent does not have the
+  release, and `UpdatePanel`. If a step of `UpdatePanel` fails, the agent puts back the
+  previous panel. When this update installed a new agent, the agent also puts back the
+  previous agent. Refer to
   [installation.md](installation.md#update-to-a-new-release).
 
 ## Backups
@@ -3123,7 +3300,9 @@ of the browser with the certificate of the panel domain.
 
 Each night, after the backups of the websites, the panel starts a backup of the panel
 (`BackupPanel`) on the panel server. The installer makes one before an update
-(`cf-agent panel backup --kind update`), and an administrator can make one at any time.
+(`cf-agent panel backup --kind update`). An update from the panel makes one after the check of
+the release, unless the administrator updates with no backup. An administrator can make one at
+any time.
 
 ```text
  root helper ──► pg_dump in cf-panel-db ──► /var/lib/cloudfactory/panel-backup/panel.dump
@@ -3142,9 +3321,13 @@ Each night, after the backups of the websites, the panel starts a backup of the 
   retention applies to the snapshots of one kind.
 - `cf-agent panel restore` runs as root, with no panel. It restores a snapshot into a
   directory that only root can read, stops the panel, puts back the files with the owners of
-  this server, loads the dump with `pg_restore --single-transaction`, and starts the panel
-  (`agent/internal/actions/panelrestore.go`). The API applies the migrations of a later
-  release when it starts.
+  this server, puts back the database, and starts the panel
+  (`agent/internal/actions/panelrestore.go`). pg_restore writes the SQL of the dump. psql then
+  empties the schema `public` and runs that SQL in one transaction, so an error leaves the
+  database as it was, and the tables of a later release go. The same transaction sets an update
+  of the panel that the backup has in the state `running` to `failed`
+  (`restorePanelDatabase` and `panelStopUpdateSQL` in `agent/internal/actions/panelupdate.go`).
+  The API applies the migrations of a later release when it starts.
 
 ### The panel certificate
 

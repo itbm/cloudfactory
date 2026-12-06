@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/itbm/cloudfactory/agent/internal/cron"
 	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
 
@@ -435,7 +436,13 @@ func parseCron(raw json.RawMessage, what string) (AppCron, error) {
 		}
 	}
 	if job.Schedule != "" {
-		errs = append(errs, prefix(what+".schedule", validate.AppCronSchedule(job.Schedule)))
+		err := validate.AppCronSchedule(job.Schedule)
+		if err == nil {
+			// The rule does not see a range that goes down, for example "22-2". The panel
+			// adds the job as a cron job of the website, and SetCronJobs refuses such a range.
+			_, err = cron.Parse(job.Schedule)
+		}
+		errs = append(errs, prefix(what+".schedule", err))
 	}
 	if job.Command != "" {
 		errs = append(errs, commandLine(what+".command", job.Command, true))

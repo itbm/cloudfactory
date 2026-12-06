@@ -8,7 +8,7 @@ the protection of a website, refer to
 
 ## The pages
 
-The panel makes four pages. Each page is a full HTML page with no script, no image and no
+The panel makes five pages. Each page is a full HTML page with no script, no image and no
 external file.
 
 | Page | When the visitors see it |
@@ -16,19 +16,24 @@ external file.
 | `maintenance` | The website is in maintenance mode. |
 | `suspended` | The customer of the website is suspended. |
 | `stopped` | The owner of the website stopped it. |
+| `bandwidth` | The website used its bandwidth for the month. Refer to [plans.md](plans.md#bandwidth-block). |
 | `newWebsite` | The PHP website is new, and the owner did not upload files. |
 
 Each page has the brand of the customer of the website: the name and the colour of the brand,
-a link to the panel and the support email. The `suspended` and `stopped` pages have a link to
-sign in to the panel. The `newWebsite` page says who hosts the website. The pages have no logo,
-because a logo can be 256 KB and the agent keeps each page in its state.
+a link to the panel and the support email. The `suspended`, `stopped` and `bandwidth` pages
+have a link to sign in to the panel. The `newWebsite` page says who hosts the website. The
+pages have no logo, because a logo can be 256 KB and the agent keeps each page in its state.
 
 The page has the header `Cache-Control: no-store` and the tag `<meta name="robots"
 content="noindex">`.
 
+The agent has a built-in page for each page except `newWebsite`. The edge proxy gives the
+built-in page when the panel did not send a page. The built-in page has no brand.
+
 ### Texts of the pages
 
-Each page has a title and a message. The panel has a built-in text for each one.
+Each page has a title and a message. The panel has a built-in text for each one. A brand
+cannot change the texts of the `bandwidth` page.
 
 - An administrator changes the texts of the default brand. Go to **Settings** > **Brand** >
   **Website pages**.
@@ -44,8 +49,8 @@ is one line of 120 characters or less. A message is 1000 characters or less.
 
 When a brand changes its texts, its name, its colour, its support email or its panel domain,
 the panel sends the new pages to each website of the brand that shows a page now: each stopped
-website and each website in maintenance mode. The limit is 500 websites for each change. The
-other websites get the new pages with their next job.
+website, each website in maintenance mode and each website with a bandwidth block. The limit is
+500 websites for each change. The other websites get the new pages with their next job.
 
 ## Maintenance mode
 
@@ -160,6 +165,8 @@ A purge removes the pages of the website from the cache. These events start a pu
 - A change of the settings of the cache. The agent purges after it changes the route.
 - The start and the end of maintenance mode. The allowed addresses can change the website in
   maintenance mode.
+- The end of a bandwidth block. During the block, the route has no purge path and no cache.
+  Thus the purges during the block do not reach the cache.
 - A job that changes the files or the database: `ActivateRelease`, `Deploy`, `ExtractArchive`,
   `ImportDatabase`, `ImportFiles`, `InstallWordPress`, `Restore`, `RestoreWordPress`,
   `RunWpCli` and `UpdateWordPress`. The panel sends a `PurgeWebsiteCache` job after the job is
@@ -370,15 +377,18 @@ The jobs do not have the pages. The panel makes the pages each time that it send
 for the protection. Thus a job that waited in the queue does not undo a later change.
 
 - `SetWebsiteEdge` has the value `edge`: the maintenance mode with its page and allowed
-  addresses, the page of a stopped website, the page cache and the panel-only mode. The agent
-  changes only the route of the website. The value has the page cache only when the cache is
-  on, the plan permits it, the website has domains and it is not for panel users only. The
-  value has the panel-only mode (`access`) with the key and the sign-in page of the panel.
-  When the visitors get the static copy, `access` has `staticCopy: true`.
+  addresses, the page of a stopped website, the bandwidth page, the page cache and the
+  panel-only mode. The agent changes only the route of the website. The value has the page
+  cache only when the cache is on, the plan permits it, the website has domains and it is not
+  for panel users only. The value has the panel-only mode (`access`) with the key and the
+  sign-in page of the panel. When the visitors get the static copy, `access` has
+  `staticCopy: true`. The value has the bandwidth page (`bandwidthPage`) only while the website
+  has a bandwidth block.
 - `PublishStaticCopy` has the address of the copy (`destinationUrl`). The result has the
   number of files of the copy, and the panel keeps it with the time of the publication.
 - `SetWebsitePower` has the value `edge`, so that a stop for a suspension gets the `suspended`
   page and a stop by the owner gets the `stopped` page.
+- `SetBandwidthBlock` has the value `edge`, so that a block gets the `bandwidth` page.
 - Each job with the website (for example `SetRuntime` and `Deploy`) has the value in
   `website.edge`.
 - `CreateWebsite` has the value `defaultPage`: the `newWebsite` page.
@@ -403,24 +413,26 @@ The route of a website has these handlers, in this order:
 
 1. `log_append`, for the access log.
 2. A stopped website: the stopped page with the status 503. The route has no other handler.
-3. Panel users only: the path `/.cloudfactory/sign-in` goes to the agent. Each other request
+3. A website with a bandwidth block: the bandwidth page with the status 503. The route has no
+   other handler.
+4. Panel users only: the path `/.cloudfactory/sign-in` goes to the agent. Each other request
    goes to the agent first, with the method GET and no body. An answer 2xx lets the request
    continue. Each other answer goes to the browser. With a static copy, only a request with
    the access cookie goes to the agent. Each other request continues with the variable of the
    static copy.
-4. With a page cache: the purge path. A `PURGE` request to `/.cloudfactory/purge` goes to the
+5. With a page cache: the purge path. A `PURGE` request to `/.cloudfactory/purge` goes to the
    agent.
-5. The maintenance mode: a request from an allowed address goes to the next handler. Each other
+6. The maintenance mode: a request from an allowed address goes to the next handler. Each other
    request gets the maintenance page with the status 503.
-6. The protection of the website. Thus the firewall examines each request, also a request for
+7. The protection of the website. Thus the firewall examines each request, also a request for
    a page in the cache.
-7. With a page cache: the cache. A request that the cache does not keep goes to the website.
-8. The website, with the header `X-Cloudfactory-Static`.
+8. With a page cache: the cache. A request that the cache does not keep goes to the website.
+9. The website, with the header `X-Cloudfactory-Static`.
 
 The route of a website with a path prefix (a path of a different website) has no page cache.
 
-The agent keeps the value with the website in its state file. A start of the agent makes the
-routes again with the value.
+The agent keeps the value and the bandwidth block with the website in its state file. A start
+of the agent makes the routes again with them.
 
 The agent writes the `newWebsite` page to `public/index.php` of a new PHP website, when the
 document root is `public` and the directory is empty. The file starts with a PHP comment that

@@ -17,6 +17,7 @@ use App\Models\Website;
 use App\Services\Deploys\Deploys;
 use App\Services\Deploys\PullRequest;
 use App\Services\Dns\Zones;
+use App\Services\Git\GitHubFeedback;
 use App\Services\Plugins\Hooks;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
@@ -189,6 +190,7 @@ class Previews
      */
     public function remove(Preview $preview, Request $request): ?AgentJob
     {
+        GitHubFeedback::previewRemoved($preview);
         $site = $preview->previewWebsite;
         if (! $site) {
             $preview->delete();
@@ -351,8 +353,9 @@ class Previews
         $site = DB::transaction(function () use ($source, $website, $preview, $customer, $name, $environmentId, $own) {
             WebsiteController::checkWebsiteLimit($customer);
             // As for a staging copy, the preview gets the runtime, the limits and the server of
-            // the website, but not its relations, counters, flags and SFTP access.
-            $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes',
+            // the website, but not its relations, counters, flags (for example the bandwidth
+            // block), the reported limits that its server does not apply, and SFTP access.
+            $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
                 'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'staging_of', 'environment'])->withoutRelations();
             $site->fill([
                 'name' => $name,
@@ -360,6 +363,8 @@ class Previews
                 'unix_user' => WebsiteController::unixUser($name),
                 'status' => WebsiteStatus::Starting,
                 'managed_by_terraform' => false,
+                // The agent has no visitor statistics for the preview.
+                'visitor_stats' => false,
                 // The first deploy sets the document root of its release.
                 'document_root' => $website->image->isApp() ? '.' : 'public',
                 // The environment "preview" of the project of the website (docs/projects.md).
@@ -381,6 +386,8 @@ class Previews
         });
         $this->jobs->dispatch($site->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($site) + ['previewTrigger' => $trigger],
             "Create preview of pull request #{$preview->number}", $site);
+        // The comment with the address of the preview on the pull request on GitHub.
+        GitHubFeedback::previewMade($preview);
         // A DNS zone of the customer with the name in it gets the address records of the preview.
         $this->zones->websiteDomainAdded($site, $name);
         Audit::record($request, 'Made preview', $name, $customer->id);
@@ -516,6 +523,9 @@ class Previews
         }
         $own->fill([
             'repository' => $source->repository,
+            'github_installation_id' => $source->github_installation_id,
+            'github_repository_id' => $source->github_repository_id,
+            'github_repository' => $source->github_repository,
             'branch' => $preview->branch,
             'web_directory' => $source->web_directory,
             'trigger' => GitSource::MANUAL,

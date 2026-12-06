@@ -233,7 +233,7 @@ changes a field gets a new format name, for example `cf-account/2`.
 | `application` | The application, for example `WordPress`, or an empty text. |
 | `diskBytes` | The disk space of the files at the last report of the server. |
 | `runtime` | `family`, `name`, `image` (the reference and the tag), `custom`, `phpVersion`, `version`, `extensions`, `phpIni`, `workerMode`, `documentRoot`, `command` and `installCommand`. |
-| `limits` | The limits of the website: `vcpus`, `memoryBytes`, `diskBytes`, `diskIoBytesPerSecond`, `processes` and `bandwidthBytes`. |
+| `limits` | The limits of the website: `vcpus`, `memoryBytes`, `diskBytes`, `diskIoBytesPerSecond`, `diskIops`, `inodes`, `processes` and `bandwidthBytes`. |
 | `domains` | The name and the kind (`primary`, `alias` or `redirect`) of each domain. |
 | `environment` | The environment variables: an object of names and values. It also has the shared variables of the project of the website, because a different panel has no projects. Refer to [projects.md](projects.md#account-exports). |
 | `cronJobs` | The `schedule`, the `command` and `enabled` of each cron job. |
@@ -273,6 +273,10 @@ Use these steps when the destination has no import of accounts.
    ```sh
    pg_restore --no-owner --dbname=app websites/shop.example.com/databases/postgresql-app.pgdump
    ```
+
+   The dump has the extensions of the database, for example `postgis` and `vector`. Only a
+   superuser can make these two extensions. If the database has one of them, run `pg_restore`
+   as a superuser.
 
 6. Import each zone file from `dns/` into the DNS service.
 7. Set the environment variables, the cron jobs and the domains from `account.json`.

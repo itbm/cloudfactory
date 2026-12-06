@@ -14,6 +14,8 @@
         "plan": {
             "id": "01m7cqzs80tpf66h0000000003",
             "name": "Agency",
+            "resellerId": null,
+            "resellerName": null,
             "limits": {
                 "vcpus": 4,
                 "memoryBytes": 4294967296,
@@ -38,7 +40,8 @@
                 "pdo_pgsql",
                 "redis",
                 "imagick",
-                "soap"
+                "soap",
+                "ioncube"
             ],
             "databaseServers": 20,
             "databaseLimits": {
@@ -54,6 +57,7 @@
                 "theme": null
             },
             "features": {
+                "apps": 5,
                 "backupsPerDay": 4,
                 "container_images": true,
                 "dns": true,
@@ -64,7 +68,10 @@
                 "php_workers": 10,
                 "self_restore": true,
                 "staging": true,
+                "storage_buckets": 20,
+                "storage_bytes": 107374182400,
                 "terminal": true,
+                "visitor_stats": true,
                 "wordpress": true
             }
         },
@@ -74,8 +81,8 @@
             "dnsZones": 4,
             "networks": 0,
             "diskBytes": 3753902080,
-            "mailboxes": 180,
-            "mailStorageBytes": 94371840000,
+            "mailboxes": 183,
+            "mailStorageBytes": 98666807296,
             "bandwidthBytes": 18419801769,
             "customers": 2
         },

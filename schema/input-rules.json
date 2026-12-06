@@ -706,6 +706,26 @@
       "echo": false,
       "message": "Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----."
     },
+    "storageAccessKey": {
+      "what": "access key ID of a storage key",
+      "doc": "The access key ID of an S3 key of a storage instance. The panel makes it: 20 capital letters and digits.",
+      "pattern": "^[A-Z0-9]{20}$",
+      "message": "Use 20 capital letters and digits."
+    },
+    "storageBucket": {
+      "what": "bucket name",
+      "doc": "The name of an S3 bucket of a storage instance, for example \"acme-photos\". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status.",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+      "not": ["^xn--", "^sthree-", "-s3alias$", "--ol-s3$", "--x-s3$", "--table-s3$", "^(filemeta|healthz|readyz|status)$"],
+      "message": "Use 3 to 63 lower-case letters, digits and \"-\". Start and end with a letter or a digit. Do not use the names filemeta, healthz, readyz and status."
+    },
+    "storageSecretKey": {
+      "what": "secret key of a storage key",
+      "doc": "The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits.",
+      "pattern": "^[A-Za-z0-9]{40}$",
+      "echo": false,
+      "message": "Use 40 letters and digits."
+    },
     "timeZone": {
       "what": "time zone",
       "doc": "The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP.",
@@ -830,6 +850,23 @@
     "phpRuntimes": {
       "doc": "The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.",
       "values": ["frankenphp", "apache-php-fpm"]
+    },
+    "postgresExtensions": {
+      "doc": "The PostgreSQL extensions that a user can turn on for a database. The PostgreSQL image (images/postgresql) has each of them.",
+      "values": [
+        "btree_gin",
+        "btree_gist",
+        "citext",
+        "fuzzystrmatch",
+        "hstore",
+        "ltree",
+        "pg_trgm",
+        "pgcrypto",
+        "postgis",
+        "unaccent",
+        "uuid-ossp",
+        "vector"
+      ]
     },
     "reservedAppNames": {
       "doc": "The names that an app pack cannot have, because the panel installs these apps itself.",
@@ -1068,6 +1105,14 @@
     "signInPaths": {
       "doc": "The largest number of sign-in paths of a website.",
       "value": 20
+    },
+    "storageKeyGrants": {
+      "doc": "The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets).",
+      "value": 1000
+    },
+    "storageKeys": {
+      "doc": "The largest number of S3 keys of one storage instance.",
+      "value": 100
     },
     "wordpressDefaults": {
       "doc": "The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request.",
