@@ -87,6 +87,13 @@
                 "default": true
             },
             {
+                "key": "visitor_stats",
+                "kind": "switch",
+                "label": "Visitor statistics",
+                "description": "The users can turn on the visitor statistics of a website: page views, visitors, pages, referrers and countries.",
+                "default": true
+            },
+            {
                 "key": "wordpress",
                 "kind": "switch",
                 "label": "WordPress",

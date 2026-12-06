@@ -15,6 +15,8 @@ enum AgentAction: string
     case Backup = 'Backup';
     case BackupMailbox = 'BackupMailbox';
     case BackupPanel = 'BackupPanel';
+    // G20: the update of the panel from the panel (App\Services\PanelUpdates).
+    case CheckPanelUpdate = 'CheckPanelUpdate';
     case CheckWordPress = 'CheckWordPress';
     case ConfigureHost = 'ConfigureHost';
     case ConfigureWordPress = 'ConfigureWordPress';
@@ -85,11 +87,13 @@ enum AgentAction: string
     case SetSftp = 'SetSftp';
     case SetStorageInstance = 'SetStorageInstance';
     case SetStorageServer = 'SetStorageServer';
+    case SetVisitorStats = 'SetVisitorStats';
     case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
     case StageWordPress = 'StageWordPress';
     case UpdateAgent = 'UpdateAgent';
+    case UpdatePanel = 'UpdatePanel';
     case UpdateWordPress = 'UpdateWordPress';
 
     /** The steps that the agent reports for this action. */
@@ -101,6 +105,7 @@ enum AgentAction: string
             self::Backup => ['Snapshot files', 'Dump databases', 'Upload to object storage', 'Apply retention'],
             self::BackupMailbox => ['Export and upload the messages', 'Apply retention'],
             self::BackupPanel => ['Dump the panel database', 'Upload to backup storage', 'Apply retention'],
+            self::CheckPanelUpdate => ['Pull panel images', 'Check migrations'],
             self::CheckWordPress => ['Check WordPress'],
             self::ConfigureHost => ['Save settings', 'Restart websites', 'Restart services'],
             // The WordPress tools (WordPressTools): WP-CLI commands that the panel makes.
@@ -179,12 +184,15 @@ enum AgentAction: string
             self::SetSftp => ['Set SFTP access'],
             self::SetStorageInstance => ['Start SeaweedFS'],
             self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
+            self::SetVisitorStats => ['Set visitor statistics'],
             self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],
             // FR-205: the WordPress site of a new staging copy gets the address of the copy.
             self::StageWordPress => ['Replace the site address', 'Hide from search engines', 'Check WordPress'],
             self::UpdateAgent => ['Download agent binary', 'Check signature', 'Keep previous binary for rollback', 'Restart agent'],
+            // When a step fails, the agent puts back the previous panel and its database.
+            self::UpdatePanel => ['Check migrations', 'Stop the panel and copy the database', 'Update the panel containers', 'Update the panel route', 'Check the panel'],
             // When a step after "Save a restore point" fails, the agent puts back the restore point.
             self::UpdateWordPress => ['Check WordPress', 'Save a restore point', 'Update WordPress', 'Update plugins', 'Update themes', 'Health check'],
         };

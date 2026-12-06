@@ -168,6 +168,12 @@ The product specification, section 6.4, gives the requirements.
 - The search of the container log runs as the website user, with the same limits as the file
   manager. The agent removes the control characters from each entry (finding G5-09), and the
   CLI removes them again before it writes to a terminal.
+- The visitor statistics are off by default. When they are on, the agent keeps no IP address
+  and no full user agent: it keeps the path with no query, the host of the referrer, the
+  country, the family of the browser and the name of a robot. The hash of a visitor uses a
+  random salt of the day. The salt is in a file of mode `0600`, and the agent deletes it at
+  the end of the day. The agent deletes the statistics of a website when they go off or when
+  the website goes. Refer to [visitor-statistics.md](visitor-statistics.md#privacy).
 
 ## WordPress
 
@@ -742,6 +748,20 @@ These rules apply to the three lists:
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
+- On the panel server, the root helper updates the panel only to the version of its own agent
+  release (G20). The worker gives only the version, the ID of the job and a flag to put back
+  the previous agent binary. The root helper makes the image names from the registry of its
+  settings, and the signature policy of Podman refuses an image that the release key did not
+  sign. Before it stops the panel, it compares the migrations of the release again, because
+  the worker can skip that step. It writes the units of the panel from its own settings, and
+  it keeps the copy of the panel database in its data directory. The worker cannot give the
+  text of a unit, a path or a database command.
+- The root helper puts back the previous agent binary for a failed update of the panel only
+  when the panel has a different version from the agent, and the previous binary is there.
+  This is the same binary that systemd puts back when the agent stops five times. It does not
+  start to put back a copy of the panel database that is older than 3 hours. It continues a
+  rollback that stopped, for example with the agent, only in the first hour after the start of
+  the rollback. A worker thus cannot stop a rollback and continue it much later.
 - The service goes back to the previous agent binary when the agent stops five times in
   five minutes. After the update from a release with no root helper, the root helper
   removes that previous binary when the worker has operated for 10 minutes. Thus a person
@@ -1094,7 +1114,8 @@ Obey these rules:
   session of the user also has. A plugin does not give a member more access than its team
   role.
 - The settings that apply to all customers need the scope `platform`: the plans, the default
-  brand, the backup policy, the secondary DNS servers and the single sign-on providers.
+  brand and its DNS template, the backup policy, the secondary DNS servers and the single
+  sign-on providers.
 - A request that shows a secret needs the write scope, also when the request is a `GET`: the
   password of the backup repository (`platform:write`), the TSIG key of a secondary DNS server
   (`platform:write`) and the TSIG key of the zone transfers (`dns:write`).

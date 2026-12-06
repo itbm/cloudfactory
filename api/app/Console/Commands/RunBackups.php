@@ -16,6 +16,7 @@ use App\Models\Website;
 use App\Services\Backups\BackupSchedule;
 use App\Services\Backups\PanelBackups;
 use App\Services\JobDispatcher;
+use App\Services\PanelUpdates;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -105,6 +106,9 @@ class RunBackups extends Command
         // G05: the encrypted backup of the panel, on the panel server.
         if ($reason = PanelBackups::unavailable()) {
             $this->line("No panel backup: {$reason}");
+        } elseif (PanelUpdates::active()) {
+            // G20: the update of the panel makes its own backup, and then stops the panel.
+            $this->line('No panel backup: an update of the panel is in progress.');
         } elseif (! PanelBackups::busy()) {
             PanelBackups::start($jobs, 'scheduled', 'Nightly backup of the panel');
             $this->line('Started the panel backup.');

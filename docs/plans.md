@@ -182,6 +182,10 @@ gives what occurs when the switch is off.
 - **Web terminal and commands** (`terminal`): nobody can open the web terminal or run a
   command in the container of a website.
 
+- **Visitor statistics** (`visitor_stats`): nobody can turn on the visitor statistics of a
+  website. Statistics that are on stay on, and a user can turn them off. Refer to
+  [visitor-statistics.md](visitor-statistics.md).
+
 - **WordPress** (`wordpress`): the panel does not install WordPress, and the WordPress tools
   of a website do not operate.
 

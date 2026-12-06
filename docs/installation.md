@@ -722,9 +722,9 @@ has:
 - the settings and the certificate of the agent of the panel server.
 
 The backups go to the repository `panel` below the backup target, with the shared key of the
-backup storage. The installer also makes a backup before an update of the panel. To make a
-backup now, select **Back up now** in **Panel backups** on the **Backups** page, or run
-`cf backups panel create`.
+backup storage. The installer and an update from the panel also make a backup before an update
+of the panel. To make a backup now, select **Back up now** in **Panel backups** on the
+**Backups** page, or run `cf backups panel create`.
 
 The recovery key of the panel server encrypts the backups. Only root on the panel server can
 read the key, and the panel does not have it. A person who gets a copy of the panel database or
@@ -863,24 +863,151 @@ the redirect URI, the entity ID and the ACS URL at each provider.
 
 ### Update to a new release
 
+Each day, the panel checks the registry of the installation for a new release. It uses only a
+release that has a good signature of the release key. You can update the panel from the panel,
+or with the installer.
+
+To update the panel from the panel:
+
+1. Go to **Images and updates**. The card **Panel** shows the version of the panel and the new
+   release.
+2. To check for a new release now, select **Check now**.
+3. Select **Update panel**.
+4. Read the steps, then select **Update to VERSION**.
+
+With the CLI, run `cf panel update`. The command waits until the update is complete. To see the
+new release and the result of the last update, run `cf panel version`.
+
+The agent of the panel server does these steps, one after the other:
+
+1. It pulls the images of the release and checks their signatures. It also compares the database
+   migrations of the release with the migrations of the panel.
+2. Unless you update with no backup, it makes a backup of the panel of the kind "Before an
+   update".
+3. It installs the agent of the release. The panel then waits for the report of the new agent,
+   for 10 minutes at most. When the agent of the panel server has the release already, the
+   agent does not change.
+4. The new agent stops the panel, makes a copy of the panel database, and starts the panel of
+   the release.
+
+The panel is not available for a few minutes during step 4. The page **Images and updates**
+loads again when the panel is back.
+
+The check of step 1 refuses a release that changes a migration of an earlier release. It also
+refuses a release with a different major version of PostgreSQL. Update to such a release with the
+installer, and read the release notes first.
+
+If step 4 fails, the agent puts back the previous panel, its settings and the copy of the
+database. When step 3 installed a new agent, the agent also puts back the previous agent. If the
+new agent does not start in step 3, systemd puts back the previous agent, and the panel does not
+change. The card **Panel** shows the error of the update.
+
+If the agent stops during step 4, for example at a power failure, it continues the update when
+it starts again. If the panel does not have the release yet and more than 150 minutes passed
+since the copy of the database, the agent puts back the previous panel. A panel that has the
+release already continues to the last check.
+
+The agent does not start to put back a copy that is older than 3 hours, because the panel can
+have newer data. If the agent stops while it puts back the copy, it continues when it starts
+again in the first hour after the start of the rollback. Otherwise, it keeps the copy for you.
+
+The panel does not start an update in these conditions:
+
+- The panel server is not healthy or degraded, for example offline.
+- The panel server has a job that changes the server, its agent or the panel, for example a
+  reboot or host updates.
+- A backup of the panel is in progress.
+- The panel cannot make a backup, for example because no backup target is set. Set the backup
+  storage, or select **Update with no backup** (`cf panel update --no-backup`).
+
+While the update runs, the panel refuses an update of the agent, an installation of host
+updates, a reboot and a backup of the panel. The scheduled host updates wait until the update
+is complete. The nightly backup of the panel does not occur on that night.
+
+#### Repair a failed rollback of the panel
+
+The card **Panel** shows the error of the update. If the panel does not operate, read the error
+in the log of the agent: `journalctl -u cf-agent`.
+
+If the error of the update says "The agent could not start the previous panel again", the update
+did not change the panel database or the units. The agent removed its copy. Do these steps as
+root on the panel server:
+
+1. Find the cause in the log of the panel services.
+2. Correct the cause.
+3. Start the panel services:
+
+   ```sh
+   systemctl --user --machine=cf-panel@ start cf-panel-api cf-panel-queue cf-panel-scheduler cf-panel-terminal cf-panel-web
+   ```
+
+If the error says "The copy of the panel from before the update is in
+/var/lib/cloudfactory/panel-update", the agent did not put back the previous panel. The agent
+keeps the copy in that directory and does not continue the update. The agent keeps the version
+of the release, and the panel can have the containers of the previous release or of the new
+release. Do these steps as root on the panel server:
+
+1. Copy the directory `/var/lib/cloudfactory/panel-update` to a safe location. The file
+   `panel.dump` in this directory has the panel database from before the update.
+2. If the error says that the copy is too old or that the agent does not continue the rollback,
+   and a panel operates now, do not restore: the panel can have newer data. If the panel has
+   the new release, go to step 6. If the panel has the previous release, go to step 5.
+3. If this update has a backup, restore the backup of the kind "Before an update" of this
+   update. Refer to [Back up and restore the panel](#back-up-and-restore-the-panel). The
+   restore removes the changes after the backup, and it stops the update in the panel.
+4. If this update has no backup, do not restore an older backup. An older backup does not have
+   the changes after it. Put back `panel.dump` with the commands below.
+5. Run `cf-agent panel update`. The panel then has the version of the agent, and the API
+   applies the migrations of the release.
+6. Make sure that the panel operates.
+7. Remove the directory `/var/lib/cloudfactory/panel-update`. The agent refuses a new update
+   while this directory has the copy.
+
+To put back `panel.dump`, run these commands as root. They run in a separate shell, which stops
+at the first error. The panel starts only after the database is back:
+
+```sh
+sh -eu <<'EOF'
+cd /var/lib/cloudfactory/panel-update
+test -s panel.dump
+db="runuser -u cf-panel -- env XDG_RUNTIME_DIR=/run/user/$(id -u cf-panel) podman exec -i cf-panel-db"
+systemctl --user --machine=cf-panel@ stop cf-panel-web cf-panel-terminal cf-panel-scheduler cf-panel-queue cf-panel-api
+$db pg_restore --no-owner --no-privileges --file=- < panel.dump > /root/panel.sql
+{ printf 'DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n'; cat /root/panel.sql; } \
+  | $db psql --username=cloudfactory --dbname=cloudfactory --no-psqlrc --single-transaction --set=ON_ERROR_STOP=1 --quiet
+systemctl --user --machine=cf-panel@ start cf-panel-api cf-panel-queue cf-panel-scheduler cf-panel-terminal cf-panel-web
+rm /root/panel.sql
+EOF
+```
+
+An update from the panel does not do the host steps of `install.sh`, for example new packages or
+a new firewall rule. When the release notes say that the host changes, update with the
+installer.
+
+To update the panel with the installer:
+
 1. Download and verify the `install.sh` of the new release (refer to
    [Verify the script](#verify-the-script)).
 2. Run the script as root on the panel server, with the same options as for the installation.
    The script makes a backup of the panel, and installs the new agent. The agent then changes
    the panel containers and the edge proxy to the images of the new release. The data of the
    panel stays.
-3. In the panel, go to **Servers**. For each other server, open the server and select
-   **Update agent**. With the CLI: `cf servers update-agent SERVER`. The agent checks the
-   signature of the new binary, and the previous binary comes back if the new agent does not
-   start.
-
-If you updated the agent on the panel server in a different way, run `cf-agent panel update`
-as root there. This command changes the panel to the version of the agent.
 
 If the backup of the panel fails, the script stops before it changes the panel. Correct the
 cause, or run the script again with `--skip-panel-backup`. If the update fails after the
 backup, restore the backup of the kind "Before an update". Refer to
 [Back up and restore the panel](#back-up-and-restore-the-panel).
+
+If you updated the agent on the panel server in a different way, run `cf-agent panel update`
+as root there. This command changes the panel to the version of the agent.
+
+After the update of the panel, update the agent of each other server:
+
+1. In the panel, go to **Servers**.
+2. Open the server, and select **Update agent**. With the CLI: `cf servers update-agent SERVER`.
+
+The agent checks the signature of the new binary. The previous binary comes back if the new
+agent does not start.
 
 Release 0.1.9 and the earlier releases had one shared MariaDB container and one shared
 PostgreSQL container on each server. This release does not have them, and the update removes
@@ -1170,6 +1297,10 @@ website.
 The backups from before the move stay on the old server for the time of the backups of a
 deleted website. The panel can restore only a database from them.
 
+The visitor statistics of the website start again on the new server. The days from before
+the move stay on the old server, and the agent there deletes them with the old copy of the
+website. Refer to [visitor-statistics.md](visitor-statistics.md#the-limits).
+
 If the move fails, the website stays on the old server and operates there. The new server
 removes what it received. Look at the jobs of the two servers on **Jobs** for the cause,
 correct it, and move the website again.
@@ -1320,6 +1451,8 @@ cf dns records example.com
 
 - The panel makes the NS records of the zone. It also makes the A and AAAA records of each
   domain of a website of the customer that is in the zone.
+- The zone also gets the records of the DNS template of the brand, for example an MX record.
+  Refer to [dns.md](dns.md#zone-templates).
 - Copy the other records that the domain uses at its current DNS provider to the zone. Then
   set the name servers of the panel at the registrar of the domain. The page of the zone
   shows if the registrar has them. `cf dns check example.com` checks again.

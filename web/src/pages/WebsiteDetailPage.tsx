@@ -26,6 +26,7 @@ import { RuntimeTab } from "./website/RuntimeTab";
 import { MalwareScanCard } from "./website/MalwareScanCard";
 import { SecurityTab } from "./website/SecurityTab";
 import { SettingsTab } from "./website/SettingsTab";
+import { StatisticsTab } from "./website/StatisticsTab";
 import { canHaveWordPress, WordPressTab } from "./website/WordPressTab";
 import { UptimeCard, UptimeTab } from "./website/UptimeTab";
 import { PluginActionsCard } from "../components/PluginActions";
@@ -33,6 +34,7 @@ import { PluginActionsCard } from "../components/PluginActions";
 const TABS = [
   ["overview", "Overview"],
   ["usage", "Usage"],
+  ["statistics", "Statistics"],
   ["uptime", "Uptime"],
   ["domains", "Domains"],
   ["runtime", "Runtime"],
@@ -51,7 +53,12 @@ const TABS = [
 ] as const;
 
 /** The tabs of a website with domains. A private website and a worker get no requests from the internet. */
-const PUBLIC_ONLY: string[] = ["cache", "domains", "uptime"];
+const PUBLIC_ONLY: string[] = [
+  "cache",
+  "domains",
+  "statistics",
+  "uptime",
+];
 
 function UpdateBanner({ website }: { website: Website }) {
   const state = useStore();
@@ -375,6 +382,11 @@ export function WebsiteDetailPage() {
           </Empty>
         ))}
         {tab === "usage" && <UsagePanel key={website.id} subject="website" id={website.id} />}
+        {tab === "statistics" && (website.kind === "public" ? <StatisticsTab key={website.id} website={website} /> : (
+          <Empty title="No visitor statistics">
+            <p>A {WEBSITE_KIND[website.kind].toLowerCase()} gets no requests from the internet, so it has no visitor statistics.</p>
+          </Empty>
+        ))}
         {tab === "uptime" && (website.kind === "public" ? <UptimeTab key={website.id} website={website} /> : (
           <Empty title="No uptime checks">
             <p>A {WEBSITE_KIND[website.kind].toLowerCase()} has no public address, so the panel cannot check it.</p>

@@ -633,7 +633,7 @@ export async function load(previous: State): Promise<State> {
     // The database servers of the customers that the user can see.
     databaseServers: optional(request<{ data: ApiDatabaseServer[] }>("GET", "/database-servers").then((r) => r.data), []),
     // The DNS zones, and the name servers that a customer gives to the registrar of a domain.
-    dns: optional(request<{ data: ApiDnsZone[]; nameServers?: string[] }>("GET", "/dns-zones"), { data: [], nameServers: [] }),
+    dns: optional(request<{ data: ApiDnsZone[]; nameServers?: string[]; templateRecords?: Record<string, number> }>("GET", "/dns-zones"), { data: [], nameServers: [], templateRecords: {} }),
     // The accounts at external DNS providers, and the providers of the plugins.
     dnsAccounts: optional(request<{ data: ApiDnsAccount[]; providers: DnsProvider[] }>("GET", "/dns-accounts"), { data: [], providers: [] }),
     // The secondary DNS servers of the panel, which copy all zones.
@@ -718,6 +718,7 @@ export async function load(previous: State): Promise<State> {
     dnsAccounts: dnsAccounts.data.map(toDnsAccount),
     dnsProviders: dnsAccounts.providers,
     dnsSecondaries,
+    dnsTemplateRecords: dns.templateRecords ?? {},
     // The chain stays from the page of the certificate, while the certificate is the same.
     certificates: certificates.map((c) => {
       const next = toCertificate(c);
