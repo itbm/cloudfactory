@@ -1971,6 +1971,110 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
         '503': { description: The panel cannot connect to the server of the website. }
 
+  /v1/websites/{websiteId}/log-forwarders:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: List the log forwarders of a website
+      description: >-
+        The agent of the server of the website sends the access log, the output and the errors
+        of the website to each forwarder that is on (docs/log-forwarding.md). The list never has
+        the credentials. Each forwarder has the state from the agent since the last start of
+        the agent. `state` is null when the agent does not answer in 5 seconds, or when the
+        forwarder is off. `limit` is the number of forwarders that the plan of the website
+        permits.
+      responses:
+        '200':
+          description: The log forwarders.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/LogForwarder' } }
+                  limit: { type: integer, example: 3 }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Websites]
+      summary: Add a log forwarder to a website
+      description: >-
+        A syslog forwarder has the address `syslog+tls://host:port` (RFC 5425) and no
+        credentials. A Loki forwarder has the address of the push API
+        (`https://host/.../loki/api/v1/push`), a user name and a password or a token, and an
+        optional tenant (`X-Scope-OrgID`). An HTTP forwarder has an HTTPS address and one
+        optional header, for example `Authorization`. The host is a DNS name or a public IP
+        address. The job sends all forwarders of the website to the agent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/LogForwarderInput' }
+                - { required: [kind, name, url, sources] }
+      responses:
+        '202': { $ref: '#/components/responses/LogForwarderJob' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The website moves to a different server, or its customer is suspended.' }
+        '422': { description: 'A value is not valid, the website has the number of forwarders that its plan permits (field `plan`), or the website failed (field `website`).' }
+
+  /v1/websites/{websiteId}/log-forwarders/{forwarderId}:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: forwarderId, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [Websites]
+      summary: Change a log forwarder, or turn it on or off
+      description: >-
+        Changes the fields that the request has. A request with no `credentials` keeps the
+        credentials of the forwarder. A request with `credentials` replaces all of them. A
+        change of the kind, or of the host or the port of the address, of a forwarder with
+        credentials needs `credentials` (a new destination must not get the old credentials).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LogForwarderInput' }
+      responses:
+        '202': { $ref: '#/components/responses/LogForwarderJob' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The website moves to a different server, or its customer is suspended.' }
+        '422': { description: 'A value is not valid, the destination changes with no `credentials` (field `credentials`), or the website failed (field `website`).' }
+    delete:
+      tags: [Websites]
+      summary: Remove a log forwarder
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The website moves to a different server, or its customer is suspended.' }
+        '422': { description: 'The website failed (field `website`).' }
+
+  /v1/websites/{websiteId}/log-forwarders/{forwarderId}/test:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: forwarderId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Websites]
+      summary: Send a test entry to a log forwarder
+      description: >-
+        The agent sends one entry of the source `output` to the destination now, and waits at
+        most 15 seconds. The forwarder does not need to be on. 10 requests in each minute.
+      responses:
+        '200':
+          description: The destination accepted the entry.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The website has no server, moves to a different server, or its customer is suspended.' }
+        '422': { description: 'The destination did not accept the entry (field `url`; the message has its error), or the website failed (field `website`).' }
+        '429': { description: Too many tests. }
+        '503': { description: The panel cannot connect to the server of the website. }
+
   /v1/websites/{websiteId}/security:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -10396,6 +10500,15 @@ components:
             properties:
               cronJob: { $ref: '#/components/schemas/CronJob' }
               job: { $ref: '#/components/schemas/Job' }
+    LogForwarderJob:
+      description: The log forwarder, and the job that sends the forwarders of the website to the agent.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              logForwarder: { $ref: '#/components/schemas/LogForwarder' }
+              job: { $ref: '#/components/schemas/Job' }
     ReleaseJob:
       description: The release and its job.
       content:
@@ -11014,6 +11127,45 @@ components:
           description: >-
             The traffic of a website in a calendar month. 0 or none means no limit. The panel
             shows alerts near the limit. It does not stop the website.
+    LogForwarder:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [syslog, loki, http] }
+        name: { type: string, example: Grafana Cloud }
+        url: { type: string, example: 'https://logs-prod-012.grafana.net/loki/api/v1/push' }
+        sources: { type: array, items: { type: string, enum: [access, output, error] } }
+        enabled: { type: boolean }
+        hasCredentials: { type: boolean, description: The forwarder has credentials. The API never gives them. }
+        createdAt: { type: string, format: date-time }
+        state:
+          type: [object, 'null']
+          description: The state from the agent since its last start. Null when the agent did not answer, or when the forwarder is off.
+          properties:
+            sent: { type: integer, description: The entries that the destination accepted. }
+            dropped: { type: integer, description: 'The entries that the agent did not send: the queue was full, or the destination refused them.' }
+            lastError: { type: [string, 'null'], description: The last error of the destination, with no credentials. }
+            lastSentAt: { type: [string, 'null'], format: date-time }
+    LogForwarderInput:
+      type: object
+      properties:
+        kind: { type: string, enum: [syslog, loki, http] }
+        name: { type: string, maxLength: 100 }
+        url: { type: string, maxLength: 500, example: 'syslog+tls://logs.example.com:6514' }
+        sources: { type: array, minItems: 1, items: { type: string, enum: [access, output, error] } }
+        enabled: { type: boolean, default: true }
+        credentials:
+          type: [object, 'null']
+          description: >-
+            Loki: `username` and `password`, or `token`, and an optional `tenant`. HTTP:
+            `headerName` and `headerValue`. Syslog: none.
+          properties:
+            username: { type: string, maxLength: 200 }
+            password: { type: string, maxLength: 4096 }
+            token: { type: string, maxLength: 4096 }
+            tenant: { type: string, maxLength: 150 }
+            headerName: { type: string, maxLength: 64, example: Authorization }
+            headerValue: { type: string, maxLength: 4096 }
     LogSearchResult:
       type: object
       required: [entries, next, summary]

@@ -186,3 +186,14 @@ func TestTheMailErrorsHaveTheirCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestTheLogForwardingErrorsHaveTheirCodes(t *testing.T) {
+	for err, want := range map[error]connect.Code{
+		&actions.InvalidError{Err: errors.New("the address is not valid")}: connect.CodeInvalidArgument,
+		errors.New("this agent has no log forwarding"):                     connect.CodeUnavailable,
+	} {
+		if got := connect.CodeOf(logForwardingError(err)); got != want {
+			t.Errorf("%v: %v, want %v", err, got, want)
+		}
+	}
+}

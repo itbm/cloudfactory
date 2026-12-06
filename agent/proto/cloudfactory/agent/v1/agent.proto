@@ -20,6 +20,7 @@ option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v
 // order (docs/development.md#agent-protocol).
 import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
+import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
 
 service AgentService {
@@ -125,6 +126,9 @@ service AgentService {
   rpc SetDnsSecondaries(SetDnsSecondariesRequest) returns (JobAccepted);
   rpc SetDnsZones(SetDnsZonesRequest) returns (JobAccepted);
   rpc SetLimits(SetLimitsRequest) returns (JobAccepted);
+  // Sets the log forwarders of a website (logforwarding.proto). The agent keeps them in a file of
+  // the worker and sends the new entries of the logs of the website.
+  rpc SetLogForwarding(SetLogForwardingRequest) returns (JobAccepted);
   rpc SetMailAlias(SetMailAliasRequest) returns (JobAccepted);
   rpc SetMailDomain(MailDomainRequest) returns (JobAccepted);
   // Sets the catch-all address and the sender rules of a mail domain.
@@ -183,6 +187,9 @@ service AgentService {
   // The last requests of a website that the firewall of the edge proxy blocked or detected.
   // This method does not make a job.
   rpc GetFirewallEvents(GetFirewallEventsRequest) returns (FirewallEvents);
+  // The state of each log forwarder of a website: the entries that it sent and dropped, and the
+  // last error. This method does not make a job.
+  rpc GetLogForwarding(GetLogForwardingRequest) returns (LogForwardingState);
   // Returns the actual state of the server.
   rpc GetStatus(GetStatusRequest) returns (HostStatus);
   rpc ListFiles(FileRequest) returns (FileList);
@@ -201,6 +208,9 @@ service AgentService {
   rpc SearchMailLogs(SearchMailLogsRequest) returns (MailLogSearchResult);
   rpc SetAutoresponder(SetAutoresponderRequest) returns (Autoresponder);
   rpc SetFileMode(SetFileModeRequest) returns (FileModeSet);
+  // Sends one test entry to a log forwarder now, with a short time limit. The result has the
+  // error, or no error. This method does not make a job.
+  rpc TestLogForwarder(TestLogForwarderRequest) returns (TestLogForwarderResult);
   rpc WriteFile(WriteFileRequest) returns (FileEntry);
 }
 

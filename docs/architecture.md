@@ -459,6 +459,32 @@ for the log search of the panel.
   the logs directory has more than 4 GiB. The worker owns the directory (mode `0700`).
 - The agent removes the access log of a website when it removes the website.
 
+### Log forwarding
+
+The worker of the agent can also send the logs of a website to services of the customer: a
+syslog server over TLS, Grafana Loki or an HTTP log intake (`agent/internal/logship`). Refer
+to [log-forwarding.md](log-forwarding.md).
+
+```text
+ Caddy (cf-edge) ──► sitelogs.Receiver ──► tap ──┐
+                                                 ├──► queue of each forwarder ──► syslog+tls / Loki / HTTPS
+ website.log ──► cf-agent log-follow ──► worker ─┘     (10,000 entries or 4 MiB)
+              (as the website user)
+```
+
+- The receiver gives each entry of the access log to its taps (`sitelogs.Receiver.Taps`)
+  after it parses the entry. The tap of the log forwarding copies the entry to the bounded
+  queue of each forwarder of the website, and returns at once. A full queue drops the entry
+  and counts it. All queues of the server together have at most 64 MiB.
+- For the output and the errors, the worker starts `cf-agent log-follow <file>` as the
+  website user, as for the log search. The command writes each new line of the file as JSON
+  to its standard output. It starts at the end of the file, and follows the inode and the
+  offset when Podman starts a new file. The root helper has no new form for it.
+- The worker connects only to public addresses. It checks each address of the host when it
+  connects, uses no proxy and does not follow redirects.
+- The worker keeps the forwarders of each website in `<dataDir>/logship/<website ID>.json`
+  (mode `0600`). The panel sends the full list after each change (`SetLogForwarding`).
+
 ### Protection of a website
 
 The edge proxy can protect a website that has domains. The protection has four parts: a

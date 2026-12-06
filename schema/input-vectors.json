@@ -1265,6 +1265,34 @@
       "valid": ["eyJhIjp7ImYiOiIyMDI2In19", "a-b_C9", { "repeat": [["a", 512]] }],
       "invalid": ["", "a b", "a+b", "a/b", "a=", { "repeat": [["a", 513]] }]
     },
+    "logForwardHeader": {
+      "valid": ["Authorization", "X-Api-Key", "DD-API-KEY", "x_token", { "repeat": [["a", 64]] }],
+      "invalid": ["", "Host", "content-type", "Content-Length", "Transfer-Encoding", "Connection", "proxy-authorization", "X Key", "X-Key:", "X-Key\n", { "repeat": [["a", 65]] }]
+    },
+    "logForwardHttpUrl": {
+      "valid": ["https://api.axiom.co/v1/datasets/web/ingest", "https://in.logs.betterstack.com", "https://in.logs.betterstack.com/", "https://logs.example.com:8443/intake?timestamp-field=at", "https://203.0.113.7/ingest", "https://[2001:db8::1]:443/x"],
+      "invalid": ["", "http://logs.example.com/ingest", "https://user:pass@logs.example.com/ingest", "https://logs.example.com/../ingest", "https://logs.example.com/a b", "https://logs.example.com/#x", "https://localhost/ingest", "https://logs.example.com:0/x", "https://logs.example.com:65536/x", "ftp://logs.example.com", "https://logs.example.com/x\n", { "repeat": ["https://logs.example.com/", ["a", 480]] }]
+    },
+    "logForwardLokiUrl": {
+      "valid": ["https://logs-prod-012.grafana.net/loki/api/v1/push", "https://loki.example.com:3100/loki/api/v1/push", "https://gateway.example.com/tenant-a/loki/api/v1/push"],
+      "invalid": ["", "http://loki.example.com/loki/api/v1/push", "https://loki.example.com/loki/api/v1/query", "https://loki.example.com/", "https://user:pass@loki.example.com/loki/api/v1/push", "https://loki.example.com/loki/api/v1/push?x=1", "https://loki.example.com/../loki/api/v1/push", "https://loki/loki/api/v1/push"]
+    },
+    "logForwardSecret": {
+      "valid": ["glc_eyJvIjoiMTIzNCJ9", "Bearer xaat-1234-abcd", "pass word!", { "repeat": [["a", 4096]] }],
+      "invalid": ["", "line\nbreak", "tab\there", "caf\u00e9", { "repeat": [["a", 4097]] }]
+    },
+    "logForwardSyslogUrl": {
+      "valid": ["syslog+tls://logs.papertrailapp.com:12345", "syslog+tls://logs.example.com:6514", "syslog+tls://203.0.113.7:6514", "syslog+tls://[2001:db8::1]:6514"],
+      "invalid": ["", "syslog://logs.example.com:514", "syslog+tcp://logs.example.com:514", "syslog+tls://logs.example.com", "syslog+tls://logs.example.com:6514/", "syslog+tls://user@logs.example.com:6514", "syslog+tls://logs.example.com:0", "syslog+tls://logs:6514", "https://logs.example.com"]
+    },
+    "logForwardTenant": {
+      "valid": ["tenant-1", "team_a", "a|b", { "repeat": [["a", 150]] }],
+      "invalid": ["", "a b", "a/b", "a\nb", { "repeat": [["a", 151]] }]
+    },
+    "logForwardUser": {
+      "valid": ["123456", "user@example.com", "loki-writer", { "repeat": [["a", 200]] }],
+      "invalid": ["", "a b", "a:b", "a\nb", "caf\u00e9", { "repeat": [["a", 201]] }]
+    },
     "logSearch": {
       "valid": ["/checkout", "500 -bot", "\"PHP Fatal error\" stock", "café", { "repeat": [["a", 200]] }],
       "invalid": ["", "a\nb", "a\tb", "a\u0000b", "a\u007fb", { "repeat": [["a", 201]] }]
@@ -1694,6 +1722,10 @@
           ]
         }
       ]
+    },
+    "websiteName": {
+      "valid": ["shop.acme.example.com", "orders-1c16.internal", "worker", "a"],
+      "invalid": ["", "Shop.example.com", "-shop.example.com", "shop..example.com", "shop.example.com.", "shop example", "shop_example", { "repeat": [["a.", 127]] }]
     },
     "wordpressLocale": {
       "valid": ["en_GB", "de_DE_formal", "fr_FR", "ja", "pt_PT_ao90", "haw_US"],
