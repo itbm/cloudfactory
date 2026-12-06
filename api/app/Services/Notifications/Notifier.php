@@ -175,12 +175,12 @@ class Notifier
     }
 
     /**
-     * A customer is suspended, or its suspension is lifted. For a reseller, its customers that
-     * the suspension stops also get the email.
+     * A customer is suspended, or its suspension is lifted. For a reseller, the customers below
+     * it that the suspension stops also get the email.
      */
     public function suspension(Customer $customer, bool $suspended): void
     {
-        $customers = Customer::where('id', $customer->id)->orWhere('reseller_id', $customer->id)->get()
+        $customers = Customer::whereIn('id', $customer->treeIds())->get()
             ->filter(fn (Customer $c) => $c->id === $customer->id || $suspended || ! $c->isSuspended());
         $stamp = now()->format('YmdHis');
         foreach ($customers as $c) {
