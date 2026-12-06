@@ -10,6 +10,9 @@
     "cronWeekdays": "(\\*|[0-7](-[0-7])?)(/[1-9][0-9]?)?(,(\\*|[0-7](-[0-7])?)(/[1-9][0-9]?)?)*",
     "directory": "[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}",
     "dnsLabel": "(_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)",
+    "forwardHost": "(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])",
+    "forwardPath": "[A-Za-z0-9._~!$&'()*+,;=:@%-]",
+    "forwardPort": "([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])",
     "gitHost": "[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?",
     "gitPath": "[A-Za-z0-9_][A-Za-z0-9._~/-]{0,199}",
     "hexGroup": "[0-9a-f]{1,4}",
@@ -465,6 +468,62 @@
       "echo": false,
       "message": "Use the value next of an earlier search."
     },
+    "logForwardHeader": {
+      "what": "header name",
+      "doc": "The name of the HTTP header with the credential of an HTTP log intake, for example \"Authorization\". It is an HTTP token. The headers that HTTP itself uses are not available.",
+      "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$",
+      "not": ["^(?i:host|connection|content-(length|type|encoding)|transfer-encoding|te|trailer|upgrade|expect|keep-alive|proxy-.*)$"],
+      "maxLength": 64,
+      "message": "Enter a header name of up to 64 letters, digits and the signs ! # $ % & ' * + . ^ _ ` | ~ -, for example Authorization. Host, Content-Type and the other headers of HTTP are not available."
+    },
+    "logForwardHttpUrl": {
+      "what": "address of the HTTP log intake",
+      "go": "LogForwardHTTPURL",
+      "doc": "The address of an HTTP log intake. The agent sends the entries to it as NDJSON with POST. It uses HTTPS. It has no user name and no password: the credential is in a header. The host is a DNS name or a public IP address (the agent and the panel check the address).",
+      "pattern": "^https://{forwardHost}(:{forwardPort})?(/{forwardPath}*)*(\\?({forwardPath}|[/?])*)?$",
+      "not": ["/\\.\\.?(/|\\?|$)"],
+      "maxLength": 500,
+      "message": "Enter an HTTPS address with no user name or password, for example https://api.axiom.co/v1/datasets/web/ingest."
+    },
+    "logForwardLokiUrl": {
+      "what": "address of the Loki push API",
+      "go": "LogForwardLokiURL",
+      "doc": "The address of the push API of Grafana Loki. It uses HTTPS, and its path ends with \"/loki/api/v1/push\". It has no user name and no password. The host is a DNS name or a public IP address (the agent and the panel check the address).",
+      "pattern": "^https://{forwardHost}(:{forwardPort})?(/{forwardPath}+)*/loki/api/v1/push$",
+      "not": ["/\\.\\.?/"],
+      "maxLength": 500,
+      "message": "Enter an HTTPS address that ends with /loki/api/v1/push, for example https://logs-prod-012.grafana.net/loki/api/v1/push."
+    },
+    "logForwardSecret": {
+      "what": "credential of a log forwarder",
+      "doc": "A password, a token or the value of a header of a log forwarder. It has only printable ASCII characters, on one line.",
+      "pattern": "^[\\x20-\\x7e]+$",
+      "maxLength": 4096,
+      "echo": false,
+      "message": "Enter 1 to 4096 characters on one line: letters, digits, spaces and the signs of a US keyboard."
+    },
+    "logForwardSyslogUrl": {
+      "what": "address of the syslog server",
+      "go": "LogForwardSyslogURL",
+      "doc": "The address of a syslog server that receives syslog over TLS (RFC 5425): \"syslog+tls://host:port\". The port is necessary. The host is a DNS name or a public IP address (the agent and the panel check the address).",
+      "pattern": "^syslog\\+tls://{forwardHost}:{forwardPort}$",
+      "maxLength": 300,
+      "message": "Enter an address such as syslog+tls://logs.example.com:6514. The agent uses TLS only, and the port is necessary."
+    },
+    "logForwardTenant": {
+      "what": "Loki tenant",
+      "doc": "The tenant of a Loki server (the header X-Scope-OrgID). A Loki server with more than one tenant needs it.",
+      "pattern": "^[A-Za-z0-9!._*'()|-]+$",
+      "maxLength": 150,
+      "message": "Enter up to 150 letters, digits and the signs ! . _ * ' ( ) | -."
+    },
+    "logForwardUser": {
+      "what": "user name of a log forwarder",
+      "doc": "The user name of HTTP basic authentication of a Loki server, for example the number of the user of Grafana Cloud. It has printable ASCII characters, with no space and no colon.",
+      "pattern": "^[!-9;-~]+$",
+      "maxLength": 200,
+      "message": "Enter up to 200 letters, digits and signs, with no space and no colon."
+    },
     "logSearch": {
       "what": "search text of the logs",
       "doc": "The words of a search in the logs of a website. It is on one line and has no control characters. A word that starts with \"-\" must not be in an entry, and words in double quotation marks are one word.",
@@ -703,12 +762,26 @@
       "maxLength": 32,
       "message": "Enter a version, for example 0.1.0."
     },
+    "websiteName": {
+      "what": "website name",
+      "doc": "The name of a website: its first domain, or the short name of a website with no domain, for example a background worker.",
+      "pattern": "^({label}\\.)*{label}$",
+      "maxLength": 253,
+      "message": "Enter the name of the website."
+    },
     "wordpressLocale": {
       "what": "language",
       "doc": "The language of a WordPress site, as a WordPress locale, for example en_GB or de_DE_formal.",
       "pattern": "^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]+)?$",
       "maxLength": 20,
       "message": "Enter a WordPress locale, for example en_GB."
+    },
+    "wordpressPackageUrl": {
+      "what": "plugin or theme address",
+      "doc": "The address of the ZIP file of a WordPress plugin or theme that is not in the directory of wordpress.org: https:// and a host name, with no user name, no password and no space. WP-CLI downloads the file in the container of the website.",
+      "pattern": "^https://{hostName}(:[0-9]{1,5})?/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$",
+      "maxLength": 1000,
+      "message": "Enter the https:// address of a ZIP file, for example https://example.com/plugin.zip."
     },
     "wordpressSlug": {
       "what": "plugin or theme",
@@ -966,6 +1039,10 @@
       "doc": "The largest number of status codes or of methods in a search in the logs.",
       "value": 10
     },
+    "logForwarders": {
+      "doc": "The largest number of log forwarders of a website.",
+      "value": 10
+    },
     "lowCacheTtl": {
       "doc": "The shortest time in seconds that the page cache keeps a page of a website.",
       "value": 60,
@@ -1020,9 +1097,17 @@
       "doc": "The largest number of S3 keys of one storage instance.",
       "value": 100
     },
-    "wordpressPlugins": {
-      "doc": "The largest number of plugins that the agent installs with a new WordPress site.",
+    "wordpressDefaults": {
+      "doc": "The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request.",
       "value": 10
+    },
+    "wordpressPlugins": {
+      "doc": "The largest number of plugins of the request to install a new WordPress site.",
+      "value": 10
+    },
+    "wordpressSteps": {
+      "doc": "The largest number of WP-CLI commands in one change of a WordPress site.",
+      "value": 50
     },
     "wordpressUpdates": {
       "doc": "The largest number of plugins or themes in one update of a WordPress site.",

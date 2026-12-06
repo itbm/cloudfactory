@@ -87,6 +87,31 @@ func TestAFailedStepStopsTheJob(t *testing.T) {
 	}
 }
 
+func TestAFailedJobCanSendItsResult(t *testing.T) {
+	for _, withResult := range []bool{false, true} {
+		rec := &recorder{}
+		r := &Runner{Dir: t.TempDir(), Reporter: rec}
+		output := ""
+		r.Submit(Job{ID: id, Key: "w", Steps: []Step{
+			{"Change", func(context.Context) error { output = "$ wp plugin activate"; return errors.New("exit status 1") }},
+		}, OnFailure: func(context.Context) { output += "\n$ wp plugin deactivate" },
+			Result:          func() map[string]any { return map[string]any{"output": output} },
+			ResultOnFailure: withResult})
+		r.Wait()
+
+		got := rec.last()
+		if got.State != "failed" {
+			t.Fatalf("event = %+v", got)
+		}
+		if withResult && got.Result["output"] != "$ wp plugin activate\n$ wp plugin deactivate" {
+			t.Errorf("result = %+v", got.Result)
+		}
+		if !withResult && got.Result != nil {
+			t.Errorf("a job with no ResultOnFailure sent %+v", got.Result)
+		}
+	}
+}
+
 func TestBadJobIDIsRefused(t *testing.T) {
 	r := &Runner{Dir: t.TempDir(), Reporter: &recorder{}}
 	if _, err := r.Submit(Job{ID: "../../etc/passwd"}); err == nil {

@@ -281,6 +281,18 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/notificationchannels.go`
   - `docs/notification-channels.md`
 
+- Log forwarding: the agent sends the requests (the access log of the edge proxy), the output and the errors of a website to syslog over TLS (RFC 5425), the push API of Grafana Loki or an HTTP NDJSON intake. Each forwarder has a queue of 10,000 entries or 4 MiB, all queues of a server have 64 MiB, batches have up to 500 entries, 1 MiB or 1 second, and the backoff is from 1 to 60 seconds. A full queue drops entries and counts them, and the edge proxy never waits. The agent connects only to public addresses, uses TLS only, no proxy and no redirects. The panel keeps the credentials encrypted and never shows them, and a change of the host needs the credentials again. The **Forwarding** card in the **Logs** tab shows the sent and dropped entries and the last error, and sends a test entry. A plan limit (`log_forwarders`, default 3, at most 10). `cf logs forwarders` and `/v1/websites/{id}/log-forwarders`. After a move or a change of the name of the website, the server gets the forwarders again. Not tested on a real server: the follow of real Podman k8s-file logs in gVisor, the rotation of the log file by Podman, and real Loki, syslog and HTTP intake services
+
+  Where:
+
+  - `agent/internal/logship`
+  - `agent/internal/sitelogs/follow.go`
+  - `api/app/Http/Controllers/Api/LogForwarderController.php`
+  - `api/app/Services/LogForwarding.php`
+  - `cli/cmd/cf/logforwarders.go`
+  - `docs/log-forwarding.md`
+  - `web/src/features/LogForwarders.tsx`
+
 - File manager, logs, cron jobs and deploys from Git for each website, in the API, the agent, the web panel and the CLI. The file manager makes and extracts archives (zip, tar, tar.gz and tar.bz2) as jobs, and changes permissions, also for a full directory. The agent does all of this work as the Unix user of the website, and the root helper has no new operation for it
 
   Where: `api/app/Http/Controllers/Api/FileController.php`, `LogController.php`, `CronJobController.php`, `DeployController.php`, `agent/internal/actions/files.go`, `cron.go`, `deploy.go`, `agent/internal/sitefiles`, `web/src/features/FileManager.tsx`, `web/src/pages/website/`, `cli/cmd/cf/sitetools.go`
@@ -320,6 +332,17 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/WordPress.php`
   - `agent/internal/actions/wordpress_staging.go`
   - `web/src/pages/website/WordPressTab.tsx`
+
+- WordPress tools: install plugins and themes from WordPress.org or from the `https://` address of a ZIP file, activate, deactivate and delete them, with a check that WordPress loads after an activation and an undo when it does not. The users of the site, a new password for a user, one-time sign-in links to wp-admin for 5 minutes, the debug mode with no errors for the visitors, and an access list of IP addresses for wp-admin in the edge proxy. The plugins and the theme of a plan for each new WordPress site. The **WordPress** tab, `cf wordpress` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md). Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the install of the theme of a plan, the sign-in plugin and the access rule of wp-admin in the edge container. `TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image
+
+  Where:
+
+  - `api/app/Services/WordPressTools.php`
+  - `api/app/Http/Controllers/Api/WordPressToolsController.php`
+  - `agent/internal/actions/wordpress_tools.go`
+  - `agent/internal/caddy/security.go`
+  - `web/src/pages/website/WordPressTools.tsx`
+  - `cli/cmd/cf/wordpress_tools.go`
 
 - Protection of each website in the edge proxy: a firewall (Coraza with the OWASP Core Rule Set) in the mode off, detect or block, with rules that are off and paths with no firewall, the last firewall events, IP address allow and block lists, password-protected paths and a sign-in limit for each IP address. The **Security** tab of a website, `cf security` and `/v1/websites/{id}/security`. The change applies with no restart of the website. Not tested on a real server: the edge image with the two new Caddy modules in gVisor
 

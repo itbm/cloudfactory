@@ -17,6 +17,7 @@ enum AgentAction: string
     case BackupPanel = 'BackupPanel';
     case CheckWordPress = 'CheckWordPress';
     case ConfigureHost = 'ConfigureHost';
+    case ConfigureWordPress = 'ConfigureWordPress';
     case CreateDatabase = 'CreateDatabase';
     case CreateWebsite = 'CreateWebsite';
     case DeleteDatabase = 'DeleteDatabase';
@@ -68,6 +69,7 @@ enum AgentAction: string
     case SetDnsSecondaries = 'SetDnsSecondaries';
     case SetDnsZones = 'SetDnsZones';
     case SetLimits = 'SetLimits';
+    case SetLogForwarding = 'SetLogForwarding';
     case SetMailAlias = 'SetMailAlias';
     case SetMailDomain = 'SetMailDomain';
     case SetMailDomainPolicy = 'SetMailDomainPolicy';
@@ -103,6 +105,8 @@ enum AgentAction: string
             self::BackupPanel => ['Dump the panel database', 'Upload to backup storage', 'Apply retention'],
             self::CheckWordPress => ['Check WordPress'],
             self::ConfigureHost => ['Save settings', 'Restart websites', 'Restart services'],
+            // The WordPress tools (WordPressTools): WP-CLI commands that the panel makes.
+            self::ConfigureWordPress => ['Change WordPress', 'Check WordPress'],
             self::CreateDatabase => ['Create database', 'Create user', 'Allow the website container only'],
             self::CreateWebsite => ['Create Unix user', 'Copy databases', 'Pull and check image signature', 'Start container in gVisor', 'Configure edge proxy', 'Get TLS certificate'],
             self::DeleteDatabase => ['Remove access of users', 'Remove database'],
@@ -159,6 +163,7 @@ enum AgentAction: string
             self::SetDnsSecondaries => ['Start DNS server', 'Set secondary DNS servers'],
             self::SetDnsZones => ['Start DNS server', 'Write zones', 'Load zones'],
             self::SetLimits => ['Update cgroup limits'],
+            self::SetLogForwarding => ['Save the log forwarders'],
             self::SetMailAlias => ['Set address'],
             self::SetMailDomain => ['Add domain', 'Make DKIM keys'],
             self::SetMailDomainPolicy => ['Set catch-all address', 'Set sender rules'],

@@ -703,6 +703,92 @@ var ruleLogCursor = rule{
 // The value "next" of a search in the logs, which the agent makes. The search then gives the older entries.
 func LogCursor(s string) error { return ruleLogCursor.check(s) }
 
+var ruleLogForwardHeader = rule{
+	what:      "header name",
+	pattern:   regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"),
+	not:       []*regexp.Regexp{regexp.MustCompile(`^(?i:host|connection|content-(length|type|encoding)|transfer-encoding|te|trailer|upgrade|expect|keep-alive|proxy-.*)$`)},
+	maxLength: 64,
+	echo:      true,
+}
+
+// LogForwardHeader checks a value with the rule "logForwardHeader" of schema/input-rules.json.
+//
+// The name of the HTTP header with the credential of an HTTP log intake, for example "Authorization". It is an HTTP token. The headers that HTTP itself uses are not available.
+func LogForwardHeader(s string) error { return ruleLogForwardHeader.check(s) }
+
+var ruleLogForwardHTTPURL = rule{
+	what:      "address of the HTTP log intake",
+	pattern:   regexp.MustCompile(`^https://(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[A-Za-z0-9._~!$&'()*+,;=:@%-]*)*(\?([A-Za-z0-9._~!$&'()*+,;=:@%-]|[/?])*)?$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`/\.\.?(/|\?|$)`)},
+	maxLength: 500,
+	echo:      true,
+}
+
+// LogForwardHTTPURL checks a value with the rule "logForwardHttpUrl" of schema/input-rules.json.
+//
+// The address of an HTTP log intake. The agent sends the entries to it as NDJSON with POST. It uses HTTPS. It has no user name and no password: the credential is in a header. The host is a DNS name or a public IP address (the agent and the panel check the address).
+func LogForwardHTTPURL(s string) error { return ruleLogForwardHTTPURL.check(s) }
+
+var ruleLogForwardLokiURL = rule{
+	what:      "address of the Loki push API",
+	pattern:   regexp.MustCompile(`^https://(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[A-Za-z0-9._~!$&'()*+,;=:@%-]+)*/loki/api/v1/push$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`/\.\.?/`)},
+	maxLength: 500,
+	echo:      true,
+}
+
+// LogForwardLokiURL checks a value with the rule "logForwardLokiUrl" of schema/input-rules.json.
+//
+// The address of the push API of Grafana Loki. It uses HTTPS, and its path ends with "/loki/api/v1/push". It has no user name and no password. The host is a DNS name or a public IP address (the agent and the panel check the address).
+func LogForwardLokiURL(s string) error { return ruleLogForwardLokiURL.check(s) }
+
+var ruleLogForwardSecret = rule{
+	what:      "credential of a log forwarder",
+	pattern:   regexp.MustCompile(`^[\x20-\x7e]+$`),
+	maxLength: 4096,
+}
+
+// LogForwardSecret checks a value with the rule "logForwardSecret" of schema/input-rules.json.
+//
+// A password, a token or the value of a header of a log forwarder. It has only printable ASCII characters, on one line.
+func LogForwardSecret(s string) error { return ruleLogForwardSecret.check(s) }
+
+var ruleLogForwardSyslogURL = rule{
+	what:      "address of the syslog server",
+	pattern:   regexp.MustCompile(`^syslog\+tls://(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\]):([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$`),
+	maxLength: 300,
+	echo:      true,
+}
+
+// LogForwardSyslogURL checks a value with the rule "logForwardSyslogUrl" of schema/input-rules.json.
+//
+// The address of a syslog server that receives syslog over TLS (RFC 5425): "syslog+tls://host:port". The port is necessary. The host is a DNS name or a public IP address (the agent and the panel check the address).
+func LogForwardSyslogURL(s string) error { return ruleLogForwardSyslogURL.check(s) }
+
+var ruleLogForwardTenant = rule{
+	what:      "Loki tenant",
+	pattern:   regexp.MustCompile(`^[A-Za-z0-9!._*'()|-]+$`),
+	maxLength: 150,
+	echo:      true,
+}
+
+// LogForwardTenant checks a value with the rule "logForwardTenant" of schema/input-rules.json.
+//
+// The tenant of a Loki server (the header X-Scope-OrgID). A Loki server with more than one tenant needs it.
+func LogForwardTenant(s string) error { return ruleLogForwardTenant.check(s) }
+
+var ruleLogForwardUser = rule{
+	what:      "user name of a log forwarder",
+	pattern:   regexp.MustCompile(`^[!-9;-~]+$`),
+	maxLength: 200,
+	echo:      true,
+}
+
+// LogForwardUser checks a value with the rule "logForwardUser" of schema/input-rules.json.
+//
+// The user name of HTTP basic authentication of a Loki server, for example the number of the user of Grafana Cloud. It has printable ASCII characters, with no space and no colon.
+func LogForwardUser(s string) error { return ruleLogForwardUser.check(s) }
+
 var ruleLogSearch = rule{
 	what:      "search text of the logs",
 	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
@@ -1077,6 +1163,18 @@ var ruleVersion = rule{
 // An agent version, for example "0.1.0".
 func Version(s string) error { return ruleVersion.check(s) }
 
+var ruleWebsiteName = rule{
+	what:      "website name",
+	pattern:   regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`),
+	maxLength: 253,
+	echo:      true,
+}
+
+// WebsiteName checks a value with the rule "websiteName" of schema/input-rules.json.
+//
+// The name of a website: its first domain, or the short name of a website with no domain, for example a background worker.
+func WebsiteName(s string) error { return ruleWebsiteName.check(s) }
+
 var ruleWordpressLocale = rule{
 	what:      "language",
 	pattern:   regexp.MustCompile(`^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]+)?$`),
@@ -1088,6 +1186,18 @@ var ruleWordpressLocale = rule{
 //
 // The language of a WordPress site, as a WordPress locale, for example en_GB or de_DE_formal.
 func WordpressLocale(s string) error { return ruleWordpressLocale.check(s) }
+
+var ruleWordpressPackageUrl = rule{
+	what:      "plugin or theme address",
+	pattern:   regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$`),
+	maxLength: 1000,
+	echo:      true,
+}
+
+// WordpressPackageUrl checks a value with the rule "wordpressPackageUrl" of schema/input-rules.json.
+//
+// The address of the ZIP file of a WordPress plugin or theme that is not in the directory of wordpress.org: https:// and a host name, with no user name, no password and no space. WP-CLI downloads the file in the container of the website.
+func WordpressPackageUrl(s string) error { return ruleWordpressPackageUrl.check(s) }
 
 var ruleWordpressSlug = rule{
 	what:    "plugin or theme",
@@ -1201,6 +1311,13 @@ func init() {
 	rules["ipv4"] = &ruleIPv4
 	rules["ipv6"] = &ruleIPv6
 	rules["logCursor"] = &ruleLogCursor
+	rules["logForwardHeader"] = &ruleLogForwardHeader
+	rules["logForwardHttpUrl"] = &ruleLogForwardHTTPURL
+	rules["logForwardLokiUrl"] = &ruleLogForwardLokiURL
+	rules["logForwardSecret"] = &ruleLogForwardSecret
+	rules["logForwardSyslogUrl"] = &ruleLogForwardSyslogURL
+	rules["logForwardTenant"] = &ruleLogForwardTenant
+	rules["logForwardUser"] = &ruleLogForwardUser
 	rules["logSearch"] = &ruleLogSearch
 	rules["mailAddress"] = &ruleMailAddress
 	rules["mailLocalPart"] = &ruleMailLocalPart
@@ -1234,7 +1351,9 @@ func init() {
 	rules["tsigSecret"] = &ruleTSIGSecret
 	rules["unixUser"] = &ruleUnixUser
 	rules["version"] = &ruleVersion
+	rules["websiteName"] = &ruleWebsiteName
 	rules["wordpressLocale"] = &ruleWordpressLocale
+	rules["wordpressPackageUrl"] = &ruleWordpressPackageUrl
 	rules["wordpressSlug"] = &ruleWordpressSlug
 	rules["wordpressTitle"] = &ruleWordpressTitle
 	rules["wordpressUser"] = &ruleWordpressUser
@@ -1406,6 +1525,9 @@ const MaxLogEntries = 1000
 // MaxLogFilters: The largest number of status codes or of methods in a search in the logs.
 const MaxLogFilters = 10
 
+// MaxLogForwarders: The largest number of log forwarders of a website.
+const MaxLogForwarders = 10
+
 // MinLowCacheTtl: The shortest time in seconds that the page cache keeps a page of a website.
 const MinLowCacheTtl = 60
 
@@ -1445,8 +1567,14 @@ const MaxStorageKeyGrants = 1000
 // MaxStorageKeys: The largest number of S3 keys of one storage instance.
 const MaxStorageKeys = 100
 
-// MaxWordpressPlugins: The largest number of plugins that the agent installs with a new WordPress site.
+// MaxWordpressDefaults: The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request.
+const MaxWordpressDefaults = 10
+
+// MaxWordpressPlugins: The largest number of plugins of the request to install a new WordPress site.
 const MaxWordpressPlugins = 10
+
+// MaxWordpressSteps: The largest number of WP-CLI commands in one change of a WordPress site.
+const MaxWordpressSteps = 50
 
 // MaxWordpressUpdates: The largest number of plugins or themes in one update of a WordPress site.
 const MaxWordpressUpdates = 200
