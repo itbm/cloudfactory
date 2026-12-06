@@ -84,11 +84,12 @@ var Tools = []Tool{
 		Write:       true,
 		Params: []Param{
 			{Name: "zoneId", In: "path", API: "id", Type: "string", Required: true, Description: "The ID of the DNS zone."},
-			{Name: "type", In: "body", Type: "string", Required: true, Enum: []string{"A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"}, Description: "The type of the record."},
+			{Name: "type", In: "body", Type: "string", Required: true, Enum: []string{"A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"}, Description: "The type of the record."},
 			{Name: "name", In: "body", Type: "string", Description: `The name in the zone, for example "www" or "_dmarc". "@" or no value is the zone itself.`},
-			{Name: "value", In: "body", Type: "string", Required: true, Description: `A: an IPv4 address. AAAA: an IPv6 address. CNAME, MX and NS: a host name. TXT: the text with no quotation marks around it. SRV: "weight port target". CAA: "flags tag \"value\"".`},
+			{Name: "value", In: "body", Type: "string", Required: true, Description: `A: an IPv4 address. AAAA: an IPv6 address. CNAME, MX and NS: a host name. TXT: the text with no quotation marks around it. SRV: "weight port target". CAA: "flags tag \"value\"". DS: "keytag algorithm digesttype digest". TLSA: "usage selector matchingtype data". HTTPS and SVCB: "target params", for example ". alpn=h3,h2" (the target "." is the name of the record).`},
 			{Name: "ttl", In: "body", Type: "integer", Min: ptr(60), Max: ptr(604800), Description: "The TTL in seconds. The default is 3600."},
-			{Name: "priority", In: "body", Type: "integer", Min: ptr(0), Max: ptr(65535), Description: "The priority of an MX or SRV record, from 0 to 65535. An MX or SRV record must have a priority. The other types have no priority."},
+			{Name: "priority", In: "body", Type: "integer", Min: ptr(0), Max: ptr(65535), Description: "The priority of an MX, SRV, HTTPS or SVCB record, from 0 to 65535. These types must have a priority. For HTTPS and SVCB, 0 is the alias mode. The other types have no priority."},
+			{Name: "proxied", In: "body", Type: "boolean", Description: "Send the traffic through the proxy of the DNS provider, for example Cloudflare. Only for an A, AAAA or CNAME record of a zone at a provider with a proxy. The default is false."},
 		},
 	},
 	{

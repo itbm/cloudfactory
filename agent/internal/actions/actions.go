@@ -22,11 +22,13 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/gate"
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/hostupdate"
+	"github.com/itbm/cloudfactory/agent/internal/logship"
 	"github.com/itbm/cloudfactory/agent/internal/mesh"
 	"github.com/itbm/cloudfactory/agent/internal/packs"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
 	"github.com/itbm/cloudfactory/agent/internal/selfupdate"
 	"github.com/itbm/cloudfactory/agent/internal/sitelogs"
+	"github.com/itbm/cloudfactory/agent/internal/visitorstats"
 )
 
 // Edge is the part of the Caddy client that the actions use.
@@ -258,6 +260,13 @@ type Deps struct {
 	// AccessLogs keeps the access log of the edge proxy for each website. The worker writes
 	// it. nil means no access logs.
 	AccessLogs *sitelogs.Store
+	// LogShip sends the logs of the websites to the log forwarders of their customers. nil
+	// means no log forwarding.
+	LogShip *logship.Manager
+	// VisitorStats counts the visitors of the websites that have statistics on, and Geo gives
+	// the country of a visitor. nil means no visitor statistics.
+	VisitorStats *visitorstats.Aggregator
+	Geo          *visitorstats.Geo
 	// TerminalPanel is the part of the client of the panel for the web terminal. Nil means
 	// that the agent cannot open a terminal.
 	TerminalPanel TerminalPanel

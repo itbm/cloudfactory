@@ -266,6 +266,7 @@ func TestCheckWebsiteRefusesBadValues(t *testing.T) {
 		func(w *agentv1.Website) { w.Runtime = "runc" },
 		func(w *agentv1.Website) { w.PhpIni["x"] = "1\nextension=/tmp/evil.so" },
 		func(w *agentv1.Website) { w.Extensions = append(w.Extensions, "../evil") },
+		func(w *agentv1.Website) { w.PhpWorkers = 257 },
 		func(w *agentv1.Website) { w.Domains = []*agentv1.Domain{{Name: "x.example", Kind: "alias"}} },
 		func(w *agentv1.Website) {
 			w.Domains = append(w.Domains, &agentv1.Domain{Name: "y.example", Kind: "primary"})

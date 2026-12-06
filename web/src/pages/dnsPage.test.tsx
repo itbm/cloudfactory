@@ -152,6 +152,105 @@ describe("the page of a DNS zone", () => {
     expect(screen.getByRole("main").textContent).toContain("mx3.mail.example");
   });
 
+  it("shows the HTTPS and TLSA records, and adds an HTTPS record with the SvcPriority", async () => {
+    const api = await open("owner", () => `/dns/${zone("acme.example.com").id}`);
+    const id = zone("acme.example.com").id;
+    const main = screen.getByRole("main");
+    await waitFor(() => expect(main.textContent).toContain(". alpn=h3,h2"));
+    const https = within(main).getByText(". alpn=h3,h2").closest("tr")!;
+    expect(https.textContent).toContain("HTTPS");
+    expect(https.textContent).toContain("Priority 1");
+    const tlsa = within(main).getByText("_443._tcp").closest("tr")!;
+    expect(tlsa.textContent).toContain("TLSA");
+    expect(tlsa.textContent).toContain("3 1 1 2236bc74");
+    fireEvent.click(within(main).getByRole("button", { name: "TLSA" }));
+    expect(main.textContent).not.toContain(". alpn=h3,h2");
+
+    api.on(`POST /dns-zones/${id}/records`, (body) => {
+      const record = { id: "new", ...(body as object), managed: null };
+      api.change<{ records: unknown[] }>(`/dns-zones/${id}`, (z) => { z.records.push(record); });
+      return [202, { record, jobs: [job("j2")] }];
+    });
+    api.on("GET /jobs/j2", () => ({ data: job("j2") }));
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Type"), { target: { value: "HTTPS" } });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "cdn" } });
+    // The priority of an HTTPS record starts at 1. The priority 0 is the alias mode.
+    const priority = within(dialog).getByLabelText("Priority (SvcPriority)") as HTMLInputElement;
+    expect(priority.value).toBe("1");
+    expect(dialog.textContent).toContain("0 is the alias mode");
+    fireEvent.change(priority, { target: { value: "0" } });
+    fireEvent.change(within(dialog).getByLabelText("Target and parameters"), { target: { value: "cdn.provider.example" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add record" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: `/dns-zones/${id}/records`, body: { type: "HTTPS", name: "cdn", value: "cdn.provider.example", ttl: 3600, priority: 0 } });
+    fireEvent.click(within(main).getByRole("button", { name: "HTTPS" }));
+    expect(within(main).getByText("cdn.provider.example").closest("tr")!.textContent).toContain("Priority 0 (alias mode)");
+  });
+
+  it("offers only the record types of the DNS provider of the zone", async () => {
+    const api = await signedIn("owner");
+    const id = getState().dnsZones.find((z) => z.name === "acmeshop.example.com")!.id;
+    const types = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"];
+    api.change<{ data: { name: string; provider: { types: string[] } | null }[] }>("/dns-zones", (b) => { b.data.find((z) => z.name === "acmeshop.example.com")!.provider!.types = types; });
+    api.change<{ provider: { types: string[] } }>(`/dns-zones/${id}`, (z) => { z.provider.types = types; });
+    const { refresh } = await import("../api/store");
+    await refresh();
+    render(<MemoryRouter initialEntries={[`/dns/${id}`]}><App /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain("mx1.mail.example"));
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    const dialog = screen.getByRole("dialog");
+    const options = within(within(dialog).getByLabelText("Type")).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(types);
+    expect(dialog.textContent).toContain("Cloudflare does not take all the record types.");
+  });
+
+  it("shows the proxied records of a zone at Cloudflare, and turns on the proxy of a record", async () => {
+    const api = await open("owner", () => `/dns/${zone("acmeshop.example.com").id}`);
+    const id = zone("acmeshop.example.com").id;
+    const main = screen.getByRole("main");
+    await waitFor(() => expect(main.textContent).toContain("198.51.100.40"));
+    const apex = within(main).getByText("198.51.100.40").closest("tr")!;
+    expect(apex.textContent).toContain("Proxied");
+    expect(apex.textContent).toContain("Automatic5 minutes without the proxy");
+    const www = within(main).getByText("acmeshop.example.com", { selector: "code" }).closest("tr")!;
+    expect(www.textContent).not.toContain("Proxied");
+
+    // A record that cannot use the proxy has no switch.
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    let dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("switch", { name: "Proxy through Cloudflare" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.change(within(dialog).getByLabelText("Type"), { target: { value: "MX" } });
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    api.on(`PATCH /dns-zones/${id}/records/*`, (body) => [202, { record: { id: "x", name: "www", type: "CNAME", value: "acmeshop.example.com", ttl: 300, priority: null, managed: null, ...(body as object) }, jobs: [job("j3")] }]);
+    api.on("GET /jobs/j3", () => ({ data: job("j3") }));
+    fireEvent.click(within(www).getByRole("button", { name: "Actions for the CNAME record www" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change" }));
+    dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Proxy through Cloudflare" }));
+    expect(dialog.textContent).toContain("Cloudflare uses an automatic TTL while the proxy is on.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save record" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.at(-1)).toMatchObject({ method: "PATCH", body: { name: "www", value: "acmeshop.example.com", ttl: 300, proxied: true } });
+  });
+
+  it("has no proxy switch in a zone on the DNS servers of the panel", async () => {
+    const api = await open("owner", () => `/dns/${zone("acme.example.com").id}`);
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain("mx1.mail.example"));
+    expect(screen.getByRole("main").textContent).not.toContain("Proxied");
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("IPv4 address"), { target: { value: "203.0.113.20" } });
+    api.on(`POST /dns-zones/${zone("acme.example.com").id}/records`, () => [422, { message: "x", errors: { value: ["Stop here."] } }]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add record" }));
+    await waitFor(() => expect(dialog.textContent).toContain("Stop here."));
+    expect(api.changes.at(-1)!.body).not.toHaveProperty("proxied");
+  });
+
   it("shows the error of a field of a record", async () => {
     const api = await open("owner", () => `/dns/${zone("acme.example.com").id}`);
     const id = zone("acme.example.com").id;

@@ -220,7 +220,7 @@ export function retryLoad(): Promise<void> {
 }
 
 /** Loads the state after a change. A load that started before the change does not count. */
-async function reload(): Promise<void> {
+export async function reload(): Promise<void> {
   await loading;
   return refresh();
 }
@@ -1923,14 +1923,16 @@ export interface DnsRecordInput {
   name: string;
   value: string;
   ttl: number;
-  /** Only for an MX or an SRV record. */
+  /** Only for a type in DNS_PRIORITY_TYPES (lib/labels). */
   priority?: number;
+  /** Only for an A, AAAA or CNAME record of a zone at a DNS provider with a proxy. */
+  proxied?: boolean;
 }
 
 /** Adds a record, or changes the record with the ID. The type of a record does not change. */
 export function saveDnsRecord(zoneId: string, input: DnsRecordInput, recordId?: string): Promise<void> {
   return call(async () => {
-    const body = { type: recordId ? undefined : input.type, name: input.name.trim() || "@", value: input.value.trim(), ttl: input.ttl, priority: input.priority };
+    const body = { type: recordId ? undefined : input.type, name: input.name.trim() || "@", value: input.value.trim(), ttl: input.ttl, priority: input.priority, proxied: input.proxied };
     const r = await live.request<{ record: live.ApiDnsRecord } & DnsJobs>(recordId ? "PATCH" : "POST", `/dns-zones/${zoneId}/records${recordId ? `/${recordId}` : ""}`, body);
     update((d) => {
       const z = d.dnsZones.find((x) => x.id === zoneId);
@@ -2270,6 +2272,7 @@ export function savePlan(plan: Plan) {
     networks: plan.networks,
     serverGroupId: plan.serverGroupId ?? null,
     features: plan.features,
+    wordpressDefaults: plan.wordpressDefaults,
   };
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());
 }

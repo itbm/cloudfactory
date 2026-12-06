@@ -23,6 +23,7 @@ use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
 use App\Services\Audit;
@@ -38,6 +39,8 @@ use App\Services\Networks;
 use App\Services\Placement;
 use App\Services\Plugins\Hooks;
 use App\Services\Previews;
+use App\Services\Projects\Projects;
+use App\Services\Secrets\Secrets;
 use App\Services\WebsiteRemoval;
 use App\Services\WordPress;
 use App\Validation\Input;
@@ -78,7 +81,7 @@ class WebsiteController extends Controller
     {
         $request->validate(['status' => ['nullable', Rule::enum(WebsiteStatus::class)], 'q' => ['nullable', 'string', 'max:200']]);
         $websites = $this->visibleWebsites($request)
-            ->with(['image', 'domains', 'server', 'previewOf'])
+            ->with(['image', 'domains', 'server', 'previewOf', 'plan', 'projectEnvironment.project'])
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
             // whereLike ignores the case of the letters in each database engine.
             ->when($request->query('q'), fn ($q, $s) => $q->whereLike('name', '%'.$s.'%'))
@@ -282,13 +285,15 @@ class WebsiteController extends Controller
         if (isset($data['limits'])) {
             $changes['limits'] = $data['limits'];
         }
+        $oldWorkers = PhpWorkers::limitOf($website->plan);
         $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update($changes);
 
         $job = null;
         if ($plan) {
-            // Batch 1, finding 8: the limits and the extensions of the new plan reach the server.
-            PlanController::applyPlan($this->jobs, $website, $plan, ! isset($data['limits']));
+            // Batch 1, finding 8: the limits, the extensions and the PHP workers of the new plan
+            // reach the server.
+            PlanController::applyPlan($this->jobs, $website, $plan, ! isset($data['limits']), $oldWorkers);
             $job = $website->jobs()->first();
         }
         if (isset($data['limits'])) {
@@ -526,9 +531,15 @@ class WebsiteController extends Controller
                 'unix_user' => self::unixUser($name),
                 'status' => WebsiteStatus::Starting,
                 'staging_of' => $source->id,
+                // The agent has no visitor statistics for the copy.
+                'visitor_stats' => false,
                 'managed_by_terraform' => false,
+                // The environment "staging" of the project of the website (docs/projects.md).
+                'project_environment_id' => Projects::environmentForStaging($source),
             ])->save();
             $copy->domains()->create($domain);
+            // The copy gets the variables of the source, also its references to secret managers.
+            Secrets::copyRefs($source, $copy);
             [$copies, $users, $credentials, $servers] = $this->copyDatabases($source, $copy);
 
             // FR-206: a WordPress site of the source connects to its database copy in the copy.

@@ -289,12 +289,17 @@ names that start with `CF_`. A value is on one line and has a maximum of 4096 ch
   switches. If the health check fails, the old container continues with the old values.
 - The install command and the build commands of a deploy also get the variables. The secrets of
   the Git source replace a variable with the same name.
+- A website in a project also gets the shared variables of the project and of its environment.
+  The 50 variables include them. Refer to [projects.md](projects.md).
 
 ### Runtimes from packs
 
 A [pack](packs.md) adds a runtime of the type `app`, for example Go. The agent runs it as it
-runs Node.js and Python, with the same unit and the same isolation. The pack gives only data:
-names, usual commands, and images with digests.
+runs Node.js and Python, with the same unit and the same isolation. A runtime pack gives only
+data: names, usual commands, and images with digests. An app pack adds no runtime: it gives the
+archives and the commands that install an app in a new website. The agent runs these commands
+only in a container of the website (refer to
+[The app contract cf-app/1](packs.md#the-app-contract-cf-app1)).
 
 ```text
  publisher ── pack.json + pack.json.sig + signed images
@@ -454,12 +459,63 @@ for the log search of the panel.
   the logs directory has more than 4 GiB. The worker owns the directory (mode `0700`).
 - The agent removes the access log of a website when it removes the website.
 
+### Log forwarding
+
+The worker of the agent can also send the logs of a website to services of the customer: a
+syslog server over TLS, Grafana Loki or an HTTP log intake (`agent/internal/logship`). Refer
+to [log-forwarding.md](log-forwarding.md).
+
+```text
+                              ┌──► tap ──► visitor statistics ──► <dataDir>/stats/<website ID>/<day>.json
+                              │            (20,000 entries)
+ Caddy (cf-edge) ──► sitelogs.Receiver ──► tap ──┐
+                                                 ├──► queue of each forwarder ──► syslog+tls / Loki / HTTPS
+ website.log ──► cf-agent log-follow ──► worker ─┘     (10,000 entries or 4 MiB)
+              (as the website user)
+```
+
+- The receiver gives each entry of the access log to its taps (`sitelogs.Receiver.Taps`)
+  after it parses the entry. The tap of the log forwarding copies the entry to the bounded
+  queue of each forwarder of the website, and returns at once. A full queue drops the entry
+  and counts it. All queues of the server together have at most 64 MiB.
+- For the output and the errors, the worker starts `cf-agent log-follow <file>` as the
+  website user, as for the log search. The command writes each new line of the file as JSON
+  to its standard output. It starts at the end of the file, and follows the inode and the
+  offset when Podman starts a new file. The root helper has no new form for it.
+- The worker connects only to public addresses. It checks each address of the host when it
+  connects, uses no proxy and does not follow redirects.
+- The worker keeps the forwarders of each website in `<dataDir>/logship/<website ID>.json`
+  (mode `0600`). The panel sends the full list after each change (`SetLogForwarding`).
+
+### Visitor statistics
+
+The worker of the agent counts the requests of the websites that have statistics on
+(`agent/internal/visitorstats`). The upper path of the diagram above is the statistics.
+Refer to [visitor-statistics.md](visitor-statistics.md).
+
+- The tap of the statistics puts each entry of the access log in a queue of 20,000 entries,
+  and returns at once. A full queue drops the entry and counts it.
+- The aggregator keeps the current day of each website in memory: the counters, the top
+  lists (space-saving, 1,000 items) and a HyperLogLog sketch of the visitors (16,384
+  registers). It writes the day to `<dataDir>/stats/<website ID>/<YYYY-MM-DD>.json` (mode
+  `0600`) each minute and when the worker stops. A day that ended keeps the 100 largest
+  items of each list and the estimate of the visitors, with no registers.
+- The hash of a visitor is SHA-256 of a random salt of the day, the IP address and the user
+  agent. The salt is in `<dataDir>/stats/salt-<YYYY-MM-DD>` (mode `0600`). The worker
+  deletes it at the end of the day (UTC).
+- The worker finds the country in a MaxMind DB file (`visitorstats.Geo`): the DB-IP Country
+  Lite database, which it downloads each month to `<dataDir>/geoip`, or a local file (the
+  setting `geoip`). It opens a new file with no restart.
+- The panel turns the statistics on or off with the job `SetVisitorStats`, and reads a range
+  of days with `GetVisitorStats`. The panel keeps only the switch (`websites.visitor_stats`).
+
 ### Protection of a website
 
-The edge proxy can protect a website that has domains. The protection has four parts: a
-firewall, IP address rules, password-protected paths and a sign-in limit. The user sets them
-on the **Security** tab of the website, with `cf security` or with
-`/v1/websites/{id}/security`.
+The edge proxy can protect a website that has domains. The protection has five parts: a
+firewall, IP address rules, password-protected paths, a sign-in limit and the access list of
+wp-admin. The user sets them on the **Security** tab of the website, with `cf security` or with
+`/v1/websites/{id}/security`. The access list of wp-admin is on the **WordPress** tab
+([wordpress.md](wordpress.md#access-to-wp-admin)).
 
 The panel keeps the protection in the column `security` of the website. The job
 `SetWebsiteSecurity` sends it to the agent, and the panel also adds it to each job that makes
@@ -471,6 +527,8 @@ The route of a protected website has these steps, in this order:
 1. The block list. The edge proxy refuses a request from an address in the list with the
    status 403.
 2. The allow list. When the list has addresses, the edge proxy refuses a request from each
+   other address with the status 403. Then the access list of wp-admin: when it has
+   addresses, the edge proxy refuses a request for `wp-admin` or `wp-login.php` from each
    other address with the status 403.
 3. The sign-in limit. The handler `rate_limit` (caddy-ratelimit) counts the POST requests to
    the sign-in paths from each client address in a window of 1 minute. After the limit, the
@@ -575,6 +633,28 @@ part of each request.
 - The website has no page cache in this mode.
 
 Refer to [edge.md](edge.md#panel-users-only).
+
+### Static copy
+
+A WordPress site can have a static copy. The plugin Staatic crawls the website in its container
+and writes the copy to `/app/static-copy` (the job `PublishStaticCopy`). The crawler uses the web
+server of the container as an HTTP proxy, so it gets WordPress and not the copy.
+
+```text
+ Visitor ──► edge route ──► no access cookie: vars cf_static=1 ──► cache ──► container: /app/static-copy
+                │
+                └─► access cookie ──► agent /verify ──► 204 ──► cache bypass ──► container: WordPress
+```
+
+- The edge route sets the header `X-Cloudfactory-Static` from the variable for each website,
+  with an empty value when the request does not get the copy. Thus a visitor cannot select
+  the copy with the header.
+- The FrankenPHP image (`images/frankenphp/Caddyfile`) and the Apache image
+  (`images/apache-php-fpm/apache.conf`) give the files of the copy for the header, with no PHP.
+- The users of the panel open WordPress with the ticket and the cookie of the panel-only mode.
+  The page cache does not keep a request with the access cookie.
+
+Refer to [edge.md](edge.md#static-copy).
 
 ## Malware scan
 
@@ -710,6 +790,7 @@ job only for a domain of that customer.
 | Passwords of the mailboxes | The mail server keeps a bcrypt hash | The panel makes the hash and sends only the hash. The panel shows the password one time. The agent never has it. |
 | Backups of the mailboxes | The restic repository of the server of the mail domain | Refer to [Backups of the mailboxes](#backups-of-the-mailboxes). |
 | Autoresponders | The data store of the mail server (JMAP `VacationResponse`) | The mail server is the source. The panel reads and changes an autoresponder through the agent at once, with no job, and keeps no copy. |
+| Catch-all addresses and sender rules | `catch_all` of `mail_domains` and the table `mail_sender_rules` in the panel, and the data store of the mail server | The panel is the source. Refer to [Catch-all address and sender rules](#catch-all-address-and-sender-rules). |
 | Spam filter and outbound relay | `mail_settings` of the server in the panel, and the data store of the mail server | An administrator sets them (`PUT /v1/servers/{id}/mail/settings`, or `cf servers mail-settings SERVER`). The panel keeps the password of the relay encrypted, and adds it to the `SetMailSettings` job each time that it sends the job. |
 
 The first start of the mail server is in the recovery mode of Stalwart, which has only the
@@ -753,6 +834,96 @@ the start, and the other ports use STARTTLS.
 
 A member of a mail cluster has the default settings: the panel does not change the settings
 of a cluster.
+
+### Catch-all address and sender rules
+
+The owner of a mail domain sets the catch-all address and the sender rules of the domain on
+the Email page (the menu of a domain or a mailbox), with `cf mail catch-all` and
+`cf mail sender-rules`, or with the API:
+
+| Route | What it does |
+| ----- | ------------ |
+| `PUT /v1/mail/domains/{id}/catch-all` | Sets or clears the catch-all address. The same address again sends all of the policy again. |
+| `GET /v1/mail/domains/{id}/sender-rules` | Lists the sender rules of the domain and of its mailboxes. |
+| `POST /v1/mail/domains/{id}/sender-rules` | Adds rules: at most 100 senders with one action, for the domain or for one mailbox. |
+| `DELETE /v1/mail/sender-rules/{id}` | Removes a rule. |
+
+Each change sends the job `SetMailDomainPolicy` with all of the policy of the domain. Thus the
+job can run again, and the next job repairs the mail server after a failure. The job has two
+steps: "Set catch-all address" and "Set sender rules". When the job fails, the panel puts back
+the sender rules from before the change. It puts back the catch-all address only when the
+first step failed, because after that step the mail server has the new address
+(`App\Services\MailPolicy::failed`). To send the policy again, save the same catch-all
+address again.
+
+When the removal of a mailbox, an alias or a mail domain fails, the panel sends the policy of
+the domain again if the item has sender rules or is the catch-all address. The agent removes
+the rules before it removes the mailbox or the domain, so the job puts them back.
+
+The catch-all address gets the mail for each address of the domain that does not exist. With
+no catch-all address, the mail server refuses that mail (550). The catch-all address must be
+an active mailbox or an active alias of the same domain. A forwarder cannot be the catch-all
+address, because the mail server then sends the spam of the domain to a different mail
+server. The panel does not remove a mailbox or an alias that is the catch-all address. The
+agent sets the field `catchAllAddress` of the domain (`x:Domain`).
+
+A sender rule has a sender and an action. The sender is a mail address
+(`news@shop.example`), or `@` and a domain for all addresses of that domain
+(`@shop.example`). The sender is the envelope sender (`MAIL FROM`), not the `From` header.
+
+| Action | What the mail server does |
+| ------ | ------------------------- |
+| `block` | It refuses each recipient of the rule at `RCPT TO` with `550 5.7.1 <RECIPIENT> does not accept mail from this sender`. The other recipients of the message get it. |
+| `allow` | The spam filter does not check the message. Thus the message never goes to the junk folder, and the mail server does not refuse it for its spam score. |
+
+A rule is for all addresses of the domain, or for one mailbox. The mail server checks the
+two actions at different times, so a rule of a mailbox applies to different mail:
+
+- A block rule of a mailbox applies to the address of the mailbox, also with a tag
+  (`info+news@`). It does not apply to the mail for an alias of the mailbox or for the
+  catch-all address. Use a rule of the domain for that mail.
+- An allow rule of a mailbox also applies to the mail that goes to the mailbox through an
+  alias or through the catch-all address. At `DATA`, the mail server has changed these
+  addresses to the address of the mailbox.
+
+For each recipient, the mail server uses the first rule of this list:
+
+1. The rule of the mailbox for the address of the sender.
+2. The rule of the mailbox for the domain of the sender.
+3. The rule of the domain for the address of the sender.
+4. The rule of the domain for the domain of the sender.
+
+The spam filter checks a message once for all recipients. Thus the allow rule applies only
+when each recipient of the message has an allow rule for the sender. A message with more than
+10 recipients always goes through the spam filter.
+
+Other mail servers can send a false envelope sender. Add an allow rule only for a sender that
+you trust. The web panel and the CLI show this warning.
+
+The agent keeps the rules in the lookup `cf-senders` of the mail server
+(`x:MemoryLookupKeyValue`). The key is the address of the rule and the sender, with `|`
+between them, for example `info@acme.example.com|news@shop.example` or
+`@acme.example.com|@shop.example`. The value is `allow` or `block`. A key has at most 255
+characters. At each start, the agent adds two expressions that read the lookup
+(`agent/internal/stalwart/policy.go`). The job `SetMailDomainPolicy` also adds them when
+they are not there:
+
+- The script of `RCPT TO` (`x:MtaStageRcpt`) is the trusted Sieve script `cf-block` for a
+  recipient with a block rule. The script refuses only that recipient.
+- The expression `enableSpamFilter` of `DATA` (`x:MtaStageData`) turns off the spam filter
+  when each recipient has an allow rule. Else it has the default of the mail server: the
+  filter checks the mail from a sender that did not sign in.
+
+A change of the rules applies at once, with no restart of the mail server. The agent removes
+the rules of a mailbox when it removes the mailbox, and the rules of a domain when it removes
+the domain. The panel does not remove a mailbox with sender rules while a policy job of its
+domain is open, because that job has the rules of the mailbox. The delivery log shows each recipient that a block rule refused as `refused`.
+
+The mail server writes the address of the catch-all mailbox in its log, not the address that
+the sender used. Thus, in the delivery log of a different customer, the agent shows `@` and the
+domain in place of a catch-all address (`maillogs.Query.CatchAll`).
+
+A domain has at most 500 sender rules: the rules of the domain and of its mailboxes together.
 
 ### Encryption of the stored mail (OpenPGP)
 
@@ -979,7 +1150,7 @@ administrator searches the full mail server of a server on the Servers page, or 
 | `junk` | A mailbox has the message in its junk folder. | `message-ingest.spam` |
 | `deferred` | The mail server tries again later. | the temporary errors of `delivery.*`, `delivery.dsn-temp-fail`, `queue.rate-limit-exceeded`, `smtp.rcpt-to-greylisted`, `milter.action-temp-fail`, `message-ingest.error` |
 | `bounced` | The mail server stops and sends a bounce message to the sender. | `delivery.dsn-perm-fail`, `delivery.double-bounce` |
-| `refused` | The mail server refused the message or a recipient. The sender gets the error. | the refusals of `smtp.*`, `spam.classify`, `milter.*`, `mta-hook.*`, `queue.quota-exceeded` |
+| `refused` | The mail server refused the message or a recipient. The sender gets the error. | the refusals of `smtp.*`, `spam.classify`, `milter.*`, `mta-hook.*`, `queue.quota-exceeded`, and `sieve.action-reject` of the script `cf-block` (a block rule) |
 
 The search operates in these steps:
 
@@ -987,8 +1158,8 @@ The search operates in these steps:
    level `info`. The unit of the container has `LogDriver=journald`, so the journal of the host
    keeps the lines. Podman writes a line of 8 KiB or more as more than one record
    (`CONTAINER_PARTIAL_MESSAGE`), and the agent joins the parts. The agent sets the level
-   `info` for three events that the mail server writes at the level `debug`: `spam.classify`,
-   `smtp.mail-from-unauthorized` and `smtp.rset`.
+   `info` for four events that the mail server writes at the level `debug`:
+   `sieve.action-reject`, `spam.classify`, `smtp.mail-from-unauthorized` and `smtp.rset`.
 2. The worker of the agent cannot read the journal. It asks the root helper for the lines
    (`mail.journal`). The helper takes only three numbers: the start, the end and the number of
    lines. It reads the lines of the user `cf-mail` and of the unit `cf-mail.service`, at most
@@ -1014,8 +1185,8 @@ search, and the agent shows only this part of each entry:
 - When the sender or the mailbox is in the domains, the entry has the recipients in the
   domains and the recipients of `RCPT TO`. It does not have the destinations of an alias or a
   forwarder of a different customer. When the worker does not have the start of the message,
-  it removes the destinations of the aliases and forwarders of the other domains
-  (`stalwart.Client.Destinations`).
+  it removes the destinations of the aliases, the forwarders and the catch-all addresses of
+  the other domains (`stalwart.Client.Destinations`).
 - Else the entry has only the recipients in the domains. It does not have the mailbox or the
   address of a client that sent from a mailbox, because they are of a different customer.
 - An entry never has a mailbox of a different customer.
@@ -1365,6 +1536,12 @@ An archive can take a long time, so the panel makes a job for each archive opera
   file has no more lines. With `summary`, the agent also counts all the entries that agree
   with the search: the sources, the status classes, the size of the answers, and the 5
   paths and the 5 clients with the most requests.
+- The live view of the web panel (`web/src/features/useLiveLogs.ts`) does not use a stream.
+  Every 3 seconds, it sends the same search with `from` at one second before its newest
+  entry. It removes the duplicates and keeps the newest 500 entries. It pauses when the page
+  is not visible and when the user scrolls down the list. After a failed request, it waits
+  3, 6, 12 and 24 seconds, and then 30 seconds. After a validation error, for example an
+  incorrect client filter, it stops until the search changes.
 - An administrator can search the server log, the requests that are not for a website
   (`GET /api/v1/servers/{id}/access-log`).
 
@@ -1680,10 +1857,12 @@ The job `InstallWordPress` has these steps:
    updates, not WordPress. For Apache, the agent writes the rewrite rules to `.htaccess`.
    FrankenPHP sends each request with no file to `index.php`. The passwords go to WP-CLI on
    standard input, not in the arguments.
-5. **Install plugins.** `wp plugin install --activate` for each plugin of the install request
-   (`wordpress.plugins` in the API, up to 10 slugs from WordPress.org). A plugin that does not
-   install does not stop the job: WordPress works without it. The result of the job gives the
-   error of each such plugin, and the WordPress tab shows them.
+5. **Install plugins.** `wp plugin install --activate` for each plugin of the plan, and then
+   for each plugin of the install request (`wordpress.plugins` in the API, up to 10 slugs
+   from WordPress.org). A plugin that does not install does not stop the job: WordPress works
+   without it. The result of the job gives the error of each such plugin, and the WordPress
+   tab shows them. Then `wp theme install --activate` for the theme of the plan, with a check
+   that WordPress loads. Refer to [wordpress.md](wordpress.md#defaults-of-a-plan).
 6. **Check WordPress.** The agent reads the versions and the updates.
 
 The site address is `https://<website name>`. A domain that is not verified is not in the
@@ -1784,6 +1963,17 @@ The copy has its own record of the site, with the status `copying` until the job
 complete. The automatic updates of the copy are off. When `StageWordPress` fails, the copy
 still uses its database copy: the **WordPress** tab shows the error, and the owner can use
 WP-CLI.
+
+### WordPress tools
+
+The **WordPress** tab also changes the plugins, the themes, the users and the debug mode of a
+site that is ready, and makes one-time sign-in links. Each change is a job
+`ConfigureWordPress`: the agent runs a list of WP-CLI commands with no shell, and then reads
+the site again. After an activation, the agent makes sure that WordPress loads, and runs the
+undo commands when it does not. A sign-in link adds the must-use plugin
+`cloudfactory-sign-in.php`, which signs in with the token of the link one time. A plan can
+give plugins and a theme to each new site: the job `InstallWordPress` installs them after
+WordPress. Refer to [wordpress.md](wordpress.md).
 
 ## Uptime checks
 
@@ -2759,6 +2949,41 @@ not keep them.
 - On Sunday, each healthy server removes the backups of those websites from its repository,
   and then the data that no snapshot uses.
 
+### Schedule of the website backups
+
+The scheduler runs `cloudfactory:backups` each minute (`RunBackups`).
+
+- Each day, at the time of the policy, the command starts the nightly backups of the websites,
+  the mailboxes and the panel.
+- The plan limit `backupsPerDay` (1, 2, 3, 4, 6, 8, 12 or 24) gives more backups of each
+  website of the plan. Each hour has one slot, at the minute of the policy time. The command
+  starts the backups of a slot that is at the interval `24 / backupsPerDay` after the policy
+  time (`BackupSchedule::startDue`). The setting `backups_last_slot` keeps the last slot, so
+  each slot starts once. After a stop of the scheduler, the command starts only the newest
+  slot. It skips a website with a backup or a restore in progress.
+- The backups of these slots are scheduled backups (`kind=scheduled`). For a website with more
+  than one backup each day, the retention also has `hourly`: restic
+  `--keep-within-hourly <hours>h` keeps the newest backup of each hour in the last hours of the
+  policy (24 by default). After that time, the daily, weekly and monthly policy applies.
+- A website can leave up to 20 paths out of its backups (`backup_excludes`). Each path is a
+  path of the website, with the input rule `restorePath`. The agent sends each path to restic
+  as `--exclude <app directory><path>`, with the characters `\ * ? [` escaped, so that restic
+  reads the path as a literal path. The policy of the root helper accepts only `--exclude`
+  options with a path in the directory of the website (`agent/internal/actions/backup_schedule.go`).
+  A backup of only the databases on a different server has no excluded paths.
+- With `backups_enabled` off, the command starts no scheduled backup of the website. A user
+  can still start a backup.
+
+### Download of a backup
+
+The download of a backup is an account export of one snapshot (`BackupDownloads`). The record
+in `account_exports` has `website_id` and `snapshot_id`. The panel sends one `ExportWebsite`
+job with a `snapshotId` to the server of the snapshot, with the repository of that server.
+`AgentClient` adds the credentials and the password of the repository, as for a restore. The
+agent sends the parts from `restic dump` (refer to
+[account-export.md](account-export.md#how-an-export-works)). The panel keeps the downloads of
+each website apart from the exports of the account.
+
 ## Account exports
 
 A user exports the account of a customer as one archive (refer to
@@ -2896,7 +3121,7 @@ five Quadlet units for the user `cf-panel`. Each unit is a container in gVisor.
 | ---- | -------- | ---------------------- |
 | `cf-panel-db` | The PostgreSQL database of the panel | 19432 |
 | `cf-panel-api` | The API | 19080 (HTTP) and 19443 (HTTPS) |
-| `cf-panel-queue` | The queue worker, which sends the jobs to the agents | None |
+| `cf-panel-queue` | The queue worker, which sends the jobs to the agents. It takes a job from the queue `notifications` (the chat and webhook channels) only when the queue `default` is empty. | None |
 | `cf-panel-scheduler` | The scheduler, for example for the backups and the image checks | None |
 | `cf-panel-web` | The web panel | 19081 |
 

@@ -17,6 +17,7 @@ enum AgentAction: string
     case BackupPanel = 'BackupPanel';
     case CheckWordPress = 'CheckWordPress';
     case ConfigureHost = 'ConfigureHost';
+    case ConfigureWordPress = 'ConfigureWordPress';
     case CreateDatabase = 'CreateDatabase';
     case CreateWebsite = 'CreateWebsite';
     case DeleteDatabase = 'DeleteDatabase';
@@ -44,6 +45,7 @@ enum AgentAction: string
     case OpenTerminal = 'OpenTerminal';
     case PrepareMailNode = 'PrepareMailNode';
     case PruneBackups = 'PruneBackups';
+    case PublishStaticCopy = 'PublishStaticCopy';
     case PurgeWebsiteCache = 'PurgeWebsiteCache';
     case Reboot = 'Reboot';
     case ReceiveDatabaseServer = 'ReceiveDatabaseServer';
@@ -66,8 +68,10 @@ enum AgentAction: string
     case SetDnsSecondaries = 'SetDnsSecondaries';
     case SetDnsZones = 'SetDnsZones';
     case SetLimits = 'SetLimits';
+    case SetLogForwarding = 'SetLogForwarding';
     case SetMailAlias = 'SetMailAlias';
     case SetMailDomain = 'SetMailDomain';
+    case SetMailDomainPolicy = 'SetMailDomainPolicy';
     case SetMailNode = 'SetMailNode';
     case SetMailServer = 'SetMailServer';
     case SetMailSettings = 'SetMailSettings';
@@ -80,6 +84,7 @@ enum AgentAction: string
     case SetSftp = 'SetSftp';
     case SetStorageInstance = 'SetStorageInstance';
     case SetStorageServer = 'SetStorageServer';
+    case SetVisitorStats = 'SetVisitorStats';
     case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
@@ -98,6 +103,8 @@ enum AgentAction: string
             self::BackupPanel => ['Dump the panel database', 'Upload to backup storage', 'Apply retention'],
             self::CheckWordPress => ['Check WordPress'],
             self::ConfigureHost => ['Save settings', 'Restart websites', 'Restart services'],
+            // The WordPress tools (WordPressTools): WP-CLI commands that the panel makes.
+            self::ConfigureWordPress => ['Change WordPress', 'Check WordPress'],
             self::CreateDatabase => ['Create database', 'Create user', 'Allow the website container only'],
             self::CreateWebsite => ['Create Unix user', 'Copy databases', 'Pull and check image signature', 'Start container in gVisor', 'Configure edge proxy', 'Get TLS certificate'],
             self::DeleteDatabase => ['Remove access of users', 'Remove database'],
@@ -130,6 +137,7 @@ enum AgentAction: string
             self::OpenTerminal => ['Open the terminal'],
             self::PrepareMailNode => ['Make keys'],
             self::PruneBackups => ['Remove backups of deleted and moved websites, and of deleted mailboxes', 'Remove unused data'],
+            self::PublishStaticCopy => ['Install Staatic', 'Publish static copy', 'Purge page cache'],
             self::PurgeWebsiteCache => ['Purge the page cache'],
             self::Reboot => ['Drain the edge proxy', 'Stop containers', 'Reboot', 'Start containers', 'Check all services'],
             self::ReceiveDatabaseServer => ['Prepare database server', 'Receive data', 'Start database server'],
@@ -152,8 +160,10 @@ enum AgentAction: string
             self::SetDnsSecondaries => ['Start DNS server', 'Set secondary DNS servers'],
             self::SetDnsZones => ['Start DNS server', 'Write zones', 'Load zones'],
             self::SetLimits => ['Update cgroup limits'],
+            self::SetLogForwarding => ['Save the log forwarders'],
             self::SetMailAlias => ['Set address'],
             self::SetMailDomain => ['Add domain', 'Make DKIM keys'],
+            self::SetMailDomainPolicy => ['Set catch-all address', 'Set sender rules'],
             self::SetMailNode => ['Make private network', 'Start cluster store', 'Start database'],
             self::SetMailServer => ['Start mail server', 'Start webmail', 'Open mail ports', 'Get TLS certificate'],
             self::SetMailSettings => ['Set spam filter', 'Set outbound relay'],
@@ -166,6 +176,7 @@ enum AgentAction: string
             self::SetSftp => ['Set SFTP access'],
             self::SetStorageInstance => ['Start SeaweedFS'],
             self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
+            self::SetVisitorStats => ['Set visitor statistics'],
             self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],

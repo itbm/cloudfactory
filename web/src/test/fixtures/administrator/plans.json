@@ -41,15 +41,23 @@
                 "dnsZones": 50,
                 "networks": 10,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
+                    "backupsPerDay": 4,
                     "container_images": true,
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
+                    "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
                     "terminal": true,
+                    "visitor_stats": true,
                     "wordpress": true
                 }
             },
@@ -91,15 +99,26 @@
                 "dnsZones": 10,
                 "networks": 3,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [
+                        "wordfence",
+                        "redis-cache"
+                    ],
+                    "theme": "astra"
+                },
                 "features": {
+                    "backupsPerDay": 2,
                     "container_images": true,
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
+                    "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
                     "terminal": true,
+                    "visitor_stats": true,
                     "wordpress": true
                 }
             },
@@ -137,15 +156,23 @@
                 "dnsZones": 2,
                 "networks": 0,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
+                    "backupsPerDay": 1,
                     "container_images": false,
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
+                    "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
                     "terminal": true,
+                    "visitor_stats": true,
                     "wordpress": true
                 }
             }

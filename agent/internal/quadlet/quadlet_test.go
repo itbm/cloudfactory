@@ -47,7 +47,7 @@ func TestContainerUnitUsesGvisorAndNoHostNetwork(t *testing.T) {
 func TestWorkerModeAndApache(t *testing.T) {
 	w := website()
 	w.WorkerMode = true
-	if !strings.Contains(ContainerUnit(w), "Environment=\"FRANKENPHP_CONFIG=worker /app/public/index.php\"\n") {
+	if !strings.Contains(ContainerUnit(w), "Environment=\"FRANKENPHP_CONFIG=worker /app/public/index.php 10\"\n") {
 		t.Error("worker mode is not on")
 	}
 	w.Runtime = "apache-php-fpm"
@@ -123,7 +123,7 @@ func TestPanelUnits(t *testing.T) {
 	if strings.Contains(relay, "DB_") || strings.Contains(relay, "db.env") {
 		t.Errorf("the relay has the database settings:\n%s", relay)
 	}
-	if !strings.Contains(units["cf-panel-queue.container"], "Exec=php artisan queue:work") || !strings.Contains(units["cf-panel-api.container"], "--runtime=/usr/local/bin/runsc") ||
+	if !strings.Contains(units["cf-panel-queue.container"], "Exec=php artisan queue:work --queue=default,notifications ") || !strings.Contains(units["cf-panel-api.container"], "--runtime=/usr/local/bin/runsc") ||
 		!strings.Contains(units["cf-panel-scheduler.container"], "Exec=php artisan schedule:work") ||
 		!strings.Contains(units["cf-panel-scheduler.container"], "Volume=/etc/cloudfactory/cosign.pub:/run/cloudfactory/cosign.pub:ro") {
 		t.Error(units)

@@ -15,6 +15,7 @@ use App\Models\Mailbox;
 use App\Models\Server;
 use App\Services\Certificates\Certificates;
 use App\Services\DatabaseEngines;
+use App\Services\Dns\Proxy;
 use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
 use App\Services\JobOutcome;
@@ -282,6 +283,8 @@ class AgentController extends Controller
                 'certificate_expires_at' => isset($d['expiresAt']) ? Carbon::parse($d['expiresAt']) : null,
             ]);
         }
+        // A domain behind the proxy of a DNS provider, for example Cloudflare (Proxy).
+        app(Proxy::class)->reported($server, $data['domains'] ?? []);
         foreach ($data['databases'] ?? [] as $d) {
             // Valkey has no size in bytes. Its report has the database number and the number of keys.
             $values = $d['engine'] === Database::VALKEY

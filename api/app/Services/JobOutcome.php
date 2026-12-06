@@ -127,6 +127,8 @@ class JobOutcome
             Previews::jobFinished($job, $state === JobState::Succeeded);
             // The storage servers and the storage instances of the customers.
             StorageOutcome::jobFinished($job, $state === JobState::Succeeded);
+            // The visitor statistics of a website are on or off.
+            VisitorStats::jobFinished($job, $state === JobState::Succeeded);
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
                 Zones::jobFinished($job, $state === JobState::Succeeded);
             }
@@ -140,6 +142,8 @@ class JobOutcome
             WordPress::jobFinished($job, $state === JobState::Succeeded, $result);
             // A change of the files or the database of a website empties its page cache.
             WebsiteCache::jobFinished($job, $state === JobState::Succeeded);
+            // A new static copy of a WordPress site.
+            WebsiteStatic::jobFinished($job, $state === JobState::Succeeded, $result);
             // A part of an account export is complete, or the export failed.
             if ($job->action === AgentAction::ExportWebsite) {
                 AccountExports::jobFinished($job, $state === JobState::Succeeded, $error, $result);
@@ -153,6 +157,14 @@ class JobOutcome
             if ($state === JobState::Succeeded && in_array($job->action, [AgentAction::CreateWebsite, AgentAction::DeleteWebsite, AgentAction::ReceiveWebsite, AgentAction::AddDomain, AgentAction::RemoveDomain], true)) {
                 app(Certificates::class)->serverChanged($job->server, $job->customer_id);
             }
+            // G15: the removal after the last backup, and the next step of a restore of a
+            // deleted website or mailbox.
+            WebsiteRemoval::backupFinished($job);
+            WebsiteRebuild::jobFinished($job);
+            WebsiteRebuild::removalFailed($job);
+            MailboxRestore::jobFinished($job, $state === JobState::Succeeded);
+            // G04: the next step of the recovery of a lost server.
+            ServerRecoveries::jobFinished($job);
             // A job of an import: the next parts of the import can start.
             if ($job->import_id !== null) {
                 app(Runner::class)->jobFinished($job, $state === JobState::Succeeded, $result);
@@ -308,7 +320,7 @@ class JobOutcome
             AgentAction::SetMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::ACTIVE]),
             AgentAction::DeleteMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::REMOVING)->delete(),
             AgentAction::DeleteMailbox => $this->mailboxRemoved($p),
-            AgentAction::DeleteMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::REMOVING)->delete(),
+            AgentAction::DeleteMailAlias => $this->aliasRemoved($p),
             AgentAction::BackupMailbox => $this->recordMailboxSnapshot($job, $p, $result),
             // G05: the agent of the panel server made a backup of the panel.
             AgentAction::BackupPanel => $job->server->local && PanelBackups::record((string) ($p['kind'] ?? ''), (string) ($result['snapshotId'] ?? ''),
@@ -351,10 +363,24 @@ class JobOutcome
      */
     private function mailboxRemoved(array $p): void
     {
-        $removed = Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::REMOVING)->delete();
-        if ($removed) {
+        $mailbox = Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::REMOVING)->first();
+        // G15: a user can restore the mailbox while its backups stay.
+        if ($mailbox) {
+            MailboxRestore::recordDeleted($mailbox);
+        }
+        if ($mailbox?->delete()) {
+            MailPolicy::addressRemoved($mailbox);
             MailboxSnapshot::where('mailbox_id', $p['mailboxId'])->whereNull('remove_after')
                 ->update(['remove_after' => now()->addDays(max(0, (int) config('cloudfactory.deleted_mailbox_backup_days', 30)))]);
+        }
+    }
+
+    /** The mail server removed the alias or the forwarder. */
+    private function aliasRemoved(array $p): void
+    {
+        $alias = MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::REMOVING)->first();
+        if ($alias?->delete()) {
+            MailPolicy::addressRemoved($alias);
         }
     }
 
@@ -396,9 +422,10 @@ class JobOutcome
                 'image_id' => $p['previousImageId'] ?? $website->image_id,
                 'image_tag' => $p['previousTag'] ?? $website->image_tag,
             ]),
-            // Batch 1, finding 4: an item that the agent did not make is not in the panel.
-            AgentAction::CreateDatabase => $this->removeNewDatabase($website, $p),
-            AgentAction::SetDatabaseUser => ($p['create'] ?? false) ? $website?->databaseUsers()->where(['engine' => $p['engine'] ?? '', 'name' => $p['name'] ?? ''])->delete() : null,
+            // Batch 1, finding 4: an item that the agent did not make is not in the panel. G04:
+            // a recovery keeps the item, and "Try again" makes it.
+            AgentAction::CreateDatabase => isset($p[ServerRecoveries::THEN]) ? null : $this->removeNewDatabase($website, $p),
+            AgentAction::SetDatabaseUser => ($p['create'] ?? false) && ! isset($p[ServerRecoveries::THEN]) ? $website?->databaseUsers()->where(['engine' => $p['engine'] ?? '', 'name' => $p['name'] ?? ''])->delete() : null,
             // The domain stays, so that the owner can see the error and check the DNS again.
             AgentAction::AddDomain => Domain::where('name', $p['domain'] ?? '')->update(['certificate_state' => 'failed']),
             // The power change did not complete. The website has its old state.
@@ -430,14 +457,16 @@ class JobOutcome
             // The panel shows the settings from before the change. The password of a relay stays.
             AgentAction::SetMailSettings => $job->server->update(['mail_settings' => $p['revert']['mail_settings'] ?? null]),
             AgentAction::SetMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]),
+            // The catch-all address and the sender rules from before the change.
+            AgentAction::SetMailDomainPolicy => MailPolicy::failed($p, $job->step),
             // A new mailbox is possibly not on the mail server. A change that failed keeps the old size.
             AgentAction::SetMailbox => ($p['create'] ?? false)
                 ? Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED])
                 : (is_int($p['previousQuotaBytes'] ?? null) ? Mailbox::whereKey($p['mailboxId'] ?? '')->update(['quota_bytes' => $p['previousQuotaBytes']]) : null),
             AgentAction::SetMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]),
-            AgentAction::DeleteMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::REMOVING)->update(['status' => self::mailStatus($p)]),
-            AgentAction::DeleteMailbox => Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::REMOVING)->update(['status' => self::mailStatus($p)]),
-            AgentAction::DeleteMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::REMOVING)->update(['status' => self::mailStatus($p)]),
+            AgentAction::DeleteMailDomain => self::mailRemovalFailed(MailDomain::class, $p['mailDomainId'] ?? '', $p),
+            AgentAction::DeleteMailbox => self::mailRemovalFailed(Mailbox::class, $p['mailboxId'] ?? '', $p),
+            AgentAction::DeleteMailAlias => self::mailRemovalFailed(MailAlias::class, $p['mailAliasId'] ?? '', $p),
             default => null,
         };
     }
@@ -515,6 +544,9 @@ class JobOutcome
         // A website that moved has the backups of its databases on the server still.
         Snapshot::where('server_id', $job->server_id)->whereIn('website_id', $moved)->where('part', Snapshot::WEBSITE)->delete();
         MailboxSnapshot::where('server_id', $job->server_id)->whereNotNull('remove_after')->whereIn('mailbox_id', array_filter((array) ($p['forgetMailboxIds'] ?? []), 'is_string'))->delete();
+        // G15: a deleted website or mailbox with no backups now cannot be restored.
+        WebsiteRebuild::backupsGone(array_values($deleted));
+        MailboxRestore::backupsGone(array_values(array_filter((array) ($p['forgetMailboxIds'] ?? []), 'is_string')));
     }
 
     /**
@@ -543,6 +575,8 @@ class JobOutcome
         if (array_key_exists('dnsPointsHere', $result)) {
             $website->domains()->where('name', $website->name)->update(['dns_points_here' => (bool) $result['dnsPointsHere']]);
         }
+        app(LogForwarding::class)->websiteMoved($website);
+        app(VisitorStats::class)->websiteMoved($website);
         app(Zones::class)->websiteMoved($website);
         $jobs = app(JobDispatcher::class);
         // The databases stay: the job has no databases to remove.
@@ -613,7 +647,7 @@ class JobOutcome
         }
         $changed = (array) ($sent['phpIni'] ?? []) != (array) $now['phpIni']
             || PhpIni::memoryChangesFile((array) $now['phpIni'], (int) ($sent['limits']['memoryBytes'] ?? 0), (int) ($now['limits']['memoryBytes'] ?? 0));
-        foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'documentRoot', 'command'] as $field) {
+        foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'phpWorkers', 'documentRoot', 'command'] as $field) {
             $changed = $changed || ($sent[$field] ?? null) != $now[$field];
         }
         if ($changed) {
@@ -829,6 +863,8 @@ class JobOutcome
                 'files_only' => false,
             ]);
         }
+        // G15: a user can restore the website while its backups stay.
+        WebsiteRebuild::recordDeleted($website);
 
         return (bool) $website->delete();
     }
@@ -849,6 +885,8 @@ class JobOutcome
             'databases' => collect($p['databases'] ?? [])->map(fn ($d) => ($d['engine'] ?? '').':'.($d['name'] ?? ''))->values()->all(),
             // CF-06: the restore checks each dump against the hash from the backup.
             'dump_hashes' => self::dumpHashes($result['dumps'] ?? []),
+            // G15: the password hashes of the database users, for a restore of a deleted website.
+            'user_hashes' => WebsiteRebuild::userHashes($p, $result),
         ]);
         // FR-902: the agent removed the snapshots that the retention policy does not keep.
         $forgotten = array_filter((array) ($result['forgotten'] ?? []), 'is_string');
@@ -884,12 +922,32 @@ class JobOutcome
         return in_array($p['previousStatus'] ?? '', [MailDomain::ACTIVE, MailDomain::FAILED], true) ? $p['previousStatus'] : MailDomain::ACTIVE;
     }
 
+    /**
+     * The removal of a mail domain, a mailbox or an alias failed: the record gets its old
+     * status again. The agent possibly removed a part of the policy of the domain before the
+     * failure, so the panel can send the policy again (MailPolicy::removalFailed).
+     *
+     * @param  class-string<MailDomain|Mailbox|MailAlias>  $model
+     */
+    private static function mailRemovalFailed(string $model, string $id, array $p): void
+    {
+        if ($model::whereKey($id)->where('status', MailDomain::REMOVING)->update(['status' => self::mailStatus($p)]) > 0) {
+            MailPolicy::removalFailed($model::findOrFail($id));
+        }
+    }
+
     private static function withoutPasswords(array $payload): array
     {
         unset($payload['password'], $payload['passwordHash'], $payload['token'], $payload['wordpressValues']);
         // WordPress: the passwords of an install, and the arguments of a WP-CLI command, which
         // can have a password. The panel keeps the command with no passwords (WordPress::redact).
         unset($payload['adminPassword'], $payload['databasePassword'], $payload['args']);
+        // The WordPress tools: the standard input of a command can have a password.
+        foreach (['steps', 'undo'] as $list) {
+            if (is_array($payload[$list] ?? null)) {
+                $payload[$list] = array_map(fn ($step) => is_array($step) ? array_diff_key($step, ['stdin' => true]) : $step, $payload[$list]);
+            }
+        }
         // The token and the webhook secret of a plugin that the panel runs.
         if (is_array($payload['website'] ?? null)) {
             unset($payload['website']['environment']);
