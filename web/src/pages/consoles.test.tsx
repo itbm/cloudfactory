@@ -41,6 +41,7 @@ describe("the console of each role", () => {
       "Plans",
       "Imports",
       "Websites",
+      "Projects",
       "Files",
       "Databases",
       "Storage",
@@ -71,6 +72,7 @@ describe("the console of each role", () => {
       "Plans",
       "Brand",
       "Websites",
+      "Projects",
       "Files",
       "Databases",
       "Storage",
@@ -97,6 +99,7 @@ describe("the console of each role", () => {
     expect(heading()).toBe("My websites");
     expect(menu()).toEqual([
       "My websites",
+      "Projects",
       "Files",
       "Databases",
       "Storage",

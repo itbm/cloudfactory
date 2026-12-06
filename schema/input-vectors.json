@@ -1,6 +1,70 @@
 {
   "comment": "Examples for each rule of schema/input-rules.json. The tests of the agent (agent/internal/validate) and of the panel API (api/tests/Unit/InputRulesTest.php) run all of them, so that the two always agree. An example is a string, or {\"repeat\": [...]}: a list of strings and of [string, number] pairs. A pair repeats its string that number of times.",
   "rules": {
+    "appAdminUser": {
+      "valid": ["ann", "Ann.Smith", "site_admin", "0wner", "a-b", {"repeat": [["a", 60]]}],
+      "invalid": ["", "an", "admin", "Admin", "ADMINISTRATOR", "-ann", ".ann", "ann smith", "ann@example.com", "ann\n", {"repeat": [["a", 61]]}]
+    },
+    "appArchiveUrl": {
+      "valid": ["https://example.com/app-1.0.tar.gz", "https://github.com/joomla/joomla-cms/releases/download/6.2.1/Joomla_6.2.1-Stable-Full_Package.tar.gz", "https://download.example.com/files/app.zip?version=1.0&sig=a%2Fb", "https://example.com", "https://registry.npmjs.org/n8n/-/n8n-2.49.8.tgz", "https://xn--bcher-kva.example/app.zip", {"repeat": ["https://example.com/", ["a", 980]]}],
+      "invalid": ["http://example.com/app.tar.gz", "https://user:pass@example.com/app.tar.gz", "https://user@example.com/app.tar.gz", "ftp://example.com/app.tar.gz", "https://example.com/app 1.tar.gz", "https://example.com/app.tar.gz#part", "https://-example.com/app.tar.gz", "https://example.com:443/app.tar.gz", "https://download.example.com:8443/app.zip", "https://10.0.0.5/app.tar.gz", "https://127.0.0.1/app.tar.gz", "https://[::1]/app.tar.gz", "https://localhost/app.tar.gz", "https://Example.com/app.tar.gz", "HTTPS://example.com/app.tar.gz", "https://b\u00fccher.example/app.zip", "https://example.com/a%zz", "https://example.com/a%2", "https://example.com/app\n", "file:///etc/passwd", "", {"repeat": ["https://example.com/", ["a", 981]]}]
+    },
+    "appCronSchedule": {
+      "valid": ["*/5 * * * *", "0 3 * * 1", "*/30 * * * *", "15 */2 * * *", "59 23 31 12 7", "*/10 9-17 * * 1-5"],
+      "invalid": ["* * * * *", "*/1 * * * *", "*/2 * * * *", "*/4 * * * *", "*/7 * * * *", "0,5 * * * *", "0-10 * * * *", "60 * * * *", "*/5 * * *", "*/5 * * * * *", "", "*/5 24 * * *"]
+    },
+    "appDirectory": {
+      "valid": [".", "public", "web/htdocs", "a/b/c/d/e/f/g/h", "_data", "app-1.0", "my.dir"],
+      "invalid": ["", "..", "../etc", "public/..", "/app", "public/", ".hidden", "public/.git", "a/b/c/d/e/f/g/h/i", "pub lic", "a//b", "./public"]
+    },
+    "appDisk": {
+      "valid": ["10", "2048", "9999999"],
+      "invalid": ["", "0", "9", "02048", "10000000", "-1", "2G", " 2048"]
+    },
+    "appEnvName": {
+      "valid": ["APP_URL", "DB_POSTGRESDB_HOST", "N8N_ENCRYPTION_KEY", "database__client", "LDAP_HOST", "GITHUB_REPO", "NODE_ENV", "_x"],
+      "invalid": ["", "1A", "A-B", "PORT", "HOME", "PATH", "CF_APP_URL", "FRANKENPHP_CONFIG", "PHPRC", "PHP_INI_SCAN_DIR", "LD_PRELOAD", "LD_LIBRARY_PATH", "NODE_OPTIONS", "NODE_PATH", "NODE_TLS_REJECT_UNAUTHORIZED", "NODE_EXTRA_CA_CERTS", "PYTHONPATH", "PYTHONSTARTUP", "HTTPS_PROXY", "http_proxy", "ALL_PROXY", "SSL_CERT_FILE", "GIT_SSL_NO_VERIFY", "npm_config_registry", "NPM_CONFIG_REGISTRY", "COMPOSER_AUTH", "x-note", {"repeat": [["A", 65]]}]
+    },
+    "appEnvValue": {
+      "valid": ["", "{url}/", "postgresdb", "{\"level\":\"info\"}", "a b c", {"repeat": [["a", 1024]]}],
+      "invalid": ["a\nb", "a\rb", "a\u0000b", {"repeat": [["a", 1025]]}]
+    },
+    "appHealthText": {
+      "valid": ["ok", "\"installed\":true", "<title>Joomla", {"repeat": [["a", 100]]}],
+      "invalid": ["", "ok\n", "a\tb", "a\u0000", {"repeat": [["a", 101]]}]
+    },
+    "appLocale": {
+      "valid": ["en", "en_GB", "de_DE", "pt_BR", "fil"],
+      "invalid": ["", "EN", "en_gb", "en-GB", "english", "de_DE_formal", "e"]
+    },
+    "appMemory": {
+      "valid": ["10", "256", "512", "1024", "999999"],
+      "invalid": ["", "0", "9", "0512", "1000000", "-512", "512M", "1.5", " 512"]
+    },
+    "appSecretName": {
+      "valid": ["jwt", "internal", "a", {"repeat": [["a", 16]]}],
+      "invalid": ["", "JWT", "jwt1", "jwt_key", "jwt-key", "jwt.key", {"repeat": [["a", 17]]}]
+    },
+    "appStartTimeout": {
+      "valid": ["30", "99", "100", "300", "899", "900"],
+      "invalid": ["", "0", "29", "030", "901", "1000", "-30", "300s", " 300"]
+    },
+    "appStrip": {
+      "valid": ["0", "1", "2", "3"],
+      "invalid": ["", "4", "10", "-1", "01", "1 "]
+    },
+    "appTimezone": {
+      "valid": ["UTC", "Europe/London", "America/Argentina/Buenos_Aires", "America/Port-au-Prince", "Etc/GMT+5", "Asia/Ho_Chi_Minh"],
+      "invalid": ["", "utc", "europe/london", "Europe/", "/London", "Europe//London", "Europe/London/A/B", "Europe/Lon don", "GMT+5", {"repeat": ["Europe/", ["a", 58]]}]
+    },
+    "appTitle": {
+      "valid": ["My site", "Caf\u00e9 \"Bonjour\" & Co.", "1st site", "a-b", {"repeat": [["a", 100]]}],
+      "invalid": ["", "-x", "--help", "My\nsite", "My\tsite", "My\u0000site", "My\u007fsite", {"repeat": [["a", 101]]}]
+    },
+    "appUrlPath": {
+      "valid": ["/", "/status.php", "/administrator/", "/ghost/api/admin/site/", "/healthz/readiness", "/api/entry-page", "/a~b@c:d+e,f=g"],
+      "invalid": ["", "status.php", "//status.php", "/a//b", "/./a", "/a/..", "/a/../b", "/status.php?x=1", "/a b", "/%2e%2e/", "/a\n", {"repeat": ["/", ["a", 200]]}]
+    },
     "autoresponderSubject": {
       "valid": ["", "Out of office", "Abwesenheit: zurück am 3. Dezember", "\"Away\" \\ back soon", {"repeat": [["a", 200]]}],
       "invalid": ["Out of office\n", "Away\r\nBcc: someone@example.com", "Away\tnow", "Away\u0000", {"repeat": [["a", 201]]}]

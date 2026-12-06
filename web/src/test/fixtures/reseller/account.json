@@ -54,6 +54,7 @@
                 "theme": null
             },
             "features": {
+                "backupsPerDay": 4,
                 "container_images": true,
                 "dns": true,
                 "email": true,

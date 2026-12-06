@@ -57,6 +57,7 @@
                 "theme": "astra"
             },
             "features": {
+                "backupsPerDay": 2,
                 "container_images": true,
                 "dns": true,
                 "email": true,
