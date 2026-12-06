@@ -19,6 +19,7 @@ import (
 	"time"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
+	"github.com/itbm/cloudfactory/agent/internal/caddy"
 	"github.com/itbm/cloudfactory/agent/internal/execx"
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/panel"
@@ -38,12 +39,25 @@ const scannerPodman = "runuser -u cf-mail-scan -- env XDG_RUNTIME_DIR=/run/user/
 type eventLog struct {
 	mu   sync.Mutex
 	list []string
+	// check, when it is set, examines each event when it occurs.
+	check func(event string)
 }
 
 func (e *eventLog) add(s string) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.list = append(e.list, s)
+	check := e.check
+	e.mu.Unlock()
+	if check != nil {
+		check(s)
+	}
+}
+
+// watch sets the function that examines each event when it occurs.
+func (e *eventLog) watch(check func(event string)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.check = check
 }
 
 // take gives the events since the last call.
@@ -62,6 +76,22 @@ type fakeMailServer struct {
 	objects map[string]map[string]map[string]any
 	next    int
 	events  *eventLog
+	// fail, when it is set, gives the status 500 for each method call for which it is true.
+	fail func(method string) bool
+}
+
+// failWhen sets the method calls that fail.
+func (f *fakeMailServer) failWhen(fail func(method string) bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fail = fail
+}
+
+// removeMilters removes the milters, as a person can do in the management API.
+func (f *fakeMailServer) removeMilters() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.objects, "x:MtaMilter")
 }
 
 func (f *fakeMailServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +109,10 @@ func (f *fakeMailServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	kind, verb, _ := strings.Cut(method, "/")
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.fail != nil && f.fail(method) {
+		http.Error(w, "the mail server does not operate", http.StatusInternalServerError)
+		return
+	}
 	if f.objects == nil {
 		f.objects = map[string]map[string]map[string]any{}
 	}
@@ -231,8 +265,10 @@ func virusScanStep(t *testing.T, d *Deps, on bool) func(context.Context) error {
 	return job.Steps[2].Do
 }
 
-// The mail server can connect to the scanner, and the scanner can open no connection. The set
-// service_access is in the file of the installer, so its element is after the table.
+// Only root and the mail server can connect to the scanner, and the scanner can open no
+// connection. The set service_access is in the file of the installer, so its element is after
+// the table. The rule of the installer for the set accepts the mail server before the rule
+// that refuses all other users, also the edge proxy.
 func TestTheVirusScanFirewallRules(t *testing.T) {
 	rules := MailFirewall(985, 986, 987, nil)
 	element := "add element inet cloudfactory service_access { 985 . 19028 }\n"
@@ -241,15 +277,23 @@ func TestTheVirusScanFirewallRules(t *testing.T) {
 	}
 	output := rules[strings.Index(rules, "  chain output {"):]
 	output = output[:strings.Index(output, "  }")]
-	for _, want := range []string{"ct state new meta skuid 985 jump mail\n", "ct state new meta skuid 986 jump webmail\n", "ct state new meta skuid 987 jump refuse\n"} {
+	for _, want := range []string{
+		"ct state new meta skuid 985 jump mail\n",
+		"ct state new meta skuid 986 jump webmail\n",
+		"ct state new ip daddr 169.254.77.1 tcp dport 19028 meta skuid != 0 jump refuse\n",
+		"ct state new meta skuid 987 jump refuse\n",
+	} {
 		if !strings.Contains(output, want) {
 			t.Errorf("the chain output does not have %q:\n%s", want, output)
 		}
 	}
-	if strings.Count(rules, "987") != 1 || strings.Count(rules, "19028") != 1 {
-		t.Errorf("the scanner has more rules than the refusal:\n%s", rules)
+	if strings.Count(rules, "987") != 1 || strings.Count(rules, "19028") != 2 {
+		t.Errorf("the scanner has more rules than the element and the refusals:\n%s", rules)
 	}
 	checkFirewall(t, rules)
+	if rules := MailFirewall(985, 986, 0, nil); strings.Contains(rules, "19028") || strings.Contains(rules, "service_access") {
+		t.Errorf("the rules with the virus scan off have rules of the scanner:\n%s", rules)
+	}
 }
 
 // With the virus scan on, the scanner starts and answers before the mail server sends mail to
@@ -359,6 +403,221 @@ func TestSetVirusScanRemovesAScannerThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
+// The removal after a first start that failed goes on after the end of the job, for example
+// after its time limit. When the start fails before the mail server gets the milter, only the
+// scanner goes. Thus the removal needs no mail server.
+func TestAFailedStartRemovesTheScannerAlsoAfterTheEndOfTheJob(t *testing.T) {
+	t.Run("the scanner does not answer", func(t *testing.T) {
+		d, _, server, events := mailScanDeps(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		mailScanProbe = func(context.Context, *Deps) error {
+			events.add("probe")
+			cancel()
+			server.failWhen(func(string) bool { return true })
+			return errors.New("connection reset by peer")
+		}
+		if err := virusScanStep(t, d, true)(ctx); err == nil || !strings.Contains(err.Error(), "the virus scanner does not answer") || strings.Contains(err.Error(), "mail server") {
+			t.Fatalf("err = %v", err)
+		}
+		if got := events.take(); !slices.Equal(got, []string{"restart scanner", "probe", "stop scanner"}) {
+			t.Errorf("events = %v", got)
+		}
+		if _, err := os.Stat(rootOf(d).mailScanFlag()); !os.IsNotExist(err) {
+			t.Errorf("the flag stays: %v", err)
+		}
+		if rules := mailFirewallOf(t, d); strings.Contains(rules, "987") {
+			t.Errorf("the firewall keeps the rules of the scanner:\n%s", rules)
+		}
+	})
+	t.Run("the job stops after the mail server got the milter", func(t *testing.T) {
+		d, _, server, events := mailScanDeps(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		events.watch(func(event string) {
+			if event == "milter create" {
+				cancel()
+			}
+		})
+		if err := virusScanStep(t, d, true)(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
+		}
+		got := events.take()
+		if i := slices.Index(got, "milter destroy"); i < 0 || slices.Index(got, "stop scanner") < i {
+			t.Errorf("events = %v", got)
+		}
+		if len(server.milters()) != 0 {
+			t.Errorf("milters = %v", server.milters())
+		}
+		if _, err := os.Stat(rootOf(d).mailScanFlag()); !os.IsNotExist(err) {
+			t.Errorf("the flag stays: %v", err)
+		}
+	})
+}
+
+// When the mail server can have the milter and the agent cannot remove it, the scanner and the
+// flag stay: the mail server must not send mail to a scanner that is not there. The error
+// tells the administrator to turn off the virus scan again. When the mail server operates
+// again, the milter and the scanner go.
+func TestAFailedStartKeepsTheScannerWhenTheMilterCannotGo(t *testing.T) {
+	d, _, server, events := mailScanDeps(t)
+	ctx := context.Background()
+	mailScanProbe = func(context.Context, *Deps) error {
+		events.add("probe")
+		server.failWhen(func(string) bool { return true })
+		return nil
+	}
+	err := virusScanStep(t, d, true)(ctx)
+	if !errors.Is(err, errMailScanStaysOn) || !strings.Contains(err.Error(), "status 500") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := events.take(); !slices.Equal(got, []string{"restart scanner", "probe"}) {
+		t.Errorf("events = %v", got)
+	}
+	if _, err := os.Stat(rootOf(d).mailScanFlag()); err != nil {
+		t.Errorf("the flag: %v", err)
+	}
+	if rules := mailFirewallOf(t, d); !strings.Contains(rules, "meta skuid 987 jump refuse") {
+		t.Errorf("the firewall has no rules for the scanner:\n%s", rules)
+	}
+
+	// The administrator turns off the virus scan again.
+	server.failWhen(nil)
+	if err := virusScanStep(t, d, false)(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := events.take(); !slices.Equal(got, []string{"stop scanner"}) {
+		t.Errorf("off: events = %v", got)
+	}
+	if _, err := os.Stat(rootOf(d).mailScanFlag()); !os.IsNotExist(err) {
+		t.Errorf("the flag stays: %v", err)
+	}
+
+	// The mail server applies the milter, but its reload fails one time. The milter and the
+	// scanner go.
+	reloadFailed := false
+	server.failWhen(func(method string) bool {
+		if method == "x:Action/set" && !reloadFailed {
+			reloadFailed = true
+			return true
+		}
+		return false
+	})
+	mailScanProbe = func(context.Context, *Deps) error { events.add("probe"); return nil }
+	if err := virusScanStep(t, d, true)(ctx); err == nil || errors.Is(err, errMailScanStaysOn) {
+		t.Fatalf("reload: err = %v", err)
+	}
+	if got := events.take(); !slices.Equal(got, []string{"restart scanner", "probe", "milter create", "milter destroy", "reload", "stop scanner"}) {
+		t.Errorf("reload: events = %v", got)
+	}
+	if len(server.milters()) != 0 {
+		t.Errorf("milters = %v", server.milters())
+	}
+	if _, err := os.Stat(rootOf(d).mailScanFlag()); !os.IsNotExist(err) {
+		t.Errorf("the flag stays: %v", err)
+	}
+}
+
+// When the removal of the scanner fails, the flag stays, and the panel shows the virus scan
+// as on again. A scanner that still answers then gets the milter again, so that the server
+// agrees with the panel. A scanner that does not answer gets no milter.
+func TestAFailedTurnOffPutsTheMilterBackWhileTheScannerAnswers(t *testing.T) {
+	d, f, server, events := mailScanDeps(t)
+	ctx := context.Background()
+	root := rootOf(d)
+	if err := virusScanStep(t, d, true)(ctx); err != nil {
+		t.Fatal(err)
+	}
+	events.take()
+	unit := "systemctl --user --machine=cf-mail-scan@ "
+	rules := f.Rules
+	f.Rules = append([]execx.Rule{{Prefix: unit + "stop " + mailScanService, Do: func() error {
+		events.add("stop scanner fails")
+		return errors.New("exit status 1")
+	}}}, rules...)
+	if err := virusScanStep(t, d, false)(ctx); err == nil || !strings.Contains(err.Error(), "exit status 1") {
+		t.Fatalf("stop: err = %v", err)
+	}
+	if got := events.take(); !slices.Equal(got, []string{"milter destroy", "reload", "stop scanner fails", "probe", "milter create", "reload"}) {
+		t.Errorf("stop: events = %v", got)
+	}
+	if len(server.milters()) != 1 {
+		t.Errorf("stop: milters = %v", server.milters())
+	}
+	if _, err := os.Stat(root.mailScanFlag()); err != nil {
+		t.Errorf("stop: the flag: %v", err)
+	}
+
+	// The scanner stops, and then the firewall does not load. The flag stays, because the
+	// agent removes it last. The scanner does not answer, so the milter does not come back.
+	f.Rules = append([]execx.Rule{{Prefix: "nft -c -f " + root.firewallFile(), Err: errors.New("exit status 1")}}, rules...)
+	mailScanProbe = func(context.Context, *Deps) error {
+		events.add("probe")
+		return errors.New("connection reset by peer")
+	}
+	if err := virusScanStep(t, d, false)(ctx); err == nil || !strings.Contains(err.Error(), "exit status 1") {
+		t.Fatalf("firewall: err = %v", err)
+	}
+	if got := events.take(); !slices.Equal(got, []string{"milter destroy", "reload", "stop scanner", "probe"}) {
+		t.Errorf("firewall: events = %v", got)
+	}
+	if len(server.milters()) != 0 {
+		t.Errorf("firewall: milters = %v", server.milters())
+	}
+	if _, err := os.Stat(root.mailScanFlag()); err != nil {
+		t.Errorf("firewall: the flag: %v", err)
+	}
+
+	// Off again: the scanner goes.
+	f.Rules = rules
+	if err := virusScanStep(t, d, false)(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root.mailScanFlag()); !os.IsNotExist(err) {
+		t.Errorf("the flag stays: %v", err)
+	}
+	if rules := mailFirewallOf(t, d); strings.Contains(rules, "987") {
+		t.Errorf("the firewall keeps the rules of the scanner:\n%s", rules)
+	}
+}
+
+// With the virus scan already on, the step repairs the scanner and the milter. A scanner that
+// does not answer in time does not stop the change of the other mail settings: the status
+// report shows it. Other errors stop the step.
+func TestAStepWithTheVirusScanOnRepairsTheScanner(t *testing.T) {
+	d, f, server, events := mailScanDeps(t)
+	ctx := context.Background()
+	if err := virusScanStep(t, d, true)(ctx); err != nil {
+		t.Fatal(err)
+	}
+	events.take()
+	server.removeMilters()
+	mailScanProbe = func(context.Context, *Deps) error {
+		events.add("probe")
+		return errors.New("connection reset by peer")
+	}
+	if err := virusScanStep(t, d, true)(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := events.take(); !slices.Equal(got, []string{"start scanner", "probe", "milter create", "reload"}) {
+		t.Errorf("events = %v", got)
+	}
+	if len(server.milters()) != 1 {
+		t.Errorf("milters = %v", server.milters())
+	}
+
+	f.Rules = append([]execx.Rule{{Prefix: "systemctl --user --machine=cf-mail-scan@ start " + mailScanService, Err: errors.New("exit status 1")}}, f.Rules...)
+	if err := virusScanStep(t, d, true)(ctx); err == nil || !strings.Contains(err.Error(), "exit status 1") {
+		t.Fatalf("start: err = %v", err)
+	}
+	if _, err := os.Stat(rootOf(d).mailScanFlag()); err != nil {
+		t.Errorf("start: the flag: %v", err)
+	}
+	if len(server.milters()) != 1 {
+		t.Errorf("start: milters = %v", server.milters())
+	}
+}
+
 // The firewall refuses each connection of the scanner user, also a pull. For a new image, the
 // scanner stops and the firewall has no rules of the scanner during the pull. After a pull
 // that failed, the scanner starts again with its image.
@@ -389,7 +648,7 @@ func TestTheScannerGetsANewImageWithTheFirewallOpenOnlyForThePull(t *testing.T) 
 	}, f.Rules...)
 	newImage := "ghcr.io/itbm/scan:0.3.0"
 	both(d, func(d *Deps) { d.ScanImage = newImage })
-	if err := d.EnsureMailScan(ctx); err != nil {
+	if err := d.startMailScan(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := events.take(); !slices.Equal(got, []string{"stop scanner", "pull, scanner rules false", "restart scanner", "probe"}) {
@@ -408,7 +667,7 @@ func TestTheScannerGetsANewImageWithTheFirewallOpenOnlyForThePull(t *testing.T) 
 
 	missing, pullFails = true, true
 	both(d, func(d *Deps) { d.ScanImage = "ghcr.io/itbm/scan:0.4.0" })
-	if err := d.EnsureMailScan(ctx); err == nil {
+	if err := d.startMailScan(ctx); err == nil {
 		t.Fatal("no error")
 	}
 	if got := events.take(); !slices.Equal(got, []string{"stop scanner", "pull, scanner rules false", "start scanner"}) {
@@ -466,6 +725,83 @@ func TestRefreshMailDoesTheScannerLast(t *testing.T) {
 	}
 	if len(server.milters()) != 1 {
 		t.Errorf("milters = %v", server.milters())
+	}
+}
+
+// hookEdge is an edge proxy that runs a function before the first change of a route.
+type hookEdge struct {
+	Edge
+	once   *sync.Once
+	before func()
+}
+
+func (e hookEdge) Apply(ctx context.Context, s caddy.Site) error {
+	e.once.Do(e.before)
+	return e.Edge.Apply(ctx, s)
+}
+
+// A job step "Set virus scan" can change the virus scan while RefreshMail operates. Then
+// RefreshMail uses the virus scan of the step, in both directions.
+func TestRefreshMailUsesTheVirusScanOfAStepThatChangesIt(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		t.Run("on "+strconv.FormatBool(on), func(t *testing.T) {
+			d, _, server, events := mailScanDeps(t)
+			ctx := context.Background()
+			if !on {
+				if err := virusScanStep(t, d, true)(ctx); err != nil {
+					t.Fatal(err)
+				}
+				events.take()
+			}
+			d.Edge = hookEdge{Edge: d.Edge, once: &sync.Once{}, before: func() {
+				if err := virusScanStep(t, d, on)(ctx); err != nil {
+					t.Error(err)
+				}
+				events.add("step done")
+			}}
+			if err := d.RefreshMail(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := events.take()
+			after := got[slices.Index(got, "step done")+1:]
+			want := 0
+			if on {
+				want = 1
+			}
+			if milters := server.milters(); len(milters) != want {
+				t.Errorf("milters = %v, events = %v", milters, got)
+			}
+			if _, err := os.Stat(rootOf(d).mailScanFlag()); (err == nil) != on {
+				t.Errorf("the flag: %v", err)
+			}
+			if on && !slices.Equal(after, []string{"start scanner", "probe"}) || !on && len(after) != 0 {
+				t.Errorf("events after the step = %v", after)
+			}
+		})
+	}
+}
+
+// The step "Set virus scan" and the part of RefreshMail for the virus scan each have the lock
+// for all their changes.
+func TestTheChangesOfTheVirusScanHaveTheLock(t *testing.T) {
+	d, _, _, events := mailScanDeps(t)
+	ctx := context.Background()
+	events.watch(func(event string) {
+		if d.mailScanMu.TryLock() {
+			d.mailScanMu.Unlock()
+			t.Errorf("%s with no lock", event)
+		}
+	})
+	for _, on := range []bool{true, false, true} {
+		if err := virusScanStep(t, d, on)(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.refreshMailScan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := events.take(); len(got) < 10 {
+		t.Errorf("events = %v", got)
 	}
 }
 

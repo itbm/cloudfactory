@@ -192,7 +192,9 @@ edge proxy connects to them. Refer to [Storage](#storage).
 The virus scanner of the mail server publishes its milter on this address, on port 19028.
 Each element of the set `service_access` of the firewall is a Unix user and a port on this
 address that the user can also connect to. The agent adds the mail server (`cf-mail`) and
-port 19028. Refer to [Virus scan of incoming mail](#virus-scan-of-incoming-mail).
+port 19028. It also refuses the edge proxy for this port, so only root and the mail server
+can connect to the scanner. Refer to
+[Virus scan of incoming mail](#virus-scan-of-incoming-mail).
 
 ### Shared runtime images
 
@@ -790,6 +792,12 @@ outbound strategy to use it. Mail for a domain of the server stays on the server
 must have a public address and one of the ports 25, 465, 587 or 2525. Port 465 uses TLS from
 the start, and the other ports use STARTTLS.
 
+The job `SetMailSettings` has three steps: "Set spam filter", "Set outbound relay" and "Set
+virus scan". The agent does not undo a step that completed. Thus, when the job fails, the
+panel keeps the new settings of the steps that completed. It puts back the settings from
+before the change for the step that failed and for the steps after it. It always puts back
+the setting of the virus scan from before the change (`App\Services\MailSettings::failed`).
+
 A member of a mail cluster has the default settings: the panel does not change the settings
 of a cluster.
 
@@ -799,7 +807,8 @@ An administrator turns on the virus scan in the mail settings of a server: the c
 **Scan incoming mail for malware** on the Servers page,
 `cf servers mail-settings SERVER --virus-scan=true`, or `virusScan` in
 `PUT /v1/servers/{id}/mail/settings`. The default is off. The job `SetMailSettings` has the
-step "Set virus scan".
+step "Set virus scan". For a job that fails, refer to
+[Spam filter and outbound relay](#spam-filter-and-outbound-relay).
 
 ```text
  other mail servers ──► port 25 ──► cf-mail: spam filter, then the milter at DATA
@@ -825,24 +834,29 @@ step "Set virus scan".
   scanned. This is also true when the mail goes to a mailbox on the same server.
 - The mail server runs the milter after the spam filter. Thus the scanner does not examine a
   message that the spam filter refuses.
-- The mail server accepts a message of at most 100 MiB. The scanner examines all of such a
-  message. Its limits are 100 MiB for the message and for each file in it, and 400 MiB for
-  all the data of a message, with the files in its archives. Do not set a lower limit in
-  `clamd.conf` or `clamav-milter.conf`. With a lower limit, clamav-milter examines only the
-  start of a large message, and marks it as clean.
+- The mail server accepts a message of at most 100 MiB. clamav-milter sends all of such a
+  message to clamd. clamd examines each message up to its limits: 100 MiB for each file,
+  400 MiB for all the data of the message with the files that it unpacks from archives, 17
+  levels of nesting and 10,000 files. The last two limits are the defaults of ClamAV.
+- ClamAV does not examine the content after these limits or the content of an encrypted
+  archive. Such a message gets `X-Virus-Status: Clean`. Thus a clean result does not prove
+  that a message has no malware.
+- Do not set a lower limit in `clamd.conf` or `clamav-milter.conf`. With a lower limit, the
+  scanner examines only the start of a large message, and marks it as clean.
 
 The mail server gives one of these answers at the end of `DATA`:
 
 | Result | Answer of the mail server | What occurs |
 | ------ | ------------------------- | ----------- |
-| No malware | `250` | The message gets the headers `X-Virus-Scanned` and `X-Virus-Status: Clean`. clamav-milter replaces these headers when the message has them (`AddHeader Replace`). |
+| No malware found | `250` | The message gets the headers `X-Virus-Scanned` and `X-Virus-Status: Clean`. clamav-milter replaces these headers when the message has them (`AddHeader Replace`). |
 | Malware | `550 5.7.1 Virus found: <signature>` | The mail server keeps no copy. The mail server of the sender tells the sender. |
-| No answer from the scanner | `451 4.3.5 Unable to accept message at this time.` | The mail server of the sender sends the message again later. |
+| No answer or an error from the scanner | `451 4.3.5 Unable to accept message at this time.` | The mail server of the sender sends the message again later. |
 
-The virus scan fails closed. This is on purpose: the mail server does not accept a message
-that the scanner did not examine. The milter has `tempFailOnError`, and clamav-milter has
-`OnFail Defer`. While the scanner does not operate, the mail from the internet stays on the
-mail servers of the senders. These servers send the mail again, usually for some days.
+The virus scan fails closed. This is on purpose: the mail server does not accept mail from
+the internet while the scanner does not answer. The milter has `tempFailOnError`, and
+clamav-milter has `OnFail Defer`. While the scanner does not operate, the mail from the
+internet stays on the mail servers of the senders. These servers send the mail again,
+usually for some days.
 
 clamav-milter refuses a message with malware (`OnInfected Reject`). Do not use
 `OnInfected Quarantine`: the mail server has no quarantine, and it then puts the malware in
@@ -861,12 +875,31 @@ The signatures:
   signatures changed, clamd loads them again. The agent does not restart the scanner.
 - By default, clamd keeps the old signatures in memory while it loads the new signatures.
   This needs two times the memory. The image sets `ConcurrentDatabaseReload no`, so clamd
-  keeps only one copy. Thus the scanner uses approximately 1.1 GB of memory, also during a
-  reload. During a reload (approximately 10 seconds), the scans wait. The unit has a memory
-  limit of 2 GiB and no swap.
+  keeps only one copy. During a reload (approximately 12 seconds), the scans wait.
 - With no signatures, clamd does not start. Thus the agent updates the signatures before it
-  starts the scanner. When a new signature file is bad, clamd keeps the signatures that it
-  has.
+  starts the scanner.
+- freshclam tests the new signatures before it installs them (`TestDatabases yes`). Thus a
+  bad signature file is rare. But with `ConcurrentDatabaseReload no`, clamd removes the old
+  signatures before it loads the new signatures. When the reload fails, clamd has no
+  signatures. It continues to run, but each scan fails, and each message from the internet
+  gets a 451.
+- The start script finds this state. Approximately each 60 seconds, it scans a small clean
+  input with clamd, and waits at most 120 seconds for the result. Thus a reload does not
+  cause a failed check. After 2 failed checks in a row, the script stops clamd and
+  clamav-milter, and ends with an error. Then systemd starts the scanner again, and clamd
+  loads all the signatures.
+
+The memory:
+
+- clamd uses approximately 1 GB of memory for all the signatures (approximately 950 MiB
+  with ClamAV 1.4.4).
+- The messages that the scanner examines, and the files that clamd unpacks from them, are
+  also in memory: `/tmp` is a tmpfs of at most 512 MiB. clamd examines at most 4 messages at
+  the same time (`MaxThreads 4`).
+- The unit has a memory limit of 3 GiB and no swap. The tmpfs is in this limit. Thus the
+  scanner can use up to 3 GB while it examines large messages.
+- When `/tmp` is full, the scan that needs more space fails, and its message gets a 451. The
+  scanner continues to operate. Thus a large message does not stop the scanner.
 
 The agent turns the virus scan on and off in this sequence:
 
@@ -888,10 +921,15 @@ The firewall:
 - The firewall of the installer has the set `service_access`. Each element is a Unix user and
   a port on the private service address that the user can connect to. The agent adds the
   element `<UID of cf-mail> . 19028` in `/etc/cloudfactory/firewall/mail.nft`. Thus the mail
-  server can connect to the scanner. Root and the edge proxy can also connect (the rule
-  FR-1703 of the installer). No other user can connect.
+  server can connect to the scanner.
+- The file `mail.nft` also adds a rule to the chain `output` that refuses each new
+  connection to `169.254.77.1:19028` from a user that is not root. The rule of the set
+  `service_access` accepts the mail server before this rule. Thus only root and the mail
+  server can connect to the scanner. The edge proxy cannot connect.
 - The chain `output` refuses each new connection of the user `cf-mail-scan`. The scanner
-  opens no connection.
+  opens no connection. When the agent brings a new scan image, the root helper stops the
+  scanner and removes the rules of the scanner. Then it pulls the image as `cf-mail-scan`,
+  and puts the rules back. During this time, the mail from the internet gets a 451.
 
 The state:
 
@@ -899,10 +937,10 @@ The state:
   `mail-virus-scan`. When the unit `cf-mail-scan.service` does not operate, the server is
   degraded. The page of the server shows the command that shows the cause:
   `journalctl _SYSTEMD_USER_UNIT=cf-mail-scan.service -n 50`.
-- The delivery log shows a message with malware as `refused`, and a message that the scanner
-  did not examine as `deferred`. The log of the mail server does not have the name of the
-  signature. The sender gets the name in the answer, and the journal of
-  `cf-mail-scan.service` has it.
+- The delivery log shows a message with malware as `refused`. It shows a message that gets
+  a 451 because of the scanner as `deferred`. The log of the mail server does not have the
+  name of the signature. The sender gets the name in the answer, and the
+  journal of `cf-mail-scan.service` has it.
 
 A mail cluster has no virus scan. The members have one data store, so one milter applies to
 each member. Each member then needs its own scanner. The panel refuses the mail settings of a
@@ -1221,9 +1259,12 @@ administrator searches the full mail server of a server on the Servers page, or 
 | `accepted` | The mail server took the message from a different mail server or from a mailbox. | `queue.message-queued`, `queue.authenticated-message-queued`, `queue.autogenerated-queued` |
 | `delivered` | A mailbox or the mail server of the recipient has the message. | `delivery.delivered`, `message-ingest.ham` |
 | `junk` | A mailbox has the message in its junk folder. | `message-ingest.spam` |
-| `deferred` | The mail server tries again later, or it asks the sender to send the message again later. | the temporary errors of `delivery.*`, `delivery.dsn-temp-fail`, `queue.rate-limit-exceeded`, `smtp.rcpt-to-greylisted`, `milter.action-temp-fail`, `milter.action-connection-failure`, `milter.action-shutdown`, the errors of a milter (`milter.io-error`, `milter.timeout`, `milter.disconnected`, `milter.unexpected-response`, `milter.frame-too-large`, `milter.frame-invalid`, `milter.tls-invalid-name`, `milter.parse-error`), `message-ingest.error` |
+| `deferred` | The mail server tries again later, or it asks the sender to send the message again later. | the temporary errors of `delivery.*`, `delivery.dsn-temp-fail`, `queue.rate-limit-exceeded`, `smtp.rcpt-to-greylisted`, `milter.action-temp-fail`, `milter.action-connection-failure`, `milter.action-shutdown`, the errors of a milter (`milter.io-error`, `milter.timeout`, `milter.disconnected`, `milter.unexpected-response`, `milter.frame-too-large`, `milter.frame-invalid`, `milter.tls-invalid-name`), `message-ingest.error` |
 | `bounced` | The mail server stops and sends a bounce message to the sender. | `delivery.dsn-perm-fail`, `delivery.double-bounce` |
 | `refused` | The mail server refused the message or a recipient. The sender gets the error. | the refusals of `smtp.*`, `spam.classify`, `milter.action-reject`, `milter.action-reply-code` (malware that the virus scan found), `milter.action-discard`, `mta-hook.*`, `queue.quota-exceeded`, and `sieve.action-reject` of the script `cf-block` (a block rule) |
+
+The event `milter.parse-error` gives no entry. The mail server ignores a parameter of the
+milter that it cannot read, and accepts the message.
 
 The search operates in these steps:
 

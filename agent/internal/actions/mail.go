@@ -265,7 +265,7 @@ func (d *Deps) RefreshMail(ctx context.Context) error {
 	_, err = d.mailCertificateNow(ctx)
 	// The virus scanner is last, and its error comes after the other work: a fault of the
 	// scanner never stops the mail server, the firewall or the certificate.
-	return errors.Join(err, d.refreshMailScan(ctx, info))
+	return errors.Join(err, d.refreshMailScan(ctx))
 }
 
 // RenewMailCertificate gives the mail server the certificate of the edge proxy after a

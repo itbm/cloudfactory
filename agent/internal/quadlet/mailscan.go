@@ -37,7 +37,9 @@ func MailScanUnit(m MailScan) string {
 		"GlobalArgs=" + m.Gvisor.GlobalArgs(),
 		"Network=" + PastaNetwork,
 		// Only the mail server connects to the scanner. The firewall lets only root and the
-		// Unix user of the mail server connect to the port (the set service_access).
+		// Unix user of the mail server (the set service_access) connect to the port. The
+		// firewall rules of the mail server also refuse the edge proxy, which can connect to
+		// the other ports on ServiceAddress.
 		fmt.Sprintf("PublishPort=%s:%d:%d", ServiceAddress, MailScanPort, MailScanPort),
 		// The scanner reads the signatures that cf-scan updates. As in the scan of a website,
 		// the volume does not change the label: the unit of the update gives it.
@@ -48,8 +50,11 @@ func MailScanUnit(m MailScan) string {
 		// clamd and clamav-milter run as cf-mail-scan.
 		"UserNS=keep-id",
 		"ReadOnly=true",
-		// clamd keeps its socket and the parts of each message in /tmp.
-		"Tmpfs=/tmp",
+		// clamd keeps its socket in /tmp. clamav-milter keeps each message in /tmp, and clamd
+		// keeps the files that it extracts from a message there. The tmpfs uses the memory of
+		// the service (MemoryMax), so it has a size limit. When /tmp is full, only that scan
+		// fails: the mail server asks the sender of that message to send it again later.
+		"Tmpfs=/tmp:rw,size=512m,mode=1777",
 		"LogDriver=journald",
 		"",
 		"[Service]",
@@ -57,9 +62,13 @@ func MailScanUnit(m MailScan) string {
 		"RestartSec=10",
 		// The image is on the server (Pull=never): the start only examines it.
 		"TimeoutStartSec=300",
-		// The limits are on the cgroup of the service (Runtime.GlobalArgs). clamd uses about
-		// 1.1 GB for the signatures.
-		"MemoryMax=2G",
+		// The limits are on the cgroup of the service (Runtime.GlobalArgs). The memory of the
+		// scanner:
+		//   - about 1 GB for the signatures in clamd;
+		//   - up to 512 MB for the messages and the extracted files in /tmp (Tmpfs);
+		//   - the scans of the 4 threads of clamd (MaxThreads in images/scan/clamd.conf);
+		//   - the memory of gVisor.
+		"MemoryMax=3G",
 		"MemorySwapMax=0",
 		"TasksMax=256",
 		"",

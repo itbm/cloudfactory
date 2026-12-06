@@ -580,8 +580,21 @@ describe("email on a server", () => {
     const scan = within(dialog).getByRole("checkbox", { name: /^Scan incoming mail for malware/ }) as HTMLInputElement;
     expect(scan.checked).toBe(true);
     expect(dialog.textContent).toContain("While the scanner does not operate, the server asks the senders to send again later.");
+    expect(dialog.textContent).toContain("The scanner uses about 1 GB of memory on the server, and up to 3 GB while it examines large messages.");
     fireEvent.click(scan);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(api.changes.at(-1)).toMatchObject({ body: { spamFilter: true, virusScan: false } }));
+  });
+
+  it("tells why the panel refuses the mail settings while a change of the mail server is in progress", async () => {
+    const { api, id } = await openServer("mail-1");
+    const card = screen.getByRole("heading", { name: "Email" }).closest(".card") as HTMLElement;
+    const refusal = "The panel changes the mail server. Wait until it is complete.";
+    api.on(`PUT /servers/${id}/mail/settings`, () => [422, { message: refusal, errors: { spamFilter: [refusal] } }]);
+    fireEvent.click(within(card).getByRole("button", { name: "Change" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(refusal);
+    expect(screen.getByRole("dialog")).toBe(dialog);
   });
 });

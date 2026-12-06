@@ -404,15 +404,25 @@ The product specification, section 6.4, gives the requirements.
 - The scanner mounts the signatures read-only. Only `cf-scan` can change them. Thus a message
   that attacks clamd cannot change the signatures of the malware scan of the websites.
 - The scanner opens no connection: the firewall refuses each new connection of
-  `cf-mail-scan`. The firewall keeps the port of the scanner (`169.254.77.1:19028`) for root,
-  the edge proxy and the mail server (the set `service_access`).
+  `cf-mail-scan`. The firewall keeps the port of the scanner (`169.254.77.1:19028`) for root
+  and the mail server (the set `service_access`). The edge proxy cannot connect to it.
+- When the agent brings a new scan image, the root helper stops the scanner and removes the
+  rules of the scanner from the firewall. Then it pulls the image as `cf-mail-scan`, and puts
+  the rules back. During this time, the mail from the internet gets a 451.
 - The worker cannot run a program as `cf-mail-scan` or in its container. The root helper lets
   it only pull the scan image of this agent version, and start and stop the service.
 - The virus scan examines only the mail from the internet. The mail that a user of the server
   sends is not scanned. When the scanner does not operate, the mail server asks the senders
-  to send again later (451). It does not accept mail that the scanner did not examine. A mail
-  cluster has no virus scan. Refer to
+  to send again later (451). It does not accept mail while the scanner does not answer. A
+  mail cluster has no virus scan. Refer to
   [architecture.md](architecture.md#virus-scan-of-incoming-mail).
+- ClamAV does not examine the content after its size limits or the content of an encrypted
+  archive. It marks such a message as clean. A clean result does not prove that a message
+  has no malware.
+- The scanner keeps the messages that it examines, and the files that it unpacks from them,
+  in a tmpfs of at most 512 MiB. The tmpfs is in the memory limit of the unit (3 GiB). When
+  the tmpfs is full, the message gets a 451, and the scanner continues to operate. Thus
+  large messages from the internet do not stop the scanner.
 - The edge proxy sends only the JMAP and DAV paths of the mail host name to the mail server.
   The JMAP path is also the path of the management API. Thus the edge proxy refuses a
   request that signs in as the administrator of the mail server (`admin`), with status 403.
@@ -1674,7 +1684,8 @@ The table also limits the outgoing connections:
 - Each element of the set `service_access` is a Unix user and a port on the private service
   address that the user can also connect to. The agent writes the elements in its files.
   With the virus scan of the mail, the file `mail.nft` adds the user `cf-mail` and the port
-  of its virus scanner (19028).
+  of its virus scanner (19028). The file also refuses the edge proxy for this port. Thus
+  only root and the mail server can connect to the scanner.
 - Each customer has one address of the database network `169.254.80.0/20` on a server for
   its database servers. Only root and the website users can connect to this network. The
   set `database_access` has one element for each website and each database server of its
@@ -1696,6 +1707,8 @@ The table also limits the outgoing connections:
   container. The chain `mail` gets each new connection of the user `cf-mail`. It permits DNS
   and the ports 25, 465, 587 and 2525 of public addresses, and refuses all other connections.
   With the virus scan, the file also refuses each new connection of the user `cf-mail-scan`.
+  The root helper removes the rules of the scanner while it pulls a new scan image. Refer to
+  [Email](#email).
 - The chain `webmail` gets each new connection of the user `cf-webmail`. It permits DNS, the
   edge proxy of the server (port 443, which the firewall sends to 8443) and port 443 of public
   addresses. It refuses all other addresses of the server and the private networks.

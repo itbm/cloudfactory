@@ -15,7 +15,8 @@ use App\Models\Server;
  * The default settings are the settings of a new mail server: the spam filter is on, a message
  * with the score 5 or more goes to the junk folder, the server refuses no message for its
  * score, the server sends each message directly to the mail server of the recipient, and the
- * virus scan is off. The virus scan is off because the scanner uses about 1 GB of memory.
+ * virus scan is off. The virus scan is off because the scanner uses about 1 GB of memory, and
+ * up to 3 GB while it examines large messages.
  */
 class MailSettings
 {
@@ -87,6 +88,28 @@ class MailSettings
             ],
             'virusScan' => $settings['virusScan'],
         ];
+    }
+
+    /**
+     * A SetMailSettings job failed. The agent applies the steps in sequence, and it does not
+     * undo a step that completed. The step of the job is the step that failed. The panel keeps
+     * the new settings of the steps that completed, and it puts back the old settings of the
+     * other steps. The virus scan always goes back: the agent undoes a virus scan that it
+     * turned on, and it keeps the scanner when it cannot turn it off.
+     */
+    public static function failed(AgentJob $job): void
+    {
+        $steps = AgentAction::SetMailSettings->steps();
+        $completed = fn (string $step) => $job->step > array_search($step, $steps, true);
+        $new = self::of($job->server);
+        $settings = [...self::DEFAULTS, ...(array) ($job->payload['revert']['mail_settings'] ?? [])];
+        if ($completed('Set spam filter')) {
+            $settings = [...$settings, 'spamFilter' => $new['spamFilter'], 'spamScore' => $new['spamScore'], 'rejectScore' => $new['rejectScore']];
+        }
+        if ($completed('Set outbound relay')) {
+            $settings['relay'] = $new['relay'];
+        }
+        $job->server->update(['mail_settings' => $settings]);
     }
 
     /**

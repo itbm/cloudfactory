@@ -49,9 +49,13 @@ class MailTest extends TestCase
         $this->website($this->customer, $this->host, $this->image());
     }
 
-    private function finish(string $jobId, JobState $state = JobState::Succeeded, array $result = []): AgentJob
+    /** The job ends. A job that fails at a later step first reports the steps before it. */
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, array $result = [], int $step = 0): AgentJob
     {
         $job = AgentJob::findOrFail($jobId);
+        if ($step > 0) {
+            app(JobOutcome::class)->progress($job, $step);
+        }
         app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'failed' : null, $result);
 
         return $job->fresh();
@@ -206,6 +210,29 @@ class MailTest extends TestCase
         $job = $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5, 'virusScan' => false])->assertAccepted()->json('job.id');
         $this->finish($job, JobState::Failed);
         $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings.virusScan', true);
+    }
+
+    public function test_a_job_that_fails_keeps_the_settings_of_the_steps_that_completed(): void
+    {
+        $this->hosting();
+        $this->actingWith($this->user());
+        $url = "/api/v1/servers/{$this->host->id}/mail/settings";
+        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'virusScan' => false];
+        $spam = ['spamFilter' => false, 'spamScore' => 8, 'rejectScore' => 20];
+        $relay = ['host' => 'smtp.relay.example.net', 'port' => 2525, 'username' => null];
+        // The steps are the spam filter, the relay and the virus scan. The agent does not undo a
+        // step that completed, so the panel keeps its settings. The virus scan always goes back.
+        $expected = [
+            0 => $old,
+            1 => [...$old, ...$spam],
+            2 => [...$old, ...$spam, 'relay' => [...$relay, 'hasPassword' => false]],
+        ];
+        foreach ($expected as $step => $settings) {
+            $this->host->update(['mail_settings' => $old]);
+            $job = $this->putJson($url, [...$spam, 'relay' => $relay, 'virusScan' => true])->assertAccepted()->json('job.id');
+            $this->assertSame($step, $this->finish($job, JobState::Failed, step: $step)->step);
+            $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings', $settings);
+        }
     }
 
     public function test_mail_settings_need_a_mail_server_that_is_not_in_a_cluster(): void

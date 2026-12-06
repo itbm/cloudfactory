@@ -433,7 +433,8 @@ Usage:
                         [--relay HOST:PORT [--relay-user USER [--new-relay-password]] | --no-relay]
                        The spam filter, the virus scan and the outbound relay of the mail server. Only the given
                        values change. With --virus-scan=true, ClamAV examines each message from the internet, and
-                       the server refuses a message with malware. The scanner uses about 1 GB of memory.
+                       the server refuses a message with malware. The scanner uses about 1 GB of memory on the server,
+                       and up to 3 GB while it examines large messages.
                        A new user, or --new-relay-password, reads the password from CF_RELAY_PASSWORD or stdin.
   cf servers mail-logs SERVER [--domain DOMAIN] [--address ADDRESS] [--status STATUS,...] [--search WORDS]
                               [--since 15m|2h|7d|TIME] [--until TIME] [--limit N]

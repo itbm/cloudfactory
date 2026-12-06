@@ -310,8 +310,8 @@ func (d *Deps) mailInfo(ctx context.Context) (info mailInfo, err error) {
 //   - the mail server can open connections only to the DNS, to port 25 of other mail servers
 //     and to the ports of an outbound relay (465, 587 and 2525). It cannot connect to a
 //     service of this server or to a private network;
-//   - while the virus scan is on, the mail server can connect to the virus scanner, and the
-//     virus scanner can open no connection.
+//   - while the virus scan is on, only root and the mail server can connect to the virus
+//     scanner, and the virus scanner can open no connection.
 //
 // The rules are in a file that the firewall file of the installer includes. A server with no
 // firewall file of the installer has a firewall that the administrator manages.

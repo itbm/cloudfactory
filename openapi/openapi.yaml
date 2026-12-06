@@ -7083,8 +7083,9 @@ paths:
         With `virusScan`, ClamAV examines each message from the internet. The mail server
         refuses a message with malware (550). While the scanner does not operate, the mail
         server asks the senders to send the message again later (451). The mail that the users
-        of the server send is not scanned. The scanner uses about 1 GB of memory, and it uses
-        the same signatures as the malware scan of websites.
+        of the server send is not scanned. The scanner uses about 1 GB of memory, and up to
+        3 GB while it examines large messages. It uses the same signatures as the malware scan
+        of websites.
 
 
         With a relay, the mail server sends the outgoing mail through the relay, for example
@@ -7095,8 +7096,10 @@ paths:
 
 
         The response is 422 when the server has no mail server, when it is a member of a mail
-        cluster, and when a change of the mail server is in progress. When the job fails, the
-        panel shows the settings from before the change.
+        cluster, and when a change of the mail server is in progress. The job sets the spam
+        filter, then the relay, then the virus scan. When the job fails, the panel keeps the new
+        settings of the steps that completed. The other settings go back to the settings from
+        before the change. The virus scan always goes back.
       requestBody:
         required: true
         content:

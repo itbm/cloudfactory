@@ -95,7 +95,7 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
         });
         if (r.ok) onClose();
       }}>
-        <FormError error={save.error} shown={["spamFilter", "spamScore", "rejectScore", "relay.host", "relay.port", "relay.username", "relay.password"]} />
+        <FormError error={save.error} shown={["spamScore", "rejectScore", "relay.host", "relay.port", "relay.username", "relay.password"]} />
         <fieldset className="form-section" style={{ marginTop: 0 }}>
           <legend>Spam filter</legend>
           <label className="check" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
@@ -132,7 +132,7 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
             <input type="checkbox" checked={virusScan} onChange={(e) => setVirusScan(e.target.checked)} style={{ marginTop: 3, flex: "none" }} />
             <span>
               <strong>Scan incoming mail for malware</strong>
-              <span className="muted small" style={{ display: "block" }}>ClamAV examines each message from the internet. The server refuses a message with malware. While the scanner does not operate, the server asks the senders to send again later. The scanner uses about 1 GB of memory on the server. Mail that your users send is not scanned.</span>
+              <span className="muted small" style={{ display: "block" }}>ClamAV examines each message from the internet. The server refuses a message with malware. While the scanner does not operate, the server asks the senders to send again later. The scanner uses about 1 GB of memory on the server, and up to 3 GB while it examines large messages. Mail that your users send is not scanned.</span>
             </span>
           </label>
         </fieldset>

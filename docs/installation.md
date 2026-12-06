@@ -1838,7 +1838,8 @@ connect to a different website on the server. The port of the panel database is 
 only root and the containers of the panel (`cf-panel`) can connect to it. Each element of
 the set `service_access` is a Unix user and a port there that the user can also connect to.
 The agent writes the elements. With the virus scan of the mail, it adds the mail server
-(`cf-mail`) and the port of its virus scanner (19028).
+(`cf-mail`) and the port of its virus scanner (19028). It also refuses the edge proxy for
+that port. Thus only root and the mail server can connect to the virus scanner.
 
 The firewall also has rules for the database network:
 
