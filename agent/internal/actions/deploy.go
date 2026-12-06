@@ -434,7 +434,13 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 		if site, err := d.State.Get(w.GetId()); err == nil && site != nil {
 			keep = append(keep, builtRelease(site.Website.GetImage()))
 		}
-		d.pruneBuiltImages(ctx, user, keep)
+		// A release with no image cannot go live, also when its directory stays: the panel
+		// marks it removed.
+		for _, pruned := range d.pruneBuiltImages(ctx, user, keep) {
+			if !slices.Contains(removed, pruned) {
+				removed = append(removed, pruned)
+			}
+		}
 		return nil
 	}})
 	return jobs.Job{ID: req.GetJobId(), Key: w.GetId(), Long: true, Steps: steps, Result: func() map[string]any {

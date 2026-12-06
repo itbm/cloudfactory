@@ -164,7 +164,8 @@ a built image. Wait until the job is complete.
 
 - Each release keeps its image while the release stays on the server. The server keeps the
   live release and the last 4 releases before it. Each deploy removes the images of the other
-  releases, also when you removed the directory of a release in `/app/releases`.
+  releases, also when you removed the directory of a release in `/app/releases`. A release
+  whose image the deploy removed shows **Removed**.
 - **Go back** to a release runs the image of that release. A release from a deploy with build
   commands runs the image of the website.
 - A deploy with build commands runs the image of the website again.

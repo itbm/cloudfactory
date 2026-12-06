@@ -273,14 +273,15 @@ func (d *Deps) buildImage(ctx context.Context, w *agentv1.Website, releaseID str
 }
 
 // pruneBuiltImages removes each built image of a website user that is not the image of a release
-// in keep. The list of the images comes from the storage of the user, not from the release
-// directories: the owner can remove or hide a release directory, and the image of that release
-// must also go. So the storage has at most an image for each release in keep.
-func (d *Deps) pruneBuiltImages(ctx context.Context, unixUser string, keep []string) {
+// in keep, and gives the IDs of those releases. The list of the images comes from the storage
+// of the user, not from the release directories: the owner can remove or hide a release
+// directory, and the image of that release must also go. So the storage has at most an image
+// for each release in keep.
+func (d *Deps) pruneBuiltImages(ctx context.Context, unixUser string, keep []string) []string {
 	out, err := d.Host.Podman(ctx, unixUser, "images", "--format", "{{.Repository}}:{{.Tag}}")
 	if err != nil {
 		slog.Warn("list the images of the releases", "user", unixUser, "err", err)
-		return
+		return nil
 	}
 	var remove []string
 	for _, ref := range strings.Fields(out) {
@@ -289,6 +290,7 @@ func (d *Deps) pruneBuiltImages(ctx context.Context, unixUser string, keep []str
 		}
 	}
 	d.removeBuiltImages(ctx, unixUser, remove)
+	return remove
 }
 
 // removeBuiltImages removes the images of releases from the storage of the website user. An

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +153,10 @@ func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
 	}
 	if got := strings.Join(rmi, " "); got != "localhost/cf-build:01JBQ3Z5K8N6T4W2X9Y7R5P3Q9 localhost/cf-build:01JBQ3Z5K8N6T4W2X9Y7R5P3Q8" {
 		t.Errorf("rmi = %s", got)
+	}
+	// The panel marks each of these releases removed: a release with no image cannot go live.
+	if got := job.Result()["removed"]; !slices.Equal(got.([]string), []string{"01JBQ3Z5K8N6T4W2X9Y7R5P3Q9", "01JBQ3Z5K8N6T4W2X9Y7R5P3Q8"}) {
+		t.Errorf("removed = %v", got)
 	}
 	if r := job.Result(); r["imageId"] != "sha256:"+builtID || r["commit"] != "4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d" {
 		t.Errorf("result = %v", r)
@@ -455,17 +460,41 @@ func TestABranchCheckDoesNotWaitForASlowPullOfTheBuilder(t *testing.T) {
 	}}}, f.Rules...)
 	f.Rules = append([]execx.Rule{{Prefix: lsRemoteStart, Output: "4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d4f9a1c2d\trefs/heads/main\n"}}, f.Rules...)
 	check := &agentv1.CheckBranchesRequest{Checks: []*agentv1.BranchCheck{{WebsiteId: websiteID, Repository: "https://github.com/acme/shop.git", Branch: "main"}}}
-	heads, err := d.CheckBranches(context.Background(), check)
-	if err != nil || !strings.Contains(heads.GetHeads()[0].GetError(), "getting the builder image") {
-		t.Fatalf("heads = %v, err = %v", heads, err)
+	// A later request waits for the same pull, and does not start a new one.
+	running := func() *builderRun {
+		d.builderRuns.mu.Lock()
+		defer d.builderRuns.mu.Unlock()
+		return d.builderRuns.run
+	}
+	var first *builderRun
+	for i := range 2 {
+		heads, err := d.CheckBranches(context.Background(), check)
+		if err != nil || !strings.Contains(heads.GetHeads()[0].GetError(), "getting the builder image") {
+			t.Fatalf("heads = %v, err = %v", heads, err)
+		}
+		if i == 0 {
+			first = running()
+		}
+		if first == nil || running() != first {
+			t.Fatalf("request %d: a different pull", i)
+		}
 	}
 
 	// The pull is complete. The next check runs Git in the builder image.
 	close(release)
 	builderWait = 5 * time.Second
-	heads, err = d.CheckBranches(context.Background(), check)
+	heads, err := d.CheckBranches(context.Background(), check)
 	if err != nil || heads.GetHeads()[0].GetCommit() == "" {
 		t.Fatalf("heads = %v, err = %v", heads, err)
+	}
+	pulls := 0
+	for _, c := range f.Calls {
+		if strings.HasPrefix(c, "podman pull --quiet "+testBuilder) {
+			pulls++
+		}
+	}
+	if pulls != 1 {
+		t.Errorf("%d pulls of the builder", pulls)
 	}
 	if call, _ := called(f, lsRemoteStart); !strings.Contains(call, " "+testBuilder+" sh -c set -e\ngit ls-remote") {
 		t.Errorf("check = %s", call)

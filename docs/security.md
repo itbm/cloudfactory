@@ -148,8 +148,9 @@ The product specification, section 6.4, gives the requirements.
   shared image store. Refer to
   [container-images.md](container-images.md#builds-from-a-dockerfile).
 - A move to a different server sends a built image only for a website that runs one. The new
-  server refuses an image part for a different website, and an image part that is larger than
-  the disk limit of the website.
+  server refuses an archive without the image of the website, and an image part that is larger
+  than 64 GiB and than the disk limit of the website. It does not load an image part for a
+  website that runs no built image.
 - A preview of a pull request clones the branch from the repository of the Git source, not
   from the fork of the pull request. The panel ignores a pull request from a fork. A pull
   request event needs the same signature as a push. Thus a preview gets only the code of a
@@ -1743,10 +1744,13 @@ These items stay open in release 0.1:
   Podman, the log file of the website (10 MB at most) and, for a custom image, the copy of
   the image. A customer with a custom image can thus use disk space of the server with the
   size of that image. The images of the releases that deploys built from a Dockerfile are
-  there too: at most 6 images. These are the images of the 4 releases that the panel keeps, of
-  the new release and of the live release. Each deploy removes the other built images. On a
-  server with disk limits, each image is smaller than the disk limit of the website. A user
-  quota counts these files.
+  there too. Between two deploys, there are at most 6 images: the images of the 4 releases
+  that the panel keeps, of the new release, and of the release that was live before the
+  deploy. During a deploy, the image of that deploy is there too, so there are at most 7
+  images. The last step of each deploy removes the other built images. A build on a server
+  with disk limits makes an image that is smaller than the disk limit of the website. But a
+  moved image, or an image from before a change of the plan, can be larger, up to 64 GiB. A
+  user quota counts these files.
 - **Sum of the disk limits.** A user quota and a disk image use only the disk space that
   the website or the database server uses, and the sum of the disk limits can be more than
   the disk of the server. Monitor the free disk space of the server.

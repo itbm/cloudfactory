@@ -373,6 +373,9 @@ class ImageBuildTest extends TestCase
         // deploy runs the old tag. The website that runs a built image gets the new tag when it
         // runs its own image again.
         $this->assertSame([null, null, '1.0', '1.0'], [$built->fresh()->image_tag, $plain->fresh()->image_tag, $building->fresh()->image_tag, $leaving->fresh()->image_tag]);
+        // They also keep the old digest, so that their next job does not run the new version.
+        $this->assertSame([null, null, self::DIGEST, self::DIGEST], [$built->fresh()->image_pin, $plain->fresh()->image_pin, $building->fresh()->image_pin['digest'], $leaving->fresh()->image_pin['digest']]);
+        $this->assertSame(['registry.example/acme/storefront:1.0', self::DIGEST], array_values(array_intersect_key(JobDispatcher::websitePayload($leaving->fresh(), built: false)['website'], ['image' => 1, 'imageDigest' => 1])));
     }
 
     public function test_a_move_keeps_only_the_built_image_that_the_website_runs(): void

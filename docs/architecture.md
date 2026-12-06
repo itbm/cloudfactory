@@ -2727,7 +2727,10 @@ that ran a migration command is the exception: refer to
 A rollout sends a new image tag to a set of websites. The panel API does the rollout in
 batches. The first batch is the canary. If a job fails in a batch, the rollout stops. An
 operator can roll back a rollout. The API then stops the jobs in the queue and changes the
-updated websites back to the old tag.
+updated websites back to the old tag. At the end of a rollout, a website that the rollout did
+not update keeps the old tag and the old digest (`image_pin`). Thus its next job does not run
+the new version with no health check. A website that the rollout updated loses its
+`image_pin`.
 
 ## Updates of the host and the agent
 

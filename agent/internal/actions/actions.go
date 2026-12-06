@@ -330,6 +330,8 @@ type Deps struct {
 	cron      cronRuns
 	commands  commandRuns
 	terminals commandRuns
+	// builderRuns is the pull of the builder image for the branch checks (branches.go).
+	builderRuns builderRuns
 	// terminalRuns counts the sessions of the web terminal that did not report their end.
 	terminalRuns sync.WaitGroup
 }

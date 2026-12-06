@@ -111,15 +111,17 @@ class RolloutEngine
 
     private function revertWebsite(Rollout $rollout, Website $website): void
     {
-        $website->update(['image_tag' => $rollout->from_tag]);
         $title = "Roll back {$rollout->image->name} to {$rollout->from_tag}";
         // The job would wait behind the deploy or the go back of the website, with the image of
         // before that job. The panel sends it when that job is complete (ImageBuilds).
-        if (ImageBuilds::busy($website)) {
-            ImageBuilds::sendAfterJob($website, $title, $rollout->from_tag);
+        if (ImageBuilds::busy($website) && ImageBuilds::sendAfterJob($website, $title, $rollout->from_tag)) {
+            $website->update(['image_tag' => $rollout->from_tag]);
 
             return;
         }
+        // That job can be complete now.
+        $website->refresh();
+        $website->update(['image_tag' => $rollout->from_tag]);
         // A website that runs a built image gets the old tag when it runs its own image again.
         if ($website->built_image !== null) {
             return;
@@ -180,6 +182,7 @@ class RolloutEngine
         }
         if ($rollout->stage >= count(Rollout::STAGES) - 1) {
             $rollout->update(['state' => RolloutState::Done]);
+            $before = ContainerImages::version($rollout->image);
             $rollout->image->update([
                 'tag' => $rollout->to_tag,
                 // A new tag with no known digest does not keep the digest of the old tag.
@@ -187,17 +190,19 @@ class RolloutEngine
                 'available_tag' => null,
                 'available_digest' => null,
             ]);
-            Website::whereIn('id', $rollout->updated_ids)->update(['image_tag' => null]);
-            // A website that the rollout did not update keeps the old tag, so that the panel
-            // shows what its container runs. A website that the panel could not make has no
-            // container, so it follows the image. A website that runs a built image follows the
-            // image too, unless a deploy or a go back that is in progress runs the old tag.
+            Website::whereIn('id', $rollout->updated_ids)->update(['image_tag' => null, 'image_pin' => null]);
+            // A website that the rollout did not update keeps the old tag and the old digest
+            // (image_pin), so that the panel shows what its container runs, and its next job
+            // does not run the new version with no health check. A website that the panel could
+            // not make has no container, so it follows the image. A website that runs a built
+            // image follows the image too, unless a deploy or a go back that is in progress runs
+            // the old version.
             $old = Website::where('image_id', $rollout->image_id)->whereNull('image_tag')->whereNotIn('id', $rollout->updated_ids)
                 ->where('status', '!=', WebsiteStatus::Failed->value)
                 ->get()
-                ->filter(fn (Website $w) => $w->built_image === null || ImageBuilds::busy($w))
-                ->modelKeys();
-            Website::whereIn('id', $old)->update(['image_tag' => $rollout->from_tag]);
+                ->filter(fn (Website $w) => $w->built_image === null || ImageBuilds::busy($w));
+            Website::whereIn('id', $old->modelKeys())->update(['image_tag' => $rollout->from_tag]);
+            $old->whereNull('image_pin')->each(fn (Website $w) => $w->update(['image_pin' => $before]));
 
             return;
         }

@@ -152,20 +152,51 @@ func (d *Deps) checkBranch(ctx context.Context, c *agentv1.BranchCheck, builder 
 // at most. The pull goes on after the request ends, so that a slow pull after an upgrade of the
 // agent is complete at a later check.
 func (d *Deps) waitBuilder(ctx context.Context) error {
-	done := make(chan error, 1)
-	go func() {
+	run := d.builderRuns.start(func() error {
 		pull, cancel := context.WithTimeout(context.WithoutCancel(ctx), builderPullLimit)
 		defer cancel()
-		done <- d.prepareBuilder(pull)
-	}()
+		return d.prepareBuilder(pull)
+	})
 	wait := time.NewTimer(builderWait)
 	defer wait.Stop()
 	select {
-	case err := <-done:
-		return err
+	case <-run.done:
+		return run.err
 	case <-wait.C:
 		return errors.New("the server is getting the builder image. A later check tries again")
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// builderRuns is the pull of the builder image for the branch checks. One pull runs at a time:
+// a later request waits for the pull that runs, and does not start a new pull.
+type builderRuns struct {
+	mu  sync.Mutex
+	run *builderRun
+}
+
+// builderRun is one pull. err is set when done closes.
+type builderRun struct {
+	done chan struct{}
+	err  error
+}
+
+// start starts a pull when no pull runs, and gives the pull that runs.
+func (b *builderRuns) start(pull func() error) *builderRun {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.run != nil {
+		return b.run
+	}
+	r := &builderRun{done: make(chan struct{})}
+	b.run = r
+	go func() {
+		r.err = pull()
+		b.mu.Lock()
+		b.run = nil
+		b.mu.Unlock()
+		close(r.done)
+	}()
+	return r
 }

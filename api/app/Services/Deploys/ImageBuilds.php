@@ -10,6 +10,7 @@ use App\Models\Release;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\JobDispatcher;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -70,12 +71,19 @@ final class ImageBuilds
 
     /**
      * Sends a change of the runtime of a busy website when its deploy or go back is complete
-     * (jobFinished), not now. $title and $ref are the title and the reference of the job.
+     * (jobFinished), not now. $title and $ref are the title and the reference of the job. It
+     * gives false when that job is complete already: then the caller sends the change. The
+     * row of the job is locked before the caller changes the row of the website, in the same
+     * order as the outcome of the job (JobOutcome).
      */
-    public static function sendAfterJob(Website $website, string $title, ?string $ref = null): void
+    public static function sendAfterJob(Website $website, string $title, ?string $ref = null): bool
     {
-        $job = self::openJob($website);
-        $job?->update(['payload' => [...$job->payload, 'thenRuntime' => ['title' => $title, 'ref' => $ref]]]);
+        return DB::transaction(function () use ($website, $title, $ref) {
+            $job = self::openJob($website, lock: true);
+            $job?->update(['payload' => [...$job->payload, 'thenRuntime' => ['title' => $title, 'ref' => $ref]]]);
+
+            return $job !== null;
+        });
     }
 
     /**
@@ -95,12 +103,13 @@ final class ImageBuilds
     }
 
     /** The deploy or the go back of the website that is in progress, or null. */
-    private static function openJob(Website $website): ?AgentJob
+    private static function openJob(Website $website, bool $lock = false): ?AgentJob
     {
         return AgentJob::where('website_id', $website->id)
             ->whereIn('action', [AgentAction::Deploy->value, AgentAction::ActivateRelease->value])
             ->whereNull('finished_at')
             ->latest()
+            ->when($lock, fn ($q) => $q->lockForUpdate())
             ->first();
     }
 
