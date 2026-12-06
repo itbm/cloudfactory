@@ -10,6 +10,7 @@ import { jobActive } from "../../lib/labels";
 import { OwnImageCard } from "./OwnImageCard";
 import { PhpIniCard } from "./PhpIniCard";
 import { PhpWorkersCard } from "./PhpWorkersCard";
+import { ProjectVariables } from "./ProjectCard";
 
 export function RuntimeTab({ website }: { website: Website }) {
   const state = useStore();
@@ -173,6 +174,7 @@ function EnvironmentCard({ website, busy }: { website: Website; busy: boolean })
         ) : (
           <p className="muted" style={{ marginTop: 12 }}>No variables.</p>
         )}
+        <ProjectVariables website={website} />
         <form noValidate style={{ marginTop: 14 }} onSubmit={async (e) => {
           e.preventDefault();
           // The API reads an empty value as "remove the variable" (finding W2-05).

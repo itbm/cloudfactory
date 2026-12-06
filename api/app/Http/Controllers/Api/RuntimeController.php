@@ -14,6 +14,8 @@ use App\Plans\Features\PhpWorkers;
 use App\Services\Audit;
 use App\Services\ContainerImages;
 use App\Services\JobDispatcher;
+use App\Services\Previews;
+use App\Services\Projects\Variables;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use App\Validation\PhpIni;
@@ -231,6 +233,9 @@ class RuntimeController extends Controller
     public function environment(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->changeable($request, $websiteId);
+        // A preview can get the variables of its website. The panel then sets them again before
+        // each deploy (docs/projects.md).
+        Previews::refuseVariableChange($website);
         $data = $request->validate([
             'variables' => ['present', 'array', 'max:'.InputRules::MAX_ENVIRONMENT_VARIABLES],
             'variables.*' => ['nullable', 'string', Input::rule('envValue')],
@@ -249,13 +254,21 @@ class RuntimeController extends Controller
         if (count($env) > InputRules::MAX_ENVIRONMENT_VARIABLES) {
             throw ValidationException::withMessages(['variables' => 'A website can have '.InputRules::MAX_ENVIRONMENT_VARIABLES.' environment variables. Remove one first.']);
         }
+        // The website also gets the shared variables of its project (docs/projects.md).
+        Variables::checkCount($website, Variables::merge(Variables::inherited($website), [], $env));
         ksort($env);
         if ($env === $website->variables()) {
             return response()->json(['website' => new WebsiteResource($website), 'job' => null]);
         }
+        $before = Variables::forWebsite($website);
         $website->update(['environment' => $env ?: null]);
         Audit::record($request, 'Changed environment variables', $website->name.': '.implode(', ', array_keys($data['variables'])), $website->customer_id);
         $website->refresh()->load(['image', 'domains']);
+        // A variable of the website can have the value of a shared variable of its project. When
+        // the container gets the same variables, it needs no new start.
+        if (Variables::forWebsite($website) === $before) {
+            return response()->json(['website' => new WebsiteResource($website), 'job' => null]);
+        }
         // The new container gets the new values. If its health check fails, the old container
         // continues with the old values, and the panel keeps the new values for the next start.
         $job = $this->jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website), 'Apply environment variables', $website);
