@@ -62,13 +62,19 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/PlanFeatureFields.tsx`
   - `docs/plans.md`
 
-- Limits of the disk operations (IOPS) and of the files (inodes) of each website, in the plan and for one website. Not tested on a real server: the cgroup IOPS limit and the inode limit of the user quota
+- Limits of each website, in the plan and for one website: CPU, memory, disk, disk I/O, disk operations (IOPS), files (inodes), processes and bandwidth of each month. A website with a disk image gets its disk I/O and disk operations limits on the loop device of the image, and its files limit in a user quota in the image. The status report of the agent gives the limits that the server does not apply to each website, and the panel shows "Not applied on this server" next to them. The optional part `disk-io-limits` of a server gives the cause and the fix. At the bandwidth limit, the edge proxy answers the visitors of the website with a page and the status 503 until the next month, and the container continues to operate. Refer to [plans.md](plans.md#how-the-server-applies-the-limits). Not tested on a real server: the cgroup IOPS limit, the inode limit of the user quota, the I/O limits on the loop device of a disk image, the user quota in the ext4 file system of a disk image, and the bandwidth block in the edge proxy
 
   Where:
 
   - `api/app/Plans/WebsiteLimits.php`
+  - `api/app/Services/BandwidthBlocks.php`
+  - `agent/internal/actions/bandwidth.go`
+  - `agent/internal/actions/observe.go`
+  - `agent/internal/actions/sitedisk.go`
+  - `agent/internal/caddy/pages.go`
   - `agent/internal/quadlet/quadlet.go`
   - `agent/internal/host/quota.go`
+  - `web/src/pages/WebsiteDetailPage.tsx`
 
 - Server groups and the placement of new websites: an administrator puts servers in groups and gives a plan a group. A plan with a group puts its new websites only on the servers of the group. Only the plans with a reserved group can use its servers. Each group has a placement policy (fewest websites, least load in the last 30 minutes, or random), and the plans with no group use the default policy. The switch **Accept new websites** of a server stops new websites, database servers and mail domains on the server. The join token of a new server can give its group and its location. The page **Server groups**, `cf server-groups` and `/v1/server-groups`. Not tested on a real server: the policy least load with the load numbers of real agents
 

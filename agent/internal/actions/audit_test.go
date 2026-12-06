@@ -519,15 +519,18 @@ func TestTheReportHasWebsiteUseAndCertificates(t *testing.T) {
 	if l := r.Services[len(r.Services)-1]; l.Name != "database-disk-limits" || l.State != "stopped" || !l.Optional || l.Detail == "" {
 		t.Errorf("services = %+v", r.Services)
 	}
-	if q := r.Services[len(r.Services)-2]; q.Name != "disk-quotas" || q.State != "stopped" || !q.Optional || q.Detail == "" {
+	if q := r.Services[len(r.Services)-2]; q.Name != "disk-io-limits" || q.State != "stopped" || !q.Optional || q.Detail == "" {
+		t.Errorf("services = %+v", r.Services)
+	}
+	if q := r.Services[len(r.Services)-3]; q.Name != "disk-quotas" || q.State != "stopped" || !q.Optional || q.Detail == "" {
 		t.Errorf("services = %+v", r.Services)
 	}
 	// The firewall is the table in the kernel, not the nftables service.
-	if f := r.Services[len(r.Services)-4]; f != (panel.Service{Name: "firewall", State: "running"}) {
+	if f := r.Services[len(r.Services)-5]; f != (panel.Service{Name: "firewall", State: "running"}) {
 		t.Errorf("services = %+v", r.Services)
 	}
 	// The agent has a worker with fewer rights. As one root process, it tells the panel.
-	if h := r.Services[len(r.Services)-3]; h != (panel.Service{Name: "agent-root-helper", State: "running", Optional: true}) {
+	if h := r.Services[len(r.Services)-4]; h != (panel.Service{Name: "agent-root-helper", State: "running", Optional: true}) {
 		t.Errorf("services = %+v", r.Services)
 	}
 	d.OneProcess = true
