@@ -17,6 +17,8 @@ use App\Models\Website;
 use App\Services\DatabaseDumps;
 use App\Services\Exports\AccountExports;
 use App\Services\JobOutcome;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -392,14 +394,63 @@ class DatabaseDumpTest extends TestCase
         $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'four.sql', 'sizeBytes' => 1])->assertCreated();
         $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 1])->assertCreated();
 
-        // An import that does not start in one day expires.
+        // An import that does not start in one day after its last part expires.
         $late = $this->uploaded($blog, 'abc');
         $this->assertEqualsWithDelta(now()->addDay()->getTimestamp(), DatabaseDump::findOrFail($late)->expires_at->getTimestamp(), 5);
         $this->travel(25)->hours();
         $this->artisan('cloudfactory:expire-database-dumps')->assertSuccessful();
         $this->assertSame([DatabaseDump::EXPIRED, null], [DatabaseDump::findOrFail($late)->status, DatabaseDump::findOrFail($late)->path]);
         $this->postJson($this->url($blog, "/imports/{$late}/start"), ['replace' => true])->assertConflict()
-            ->assertJsonPath('message', 'The import did not start in one day, so the panel removed the file. Send the file again.');
+            ->assertJsonPath('message', 'The import got no part and did not start for one day, so the panel removed the file. Send the file again.');
+    }
+
+    /** A slow upload of a large file can take more than one day. */
+    public function test_each_part_keeps_an_open_import_for_one_more_day(): void
+    {
+        $id = $this->postJson($this->url($this->shop, '/imports'), ['fileName' => 'big.sql', 'sizeBytes' => 9])->assertCreated()->json('dump.id');
+        $this->part($this->shop, $id, 0, 'abc')->assertOk();
+        $this->travel(12)->hours();
+        $this->part($this->shop, $id, 3, 'def')->assertOk();
+        $this->assertEqualsWithDelta(now()->addDay()->getTimestamp(), DatabaseDump::findOrFail($id)->expires_at->getTimestamp(), 5);
+
+        // 25 hours after the start, and 13 hours after the last part.
+        $this->travel(13)->hours();
+        $this->artisan('cloudfactory:expire-database-dumps')->assertSuccessful();
+        $this->assertSame(DatabaseDump::UPLOADING, DatabaseDump::findOrFail($id)->status);
+        $this->part($this->shop, $id, 6, 'ghi')->assertOk()->assertJsonPath('status', DatabaseDump::UPLOADED);
+        $this->getJson($this->url($this->shop, '/dumps'))->assertOk()
+            ->assertJsonPath('data.0.expiresAt', DatabaseDump::findOrFail($id)->expires_at->toIso8601String());
+
+        // A part with a wrong offset does not keep the import.
+        $blog = Database::create(['website_id' => $this->website->id, 'engine' => 'mariadb', 'name' => $this->website->unix_user.'_blog', 'database_server_id' => $this->shop->database_server_id]);
+        $other = $this->postJson($this->url($blog, '/imports'), ['fileName' => 'blog.sql', 'sizeBytes' => 9])->assertCreated()->json('dump.id');
+        $this->part($blog, $other, 0, 'abc')->assertOk();
+        $this->travel(23)->hours();
+        $this->part($blog, $other, 0, 'abc')->assertConflict();
+        $this->travel(2)->hours();
+        $this->artisan('cloudfactory:expire-database-dumps')->assertSuccessful();
+        $this->assertSame(DatabaseDump::EXPIRED, DatabaseDump::findOrFail($other)->status);
+        $this->assertSame(DatabaseDump::EXPIRED, DatabaseDump::findOrFail($id)->status);
+        $this->assertFileDoesNotExist($this->dir."/database-dumps/{$id}/dump");
+    }
+
+    /** The user starts an import at the time that it expires. */
+    public function test_the_expiry_checks_each_dump_again_with_a_lock(): void
+    {
+        $id = $this->uploaded($this->shop, 'abc');
+        $this->travel(25)->hours();
+        $started = false;
+        DB::listen(function (QueryExecuted $q) use ($id, &$started) {
+            // The import starts after the panel selected the dumps that expired.
+            if (! $started && preg_match('/^select .* from [`"]database_dumps[`"] where [`"]status[`"] in/', $q->sql)) {
+                $started = true;
+                app(DatabaseDumps::class)->startImport($this->shop, DatabaseDump::findOrFail($id), true);
+            }
+        });
+        $this->artisan('cloudfactory:expire-database-dumps')->assertSuccessful();
+        $this->assertTrue($started);
+        $this->assertSame(DatabaseDump::RUNNING, DatabaseDump::findOrFail($id)->status);
+        $this->assertFileExists($this->dir."/database-dumps/{$id}/dump");
     }
 
     public function test_a_user_removes_a_dump(): void

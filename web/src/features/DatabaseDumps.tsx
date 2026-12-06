@@ -124,6 +124,7 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
             {mode === "replace" && (
               <div className="alert alert-warning" style={{ marginTop: 12 }}>
                 <p><strong>All the data of {database.name} goes before the import.</strong> You cannot undo this. If the import fails, the data does not come back. If you are not sure, make a backup or an export first.</p>
+                {database.engine === "postgresql" && <p>Before the import, turn on the extensions that the dump uses, for example postgis or vector. If you do not, the import fails.</p>}
               </div>
             )}
             {mode === "add" && (
@@ -185,7 +186,7 @@ export function DumpsDialog({ database, onClose }: { database: Database; onClose
             </table>
           </TableWrap>
         )}
-        <p className="muted small" style={{ marginTop: 8 }}>The panel keeps the files of the last 3 dumps for 7 days. It removes the file of an import when the import ends, or after 1 day when the import does not start. Remove removes the file, not the data of the database.</p>
+        <p className="muted small" style={{ marginTop: 8 }}>The panel keeps the files of the last 3 dumps for 7 days. It removes the file of an import when the import ends, or when the import does not start and gets no part for 1 day. Remove removes the file, not the data of the database.</p>
       </section>
     </Modal>
   );

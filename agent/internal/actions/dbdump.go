@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,8 +42,10 @@ import (
 //   - PostgreSQL, plain SQL: psql in restricted mode ("\restrict" with a random key), which
 //     refuses all meta-commands of the dump, for example "\!" and "\connect". The import removes
 //     the statements that set owners and privileges, as pg_restore --no-owner --no-privileges
-//     does (pgPlainDump). The load is one transaction, so a failed load changes nothing.
-//   - PostgreSQL, custom format of pg_dump: pg_restore, in one transaction.
+//     does, and the statements of the extensions that the superuser made (pgPlainDump). The
+//     load is one transaction, so a failed load changes nothing.
+//   - PostgreSQL, custom format of pg_dump: pg_restore writes the SQL of the archive
+//     (pgArchiveSQL), and the import loads the SQL as a plain dump.
 
 // DumpUploader sends the file of a database export to the panel. It reads r to the end, and
 // gives the number of bytes and their SHA-256 hash.
@@ -262,34 +265,71 @@ func (d *Deps) loadDumpFile(ctx context.Context, req *agentv1.ImportDatabaseRequ
 		return err
 	}
 	name := req.GetName()
-	return d.loadDump(ctx, srv, name, req.GetExtensions(), !req.GetAdd(), func(ctx context.Context, restore, sql []string) error {
-		switch {
-		case srv.Engine == "mariadb":
+	return d.loadDump(ctx, srv, name, req.GetExtensions(), !req.GetAdd(), func(ctx context.Context, c dumpClients) error {
+		if srv.Engine == "mariadb" {
 			in := importDump(dump)
 			if filter := drv.dumpFilter(); filter != nil {
 				in = filter(in)
 			}
-			return d.Run.Stream(ctx, in, nil, restore[0], restore[1:]...)
-		case custom:
-			client := pgImportRestore(restore, req.GetAdd())
-			return d.Run.Stream(ctx, dump, nil, client[0], client[1:]...)
+			return d.Run.Stream(ctx, in, nil, c.restore[0], c.restore[1:]...)
 		}
-		client := append(sql, "--single-transaction", "--file=-")
-		return d.Run.Stream(ctx, pgPlainDump(dump, pgRole(name, "readwrite"), randomHex(32)), nil, client[0], client[1:]...)
+		var sql io.Reader = dump
+		if custom {
+			out, stop := d.pgArchiveSQL(ctx, c.exec, dump)
+			defer stop()
+			sql = out
+		}
+		return d.loadPlainDump(ctx, c, name, sql)
 	})
 }
 
-// pgImportRestore gives the pg_restore command of an import: one transaction, so that a failed
-// load changes nothing. With add, it removes no objects of the database.
-func pgImportRestore(restore []string, add bool) []string {
-	out := make([]string, 0, len(restore)+1)
-	for _, a := range restore {
-		if add && (a == "--clean" || a == "--if-exists") {
-			continue
-		}
-		out = append(out, a)
+// pgArchiveSQL converts a dump in the custom format of pg_dump to plain SQL, with pg_restore
+// in the container of the database server. Then the import uses one filter for both formats
+// (review of the database dumps, round 2): pg_restore cannot leave out the statements of the
+// extensions that the superuser made. stop ends pg_restore and waits for it.
+func (d *Deps) pgArchiveSQL(ctx context.Context, exec []string, archive io.Reader) (sql io.Reader, stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	pr, pw := io.Pipe()
+	done := make(chan struct{})
+	argv := slices.Concat(exec, []string{"pg_restore", "--no-owner", "--no-privileges", "--file=-"})
+	go func() {
+		defer close(done)
+		pw.CloseWithError(d.Run.Stream(ctx, archive, pw, argv[0], argv[1:]...))
+	}()
+	return pr, func() {
+		cancel()
+		pr.Close()
+		<-done
 	}
-	return append(out, "--single-transaction")
+}
+
+// loadPlainDump loads plain PostgreSQL SQL with psql, through the filter pgPlainDump.
+func (d *Deps) loadPlainDump(ctx context.Context, c dumpClients, name string, sql io.Reader) error {
+	filtered := pgPlainDump(sql, pgRole(name, "readwrite"), randomHex(32), c.extensions)
+	// When psql stops first, the filter stops too.
+	defer filtered.Close()
+	in := &readError{r: filtered}
+	client := append(c.sql, "--file=-")
+	err := d.Run.Stream(ctx, in, nil, client[0], client[1:]...)
+	// The runner kills psql when its input fails. The error of the input tells why.
+	if first := in.first.get(); first != nil {
+		return first
+	}
+	return err
+}
+
+// readError keeps the first error of a reader, other than io.EOF.
+type readError struct {
+	r     io.Reader
+	first firstError
+}
+
+func (e *readError) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		e.first.set(err)
+	}
+	return n, err
 }
 
 // pgPlainDump prepares a plain PostgreSQL dump for psql. The first line puts psql in
@@ -307,49 +347,138 @@ func pgImportRestore(restore []string, add bool) []string {
 // pg_restore --no-owner --no-privileges does: then the role of the database owns all objects
 // (review of the database dumps, round 1).
 //
+// made has the extensions that the agent made before the load. The superuser owns those of
+// pgSuperuserExtensions, and plpgsql. The role of the database cannot make them again, change
+// their comments, remove them or add rows to their configuration tables. A dump of pg_dump
+// does all of this when the dump has the extension, also with --no-owner. The import removes
+// these statements and the data of the configuration tables (review of the database dumps,
+// round 2). A dump that makes an extension of pgSuperuserExtensions that the agent did not
+// make stops before the load changes the database.
+//
+// The dump goes into one transaction. COMMIT comes only after the last line of a complete
+// dump: when the input fails, psql gets no COMMIT, and the load changes nothing.
+//
 // A line in the data of a COPY statement or in a string with dollar quotes, for example the
 // body of a function, stays.
-func pgPlainDump(dump io.Reader, role, key string) io.Reader {
+func pgPlainDump(dump io.Reader, role, key string, made []string) *io.PipeReader {
+	owned := []string{"plpgsql"}
+	var tables []string
+	for _, e := range made {
+		if slices.Contains(pgSuperuserExtensions, e) {
+			owned = append(owned, e)
+			tables = append(tables, pgExtensionConfigTables[e]...)
+		}
+	}
 	pr, pw := io.Pipe()
 	go func() {
-		if _, err := fmt.Fprintf(pw, "\\restrict %s\nSET ROLE \"%s\";\n", key, role); err != nil {
+		if _, err := fmt.Fprintf(pw, "\\restrict %s\nSET ROLE \"%s\";\nBEGIN;\n", key, role); err != nil {
 			return
 		}
 		br := bufio.NewReaderSize(dump, 64<<10)
-		lineStart, copying, quote := true, false, ""
+		lineStart, copying, skip, quote := true, false, false, ""
 		for {
 			part, err := br.ReadSlice('\n')
 			if len(part) > 0 {
+				ends := part[len(part)-1] == '\n'
 				// The last line of the dump can have no line end.
-				whole := lineStart && (part[len(part)-1] == '\n' || errors.Is(err, io.EOF))
+				whole := lineStart && (ends || errors.Is(err, io.EOF))
 				line := bytes.TrimRight(part, "\r\n")
 				switch {
 				case copying:
 					copying = !lineStart || !bytes.Equal(line, []byte(`\.`))
+					if skip {
+						part, skip = nil, copying
+					}
 				case !lineStart || quote != "":
 				case whole && pgCopyFromStdin(line):
 					copying = true
+					if slices.Contains(tables, pgCopyTable(line)) {
+						part, skip = nil, true
+					}
 				case whole && (pgRestrictLine(line) || pgOwnerLine(line)):
 					part = nil
+				case whole:
+					verb, ext := pgExtensionLine(line)
+					switch {
+					case slices.Contains(owned, ext):
+						part = nil
+					case verb == "CREATE" && slices.Contains(pgSuperuserExtensions, ext):
+						pw.CloseWithError(fmt.Errorf("the dump makes the extension %[1]s, and the database does not have it. Turn on %[1]s for the database, then import the dump again", ext))
+						return
+					}
 				}
 				if !copying && len(part) > 0 {
 					quote = pgDollarQuote(line, quote)
 				}
-				lineStart = len(part) == 0 || part[len(part)-1] == '\n'
-				if _, werr := pw.Write(part); werr != nil {
-					return
+				lineStart = ends
+				if len(part) > 0 {
+					if _, werr := pw.Write(part); werr != nil {
+						return
+					}
 				}
 			}
 			if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
-				if errors.Is(err, io.EOF) {
-					err = nil
+				switch {
+				case !errors.Is(err, io.EOF):
+					pw.CloseWithError(err)
+				case copying:
+					// psql ends the data at the end of its input, and then has no COMMIT.
+					pw.CloseWithError(errors.New("the dump ends in the data of a COPY statement"))
+				default:
+					_, err = io.WriteString(pw, "\nCOMMIT;\n")
+					pw.CloseWithError(err)
 				}
-				pw.CloseWithError(err)
 				return
 			}
 		}
 	}()
 	return pr
+}
+
+// pgExtensionConfigTables are the configuration tables of the extensions of
+// pgSuperuserExtensions. pg_dump writes the rows that a user added to such a table.
+var pgExtensionConfigTables = map[string][]string{"postgis": {"spatial_ref_sys"}}
+
+// pgExtensionLine gives the statement ("CREATE", "COMMENT" or "DROP") and the extension of a
+// line of a dump that makes an extension, changes its comment or removes it. pg_dump writes
+// each of these statements on one line, at the start of the line.
+func pgExtensionLine(line []byte) (verb, name string) {
+	s := string(line)
+	if !strings.HasSuffix(s, ";") {
+		return "", ""
+	}
+	for _, st := range []struct{ verb, prefix, option string }{
+		{"CREATE", "CREATE EXTENSION ", "IF NOT EXISTS "},
+		{"COMMENT", "COMMENT ON EXTENSION ", ""},
+		{"DROP", "DROP EXTENSION ", "IF EXISTS "},
+	} {
+		rest, ok := strings.CutPrefix(s, st.prefix)
+		if !ok {
+			continue
+		}
+		rest = strings.TrimPrefix(rest, st.option)
+		name, _, _ = strings.Cut(strings.TrimSuffix(rest, ";"), " ")
+		return st.verb, pgUnquote(name)
+	}
+	return "", ""
+}
+
+// pgCopyTable gives the name of the table, with no schema, of a line that starts the data of
+// a COPY statement (pgCopyFromStdin).
+func pgCopyTable(line []byte) string {
+	name, _, _ := strings.Cut(string(line[len("COPY "):]), " ")
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	return pgUnquote(name)
+}
+
+// pgUnquote removes the double quotes of a name.
+func pgUnquote(name string) string {
+	if len(name) >= 2 && name[0] == '"' && name[len(name)-1] == '"' {
+		return strings.ReplaceAll(name[1:len(name)-1], `""`, `"`)
+	}
+	return name
 }
 
 // pgCopyFromStdin reports whether a line of a dump starts the data of a COPY statement.

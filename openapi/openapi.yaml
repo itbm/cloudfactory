@@ -3566,7 +3566,7 @@ paths:
                   url: { type: string, description: 'A path on the panel, for example "/api/v1/database-dump-downloads/{id}?expires=...&signature=...".' }
                   fileName: { type: string, description: 'For example "acme_x7k2_shop-20261206-1015.sql.gz".' }
                   sizeBytes: { type: integer }
-                  sha256: { type: string, description: The SHA-256 hash of the file. }
+                  sha256: { type: string, description: The SHA-256 hash of the file that the agent sent. The panel does not calculate it again. Compare it with the hash of the downloaded file. }
                   expiresAt: { type: string, format: date-time }
         '403': { description: The token does not have the scope databases:write. }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -3629,8 +3629,8 @@ paths:
 
 
         A database has one import that did not start: a new import removes it and its file.
-        The panel removes the file of an import that does not start in one day, and the import
-        then has the status "expired".
+        The panel removes the file of an import that does not start and gets no part for one
+        day, and the import then has the status "expired". Each part moves `expiresAt`.
 
 
         The response is 422 for a Valkey database or a database of a pack, when the dump is

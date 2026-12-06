@@ -125,6 +125,22 @@ describe("the dumps of a database", () => {
     expect(sent()[2].body).toEqual({ replace: true });
   });
 
+  it("tells the user to turn on the extensions of a PostgreSQL dump before Replace", () => {
+    const site = website("api.acme.example.com");
+    const pg = getState().databases.find((d) => d.websiteId === site.id && d.engine === "postgresql")!;
+    api.on(`GET /websites/${site.id}/databases/${pg.id}/dumps`, () => ({ data: [] }));
+    render(<MemoryRouter><DatabasesPanel websiteId={site.id} /></MemoryRouter>);
+    const row = within(screen.getAllByRole("table")[0]).getAllByRole("row").find((r) => r.textContent?.startsWith(pg.name))!;
+    fireEvent.click(within(row).getByRole("button", { name: "Export or import" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Replace/ }));
+    expect(dialog.textContent).toContain("Before the import, turn on the extensions that the dump uses, for example postgis or vector.");
+    // A MariaDB database has no extensions.
+    cleanup();
+    fireEvent.click(within(open()).getByRole("radio", { name: /Replace/ }));
+    expect(screen.getByRole("dialog").textContent).not.toContain("turn on the extensions");
+  });
+
   it("shows the reason when the panel refuses an import", async () => {
     api.on(`POST ${base()}/imports`, () => [422, { message: "The dump is larger than the free disk space.", errors: { sizeBytes: ["The dump has 2 GB. The database server mariadb-1 has 1 GB of free disk space."] } }]);
     const dialog = open();

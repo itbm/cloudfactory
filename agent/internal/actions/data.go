@@ -1566,15 +1566,25 @@ func (d *Deps) emptyAsUser(ctx context.Context, unixUser, dir string) error {
 // Audit batch 2, finding 5: the database is empty before the restore, so that the result is
 // the database of the backup, with no tables that the website made later.
 func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, extensions []string, feed func(ctx context.Context, client []string) error) error {
-	return d.loadDump(ctx, s, name, extensions, true, func(ctx context.Context, restore, _ []string) error {
-		return feed(ctx, restore)
+	return d.loadDump(ctx, s, name, extensions, true, func(ctx context.Context, c dumpClients) error {
+		return feed(ctx, c.restore)
 	})
 }
 
+// dumpClients are the commands of loadDump in the container of the database server, as the
+// temporary user.
+type dumpClients struct {
+	// exec runs a command in the container, with the password of the temporary user.
+	exec []string
+	// restore is the restore client (restoreClients), and sql is the SQL client.
+	restore, sql []string
+	// extensions are the extensions that the agent made before the load.
+	extensions []string
+}
+
 // loadDump is restoreDump. With empty false, the database keeps its data (the import of a
-// dump with "Add"). feed gets two client commands as the temporary user: the restore client
-// (restoreClients) and the SQL client.
-func (d *Deps) loadDump(ctx context.Context, s dbServer, name string, extensions []string, empty bool, feed func(ctx context.Context, restore, sql []string) error) error {
+// dump with "Add").
+func (d *Deps) loadDump(ctx context.Context, s dbServer, name string, extensions []string, empty bool, feed func(ctx context.Context, c dumpClients) error) error {
 	drv, err := sqlOf(s.Engine)
 	if err != nil {
 		return err
@@ -1614,10 +1624,11 @@ func (d *Deps) loadDump(ctx context.Context, s dbServer, name string, extensions
 			return err
 		}
 	}
-	if err := d.makeExtensions(ctx, s, name, slices.Compact(slices.Sorted(slices.Values(slices.Concat(have, extensions))))); err != nil {
+	made := slices.Compact(slices.Sorted(slices.Values(slices.Concat(have, extensions))))
+	if err := d.makeExtensions(ctx, s, name, made); err != nil {
 		return err
 	}
-	return feed(ctx, slices.Concat(base, client), slices.Concat(base, check))
+	return feed(ctx, dumpClients{exec: base, restore: slices.Concat(base, client), sql: slices.Concat(base, check), extensions: made})
 }
 
 // secretsDir holds short-lived files with passwords for the database clients.

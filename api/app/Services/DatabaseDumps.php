@@ -40,7 +40,8 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  *
  * The panel keeps the files in the directory of the account exports, with the same reserve of
  * free disk space and the same number of days. An upload has the size limit of the upload of
- * an account import. A database has one import that did not start, for one day at most.
+ * an account import. A database has one import that did not start. It expires when it gets no
+ * part for one day (openUntil), as an upload of an account import (PruneImports).
  */
 class DatabaseDumps
 {
@@ -149,8 +150,7 @@ class DatabaseDumps
                 'file_name' => $fileName,
                 'size_bytes' => $sizeBytes,
                 'created_by' => $user?->id,
-                // The file of an import that does not start goes after a day (expire).
-                'expires_at' => now()->addDay(),
+                'expires_at' => self::openUntil(),
             ]);
             $dump->update(['path' => self::DIRECTORY."/{$dump->id}/dump"]);
             self::prune($database, $dump);
@@ -178,7 +178,7 @@ class DatabaseDumps
             if ($row->status !== DatabaseDump::UPLOADED) {
                 throw new HttpException(409, match ($row->status) {
                     DatabaseDump::UPLOADING => 'The panel does not have all of the file. Send the rest of the file, then start the import.',
-                    DatabaseDump::EXPIRED => 'The import did not start in one day, so the panel removed the file. Send the file again.',
+                    DatabaseDump::EXPIRED => 'The import got no part and did not start for one day, so the panel removed the file. Send the file again.',
                     default => 'This import started already.',
                 });
             }
@@ -262,8 +262,10 @@ class DatabaseDumps
 
     /**
      * The result of an ExportDatabase or an ImportDatabase job of a dump (JobOutcome). An
-     * export is ready when the size and the hash in the result agree with the file that the
-     * panel has. The panel removes the file of an import when its job ends.
+     * export is ready when the size in the result agrees with the file that the panel has. The
+     * panel does not read the file again: it keeps the SHA-256 hash of the result, and the
+     * download link gives it, so that the client can examine the file. The panel removes the
+     * file of an import when its job ends.
      *
      * @param  array<string, mixed>  $result
      */
@@ -350,22 +352,31 @@ class DatabaseDumps
     public static function expire(): int
     {
         $count = 0;
-        DatabaseDump::whereIn('status', [DatabaseDump::UPLOADING, DatabaseDump::UPLOADED, DatabaseDump::READY])
-            ->whereNotNull('expires_at')->where('expires_at', '<=', now())->get()
-            ->each(function (DatabaseDump $d) use (&$count) {
-                self::removeFile($d);
-                $d->update(['status' => DatabaseDump::EXPIRED]);
-                $count++;
-            });
-        DatabaseDump::with('job')->where('status', DatabaseDump::RUNNING)->where('created_at', '<=', now()->subDay())->get()
-            ->each(function (DatabaseDump $d) use (&$count) {
-                // An open job can still report: the panel waits for it.
-                if ($d->job && ! $d->job->state->finished()) {
-                    return;
+        $expired = fn () => DatabaseDump::whereIn('status', [DatabaseDump::UPLOADING, DatabaseDump::UPLOADED, DatabaseDump::READY])
+            ->whereNotNull('expires_at')->where('expires_at', '<=', now());
+        $stuck = fn () => DatabaseDump::with('job')->where('status', DatabaseDump::RUNNING)->where('created_at', '<=', now()->subDay());
+        // The lock and the second check: at the same time, the user can send a part or start
+        // the import, and the agent can report the end of the job.
+        foreach ($expired()->pluck('id') as $id) {
+            DB::transaction(function () use ($expired, $id, &$count) {
+                $d = $expired()->whereKey($id)->lockForUpdate()->first();
+                if ($d) {
+                    self::removeFile($d);
+                    $d->update(['status' => DatabaseDump::EXPIRED]);
+                    $count++;
                 }
-                self::fail($d, 'The job did not complete in one day.');
-                $count++;
             });
+        }
+        foreach ($stuck()->pluck('id') as $id) {
+            DB::transaction(function () use ($stuck, $id, &$count) {
+                $d = $stuck()->whereKey($id)->lockForUpdate()->first();
+                // An open job can still report: the panel waits for it.
+                if ($d && (! $d->job || $d->job->state->finished())) {
+                    self::fail($d, 'The job did not complete in one day.');
+                    $count++;
+                }
+            });
+        }
         $root = self::root();
         foreach (glob($root.'/*', GLOB_ONLYDIR) ?: [] as $dir) {
             if (! DatabaseDump::whereKey(basename($dir))->whereNotNull('path')->exists()) {
@@ -448,6 +459,16 @@ class DatabaseDumps
     public static function days(): int
     {
         return AccountExports::days();
+    }
+
+    /**
+     * The expiry of an import that did not start: one day after it got its last part. Each part
+     * moves it (DatabaseDumpController::upload), so that a slow upload of a large file can
+     * complete.
+     */
+    public static function openUntil(): Carbon
+    {
+        return now()->addDay();
     }
 
     private static function size(int $bytes): string

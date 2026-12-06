@@ -123,7 +123,8 @@ class DatabaseDumpController extends Controller
 
     /**
      * One part of the file of an import. "offset" is the number of bytes that the panel has:
-     * the client sends the parts in order (PartUpload).
+     * the client sends the parts in order (PartUpload). Each part moves the expiry of the
+     * import (DatabaseDumps::openUntil).
      */
     public function upload(Request $request, string $websiteId, string $databaseId, string $dumpId): JsonResponse
     {
@@ -140,6 +141,8 @@ class DatabaseDumpController extends Controller
             if ($conflict) {
                 return $conflict;
             }
+            // The import expires one day after its last part.
+            $row->update(['expires_at' => DatabaseDumps::openUntil()]);
             if ($row->received_bytes === $row->size_bytes) {
                 $row->update(['status' => DatabaseDump::UPLOADED]);
             }

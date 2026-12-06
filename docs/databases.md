@@ -162,7 +162,9 @@ dump file to the panel and import it into a database.
 | Valkey | No | No |
 
 > Not tested on a real server. The tests use fakes of the database clients and of the panel.
-> No test makes a real dump, or loads a real dump into a database container in gVisor.
+> No test makes a real dump, or loads a real dump into a database container in gVisor. A
+> manual check with Docker and the image `postgresql` loaded a plain dump and a dump in the
+> custom format of `pg_dump` 18 with PostGIS, pgvector and hstore as the role of the database.
 
 ### The dump file of an export
 
@@ -184,8 +186,10 @@ A PostgreSQL export is plain SQL, not the custom format of `pg_dump`, for these 
 - The custom format is compressed. Thus gzip does not make it smaller.
 
 The agent sends the dump to the panel in pieces of 4 MiB while the dump command operates. The
-server keeps no copy. The panel compares the size and the SHA-256 hash of the file with the
-result of the job. If they are different, the export fails.
+server keeps no copy. The panel compares the size of the file with the result of the job. If
+the sizes are different, the export fails. The result of the job also has the SHA-256 hash of
+the file that the agent sent. The panel does not calculate the hash again. The download link
+gives the hash (`sha256`), so that you can examine the file that you download.
 
 ### Export a database
 
@@ -243,6 +247,20 @@ statements of a plain PostgreSQL dump, as `pg_restore --no-owner --no-privileges
 The import removes only the statements that start a line and end on the same line, as
 `pg_dump` writes them. A statement in the body of a function stays. If a different tool made
 the dump, make the dump again with `pg_dump --no-owner --no-privileges`.
+
+The superuser owns the extensions `postgis` and `vector` (refer to
+[How the agent makes the extensions](#how-the-agent-makes-the-extensions)). The role of the
+database cannot make them again, change their comments, remove them or add rows to their
+tables. Thus the import also removes these parts of a PostgreSQL dump:
+
+- The statements `CREATE EXTENSION`, `COMMENT ON EXTENSION` and `DROP EXTENSION` of `postgis`,
+  `vector` and `plpgsql`.
+- The rows of the table `spatial_ref_sys` of PostGIS. The rows that you added to this table do
+  not go into the database.
+
+Before you import a dump that uses `postgis` or `vector`, turn on the extension for the
+database. If the dump makes such an extension and the database does not have it, the import
+fails before the load changes the database.
 
 Select one of these options for the data of the database:
 
@@ -305,11 +323,12 @@ The client of each format is different:
   `system` and `source`. The agent removes the `DEFINER` clauses.
 - PostgreSQL, plain SQL: `psql` in restricted mode (`\restrict` with a random key). psql
   refuses all the psql commands of the dump, for example `\!` and `\connect`. The agent
-  removes the `\restrict` and `\unrestrict` lines of a dump of `pg_dump`, and the statements
-  of the owners and the privileges. The load is one transaction: if a statement fails, the
-  load changes nothing.
-- PostgreSQL, custom format: `pg_restore` with `--no-owner`, `--no-privileges` and
-  `--single-transaction`. If a statement fails, the load changes nothing.
+  removes the `\restrict` and `\unrestrict` lines of a dump of `pg_dump`, the statements of
+  the owners and the privileges, and the statements of the extensions of the superuser. The
+  load is one transaction. psql gets `COMMIT` only after the last line of a complete file. If
+  a statement fails or the file is damaged, the load changes nothing.
+- PostgreSQL, custom format: `pg_restore` with `--no-owner` and `--no-privileges` writes the
+  SQL of the dump. Then `psql` loads the SQL as a plain dump.
 
 With **Replace**, the agent removes the data before the load. If the load fails, the old data
 does not come back. A PostgreSQL database is then empty. A MariaDB database has the statements
@@ -342,8 +361,9 @@ The panel keeps the files in the directory of the account exports (`CF_EXPORT_PA
 `database-dumps/`. These rules apply:
 
 - The panel keeps the file of an export for 7 days (`CF_EXPORT_DAYS`).
-- The panel keeps the file of an import that did not start for 1 day. Then the import has the
-  status **Expired**. Send the file again.
+- The panel keeps the file of an import that did not start until 1 day after the last part.
+  Each part that the panel gets moves this time. Then the import has the status **Expired**.
+  Send the file again.
 - The panel keeps the files of the last 3 dumps of each database (`CF_EXPORT_KEEP`). A new
   dump removes the older dumps.
 - The panel removes the file of an import when the job of the import ends. After a failed

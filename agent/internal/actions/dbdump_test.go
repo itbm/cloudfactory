@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
 	"github.com/itbm/cloudfactory/agent/internal/execx"
@@ -231,7 +232,7 @@ func TestImportDatabaseLoadsAMariaDBDumpFileAsAUserOfTheDatabase(t *testing.T) {
 
 func TestImportDatabaseLoadsAPlainPostgreSQLDumpInRestrictedMode(t *testing.T) {
 	d, f, _ := dumpDeps(t)
-	dump := "\\restrict dumpkey\nSET statement_timeout = 0;\nCREATE TABLE public.t (v text);\nCOPY public.t (v) FROM stdin;\n\\restrict-in-the-data\n\\.\n\\unrestrict dumpkey\n"
+	dump := "\\restrict dumpkey\nSET statement_timeout = 0;\nCREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;\nCOMMENT ON EXTENSION postgis IS 'PostGIS geometry and geography spatial types and functions';\nCREATE TABLE public.t (v text);\nCOPY public.t (v) FROM stdin;\n\\restrict-in-the-data\n\\.\n\\unrestrict dumpkey\n"
 	file := gzipped(dump)
 	dumpPanel(t, d, file)
 	req := importDumpRequest("postgresql", len(file), true)
@@ -249,30 +250,47 @@ func TestImportDatabaseLoadsAPlainPostgreSQLDumpInRestrictedMode(t *testing.T) {
 		t.Errorf("the superuser does not make the extension before the load:\n%s", all)
 	}
 	client, in := callWith(f, "psql --host=127.0.0.1 --username=cfrestore_")
-	if !strings.HasSuffix(client, "--no-psqlrc --quiet --set=ON_ERROR_STOP=1 --single-transaction --file=-") {
+	if !strings.HasSuffix(client, "--no-psqlrc --quiet --set=ON_ERROR_STOP=1 --file=-") {
 		t.Errorf("the client is %q", client)
 	}
-	want := regexp.MustCompile(`^\\restrict [0-9a-f]{32}\nSET ROLE "acme_x7k2_shop:rw";\nSET statement_timeout = 0;\nCREATE TABLE public.t \(v text\);\nCOPY public.t \(v\) FROM stdin;\n\\restrict-in-the-data\n\\.\n$`)
+	// The superuser made postgis: the role of the database does not make it again or change
+	// its comment.
+	want := regexp.MustCompile(`^\\restrict [0-9a-f]{32}\nSET ROLE "acme_x7k2_shop:rw";\nBEGIN;\nSET statement_timeout = 0;\nCREATE TABLE public.t \(v text\);\nCOPY public.t \(v\) FROM stdin;\n\\restrict-in-the-data\n\\.\n\nCOMMIT;\n$`)
 	if !want.MatchString(in) {
 		t.Errorf("the client got:\n%s", in)
 	}
+
+	// A dump that makes postgis, for a database that does not have it.
+	d, _, _ = dumpDeps(t)
+	dumpPanel(t, d, file)
+	job, err = d.ImportDatabase(importDumpRequest("postgresql", len(file), true))
+	if err := run(t)(job, err); err == nil || !strings.Contains(err.Error(), "Turn on postgis for the database") {
+		t.Errorf("error %v", err)
+	}
 }
 
-func TestImportDatabaseLoadsACustomPostgreSQLDumpWithPgRestore(t *testing.T) {
+func TestImportDatabaseConvertsACustomPostgreSQLDumpToSQL(t *testing.T) {
+	sql := "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;\nCOMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';\nCREATE TABLE public.items (id integer, emb public.vector(3));\n"
 	for _, add := range []bool{false, true} {
 		d, f, _ := dumpDeps(t)
+		f.Rules = append(f.Rules, execx.Rule{Prefix: "runuser ", Input: "PGDMP", Output: sql})
 		file := gzipped("PGDMP-custom")
 		dumpPanel(t, d, file)
-		job, err := d.ImportDatabase(importDumpRequest("postgresql", len(file), add))
+		req := importDumpRequest("postgresql", len(file), add)
+		req.Extensions = []string{"vector"}
+		job, err := d.ImportDatabase(req)
 		if err := run(t)(job, err); err != nil {
 			t.Fatal(err)
 		}
-		client, in := callWith(f, "pg_restore --host=127.0.0.1 --username=cfrestore_")
-		if in != "PGDMP-custom" || !strings.Contains(client, "--role=acme_x7k2_shop:rw --dbname=acme_x7k2_shop") || !strings.HasSuffix(client, "--single-transaction") {
-			t.Errorf("add %v: the client is %q with %q", add, client, in)
+		// pg_restore writes the SQL of the archive, and does not connect to the database.
+		convert, in := callWith(f, " pg_restore ")
+		if in != "PGDMP-custom" || !strings.HasSuffix(convert, " pg_restore --no-owner --no-privileges --file=-") {
+			t.Errorf("add %v: pg_restore is %q with %q", add, convert, in)
 		}
-		if strings.Contains(client, "--clean") == add {
-			t.Errorf("add %v: the client is %q", add, client)
+		client, in := callWith(f, "psql --host=127.0.0.1 --username=cfrestore_")
+		want := regexp.MustCompile(`^\\restrict [0-9a-f]{32}\nSET ROLE "acme_x7k2_shop:rw";\nBEGIN;\nCREATE TABLE public.items \(id integer, emb public.vector\(3\)\);\n\nCOMMIT;\n$`)
+		if !strings.HasSuffix(client, "--set=ON_ERROR_STOP=1 --file=-") || !want.MatchString(in) {
+			t.Errorf("add %v: the client is %q with:\n%s", add, client, in)
 		}
 		emptied := strings.Contains(strings.Join(f.Inputs, ""), "DROP SCHEMA IF EXISTS public CASCADE;")
 		if emptied == add {
@@ -280,11 +298,20 @@ func TestImportDatabaseLoadsACustomPostgreSQLDumpWithPgRestore(t *testing.T) {
 		}
 	}
 
-	// A MariaDB database does not take a custom dump.
-	d, _, _ := dumpDeps(t)
+	// A damaged archive: the error of pg_restore.
+	d, f, _ := dumpDeps(t)
+	f.Rules = append(f.Rules, execx.Rule{Prefix: "runuser ", Input: "PGDMP", Err: errors.New("pg_restore: error: could not read from input file: end of file")})
 	file := gzipped("PGDMP-custom")
 	dumpPanel(t, d, file)
-	job, err := d.ImportDatabase(importDumpRequest("mariadb", len(file), true))
+	job, err := d.ImportDatabase(importDumpRequest("postgresql", len(file), true))
+	if err := run(t)(job, err); err == nil || !strings.Contains(err.Error(), "could not read from input file") {
+		t.Errorf("error %v", err)
+	}
+
+	// A MariaDB database does not take a custom dump.
+	d, _, _ = dumpDeps(t)
+	dumpPanel(t, d, file)
+	job, err = d.ImportDatabase(importDumpRequest("mariadb", len(file), true))
 	if err := run(t)(job, err); err == nil || !strings.Contains(err.Error(), "custom format") {
 		t.Errorf("error %v", err)
 	}
@@ -335,11 +362,11 @@ func TestImportDatabaseRefusesBadDumpRequests(t *testing.T) {
 func TestPgPlainDumpRemovesOnlyTheRestrictCommands(t *testing.T) {
 	long := strings.Repeat("x", 100<<10)
 	in := "\\restrict a\n" + long + "\n  \\unrestrict a\ncopy t (v) from stdin;\n\\unrestrict b\n\\.\nSELECT 1;\n\\unrestrict c"
-	out, err := io.ReadAll(pgPlainDump(strings.NewReader(in), "db:rw", "k"))
+	out, err := io.ReadAll(pgPlainDump(strings.NewReader(in), "db:rw", "k", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\\restrict k\nSET ROLE \"db:rw\";\n" + long + "\ncopy t (v) from stdin;\n\\unrestrict b\n\\.\nSELECT 1;\n"
+	want := "\\restrict k\nSET ROLE \"db:rw\";\nBEGIN;\n" + long + "\ncopy t (v) from stdin;\n\\unrestrict b\n\\.\nSELECT 1;\n\nCOMMIT;\n"
 	if string(out) != want {
 		t.Errorf("got %q", string(out)[len(string(out))-80:])
 	}
@@ -375,11 +402,11 @@ func TestPgPlainDumpRemovesTheOwnersAndThePrivileges(t *testing.T) {
 		"ALTER TABLE public.orders ADD COLUMN owner text;",
 		"GRANT SELECT ON TABLE public.orders TO dave;",
 	}, "\n") + "\n"
-	out, err := io.ReadAll(pgPlainDump(strings.NewReader(in), "db:rw", "k"))
+	out, err := io.ReadAll(pgPlainDump(strings.NewReader(in), "db:rw", "k", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\\restrict k\nSET ROLE \"db:rw\";\n" + strings.Join([]string{
+	want := "\\restrict k\nSET ROLE \"db:rw\";\nBEGIN;\n" + strings.Join([]string{
 		"CREATE TABLE public.orders (id integer, note text DEFAULT 'GRANT $$');",
 		"CREATE FUNCTION public.setup() RETURNS void",
 		"    LANGUAGE sql",
@@ -396,9 +423,102 @@ func TestPgPlainDumpRemovesTheOwnersAndThePrivileges(t *testing.T) {
 		"GRANT SELECT ON TABLE public.orders",
 		"    TO carol;",
 		"ALTER TABLE public.orders ADD COLUMN owner text;",
-	}, "\n") + "\n"
+	}, "\n") + "\n\nCOMMIT;\n"
 	if string(out) != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// A dump of pg_dump of a database with PostGIS, pgvector and hstore, also with --no-owner. The
+// superuser made postgis and vector, so the role of the database cannot make them again,
+// change their comments, remove them or add rows to spatial_ref_sys. The role made hstore.
+func TestPgPlainDumpLeavesOutTheExtensionsOfTheSuperuser(t *testing.T) {
+	in := strings.Join([]string{
+		"\\restrict abc",
+		"SET client_encoding = 'UTF8';",
+		"DROP EXTENSION IF EXISTS postgis;",
+		"CREATE EXTENSION IF NOT EXISTS hstore WITH SCHEMA public;",
+		"COMMENT ON EXTENSION hstore IS 'data type for storing sets of (key, value) pairs';",
+		"CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;",
+		"COMMENT ON EXTENSION postgis IS 'PostGIS geometry and geography spatial types and functions';",
+		`CREATE EXTENSION IF NOT EXISTS "vector" WITH SCHEMA public;`,
+		"COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';",
+		"COMMENT ON EXTENSION plpgsql IS 'PL/pgSQL procedural language';",
+		"CREATE FUNCTION public.f() RETURNS void LANGUAGE sql AS $$",
+		"COMMENT ON EXTENSION postgis IS 'in a function';",
+		"$$;",
+		"CREATE TABLE public.places (id integer, geom public.geometry(Point,4326), emb public.vector(3));",
+		"COPY public.places (id, geom, emb) FROM stdin;",
+		"1\t0101000020E6100000000000000000F03F0000000000000040\t[1,2,3]",
+		"COMMENT ON EXTENSION vector IS 'in the data';",
+		"\\.",
+		"COPY public.spatial_ref_sys (srid, auth_name, auth_srid, srtext, proj4text) FROM stdin;",
+		"990001\tcustom\t990001\t\t+proj=longlat +datum=WGS84 +no_defs",
+		"\\.",
+		"SELECT pg_catalog.setval('public.places_id_seq', 1, true);",
+		"\\unrestrict abc",
+	}, "\n") + "\n"
+	out, err := io.ReadAll(pgPlainDump(strings.NewReader(in), "db:rw", "k", []string{"hstore", "postgis", "vector"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\\restrict k\nSET ROLE \"db:rw\";\nBEGIN;\n" + strings.Join([]string{
+		"SET client_encoding = 'UTF8';",
+		"CREATE EXTENSION IF NOT EXISTS hstore WITH SCHEMA public;",
+		"COMMENT ON EXTENSION hstore IS 'data type for storing sets of (key, value) pairs';",
+		"CREATE FUNCTION public.f() RETURNS void LANGUAGE sql AS $$",
+		"COMMENT ON EXTENSION postgis IS 'in a function';",
+		"$$;",
+		"CREATE TABLE public.places (id integer, geom public.geometry(Point,4326), emb public.vector(3));",
+		"COPY public.places (id, geom, emb) FROM stdin;",
+		"1\t0101000020E6100000000000000000F03F0000000000000040\t[1,2,3]",
+		"COMMENT ON EXTENSION vector IS 'in the data';",
+		"\\.",
+		"SELECT pg_catalog.setval('public.places_id_seq', 1, true);",
+	}, "\n") + "\n\nCOMMIT;\n"
+	if string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+
+	// The database does not have postgis: the dump stops before psql gets the statement.
+	out, err = io.ReadAll(pgPlainDump(strings.NewReader(in), "db:rw", "k", []string{"hstore", "vector"}))
+	if err == nil || !strings.Contains(err.Error(), "the dump makes the extension postgis") || strings.Contains(string(out), "COMMIT") {
+		t.Errorf("error %v, output:\n%s", err, out)
+	}
+}
+
+// psql gets COMMIT only after the last line of a complete dump.
+func TestPgPlainDumpCommitsOnlyACompleteDump(t *testing.T) {
+	broken := io.MultiReader(strings.NewReader("CREATE TABLE t (id int);\n"), iotest.ErrReader(errors.New("gzip: invalid checksum")))
+	out, err := io.ReadAll(pgPlainDump(broken, "db:rw", "k", nil))
+	if err == nil || err.Error() != "gzip: invalid checksum" || strings.Contains(string(out), "COMMIT") {
+		t.Errorf("a failed input: error %v, output:\n%s", err, out)
+	}
+	out, err = io.ReadAll(pgPlainDump(strings.NewReader("COPY t (v) FROM stdin;\nrow\n"), "db:rw", "k", nil))
+	if err == nil || !strings.Contains(err.Error(), "COPY") || strings.Contains(string(out), "COMMIT") {
+		t.Errorf("data with no end: error %v, output:\n%s", err, out)
+	}
+	out, err = io.ReadAll(pgPlainDump(strings.NewReader("SELECT 1;"), "db:rw", "k", nil))
+	if err != nil || string(out) != "\\restrict k\nSET ROLE \"db:rw\";\nBEGIN;\nSELECT 1;\nCOMMIT;\n" {
+		t.Errorf("a last line with no line end: error %v, output %q", err, out)
+	}
+}
+
+func TestPgExtensionLine(t *testing.T) {
+	for _, c := range []struct{ line, verb, name string }{
+		{"CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;", "CREATE", "postgis"},
+		{"CREATE EXTENSION vector;", "CREATE", "vector"},
+		{`CREATE EXTENSION IF NOT EXISTS "Odd""Name" WITH SCHEMA public;`, "CREATE", `Odd"Name`},
+		{"COMMENT ON EXTENSION postgis IS 'PostGIS';", "COMMENT", "postgis"},
+		{"DROP EXTENSION IF EXISTS vector;", "DROP", "vector"},
+		{"DROP EXTENSION postgis CASCADE;", "DROP", "postgis"},
+		{"DROP EXTENSION postgis, vector;", "DROP", "postgis,"},
+		{"COMMENT ON EXTENSION postgis IS 'two", "", ""},
+		{"CREATE TABLE postgis (id int);", "", ""},
+	} {
+		if verb, name := pgExtensionLine([]byte(c.line)); verb != c.verb || name != c.name {
+			t.Errorf("pgExtensionLine(%q) = %q, %q, want %q, %q", c.line, verb, name, c.verb, c.name)
+		}
 	}
 }
 
