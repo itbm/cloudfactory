@@ -16,6 +16,7 @@ use App\Services\ContainerImages;
 use App\Services\JobDispatcher;
 use App\Services\Previews;
 use App\Services\Projects\Variables;
+use App\Services\Secrets\Secrets;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use App\Validation\PhpIni;
@@ -230,6 +231,7 @@ class RuntimeController extends Controller
             'variables' => ['present', 'array', 'max:'.InputRules::MAX_ENVIRONMENT_VARIABLES],
             'variables.*' => ['nullable', 'string', Input::rule('envValue')],
         ]);
+        Secrets::refuseLimitedDrop($request->user(), $website, $data['variables']);
         $env = $website->variables();
         foreach ($data['variables'] as $name => $value) {
             if (! Input::valid('envName', (string) $name)) {
@@ -245,13 +247,15 @@ class RuntimeController extends Controller
             throw ValidationException::withMessages(['variables' => 'A website can have '.InputRules::MAX_ENVIRONMENT_VARIABLES.' environment variables. Remove one first.']);
         }
         // The website also gets the shared variables of its project (docs/projects.md).
-        Variables::checkCount($website, Variables::merge(Variables::inherited($website), [], $env));
+        Variables::checkCount($website, Variables::merge(Variables::inherited($website), [], Variables::of($website, $env)));
         ksort($env);
         if ($env === $website->variables()) {
             return response()->json(['website' => new WebsiteResource($website), 'job' => null]);
         }
         $before = Variables::forWebsite($website);
         $website->update(['environment' => $env ?: null]);
+        // A value replaces the reference to a secret manager with the same name.
+        Secrets::dropRefs($website, $data['variables']);
         Audit::record($request, 'Changed environment variables', $website->name.': '.implode(', ', array_keys($data['variables'])), $website->customer_id);
         $website->refresh()->load(['image', 'domains']);
         // A variable of the website can have the value of a shared variable of its project. When

@@ -149,7 +149,8 @@
                         "APP_ENV",
                         "LOG_LEVEL",
                         "MAIL_FROM_ADDRESS",
-                        "SENTRY_DSN"
+                        "SENTRY_DSN",
+                        "STRIPE_SECRET"
                     ]
                 },
                 "status": "running",
@@ -921,7 +922,8 @@
                         "APP_ENV",
                         "LOG_LEVEL",
                         "MAIL_FROM_ADDRESS",
-                        "SENTRY_DSN"
+                        "SENTRY_DSN",
+                        "STRIPE_SECRET"
                     ]
                 },
                 "status": "running",
@@ -1102,7 +1104,8 @@
                         "APP_ENV",
                         "LOG_LEVEL",
                         "MAIL_FROM_ADDRESS",
-                        "SENTRY_DSN"
+                        "SENTRY_DSN",
+                        "STRIPE_SECRET"
                     ]
                 },
                 "status": "running",
@@ -1272,7 +1275,8 @@
                         "APP_ENV",
                         "LOG_LEVEL",
                         "MAIL_FROM_ADDRESS",
-                        "SENTRY_DSN"
+                        "SENTRY_DSN",
+                        "STRIPE_SECRET"
                     ]
                 },
                 "status": "running",

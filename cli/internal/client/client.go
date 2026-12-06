@@ -201,6 +201,7 @@ type Website struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Application string `json:"application"`
+	CustomerID  string `json:"customerId"`
 	Status      string `json:"status"`
 	ServerID    string `json:"serverId"`
 	// MovingToServerID is the server that receives the website, while the status is "moving".
