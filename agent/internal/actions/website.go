@@ -41,6 +41,9 @@ func CheckWebsite(w *agentv1.Website) error {
 	for k, v := range w.GetPhpIni() {
 		errs = append(errs, validate.PHPIni(k, v))
 	}
+	if w.GetPhpWorkers() > validate.MaxPhpWorkers {
+		errs = append(errs, fmt.Errorf("a website can have %d PHP workers", validate.MaxPhpWorkers))
+	}
 	if len(w.GetEnvironment()) > validate.MaxEnvironmentVariables {
 		errs = append(errs, fmt.Errorf("a website can have %d environment variables", validate.MaxEnvironmentVariables))
 	}
@@ -341,7 +344,7 @@ func (d *Deps) unit(w *agentv1.Website, port int, suffix string) quadlet.Website
 	return quadlet.Website{
 		ID: w.GetId(), Name: primaryDomain(w), UnixUser: w.GetUnixUser(), Image: imageRef(w), Port: port,
 		SiteDir: d.Host.AppDir(w.GetUnixUser()), IniFile: d.iniPath(w.GetUnixUser(), suffix),
-		Runtime: w.GetRuntime(), WorkerMode: w.GetWorkerMode(), Gvisor: d.runtime(), Suffix: suffix,
+		Runtime: w.GetRuntime(), WorkerMode: w.GetWorkerMode(), PHPWorkers: int(w.GetPhpWorkers()), Gvisor: d.runtime(), Suffix: suffix,
 		DocumentRoot: documentRoot(w), ContainerPort: int(w.GetContainerPort()), Command: w.GetCommand(), Worker: w.GetWorker(),
 		EnvFile: envFileOf(d, w, suffix),
 		// The database host names of the container point to the database containers of the
@@ -807,13 +810,17 @@ func (d *Deps) copyDatabases(ctx context.Context, req *agentv1.WebsiteRequest, v
 // a second container, checks it, sends traffic to it, and only then stops the old container.
 // If a check fails, the old container continues to serve the website (FR-1105).
 func (d *Deps) SetRuntime(req *agentv1.WebsiteRequest) (jobs.Job, error) {
-	return d.runtimeChange(req, nil)
+	return d.runtimeChange(req, nil, nil)
 }
 
 // runtimeChange gives the job of SetRuntime. When keep is not nil, a health check that fails
 // after the switch does not fail the job: the website keeps the new container, and keep gets
 // the error. A deploy with a database migration uses it (FR-1009).
-func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error)) (jobs.Job, error) {
+//
+// When ready is not nil, the step "Health check" uses it in place of waitSite to wait for the
+// new container on its port. The install of an app uses it: the app has its own health path
+// and time limit.
+func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error), ready func(ctx context.Context, port int) error) (jobs.Job, error) {
 	w := req.GetWebsite()
 	if err := CheckWebsite(w); err != nil {
 		return jobs.Job{}, err
@@ -893,6 +900,9 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error)) (job
 		{Name: "Health check", Do: func(ctx context.Context) error {
 			if old.Stopped {
 				return nil
+			}
+			if ready != nil {
+				return ready(ctx, newPort)
 			}
 			return d.waitSite(ctx, w, newPort, newSuffix)
 		}},
@@ -995,6 +1005,12 @@ func (d *Deps) DeleteWebsite(req *agentv1.DeleteWebsiteRequest) (jobs.Job, error
 				return err
 			}
 			// The edge proxy has no route for the website now, so no entry comes after this.
+			if err := d.removeLogForwarding(req.GetWebsiteId()); err != nil {
+				return err
+			}
+			if err := d.removeVisitorStats(req.GetWebsiteId()); err != nil {
+				return err
+			}
 			if d.AccessLogs != nil {
 				return d.AccessLogs.Remove(req.GetWebsiteId())
 			}
@@ -1043,6 +1059,11 @@ func (d *Deps) DeleteWebsite(req *agentv1.DeleteWebsiteRequest) (jobs.Job, error
 			}
 			if err := d.removeWebsiteUser(ctx, user); err != nil {
 				return err
+			}
+			// The archives and the progress of an install of an app that did not end. A file that
+			// the agent cannot remove does not stop the removal of the website.
+			if err := d.removeAppData(req.GetWebsiteId()); err != nil {
+				slog.Warn("remove the files of an install of an app", "website", req.GetWebsiteId(), "err", err)
 			}
 			if err := d.State.Delete(req.GetWebsiteId()); err != nil {
 				return err

@@ -41,6 +41,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'moving_to_server_id',
     'name',
     'php_ini',
+    'php_workers',
     'plan_id',
     'previous_image_id',
     'previous_image_tag',
@@ -55,6 +56,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'stopped_by_suspension',
     'unix_user',
     'usage',
+    'visitor_stats',
     'worker_mode',
 ])]
 // The API never gives the values of the environment variables, or the password hashes of the
@@ -124,6 +126,7 @@ class Website extends Model
             'edge' => 'array',
             'extensions' => 'array',
             'php_ini' => 'array',
+            'php_workers' => 'integer',
             'image_pin' => 'array',
             'limits' => 'array',
             'limits_not_applied' => 'array',
@@ -138,6 +141,7 @@ class Website extends Model
             'sftp_closed_by_suspension' => 'boolean',
             'environment' => 'encrypted:array',
             'security' => 'array',
+            'visitor_stats' => 'boolean',
         ];
     }
 
@@ -268,6 +272,12 @@ class Website extends Model
     public function uptimeChecks(): HasMany
     {
         return $this->hasMany(UptimeCheck::class)->oldest()->orderBy('id');
+    }
+
+    /** The app of an app pack that the panel installed in the website (App\Services\Apps\Apps). */
+    public function app(): HasOne
+    {
+        return $this->hasOne(WebsiteApp::class);
     }
 
     public function gitSource(): HasOne

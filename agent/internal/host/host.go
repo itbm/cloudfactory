@@ -580,14 +580,17 @@ func WriteFile(path, content string, mode os.FileMode) (bool, error) {
 		return false, err
 	}
 	defer os.Remove(f.Name())
+	// The mode changes on the open file, not on the name: another user who can write the
+	// directory cannot put a link there in the meantime.
 	if _, err := f.WriteString(content); err != nil {
 		f.Close()
 		return false, err
 	}
-	if err := f.Close(); err != nil {
+	if err := f.Chmod(mode); err != nil {
+		f.Close()
 		return false, err
 	}
-	if err := os.Chmod(f.Name(), mode); err != nil {
+	if err := f.Close(); err != nil {
 		return false, err
 	}
 	return true, os.Rename(f.Name(), path)

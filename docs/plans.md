@@ -14,13 +14,20 @@ give a website a different plan.
 A plan sets the largest number of these items of a customer:
 
 - Websites. A staging copy and a preview of a pull request are also websites.
+- Websites with an app from an app pack (`apps`), for example Joomla. WordPress does not
+  count. The default is 0: the customer cannot install an app. Refer to
+  [apps.md](apps.md#the-plan-limit).
 - Database servers.
+- S3 buckets (`storage_buckets`). The default is 0, which turns S3 storage off.
+- S3 storage (`storage_bytes`): the total disk limit of the storage instances. The default is
+  10 GB.
 - Mailboxes, and the total size of the mailboxes.
 - DNS zones.
 - Named networks, in addition to the network "default".
 
 The use of the customers below a reseller also counts against the plan of the reseller, at all
-levels (refer to [Plans of a reseller](#plans-of-a-reseller)).
+levels (refer to [Plans of a reseller](#plans-of-a-reseller)). The S3 storage is different: it
+applies to each customer alone. Refer to [storage.md](storage.md#plan-limits).
 
 The panel refuses a different plan for a customer when the customer has more of one of these
 items than the new plan allows. For a reseller, the items of the customers below it count too.
@@ -191,6 +198,10 @@ gives what occurs when the switch is off.
 - **Web terminal and commands** (`terminal`): nobody can open the web terminal or run a
   command in the container of a website.
 
+- **Visitor statistics** (`visitor_stats`): nobody can turn on the visitor statistics of a
+  website. Statistics that are on stay on, and a user can turn them off. Refer to
+  [visitor-statistics.md](visitor-statistics.md).
+
 - **WordPress** (`wordpress`): the panel does not install WordPress, and the WordPress tools
   of a website do not operate.
 
@@ -202,6 +213,12 @@ not have.
 The switches apply to all users, also to administrators, because they are a part of the plan of
 the website. To use a feature that the plan does not have, give the website or the customer a
 different plan. The switch `self_restore` is different: it applies only to owners.
+
+A plan also has these limits:
+
+- **Log forwarders** (`log_forwarders`): the number of log forwarders of each website, from 0
+  to 10. The default is 3. 0 turns off log forwarding. Refer to
+  [log-forwarding.md](log-forwarding.md).
 
 To see the switches and the limits that a plan can set, use `GET /v1/plan-features` or
 `cf plans features`. The customer sees the features of its plan on the **My account** page.
@@ -268,6 +285,11 @@ The use of all the customers below a reseller counts against the plan of the res
 websites, the database servers, the mailboxes, the mail storage, the DNS zones and the named
 networks. Each reseller above a customer checks the total of its own plan, at all levels. The
 panel does not add the CPU, the memory or the disk space of the websites.
+
+## New WordPress sites
+
+A plan can install plugins and a theme from WordPress.org in each new WordPress site of the
+plan. Refer to [wordpress.md](wordpress.md#defaults-of-a-plan).
 
 ## Add a switch or a limit
 

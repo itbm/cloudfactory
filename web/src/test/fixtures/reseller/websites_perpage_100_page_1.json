@@ -7,6 +7,7 @@
                 "id": "01m7cqzs80jjfnwd0000000007",
                 "name": "cornerbakery.example.org",
                 "application": "WordPress",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000002",
                 "serverId": "01m7cqzs807rnxfq0000000002",
                 "movingToServerId": null,
@@ -42,6 +43,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2027-01-13"
@@ -111,6 +114,7 @@
                 "id": "01m7cqzs80jjfnwd0000000009",
                 "name": "events.harbourbooks.example.net",
                 "application": "Laravel",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000003",
                 "serverId": "01m7cqzs807rnxfq0000000003",
                 "movingToServerId": null,
@@ -146,6 +150,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": "public",
                     "supportEndsAt": "2029-12-31"
@@ -200,6 +206,7 @@
                 "id": "01m7cqzs80jjfnwd0000000008",
                 "name": "harbourbooks.example.net",
                 "application": "WooCommerce",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000003",
                 "serverId": "01m7cqzs807rnxfq0000000002",
                 "movingToServerId": null,
@@ -243,6 +250,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2028-12-31"
@@ -297,6 +306,7 @@
                 "id": "01m7cqzs80jjfnwd0000000006",
                 "name": "northwind.example.com",
                 "application": "WordPress",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000001",
                 "serverId": "01m7cqzs807rnxfq0000000002",
                 "movingToServerId": null,
@@ -332,6 +342,8 @@
                         "memory_limit": "256M",
                         "upload_max_filesize": "64M"
                     },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2029-12-31"
@@ -386,6 +398,7 @@
                 "id": "01m7cqzs80jjfnwd000000000e",
                 "name": "reports.northwind.example.com",
                 "application": "Django",
+                "app": null,
                 "customerId": "01m7cqzs80h56kh10000000001",
                 "serverId": "01m7cqzs807rnxfq0000000001",
                 "movingToServerId": null,
@@ -416,6 +429,8 @@
                     "workerMode": false,
                     "extensions": [],
                     "phpIni": [],
+                    "phpWorkers": null,
+                    "phpWorkersLimit": null,
                     "previousImageId": null,
                     "documentRoot": ".",
                     "supportEndsAt": "2030-10-31"

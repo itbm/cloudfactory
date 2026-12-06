@@ -199,6 +199,8 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	r.Packs = d.PackStates()
 	// The agent runs WP-CLI for the WordPress sites (FR-206).
 	r.Features = append(r.Features, "wordpress")
+	// The agent installs the apps of app packs (appinstall.go).
+	r.Features = append(r.Features, "apps")
 	r.Certificates = d.certificateStates(ctx)
 	if d.ValkeyBackups {
 		r.Features = append(r.Features, "valkey-backups")

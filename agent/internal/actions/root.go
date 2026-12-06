@@ -811,6 +811,10 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 	for name, op := range d.panelRootOps() {
 		ops[name] = op
 	}
+	// The update of the panel.
+	for name, op := range d.panelUpdateRootOps() {
+		ops[name] = op
+	}
 	// The storage instances.
 	for name, op := range d.storageRootOps() {
 		ops[name] = op

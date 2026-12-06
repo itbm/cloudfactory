@@ -16,6 +16,7 @@ use App\Services\Audit;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
+use App\Services\Secrets\Secrets;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Database\Eloquent\Builder;
@@ -151,16 +152,19 @@ class ProjectController extends Controller
     public function environment(Request $request, string $id): JsonResponse
     {
         $project = $this->find($request, $id);
-        $new = Variables::change($project->variables(), self::variables($request));
+        $input = self::variables($request);
+        $new = Variables::change($project->variables(), $input);
         if ($new === $project->variables()) {
             return response()->json(['project' => Projects::present($project), 'jobs' => []]);
         }
-        $jobs = DB::transaction(function () use ($project, $new) {
-            $changes = Projects::changes($project, $project->environments, $new);
+        $jobs = DB::transaction(function () use ($project, $new, $input) {
+            $changes = Projects::changes($project, $project->environments, Variables::of($project, $new));
             Projects::checkCounts($changes);
             Projects::refuseMoving($changes);
             Projects::refuseSuspended($project->customer, $changes);
             $project->update(['environment' => $new ?: null]);
+            // A value replaces the reference with the same name (docs/secret-managers.md).
+            Secrets::dropRefs($project, $input);
 
             return $this->projects->apply($changes, 'Apply project variables');
         });
@@ -241,16 +245,18 @@ class ProjectController extends Controller
     {
         $environment = $this->findEnvironment($request, $id);
         $project = $environment->project;
-        $new = Variables::change($environment->variables(), self::variables($request));
+        $input = self::variables($request);
+        $new = Variables::change($environment->variables(), $input);
         if ($new === $environment->variables()) {
             return response()->json(['project' => Projects::present($project), 'jobs' => []]);
         }
-        $jobs = DB::transaction(function () use ($environment, $project, $new) {
-            $changes = Projects::changes($project, collect([$environment]), $project->variables(), [$environment->id => $new]);
+        $jobs = DB::transaction(function () use ($environment, $project, $new, $input) {
+            $changes = Projects::changes($project, collect([$environment]), Variables::of($project), [$environment->id => Variables::of($environment, $new)]);
             Projects::checkCounts($changes);
             Projects::refuseMoving($changes);
             Projects::refuseSuspended($project->customer, $changes);
             $environment->update(['environment' => $new ?: null]);
+            Secrets::dropRefs($environment, $input);
 
             return $this->projects->apply($changes, 'Apply project variables');
         });
@@ -277,7 +283,7 @@ class ProjectController extends Controller
             return response()->json(['website' => new WebsiteResource($website), 'job' => null]);
         }
         $before = Variables::forWebsite($website);
-        $after = Variables::merge($environment?->project->variables() ?? [], $environment?->variables() ?? [], $website->variables());
+        $after = Variables::merge($environment ? Variables::of($environment->project) : [], $environment ? Variables::of($environment) : [], Variables::of($website));
         Variables::checkCount($website, $after, 'environmentId');
         WebsiteController::refuseFailed($website);
         $job = DB::transaction(function () use ($website, $environment, $before, $after) {

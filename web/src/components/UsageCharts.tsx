@@ -108,9 +108,11 @@ export function UsageChart({ title, history, series, format, kind = "line", limi
   const scaleTop = top ?? niceTop(Math.max(...known, limit && limit <= Math.max(...known, 0) * 3 ? limit : 0, 0) * 1.1, format === bytes);
   const plotW = width - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
-  const x = (i: number) => PAD.left + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-  const y = (v: number) => PAD.top + plotH - (Math.min(v, scaleTop) / scaleTop) * plotH;
   const slot = plotW / Math.max(1, n);
+  // A line goes from edge to edge. A bar stays in its slot, so that a few wide bars do not
+  // cover the axis.
+  const x = (i: number) => PAD.left + (kind === "bars" ? (i + 0.5) * slot : n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+  const y = (v: number) => PAD.top + plotH - (Math.min(v, scaleTop) / scaleTop) * plotH;
 
   // The line has a gap where a point has no report.
   const segments: string[] = [];
@@ -135,7 +137,8 @@ export function UsageChart({ title, history, series, format, kind = "line", limi
     const rect = box.current?.querySelector("svg")?.getBoundingClientRect();
     if (!rect || n === 0) return null;
     const px = ((clientX - rect.left) / rect.width) * width;
-    return Math.max(0, Math.min(n - 1, Math.round(((px - PAD.left) / plotW) * (n - 1))));
+    const i = kind === "bars" ? Math.floor((px - PAD.left) / slot) : Math.round(((px - PAD.left) / plotW) * (n - 1));
+    return Math.max(0, Math.min(n - 1, i));
   };
   const tip = hover !== null ? points[hover] : null;
   const hv = hover !== null ? values[hover] : null;

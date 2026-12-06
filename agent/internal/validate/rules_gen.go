@@ -306,6 +306,16 @@ var ruleDatabasePassword = rule{
 // The password of a database user. The panel makes it. It has only letters and digits, so that it needs no quotation marks in a command, in SQL or in a connection address.
 func DatabasePassword(s string) error { return ruleDatabasePassword.check(s) }
 
+var ruleDatabasePasswordHash = rule{
+	what:    "database password hash",
+	pattern: regexp.MustCompile(`^(\*[0-9A-F]{40}|SCRAM-SHA-256\$[0-9]{1,7}:[A-Za-z0-9+/]{4,88}={0,2}\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=|[0-9a-f]{64})$`),
+}
+
+// DatabasePasswordHash checks a value with the rule "databasePasswordHash" of schema/input-rules.json.
+//
+// The password hash of a database user from a backup: mysql_native_password for MariaDB, SCRAM-SHA-256 for PostgreSQL, or SHA-256 in hexadecimal for Valkey. The agent reads it during a backup. The panel gives it back to the agent when it makes the user again.
+func DatabasePasswordHash(s string) error { return ruleDatabasePasswordHash.check(s) }
+
 var ruleDigest = rule{
 	what:    "digest",
 	pattern: regexp.MustCompile(`^sha256:[0-9a-f]{64}$`),
@@ -328,6 +338,17 @@ var ruleDNSCaa = rule{
 //
 // The value of a CAA record: the flags (0 or 128), the tag and a text in quotation marks. The text has no quotation mark and no backslash.
 func DNSCaa(s string) error { return ruleDNSCaa.check(s) }
+
+var ruleDNSDs = rule{
+	what:    "DS value",
+	pattern: regexp.MustCompile(`^(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]) (8|10|13|14|15|16) (2 [0-9A-F]{64}|4 [0-9A-F]{96})$`),
+	echo:    true,
+}
+
+// DNSDs checks a value with the rule "dnsDs" of schema/input-rules.json.
+//
+// The value of a DS record of a delegation: the key tag, the algorithm, the digest type and the digest. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2 (SHA-256, 64 hexadecimal digits) or 4 (SHA-384, 96 hexadecimal digits). The digest is in upper case, as in the DS record that the panel gives for a zone with DNSSEC. The rule refuses SHA-1 (digest type 1) and the older algorithms.
+func DNSDs(s string) error { return ruleDNSDs.check(s) }
 
 var ruleDNSHost = rule{
 	what:      "DNS host name",
@@ -366,6 +387,42 @@ var ruleDNSSrv = rule{
 //
 // The value of an SRV record after the priority: the weight, the port and the host name of the target.
 func DNSSrv(s string) error { return ruleDNSSrv.check(s) }
+
+var ruleDNSSvcb = rule{
+	what:      "HTTPS or SVCB value",
+	pattern:   regexp.MustCompile(`^(\.|((_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)( (mandatory=(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint)(,(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint))*|alpn=([a-z0-9._/-]{2,255},)*[a-z0-9._/-]{1,255}|no-default-alpn|port=(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])|ipv4hint=(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(,(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*|ech=([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})|ipv6hint=[0-9a-f:]{2,39}(,[0-9a-f:]{2,39})*))*$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`^[^ ]*\.[0-9]+( |$)`)},
+	maxLength: 2048,
+	echo:      true,
+}
+
+// DNSSvcb checks a value with the rule "dnsSvcb" of schema/input-rules.json.
+//
+// The value of an HTTPS or SVCB record after the priority: the target and the SvcParams (RFC 9460). The target is "." (the name of the record) or a full host name in lower case with no dot at the end. The keys are mandatory, alpn, no-default-alpn, port, ipv4hint, ech and ipv6hint. A list has commas, and the value has no quotation marks and no backslashes. In the list of alpn, each ID before the last ID has 2 or more characters, because Knot DNS cannot load a list with a shorter ID there. The pattern checks the form. The panel and the agent also check that each key is in the value one time, that mandatory names only other keys of the value, that no-default-alpn comes with alpn, that each ipv6hint address is valid, and that the priority 0 has no SvcParams (schema/dns-record-vectors.json).
+func DNSSvcb(s string) error { return ruleDNSSvcb.check(s) }
+
+var ruleDNSTlsa = rule{
+	what:      "TLSA value",
+	pattern:   regexp.MustCompile(`^[0-3] [01] (0 ([0-9a-f]{2})+|1 [0-9a-f]{64}|2 [0-9a-f]{128})$`),
+	maxLength: 4102,
+}
+
+// DNSTlsa checks a value with the rule "dnsTlsa" of schema/input-rules.json.
+//
+// The value of a TLSA record (RFC 6698): the certificate usage (0 to 3), the selector (0 or 1), the matching type (0 to 2) and the data in hexadecimal, in lower case. The data has 64 digits for the matching type 1 (SHA-256), 128 digits for the matching type 2 (SHA-512), and an even number of digits, at most 4096, for the matching type 0 (the full certificate or public key).
+func DNSTlsa(s string) error { return ruleDNSTlsa.check(s) }
+
+var ruleDNSTlsaName = rule{
+	what:      "TLSA record name",
+	pattern:   regexp.MustCompile(`^_(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])\._(tcp|udp|sctp)(\.(_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?))*$`),
+	maxLength: 200,
+	echo:      true,
+}
+
+// DNSTlsaName checks a value with the rule "dnsTlsaName" of schema/input-rules.json.
+//
+// The name of a TLSA record in its zone: a port label and a protocol label, then the name of the host, for example "_443._tcp" for the zone itself or "_25._tcp.mail" (RFC 6698, section 3). The protocol is tcp, udp or sctp.
+func DNSTlsaName(s string) error { return ruleDNSTlsaName.check(s) }
 
 var ruleDNSTxt = rule{
 	what:      "TXT value",
@@ -646,6 +703,92 @@ var ruleLogCursor = rule{
 // The value "next" of a search in the logs, which the agent makes. The search then gives the older entries.
 func LogCursor(s string) error { return ruleLogCursor.check(s) }
 
+var ruleLogForwardHeader = rule{
+	what:      "header name",
+	pattern:   regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"),
+	not:       []*regexp.Regexp{regexp.MustCompile(`^(?i:host|connection|content-(length|type|encoding)|transfer-encoding|te|trailer|upgrade|expect|keep-alive|proxy-.*)$`)},
+	maxLength: 64,
+	echo:      true,
+}
+
+// LogForwardHeader checks a value with the rule "logForwardHeader" of schema/input-rules.json.
+//
+// The name of the HTTP header with the credential of an HTTP log intake, for example "Authorization". It is an HTTP token. The headers that HTTP itself uses are not available.
+func LogForwardHeader(s string) error { return ruleLogForwardHeader.check(s) }
+
+var ruleLogForwardHTTPURL = rule{
+	what:      "address of the HTTP log intake",
+	pattern:   regexp.MustCompile(`^https://(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[A-Za-z0-9._~!$&'()*+,;=:@%-]*)*(\?([A-Za-z0-9._~!$&'()*+,;=:@%-]|[/?])*)?$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`/\.\.?(/|\?|$)`)},
+	maxLength: 500,
+	echo:      true,
+}
+
+// LogForwardHTTPURL checks a value with the rule "logForwardHttpUrl" of schema/input-rules.json.
+//
+// The address of an HTTP log intake. The agent sends the entries to it as NDJSON with POST. It uses HTTPS. It has no user name and no password: the credential is in a header. The host is a DNS name or a public IP address (the agent and the panel check the address).
+func LogForwardHTTPURL(s string) error { return ruleLogForwardHTTPURL.check(s) }
+
+var ruleLogForwardLokiURL = rule{
+	what:      "address of the Loki push API",
+	pattern:   regexp.MustCompile(`^https://(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[A-Za-z0-9._~!$&'()*+,;=:@%-]+)*/loki/api/v1/push$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`/\.\.?/`)},
+	maxLength: 500,
+	echo:      true,
+}
+
+// LogForwardLokiURL checks a value with the rule "logForwardLokiUrl" of schema/input-rules.json.
+//
+// The address of the push API of Grafana Loki. It uses HTTPS, and its path ends with "/loki/api/v1/push". It has no user name and no password. The host is a DNS name or a public IP address (the agent and the panel check the address).
+func LogForwardLokiURL(s string) error { return ruleLogForwardLokiURL.check(s) }
+
+var ruleLogForwardSecret = rule{
+	what:      "credential of a log forwarder",
+	pattern:   regexp.MustCompile(`^[\x20-\x7e]+$`),
+	maxLength: 4096,
+}
+
+// LogForwardSecret checks a value with the rule "logForwardSecret" of schema/input-rules.json.
+//
+// A password, a token or the value of a header of a log forwarder. It has only printable ASCII characters, on one line.
+func LogForwardSecret(s string) error { return ruleLogForwardSecret.check(s) }
+
+var ruleLogForwardSyslogURL = rule{
+	what:      "address of the syslog server",
+	pattern:   regexp.MustCompile(`^syslog\+tls://(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\]):([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$`),
+	maxLength: 300,
+	echo:      true,
+}
+
+// LogForwardSyslogURL checks a value with the rule "logForwardSyslogUrl" of schema/input-rules.json.
+//
+// The address of a syslog server that receives syslog over TLS (RFC 5425): "syslog+tls://host:port". The port is necessary. The host is a DNS name or a public IP address (the agent and the panel check the address).
+func LogForwardSyslogURL(s string) error { return ruleLogForwardSyslogURL.check(s) }
+
+var ruleLogForwardTenant = rule{
+	what:      "Loki tenant",
+	pattern:   regexp.MustCompile(`^[A-Za-z0-9!._*'()|-]+$`),
+	maxLength: 150,
+	echo:      true,
+}
+
+// LogForwardTenant checks a value with the rule "logForwardTenant" of schema/input-rules.json.
+//
+// The tenant of a Loki server (the header X-Scope-OrgID). A Loki server with more than one tenant needs it.
+func LogForwardTenant(s string) error { return ruleLogForwardTenant.check(s) }
+
+var ruleLogForwardUser = rule{
+	what:      "user name of a log forwarder",
+	pattern:   regexp.MustCompile(`^[!-9;-~]+$`),
+	maxLength: 200,
+	echo:      true,
+}
+
+// LogForwardUser checks a value with the rule "logForwardUser" of schema/input-rules.json.
+//
+// The user name of HTTP basic authentication of a Loki server, for example the number of the user of Grafana Cloud. It has printable ASCII characters, with no space and no colon.
+func LogForwardUser(s string) error { return ruleLogForwardUser.check(s) }
+
 var ruleLogSearch = rule{
 	what:      "search text of the logs",
 	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
@@ -692,6 +835,19 @@ var ruleMailPasswordHash = rule{
 //
 // The hash of a mailbox password: bcrypt, which the panel makes, or SHA-512-crypt, SHA-256-crypt or MD5-crypt from the import of a different panel. The agent gives it to the mail server. The agent never gets the password.
 func MailPasswordHash(s string) error { return ruleMailPasswordHash.check(s) }
+
+var ruleMailSender = rule{
+	what:      "sender",
+	pattern:   regexp.MustCompile(`^([a-z0-9]([a-z0-9._+-]{0,62}[a-z0-9])?)?@([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`\.\.`), regexp.MustCompile(`\.[0-9]+$`)},
+	maxLength: 254,
+	echo:      true,
+}
+
+// MailSender checks a value with the rule "mailSender" of schema/input-rules.json.
+//
+// The sender of a sender rule of a mail domain: a mail address in lower case, or an @ sign and a domain for all addresses of that domain.
+func MailSender(s string) error { return ruleMailSender.check(s) }
 
 var rulePackDataDir = rule{
 	what:    "data directory of a database pack",
@@ -917,6 +1073,39 @@ var ruleSSHPrivateKey = rule{
 // A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree.
 func SSHPrivateKey(s string) error { return ruleSSHPrivateKey.check(s) }
 
+var ruleStorageAccessKey = rule{
+	what:    "access key ID of a storage key",
+	pattern: regexp.MustCompile(`^[A-Z0-9]{20}$`),
+	echo:    true,
+}
+
+// StorageAccessKey checks a value with the rule "storageAccessKey" of schema/input-rules.json.
+//
+// The access key ID of an S3 key of a storage instance. The panel makes it: 20 capital letters and digits.
+func StorageAccessKey(s string) error { return ruleStorageAccessKey.check(s) }
+
+var ruleStorageBucket = rule{
+	what:    "bucket name",
+	pattern: regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`),
+	not:     []*regexp.Regexp{regexp.MustCompile(`^xn--`), regexp.MustCompile(`^sthree-`), regexp.MustCompile(`-s3alias$`), regexp.MustCompile(`--ol-s3$`), regexp.MustCompile(`--x-s3$`), regexp.MustCompile(`--table-s3$`), regexp.MustCompile(`^(filemeta|healthz|readyz|status)$`)},
+	echo:    true,
+}
+
+// StorageBucket checks a value with the rule "storageBucket" of schema/input-rules.json.
+//
+// The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status.
+func StorageBucket(s string) error { return ruleStorageBucket.check(s) }
+
+var ruleStorageSecretKey = rule{
+	what:    "secret key of a storage key",
+	pattern: regexp.MustCompile(`^[A-Za-z0-9]{40}$`),
+}
+
+// StorageSecretKey checks a value with the rule "storageSecretKey" of schema/input-rules.json.
+//
+// The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits.
+func StorageSecretKey(s string) error { return ruleStorageSecretKey.check(s) }
+
 var ruleTimeZone = rule{
 	what:    "time zone",
 	pattern: regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,32}){0,2}$`),
@@ -974,6 +1163,18 @@ var ruleVersion = rule{
 // An agent version, for example "0.1.0".
 func Version(s string) error { return ruleVersion.check(s) }
 
+var ruleWebsiteName = rule{
+	what:      "website name",
+	pattern:   regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`),
+	maxLength: 253,
+	echo:      true,
+}
+
+// WebsiteName checks a value with the rule "websiteName" of schema/input-rules.json.
+//
+// The name of a website: its first domain, or the short name of a website with no domain, for example a background worker.
+func WebsiteName(s string) error { return ruleWebsiteName.check(s) }
+
 var ruleWordpressLocale = rule{
 	what:      "language",
 	pattern:   regexp.MustCompile(`^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]+)?$`),
@@ -985,6 +1186,18 @@ var ruleWordpressLocale = rule{
 //
 // The language of a WordPress site, as a WordPress locale, for example en_GB or de_DE_formal.
 func WordpressLocale(s string) error { return ruleWordpressLocale.check(s) }
+
+var ruleWordpressPackageUrl = rule{
+	what:      "plugin or theme address",
+	pattern:   regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$`),
+	maxLength: 1000,
+	echo:      true,
+}
+
+// WordpressPackageUrl checks a value with the rule "wordpressPackageUrl" of schema/input-rules.json.
+//
+// The address of the ZIP file of a WordPress plugin or theme that is not in the directory of wordpress.org: https:// and a host name, with no user name, no password and no space. WP-CLI downloads the file in the container of the website.
+func WordpressPackageUrl(s string) error { return ruleWordpressPackageUrl.check(s) }
 
 var ruleWordpressSlug = rule{
 	what:    "plugin or theme",
@@ -1064,11 +1277,16 @@ func init() {
 	rules["databaseName"] = &ruleDatabaseName
 	rules["databaseNameSuffix"] = &ruleDatabaseNameSuffix
 	rules["databasePassword"] = &ruleDatabasePassword
+	rules["databasePasswordHash"] = &ruleDatabasePasswordHash
 	rules["digest"] = &ruleDigest
 	rules["dnsCaa"] = &ruleDNSCaa
+	rules["dnsDs"] = &ruleDNSDs
 	rules["dnsHost"] = &ruleDNSHost
 	rules["dnsRecordName"] = &ruleDNSRecordName
 	rules["dnsSrv"] = &ruleDNSSrv
+	rules["dnsSvcb"] = &ruleDNSSvcb
+	rules["dnsTlsa"] = &ruleDNSTlsa
+	rules["dnsTlsaName"] = &ruleDNSTlsaName
 	rules["dnsTxt"] = &ruleDNSTxt
 	rules["dnssecKey"] = &ruleDNSSECKey
 	rules["documentRoot"] = &ruleDocumentRoot
@@ -1093,10 +1311,18 @@ func init() {
 	rules["ipv4"] = &ruleIPv4
 	rules["ipv6"] = &ruleIPv6
 	rules["logCursor"] = &ruleLogCursor
+	rules["logForwardHeader"] = &ruleLogForwardHeader
+	rules["logForwardHttpUrl"] = &ruleLogForwardHTTPURL
+	rules["logForwardLokiUrl"] = &ruleLogForwardLokiURL
+	rules["logForwardSecret"] = &ruleLogForwardSecret
+	rules["logForwardSyslogUrl"] = &ruleLogForwardSyslogURL
+	rules["logForwardTenant"] = &ruleLogForwardTenant
+	rules["logForwardUser"] = &ruleLogForwardUser
 	rules["logSearch"] = &ruleLogSearch
 	rules["mailAddress"] = &ruleMailAddress
 	rules["mailLocalPart"] = &ruleMailLocalPart
 	rules["mailPasswordHash"] = &ruleMailPasswordHash
+	rules["mailSender"] = &ruleMailSender
 	rules["packDataDir"] = &rulePackDataDir
 	rules["packImageVersion"] = &rulePackImageVersion
 	rules["packPort"] = &rulePackPort
@@ -1117,12 +1343,17 @@ func init() {
 	rules["sshKey"] = &ruleSSHKey
 	rules["sshKnownHosts"] = &ruleSSHKnownHosts
 	rules["sshPrivateKey"] = &ruleSSHPrivateKey
+	rules["storageAccessKey"] = &ruleStorageAccessKey
+	rules["storageBucket"] = &ruleStorageBucket
+	rules["storageSecretKey"] = &ruleStorageSecretKey
 	rules["timeZone"] = &ruleTimeZone
 	rules["tsigName"] = &ruleTSIGName
 	rules["tsigSecret"] = &ruleTSIGSecret
 	rules["unixUser"] = &ruleUnixUser
 	rules["version"] = &ruleVersion
+	rules["websiteName"] = &ruleWebsiteName
 	rules["wordpressLocale"] = &ruleWordpressLocale
+	rules["wordpressPackageUrl"] = &ruleWordpressPackageUrl
 	rules["wordpressSlug"] = &ruleWordpressSlug
 	rules["wordpressTitle"] = &ruleWordpressTitle
 	rules["wordpressUser"] = &ruleWordpressUser
@@ -1145,7 +1376,7 @@ var appPlaceholders = []string{"url", "domain", "secret", "locale", "timezone", 
 var appRuntimes = []string{"frankenphp", "apache-php-fpm", "node", "python"}
 
 // The types of DNS record that a user can make.
-var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"}
+var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"}
 
 // The values of a php.ini setting that is on or off.
 var iniBooleans = []string{"On", "Off", "on", "off", "1", "0"}
@@ -1294,6 +1525,9 @@ const MaxLogEntries = 1000
 // MaxLogFilters: The largest number of status codes or of methods in a search in the logs.
 const MaxLogFilters = 10
 
+// MaxLogForwarders: The largest number of log forwarders of a website.
+const MaxLogForwarders = 10
+
 // MinLowCacheTtl: The shortest time in seconds that the page cache keeps a page of a website.
 const MinLowCacheTtl = 60
 
@@ -1315,6 +1549,9 @@ const MaxPacks = 50
 // MaxPathUsers: The largest number of users of one password-protected path.
 const MaxPathUsers = 10
 
+// MaxPhpWorkers: The largest number of PHP workers of a website: the PHP-FPM processes or the FrankenPHP threads.
+const MaxPhpWorkers = 256
+
 // MaxProtectedPaths: The largest number of password-protected paths of a website.
 const MaxProtectedPaths = 20
 
@@ -1324,8 +1561,20 @@ const MaxSignInLimit = 600
 // MaxSignInPaths: The largest number of sign-in paths of a website.
 const MaxSignInPaths = 20
 
-// MaxWordpressPlugins: The largest number of plugins that the agent installs with a new WordPress site.
+// MaxStorageKeyGrants: The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets).
+const MaxStorageKeyGrants = 1000
+
+// MaxStorageKeys: The largest number of S3 keys of one storage instance.
+const MaxStorageKeys = 100
+
+// MaxWordpressDefaults: The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request.
+const MaxWordpressDefaults = 10
+
+// MaxWordpressPlugins: The largest number of plugins of the request to install a new WordPress site.
 const MaxWordpressPlugins = 10
+
+// MaxWordpressSteps: The largest number of WP-CLI commands in one change of a WordPress site.
+const MaxWordpressSteps = 50
 
 // MaxWordpressUpdates: The largest number of plugins or themes in one update of a WordPress site.
 const MaxWordpressUpdates = 200

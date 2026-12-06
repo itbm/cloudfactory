@@ -66,6 +66,10 @@ func (s *Service) BackupPanel(_ context.Context, r *connect.Request[agentv1.Back
 	return s.submit(s.Deps.BackupPanel(r.Msg))
 }
 
+func (s *Service) CheckPanelUpdate(_ context.Context, r *connect.Request[agentv1.CheckPanelUpdateRequest]) (*connect.Response[agentv1.JobAccepted], error) {
+	return s.submit(s.Deps.CheckPanelUpdate(r.Msg))
+}
+
 func (s *Service) CheckWordPress(_ context.Context, r *connect.Request[agentv1.CheckWordPressRequest]) (*connect.Response[agentv1.JobAccepted], error) {
 	return s.submit(s.Deps.CheckWordPress(r.Msg))
 }
@@ -320,6 +324,10 @@ func (s *Service) StageWordPress(_ context.Context, r *connect.Request[agentv1.S
 
 func (s *Service) UpdateAgent(_ context.Context, r *connect.Request[agentv1.UpdateAgentRequest]) (*connect.Response[agentv1.JobAccepted], error) {
 	return s.submit(s.Deps.UpdateAgent(r.Msg))
+}
+
+func (s *Service) UpdatePanel(_ context.Context, r *connect.Request[agentv1.UpdatePanelRequest]) (*connect.Response[agentv1.JobAccepted], error) {
+	return s.submit(s.Deps.UpdatePanel(r.Msg))
 }
 
 func (s *Service) UpdateWordPress(_ context.Context, r *connect.Request[agentv1.UpdateWordPressRequest]) (*connect.Response[agentv1.JobAccepted], error) {

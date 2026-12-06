@@ -23,9 +23,11 @@ use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
+use App\Services\Apps\Apps;
 use App\Services\Audit;
 use App\Services\BandwidthBlocks;
 use App\Services\ContainerImages;
@@ -41,6 +43,7 @@ use App\Services\Placement;
 use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
+use App\Services\Secrets\Secrets;
 use App\Services\WebsiteRemoval;
 use App\Services\WordPress;
 use App\Validation\Input;
@@ -81,7 +84,7 @@ class WebsiteController extends Controller
     {
         $request->validate(['status' => ['nullable', Rule::enum(WebsiteStatus::class)], 'q' => ['nullable', 'string', 'max:200']]);
         $websites = $this->visibleWebsites($request)
-            ->with(['image', 'domains', 'server', 'previewOf', 'projectEnvironment.project'])
+            ->with(['app', 'image', 'domains', 'server', 'previewOf', 'plan', 'projectEnvironment.project'])
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
             // whereLike ignores the case of the letters in each database engine.
             ->when($request->query('q'), fn ($q, $s) => $q->whereLike('name', '%'.$s.'%'))
@@ -118,6 +121,10 @@ class WebsiteController extends Controller
             // the administrator, one time.
             'wordpress' => ['sometimes', 'nullable', 'array'],
             ...($request->filled('wordpress') ? WordPress::installRules('wordpress.') : []),
+            // Install an app from an app pack (App\Services\Apps\Apps). The app gives the runtime
+            // settings, and the answer has the password of the administrator, one time.
+            'app' => ['sometimes', 'nullable', 'array:'.implode(',', Apps::INPUT), 'prohibits:wordpress,command,installCommand,documentRoot'],
+            ...($request->filled('app') ? Apps::rules($request->input('app')) : []),
             // The directory in /app that the web server serves, for example "web". "." is /app
             // itself, for the files of a different panel (docs/imports.md).
             'documentRoot' => ['sometimes', 'string', Input::rule('documentRoot')],
@@ -149,8 +156,10 @@ class WebsiteController extends Controller
         }
         $plan = Plan::findOrFail($planId);
         // An administrator can select each server with the web role, also a server that does
-        // not accept new websites. Placement uses the server group of the plan.
-        $server = isset($data['serverId']) ? Server::findOrFail($data['serverId']) : Placement::forWebsite($plan, $image, $user->isAdministrator());
+        // not accept new websites. Placement uses the server group of the plan, and prefers a
+        // server that can install the app.
+        $server = isset($data['serverId']) ? Server::findOrFail($data['serverId'])
+            : Placement::forWebsite($plan, $image, $user->isAdministrator(), prefer: isset($data['app']) ? Apps::placement($data['app']) : null);
         if (! $server) {
             throw ValidationException::withMessages(['serverId' => 'No server can get a new website now. An administrator must add a server with the web role, or turn on "Accept new websites" for a server.']);
         }
@@ -168,6 +177,10 @@ class WebsiteController extends Controller
             if (! $server->hasAgentFeature(WordPress::FEATURE)) {
                 throw ValidationException::withMessages(['wordpress' => "The agent on the server {$server->name} cannot install WordPress. Update the agent of the server, or select a different server."]);
             }
+        }
+        $appInput = $data['app'] ?? null;
+        if ($appInput !== null) {
+            Apps::check($request, $appInput, $kind, $image, $plan, $server);
         }
         $unixUser = self::unixUser($data['name']);
         $domain = null;
@@ -193,8 +206,8 @@ class WebsiteController extends Controller
             'planId' => $plan->id, 'imageId' => $image->id, 'serverId' => $server->id,
         ], $user);
 
-        $admin = null;
-        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, $user, &$admin) {
+        $admin = $appAdmin = null;
+        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, $appInput, $user, &$admin, &$appAdmin) {
             self::checkWebsiteLimit($customer);
             // The usual commands of the family, when the user gave none.
             $defaults = $image->appDefaults();
@@ -227,6 +240,9 @@ class WebsiteController extends Controller
                 [$site, $password] = WordPress::prepare($website, $wordpress, $user);
                 $admin = WordPressController::admin($website, $site, $password);
             }
+            if ($appInput !== null) {
+                $appAdmin = Apps::prepare($website, $appInput, $user);
+            }
 
             return $website;
         });
@@ -242,6 +258,7 @@ class WebsiteController extends Controller
             'website' => new WebsiteResource($website->fresh(['image', 'domains'])),
             'job' => new JobResource($job),
             ...($admin ? ['wordpress' => ['admin' => $admin]] : []),
+            ...($appInput !== null ? ['app' => ['admin' => $appAdmin]] : []),
         ], 202);
     }
 
@@ -288,13 +305,15 @@ class WebsiteController extends Controller
         if (isset($data['limits'])) {
             $changes['limits'] = $data['limits'];
         }
+        $oldWorkers = PhpWorkers::limitOf($website->plan);
         $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update($changes);
 
         $job = null;
         if ($plan) {
-            // Batch 1, finding 8: the limits and the extensions of the new plan reach the server.
-            PlanController::applyPlan($this->jobs, $website, $plan, ! isset($data['limits']));
+            // Batch 1, finding 8: the limits, the extensions and the PHP workers of the new plan
+            // reach the server.
+            PlanController::applyPlan($this->jobs, $website, $plan, ! isset($data['limits']), $oldWorkers);
             $job = $website->jobs()->first();
         }
         if (isset($data['limits'])) {
@@ -354,6 +373,8 @@ class WebsiteController extends Controller
         }
         // The website gets the current version of its own container image (docs/container-images.md).
         $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
+        // The install of an app continues when the website is made.
+        Apps::madeAgain($website);
 
         return $jobs->dispatch($website->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($website->fresh(['image', 'domains'])), "Create website {$website->name}", $website);
     }
@@ -490,6 +511,7 @@ class WebsiteController extends Controller
         $source = $this->findWebsite($request, $id);
         $this->refuseSuspended($source->customer);
         PlanFeatures::requireFor($source, 'staging');
+        Apps::refuseStaging($source);
         if (! $source->isPublic()) {
             throw ValidationException::withMessages(['website' => 'The panel makes a staging copy only of a website with a domain.']);
         }
@@ -538,11 +560,15 @@ class WebsiteController extends Controller
                 'unix_user' => self::unixUser($name),
                 'status' => WebsiteStatus::Starting,
                 'staging_of' => $source->id,
+                // The agent has no visitor statistics for the copy.
+                'visitor_stats' => false,
                 'managed_by_terraform' => false,
                 // The environment "staging" of the project of the website (docs/projects.md).
                 'project_environment_id' => Projects::environmentForStaging($source),
             ])->save();
             $copy->domains()->create($domain);
+            // The copy gets the variables of the source, also its references to secret managers.
+            Secrets::copyRefs($source, $copy);
             [$copies, $users, $credentials, $servers] = $this->copyDatabases($source, $copy);
 
             // FR-206: a WordPress site of the source connects to its database copy in the copy.
