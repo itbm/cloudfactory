@@ -653,7 +653,9 @@ put them in the order of their key numbers. With `"proxy": true`, give `proxied`
 AAAA and CNAME record. The panel copies these records to a zone that moves
 to the provider. It does not copy the NS records of the zone itself, a record of a type that the
 panel does not have, or a record that is not valid. The user sees the records that the panel did
-not copy.
+not copy. When `proxied` is `true` for a record that the zone has already, the panel turns on
+the proxy of that record. When it is `true` for a name of a website, the panel turns on the
+proxy of the records of the website.
 
 ### Errors
 

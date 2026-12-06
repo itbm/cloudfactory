@@ -37,7 +37,8 @@ The plugin needs Node.js 22. It has no dependencies.
 - A TTL that is longer than one day becomes one day, because Cloudflare does not accept more.
   The TTL "automatic" of Cloudflare is 300 seconds in the panel.
 - The operation `records` gives `proxied` for each A, AAAA and CNAME record. When a zone moves
-  to Cloudflare, the panel keeps the proxy setting of each record that it copies.
+  to Cloudflare, the panel keeps the proxy setting of each record that it copies. When the zone
+  has the record already, or the record is for a website, the panel only turns the proxy on.
 - When the zone is not at Cloudflare and the account has an account ID, the plugin adds the
   zone. Without an account ID, add the zone at Cloudflare first.
 - When DNSSEC is on in the panel, the plugin turns on DNSSEC at Cloudflare and gives the DS

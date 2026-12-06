@@ -178,6 +178,77 @@ class DnsProxyTest extends TestCase
             $zone->records()->whereNull('managed')->orderBy('name')->orderBy('type')->get()->mapWithKeys(fn ($r) => ["{$r->name} {$r->type}" => $r->proxied])->all());
     }
 
+    /**
+     * The records of a website stay when the zone comes from the provider, but the provider can
+     * have the proxy on for the name. Then the records of the website keep the proxy on, so that
+     * the next sync does not show the address of the server in the public DNS.
+     */
+    public function test_the_import_from_the_provider_keeps_the_proxy_of_the_name_of_a_website(): void
+    {
+        $web = $this->server(['addresses' => ['203.0.113.7', '2001:db8::7'], 'agent_token_hash' => hash('sha256', 'cfa_web'), 'certificate_fingerprint' => str_repeat('ab', 32), 'local' => true]);
+        $this->website($this->customer, $web, $this->image(), 'example.com');
+        $this->website($this->customer, $web, $this->image(), 'blog.example.com');
+        $this->remote = [
+            ['name' => '@', 'type' => 'A', 'ttl' => 300, 'value' => '198.51.100.1', 'proxied' => true],
+            ['name' => 'blog', 'type' => 'A', 'ttl' => 300, 'value' => '198.51.100.1', 'proxied' => false],
+            ['name' => 'www', 'type' => 'A', 'ttl' => 300, 'value' => '192.0.2.5', 'proxied' => true],
+        ];
+        $zone = $this->zone($this->account());
+
+        $setting = fn () => $zone->records()->whereIn('type', ['A', 'AAAA'])->orderBy('name')->orderBy('type')->get()
+            ->mapWithKeys(fn ($r) => ["{$r->name} {$r->type} {$r->value}" => [$r->managed, $r->proxied]])->all();
+        $this->assertSame([
+            '@ A 203.0.113.7' => ['website', true],
+            '@ AAAA 2001:db8::7' => ['website', true],
+            'blog A 203.0.113.7' => ['website', false],
+            'blog AAAA 2001:db8::7' => ['website', false],
+            'www A 192.0.2.5' => [null, true],
+        ], $setting());
+        $this->assertSame(['The panel made the address records of this name for a website on this panel. The website keeps them, with the proxy on.', 'The panel made the address records of this name for a website on this panel. The website keeps them.'],
+            array_column($zone->provider_state['imported']['skipped'], 'reason'));
+
+        $records = collect($this->synced($zone))->keyBy(fn ($r) => "{$r['name']} {$r['type']}");
+        $this->assertTrue($records['@ A']['proxied']);
+        $this->assertTrue($records['@ AAAA']['proxied']);
+        $this->assertFalse($records['blog A']['proxied']);
+    }
+
+    /**
+     * A zone that moves to Cloudflare can have records that Cloudflare has already. The import
+     * turns on the proxy of such a record when Cloudflare has it on. It does not turn the proxy
+     * off.
+     */
+    public function test_a_zone_that_moves_keeps_the_proxy_of_the_records_that_the_provider_has(): void
+    {
+        $zone = $this->zone(null);
+        $path = "/api/v1/dns-zones/{$zone->id}/records";
+        foreach (['www' => '192.0.2.10', 'api' => '192.0.2.11', 'old' => '192.0.2.12'] as $name => $value) {
+            $this->postJson($path, ['type' => 'A', 'name' => $name, 'value' => $value])->assertAccepted();
+        }
+        $setting = fn () => $zone->records()->where('type', 'A')->whereNull('managed')->orderBy('name')->pluck('proxied', 'name')->all();
+
+        $this->remote = [
+            ['name' => 'www', 'type' => 'A', 'ttl' => 300, 'value' => '192.0.2.10', 'proxied' => true],
+            ['name' => 'api', 'type' => 'A', 'ttl' => 300, 'value' => '192.0.2.11', 'proxied' => false],
+        ];
+        $cloudflare = $this->account();
+        $this->postJson("/api/v1/dns-zones/{$zone->id}/move", ['accountId' => $cloudflare->id])->assertAccepted();
+        $this->assertSame(['api' => false, 'old' => false, 'www' => true], $setting());
+        $this->assertSame(2, $zone->fresh()->provider_state['imported']['existing']);
+        $this->assertTrue(collect($this->synced($zone))->firstWhere('name', 'www')['proxied']);
+
+        // A second account at Cloudflare has the proxy of "old" on, and of "www" off.
+        $this->remote = [
+            ['name' => 'www', 'type' => 'A', 'ttl' => 300, 'value' => '192.0.2.10', 'proxied' => false],
+            ['name' => 'old', 'type' => 'A', 'ttl' => 300, 'value' => '192.0.2.12', 'proxied' => true],
+        ];
+        $second = $this->postJson('/api/v1/dns-accounts', [
+            'name' => 'Second Cloudflare', 'pluginId' => $cloudflare->plugin_id, 'provider' => 'cloudflare', 'credentials' => ['apiToken' => 'other-token'], 'customerId' => $this->customer->id,
+        ])->assertCreated()->json('id');
+        $this->postJson("/api/v1/dns-zones/{$zone->id}/move", ['accountId' => $second])->assertAccepted();
+        $this->assertSame(['api' => false, 'old' => true, 'www' => true], $setting());
+    }
+
     public function test_the_records_of_a_website_do_not_use_the_proxy_until_the_user_turns_it_on(): void
     {
         $web = $this->server(['addresses' => ['203.0.113.7', '2001:db8::7'], 'agent_token_hash' => hash('sha256', 'cfa_web'), 'certificate_fingerprint' => str_repeat('ab', 32), 'local' => true]);
@@ -274,17 +345,44 @@ class DnsProxyTest extends TestCase
         Queue::assertPushed(AdvanceCertificateOrder::class, 3);
     }
 
-    public function test_the_panel_gets_no_certificate_when_the_zone_is_not_in_use(): void
+    /**
+     * The public DNS uses the records of a zone only when the registrar gives the name servers of
+     * the zone. Before that, a proxied domain does not point to the server, and the panel gets
+     * no certificate for it.
+     */
+    public function test_a_domain_behind_the_proxy_of_a_zone_that_is_not_in_use_does_not_point_to_its_server(): void
     {
         $web = $this->server(['addresses' => ['203.0.113.7'], 'agent_token_hash' => hash('sha256', 'cfa_web'), 'certificate_fingerprint' => self::LOCAL_FINGERPRINT, 'local' => true]);
         $website = $this->website($this->customer, $web, $this->image(), 'example.com');
         $zone = $this->zone($this->account());
+        $website->domains()->create(['name' => 'www.example.com', 'kind' => 'alias', 'verification_token' => 'cf-test', 'verified_at' => now()]);
+        $path = "/api/v1/dns-zones/{$zone->id}/records";
         $apex = $zone->records()->where(['name' => '@', 'type' => 'A'])->value('id');
-        $this->patchJson("/api/v1/dns-zones/{$zone->id}/records/{$apex}", ['proxied' => true])->assertAccepted();
+        $this->patchJson("{$path}/{$apex}", ['proxied' => true])->assertAccepted();
+        // www goes through the proxy to a name in a zone on the DNS servers of the panel.
+        $origin = $this->zone(null, 'example.net');
+        $this->postJson("/api/v1/dns-zones/{$origin->id}/records", ['type' => 'A', 'name' => 'origin', 'value' => '203.0.113.7'])->assertAccepted();
+        $this->postJson($path, ['type' => 'CNAME', 'name' => 'www', 'value' => 'origin.example.net', 'proxied' => true])->assertAccepted();
+        Queue::fake();
+        $report = fn () => $this->asLocalAgent('cfa_web')->postJson('/api/agent/v1/report', ['agentVersion' => '0.1.0', 'domains' => [
+            ['name' => 'example.com', 'dnsPointsHere' => false, 'certificate' => 'pending'],
+            ['name' => 'www.example.com', 'dnsPointsHere' => false, 'certificate' => 'pending'],
+        ]])->assertOk();
+        $points = fn () => $website->domains()->orderBy('name')->pluck('dns_points_here', 'name')->all();
 
         // The registrar does not have the name servers of Cloudflare yet.
-        $this->asLocalAgent('cfa_web')->postJson('/api/agent/v1/report', ['agentVersion' => '0.1.0', 'domains' => [['name' => 'example.com', 'dnsPointsHere' => false, 'certificate' => 'pending']]])->assertOk();
-        $this->assertTrue($website->domains()->sole()->dns_points_here);
+        $report();
+        $this->assertSame(['example.com' => false, 'www.example.com' => false], $points());
         $this->assertSame(0, Certificate::count());
+
+        // The public DNS uses the zone at Cloudflare, but not the zone of the target of www.
+        $zone->update(['delegation' => DnsZone::HERE]);
+        $report();
+        $this->assertSame(['example.com' => true, 'www.example.com' => false], $points());
+        $this->assertSame([['example.com']], Certificate::all()->pluck('names')->all());
+
+        $origin->update(['delegation' => DnsZone::HERE]);
+        $report();
+        $this->assertSame(['example.com' => true, 'www.example.com' => true], $points());
     }
 }

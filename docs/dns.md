@@ -252,10 +252,16 @@ does not find its own address for the domain. Also, a certificate with HTTP vali
 through the proxy, for example when Cloudflare sends all requests to HTTPS.
 
 For each domain of a website, the panel looks at the records of the zone of the panel. The
-domain is behind the proxy when the zone has an A, AAAA or CNAME record for the domain with the
-proxy on, and the records lead to an address of the server of the website. The panel follows
-CNAME records to the zones of the same customer, and it uses a wildcard record when the domain
-has no records. For a domain behind the proxy, the panel does these things:
+domain is behind the proxy when these conditions are true:
+
+- The zone has an A, AAAA or CNAME record for the domain with the proxy on.
+- The records lead to an address of the server of the website. The panel follows CNAME records
+  to the zones of the same customer, and it uses a wildcard record when the domain has no
+  records.
+- The public DNS uses each of these zones. Thus the registrar of the domain gives the name
+  servers of Cloudflare. Until then, the public DNS gives the old records of the domain.
+
+For a domain behind the proxy, the panel does these things:
 
 - The panel shows that the domain points to the server. It does this when the server reports
   the state of its domains, approximately one time each minute.
@@ -265,8 +271,6 @@ has no records. For a domain behind the proxy, the panel does these things:
 
 The panel does not get the certificate in these conditions:
 
-- The registrar of the domain does not give the name servers of Cloudflare. The certificate
-  authority cannot see the TXT record of the validation.
 - The customer has the maximum number of certificates.
 - The customer is suspended.
 - The panel uses the name for its own certificate.
@@ -285,7 +289,13 @@ you do not need it.
 - When a zone moves between two accounts at Cloudflare, each record keeps its setting.
 - When a zone moves to a DNS provider with no proxy, or to the DNS servers of the panel, the
   records have no proxy setting.
-- When a zone comes from Cloudflare, the panel copies the proxy setting of each record.
+- When a zone comes from Cloudflare, the panel copies the proxy setting of each record that it
+  adds.
+- When Cloudflare has the proxy on for a record that the zone has already, the panel turns on
+  the proxy of the record. When Cloudflare has the proxy on for a name of a website, the panel
+  turns on the proxy of the records of the website for the name.
+- A move or an import does not turn off the proxy of a record. When the proxy goes off, the
+  public DNS shows the address of the server.
 
 ## Zone files
 

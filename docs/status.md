@@ -375,7 +375,7 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/pages/DnsPage.tsx`
   - `docs/dns.md`
 
-- The proxy of Cloudflare: a switch for each A, AAAA and CNAME record of a zone at Cloudflare, in the web panel and with `cf dns add` and `cf dns set` (`--proxied` and `--no-proxied`). The panel is the source of the setting, and the Cloudflare plugin sends it with an automatic TTL. The panel shows that a proxied domain of a website points to the server of the website, and gets a certificate with DNS validation for it. Refer to [dns.md](dns.md#the-proxy-of-cloudflare). Not tested on a real server: the proxy at Cloudflare (the tests of the plugin use a fake of the API) and the certificates of proxied domains from Let's Encrypt
+- The proxy of Cloudflare: a switch for each A, AAAA and CNAME record of a zone at Cloudflare, in the web panel and with `cf dns add` and `cf dns set` (`--proxied` and `--no-proxied`). The panel is the source of the setting, and the Cloudflare plugin sends it with an automatic TTL. A move or an import from Cloudflare turns on the proxy of the records that Cloudflare proxies, also of the records of a website, but does not turn it off. When the public DNS uses the zone, the panel shows that a proxied domain of a website points to the server of the website, and gets a certificate with DNS validation for it. Refer to [dns.md](dns.md#the-proxy-of-cloudflare). Not tested on a real server: the proxy at Cloudflare (the tests of the plugin use a fake of the API) and the certificates of proxied domains from Let's Encrypt
 
   Where:
 

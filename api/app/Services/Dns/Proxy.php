@@ -30,7 +30,7 @@ use Illuminate\Validation\ValidationException;
  * domain of a website that goes through the proxy to the server of the website, the panel:
  *
  * - shows that the domain points to the server ("dns_points_here"), because the zone of the
- *   panel has the record;
+ *   panel has the record, and the public DNS uses the zone;
  * - gets a certificate with DNS validation (DNS-01) for the domain, when the customer has no
  *   certificate for it. The panel can change the zone, so the validation does not need the
  *   address of the server.
@@ -135,7 +135,8 @@ class Proxy
      * The verified domains of the websites of a server that go through a proxy to the server,
      * with their website. A domain goes through a proxy when the zone of the customer with the
      * name has a proxied A, AAAA or CNAME record for it, and the records lead to an address of
-     * the server. The panel follows CNAME records to the zones of the same customer.
+     * the server. The panel follows CNAME records to the zones of the same customer. The public
+     * DNS must use each of these zones (DnsZone::delegatedHere): else it gives different records.
      *
      * @param  list<string>  $only  Only these names.
      * @return array<string, Website>
@@ -168,9 +169,9 @@ class Proxy
     }
 
     /**
-     * True when the A, AAAA and CNAME records of a name lead to one of the addresses. The first
-     * name must have a proxied record. A name with no records uses the wildcard record of its
-     * parent, as in the DNS.
+     * True when the A, AAAA and CNAME records of a name lead to one of the addresses, in zones
+     * that the public DNS uses. The first name must have a proxied record. A name with no records
+     * uses the wildcard record of its parent, as in the DNS.
      *
      * @param  Collection<int, DnsZone>  $zones  The zones of the customer.
      * @param  list<string>  $addresses
@@ -178,7 +179,7 @@ class Proxy
     private static function leads(Collection $zones, string $name, array $addresses, bool $first, int $hops): bool
     {
         $zone = self::zoneIn($zones, $name);
-        if ($zone === null) {
+        if ($zone === null || ! $zone->delegatedHere()) {
             return false;
         }
         $relative = $zone->relative($name);
