@@ -336,6 +336,19 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/projects.go`
   - `docs/projects.md`
 
+- Secret managers: an environment variable of a website, of a project or of an environment, and a build secret of a Git source, can get its value from HashiCorp Vault or OpenBao (KV version 2, with a token or an AppRole), Infisical (a machine identity) or Doppler (a service token or a service account). Each account belongs to one customer, and the panel keeps its credentials encrypted. The panel reads the values when it sends a job, checks them with the rules of a variable or of a build secret, and keeps no copy. A reference counts as one variable in the limit of 50. If a secret manager does not answer, the job fails before the agent gets it, and the old container or the live release continues. The panel connects only to a public address that it checked, with no redirects and a time limit. Only an administrator can set an address in a private network. A staging copy gets the references of its website, and a preview gets them with the setting of the previews. The card **Secret managers** (on **My account**, and on **Projects** for an administrator), the choice **From a secret manager** in the card **Environment variables** of a website, in the variables of the projects and in the card **Build secrets**, `cf secret-managers`, `cf env set --from` and `/v1/secret-accounts`. A new address of an account needs the credentials again. All reads of one job have 20 seconds together. A team member with a list of websites cannot change the accounts or the references, and cannot replace a reference with a value. Not tested on a real Vault, OpenBao, Infisical or Doppler: the tests use fake answers of their APIs
+
+  Where:
+
+  - `api/app/Services/Secrets`
+  - `api/app/Http/Controllers/Api/SecretAccountController.php`
+  - `api/app/Http/Controllers/Api/SecretRefController.php`
+  - `cli/cmd/cf/secretmanagers.go`
+  - `web/src/api/secrets.ts`
+  - `web/src/features/SecretReferences.tsx`
+  - `web/src/pages/SecretManagers.tsx`
+  - `docs/secret-managers.md`
+
 - DNS hosting: a customer makes zones and records, and the plan of the customer gives the number of its zones. Each server with the role `dns` has one Knot DNS container in gVisor
 
   Where:

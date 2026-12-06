@@ -134,6 +134,11 @@ class Description
         if ($files && ! $withFiles) {
             $warnings[] = ['item' => "websites/{$w->name}", 'message' => 'The panel could not make this website on its server, so the export has no files of it.'];
         }
+        $variables = Variables::forWebsite($w);
+        $secrets = array_keys(array_diff_key($variables, Variables::plain($variables)));
+        if ($secrets !== []) {
+            $warnings[] = ['item' => "websites/{$w->name}", 'message' => 'The values of these variables are in a secret manager, so the export does not have them: '.implode(', ', $secrets).'.'];
+        }
 
         return [
             'name' => $w->name,
@@ -157,8 +162,9 @@ class Description
             ],
             'limits' => $w->limits,
             'domains' => $w->domains->sortBy('name')->map(fn (Domain $d) => ['name' => $d->name, 'kind' => $d->kind->value])->values()->all(),
-            // With the shared variables of its project: a different panel has no projects.
-            'environment' => (object) Variables::forWebsite($w),
+            // With the shared variables of its project: a different panel has no projects. The
+            // export has no references to secret managers: a different panel cannot read them.
+            'environment' => (object) Variables::plain($variables),
             'cronJobs' => $w->cronJobs->map(fn ($c) => ['schedule' => $c->schedule, 'command' => $c->command, 'enabled' => (bool) $c->enabled])->values()->all(),
             'deploy' => $source ? [
                 'repository' => $source->repository,

@@ -30,6 +30,7 @@ func init() {
 		"container-images", "container-image",
 		"exports", "export",
 		"maintenance",
+		"secret-managers", "secret-manager",
 		"server-groups", "server-group",
 		"storage",
 		"customers", "customer", "users", "user", "plans", "plan", "audit", "account", "rollouts", "rollout", "tokens", "token",

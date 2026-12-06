@@ -14,6 +14,7 @@ use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
 use App\Services\Packs\Packs;
 use App\Services\Projects\Variables;
+use App\Services\Secrets\Secrets;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -37,13 +38,15 @@ class AgentClient
     {
         $server = $job->server;
         $payload = $job->payload;
+        // One time limit for all reads of the secret managers of this send.
+        $secrets = app(Secrets::class);
 
         self::connection($server)
             ->acceptJson()
             ->withHeaders(['Connect-Protocol-Version' => '1'])
             ->post('/'.self::SERVICE.'/'.$job->action->value, [
                 'jobId' => $job->id,
-                ...self::withWebsiteValues($job, $payload),
+                ...self::withWebsiteValues($job, $payload, $secrets),
                 // The pages of the brand and the maintenance mode, with their current values.
                 ...WebsiteEdge::forJob($job),
                 // The secrets of a mail cluster are not in the job.
@@ -71,7 +74,7 @@ class AgentClient
                 ]] : []),
                 // G05: a backup of the panel gets the shared key, and no password.
                 ...PanelBackups::credentialsFor($job),
-                ...($job->action === AgentAction::Deploy ? self::deploySecrets($job) : []),
+                ...($job->action === AgentAction::Deploy ? self::deploySecrets($job, $secrets) : []),
                 // The ticket of the terminal relay is not in the job either.
                 ...($job->action === AgentAction::OpenTerminal ? TerminalTickets::forAgent($job, $server) : []),
             ])
@@ -88,7 +91,7 @@ class AgentClient
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
-    private static function withWebsiteValues(AgentJob $job, array $payload): array
+    private static function withWebsiteValues(AgentJob $job, array $payload, Secrets $secrets): array
     {
         if ($job->action === AgentAction::SetWebsiteSecurity && $job->website_id) {
             $website = Website::whereKey($job->website_id)->first();
@@ -99,8 +102,9 @@ class AgentClient
             return $payload;
         }
         $website = Website::whereKey($job->website_id)->first();
-        // The variables of the project of the website, of its environment and of the website.
-        $variables = $website ? Variables::forWebsite($website) : [];
+        // The variables of the project of the website, of its environment and of the website,
+        // with the values of the references to secret managers.
+        $variables = $website ? Variables::forAgent($website, $secrets) : [];
         if ($variables) {
             $payload['website']['environment'] = (object) $variables;
         }
@@ -123,7 +127,7 @@ class AgentClient
      *
      * @return array<string, mixed>
      */
-    private static function deploySecrets(AgentJob $job): array
+    private static function deploySecrets(AgentJob $job, Secrets $secrets): array
     {
         $source = GitSource::where('website_id', $job->website_id)->first();
         if (! $source) {
@@ -132,7 +136,8 @@ class AgentClient
 
         return [
             'deployKey' => self::deployKeyFor($source),
-            'secrets' => (object) ($source->secrets ?? []),
+            // With the values of the references to secret managers (docs/secret-managers.md).
+            'secrets' => (object) $secrets->forBuild($source),
         ];
     }
 
