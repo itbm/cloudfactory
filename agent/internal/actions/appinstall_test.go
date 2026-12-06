@@ -211,14 +211,6 @@ func appSite(t *testing.T) (*Deps, *execx.Fake, *fakeEdge, string) {
 	return d, f, edge, sum
 }
 
-func stepNames(job jobs.Job) []string {
-	var names []string
-	for _, s := range job.Steps {
-		names = append(names, s.Name)
-	}
-	return names
-}
-
 // inputOf gives the standard input of the first command with the prefix and the text.
 func inputOf(f *execx.Fake, prefix, text string) string {
 	for i, c := range f.Calls {
