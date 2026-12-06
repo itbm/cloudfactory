@@ -295,14 +295,13 @@ func (c *Client) SetSenderRules(ctx context.Context, domain string, rules []Send
 		}
 		want[key] = r.value()
 	}
-	changed, err := c.senderChecks(ctx)
-	if err != nil {
+	if _, err := c.senderChecks(ctx); err != nil {
 		return err
 	}
-	if changed {
-		if err := c.reload(ctx, "ReloadSettings"); err != nil {
-			return err
-		}
+	// The checks apply only after a reload of the settings. The job reloads them each time:
+	// when a reload failed after a change, the checks are already there in the next run.
+	if err := c.reload(ctx, "ReloadSettings"); err != nil {
+		return err
 	}
 	current, err := c.senderEntries(ctx)
 	if err != nil {
