@@ -20,7 +20,10 @@ option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v
 // order (docs/development.md#agent-protocol).
 import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
+import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
+import "cloudfactory/agent/v1/visitorstats.proto";
+import "cloudfactory/agent/v1/wordpress.proto";
 
 service AgentService {
   // The methods that make a job, in alphabetical order. Keep the order: then two pull requests
@@ -38,6 +41,10 @@ service AgentService {
   // are available. The result has the inventory.
   rpc CheckWordPress(CheckWordPressRequest) returns (JobAccepted);
   rpc ConfigureHost(ConfigureHostRequest) returns (JobAccepted);
+  // Changes a WordPress site with WP-CLI commands from the panel (wordpress.proto): the
+  // plugins, the themes, the users, a one-time sign-in link and the settings in wp-config.php.
+  // Then the agent reads the inventory of the site again.
+  rpc ConfigureWordPress(ConfigureWordPressRequest) returns (JobAccepted);
   rpc CreateDatabase(CreateDatabaseRequest) returns (JobAccepted);
   rpc CreateWebsite(WebsiteRequest) returns (JobAccepted);
   rpc DeleteDatabase(DeleteDatabaseRequest) returns (JobAccepted);
@@ -122,6 +129,9 @@ service AgentService {
   rpc SetDnsSecondaries(SetDnsSecondariesRequest) returns (JobAccepted);
   rpc SetDnsZones(SetDnsZonesRequest) returns (JobAccepted);
   rpc SetLimits(SetLimitsRequest) returns (JobAccepted);
+  // Sets the log forwarders of a website (logforwarding.proto). The agent keeps them in a file of
+  // the worker and sends the new entries of the logs of the website.
+  rpc SetLogForwarding(SetLogForwardingRequest) returns (JobAccepted);
   rpc SetMailAlias(SetMailAliasRequest) returns (JobAccepted);
   rpc SetMailDomain(MailDomainRequest) returns (JobAccepted);
   // Sets the catch-all address and the sender rules of a mail domain.
@@ -143,6 +153,9 @@ service AgentService {
   // Storage servers (storage.proto).
   rpc SetStorageInstance(SetStorageInstanceRequest) returns (JobAccepted);
   rpc SetStorageServer(SetStorageServerRequest) returns (JobAccepted);
+  // Turns the visitor statistics of a website on or off (visitorstats.proto). Off removes the
+  // days of the website.
+  rpc SetVisitorStats(SetVisitorStatsRequest) returns (JobAccepted);
   // Sets the settings of a website in the edge proxy that are not its protection: the
   // maintenance mode and the page of a stopped website (WebsiteEdge). The agent keeps the value
   // with the website and changes only the edge route. The container does not restart.
@@ -176,8 +189,13 @@ service AgentService {
   // The last requests of a website that the firewall of the edge proxy blocked or detected.
   // This method does not make a job.
   rpc GetFirewallEvents(GetFirewallEventsRequest) returns (FirewallEvents);
+  // The state of each log forwarder of a website: the entries that it sent and dropped, and the
+  // last error. This method does not make a job.
+  rpc GetLogForwarding(GetLogForwardingRequest) returns (LogForwardingState);
   // Returns the actual state of the server.
   rpc GetStatus(GetStatusRequest) returns (HostStatus);
+  // The visitor statistics of a website for a range of days. This method does not make a job.
+  rpc GetVisitorStats(GetVisitorStatsRequest) returns (VisitorStats);
   rpc ListFiles(FileRequest) returns (FileList);
   rpc MakeDirectory(FileRequest) returns (FileEntry);
   rpc MoveFile(MoveFileRequest) returns (FileEntry);
@@ -194,6 +212,9 @@ service AgentService {
   rpc SearchMailLogs(SearchMailLogsRequest) returns (MailLogSearchResult);
   rpc SetAutoresponder(SetAutoresponderRequest) returns (Autoresponder);
   rpc SetFileMode(SetFileModeRequest) returns (FileModeSet);
+  // Sends one test entry to a log forwarder now, with a short time limit. The result has the
+  // error, or no error. This method does not make a job.
+  rpc TestLogForwarder(TestLogForwarderRequest) returns (TestLogForwarderResult);
   rpc WriteFile(WriteFileRequest) returns (FileEntry);
 }
 
@@ -239,6 +260,9 @@ message Website {
   bool worker_mode = 7;
   repeated string extensions = 8;
   map<string, string> php_ini = 9;
+  // A PHP runtime: the largest number of PHP workers, the PHP-FPM processes or the FrankenPHP
+  // threads. Each worker answers one request at a time. 0 means DefaultPHPWorkers.
+  uint32 php_workers = 21;
   Limits limits = 10;
   repeated Domain domains = 11;
   // Runtime "custom": the port in the container that serves HTTP. 0 means 8080 (FR-307).
@@ -304,6 +328,10 @@ message WebsiteSecurity {
   // paths. The edge proxy answers more requests with status 429. 0 means no limit.
   int32 sign_in_limit = 7;
   repeated string sign_in_paths = 8;
+  // IP addresses and ranges that can open the administration of WordPress: /wp-admin/ and
+  // /wp-login.php, in the document root or in a directory. admin-ajax.php and admin-post.php
+  // stay open, because the pages of the site use them. No value: each address can open them.
+  repeated string admin_allow = 9;
 }
 
 message ProtectedPath {
@@ -1661,9 +1689,15 @@ message InstallWordPressRequest {
   // the name later, when the owner verifies the domain.
   string url = 12;
   // The slugs of the plugins from WordPress.org that the agent installs and activates after
-  // WordPress, for example "woocommerce". Up to 10. A plugin that does not install does not stop
-  // the install: the result gives its error.
+  // WordPress, for example "woocommerce". Up to 20: the plugins of the plan, then the plugins
+  // of the request. A plugin that does not install does not stop the install: the result gives
+  // its error.
   repeated string plugins = 13;
+  // The slug of a theme from WordPress.org that the agent installs and activates after the
+  // plugins: the theme of the plan. When WordPress does not load with the theme, the agent
+  // activates the previous theme again. A theme that does not install does not stop the
+  // install: the result gives its error.
+  string theme = 14;
 }
 
 message CheckWordPressRequest {

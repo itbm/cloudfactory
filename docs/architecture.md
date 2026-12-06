@@ -459,12 +459,63 @@ for the log search of the panel.
   the logs directory has more than 4 GiB. The worker owns the directory (mode `0700`).
 - The agent removes the access log of a website when it removes the website.
 
+### Log forwarding
+
+The worker of the agent can also send the logs of a website to services of the customer: a
+syslog server over TLS, Grafana Loki or an HTTP log intake (`agent/internal/logship`). Refer
+to [log-forwarding.md](log-forwarding.md).
+
+```text
+                              ┌──► tap ──► visitor statistics ──► <dataDir>/stats/<website ID>/<day>.json
+                              │            (20,000 entries)
+ Caddy (cf-edge) ──► sitelogs.Receiver ──► tap ──┐
+                                                 ├──► queue of each forwarder ──► syslog+tls / Loki / HTTPS
+ website.log ──► cf-agent log-follow ──► worker ─┘     (10,000 entries or 4 MiB)
+              (as the website user)
+```
+
+- The receiver gives each entry of the access log to its taps (`sitelogs.Receiver.Taps`)
+  after it parses the entry. The tap of the log forwarding copies the entry to the bounded
+  queue of each forwarder of the website, and returns at once. A full queue drops the entry
+  and counts it. All queues of the server together have at most 64 MiB.
+- For the output and the errors, the worker starts `cf-agent log-follow <file>` as the
+  website user, as for the log search. The command writes each new line of the file as JSON
+  to its standard output. It starts at the end of the file, and follows the inode and the
+  offset when Podman starts a new file. The root helper has no new form for it.
+- The worker connects only to public addresses. It checks each address of the host when it
+  connects, uses no proxy and does not follow redirects.
+- The worker keeps the forwarders of each website in `<dataDir>/logship/<website ID>.json`
+  (mode `0600`). The panel sends the full list after each change (`SetLogForwarding`).
+
+### Visitor statistics
+
+The worker of the agent counts the requests of the websites that have statistics on
+(`agent/internal/visitorstats`). The upper path of the diagram above is the statistics.
+Refer to [visitor-statistics.md](visitor-statistics.md).
+
+- The tap of the statistics puts each entry of the access log in a queue of 20,000 entries,
+  and returns at once. A full queue drops the entry and counts it.
+- The aggregator keeps the current day of each website in memory: the counters, the top
+  lists (space-saving, 1,000 items) and a HyperLogLog sketch of the visitors (16,384
+  registers). It writes the day to `<dataDir>/stats/<website ID>/<YYYY-MM-DD>.json` (mode
+  `0600`) each minute and when the worker stops. A day that ended keeps the 100 largest
+  items of each list and the estimate of the visitors, with no registers.
+- The hash of a visitor is SHA-256 of a random salt of the day, the IP address and the user
+  agent. The salt is in `<dataDir>/stats/salt-<YYYY-MM-DD>` (mode `0600`). The worker
+  deletes it at the end of the day (UTC).
+- The worker finds the country in a MaxMind DB file (`visitorstats.Geo`): the DB-IP Country
+  Lite database, which it downloads each month to `<dataDir>/geoip`, or a local file (the
+  setting `geoip`). It opens a new file with no restart.
+- The panel turns the statistics on or off with the job `SetVisitorStats`, and reads a range
+  of days with `GetVisitorStats`. The panel keeps only the switch (`websites.visitor_stats`).
+
 ### Protection of a website
 
-The edge proxy can protect a website that has domains. The protection has four parts: a
-firewall, IP address rules, password-protected paths and a sign-in limit. The user sets them
-on the **Security** tab of the website, with `cf security` or with
-`/v1/websites/{id}/security`.
+The edge proxy can protect a website that has domains. The protection has five parts: a
+firewall, IP address rules, password-protected paths, a sign-in limit and the access list of
+wp-admin. The user sets them on the **Security** tab of the website, with `cf security` or with
+`/v1/websites/{id}/security`. The access list of wp-admin is on the **WordPress** tab
+([wordpress.md](wordpress.md#access-to-wp-admin)).
 
 The panel keeps the protection in the column `security` of the website. The job
 `SetWebsiteSecurity` sends it to the agent, and the panel also adds it to each job that makes
@@ -476,6 +527,8 @@ The route of a protected website has these steps, in this order:
 1. The block list. The edge proxy refuses a request from an address in the list with the
    status 403.
 2. The allow list. When the list has addresses, the edge proxy refuses a request from each
+   other address with the status 403. Then the access list of wp-admin: when it has
+   addresses, the edge proxy refuses a request for `wp-admin` or `wp-login.php` from each
    other address with the status 403.
 3. The sign-in limit. The handler `rate_limit` (caddy-ratelimit) counts the POST requests to
    the sign-in paths from each client address in a window of 1 minute. After the limit, the
@@ -1804,10 +1857,12 @@ The job `InstallWordPress` has these steps:
    updates, not WordPress. For Apache, the agent writes the rewrite rules to `.htaccess`.
    FrankenPHP sends each request with no file to `index.php`. The passwords go to WP-CLI on
    standard input, not in the arguments.
-5. **Install plugins.** `wp plugin install --activate` for each plugin of the install request
-   (`wordpress.plugins` in the API, up to 10 slugs from WordPress.org). A plugin that does not
-   install does not stop the job: WordPress works without it. The result of the job gives the
-   error of each such plugin, and the WordPress tab shows them.
+5. **Install plugins.** `wp plugin install --activate` for each plugin of the plan, and then
+   for each plugin of the install request (`wordpress.plugins` in the API, up to 10 slugs
+   from WordPress.org). A plugin that does not install does not stop the job: WordPress works
+   without it. The result of the job gives the error of each such plugin, and the WordPress
+   tab shows them. Then `wp theme install --activate` for the theme of the plan, with a check
+   that WordPress loads. Refer to [wordpress.md](wordpress.md#defaults-of-a-plan).
 6. **Check WordPress.** The agent reads the versions and the updates.
 
 The site address is `https://<website name>`. A domain that is not verified is not in the
@@ -1908,6 +1963,17 @@ The copy has its own record of the site, with the status `copying` until the job
 complete. The automatic updates of the copy are off. When `StageWordPress` fails, the copy
 still uses its database copy: the **WordPress** tab shows the error, and the owner can use
 WP-CLI.
+
+### WordPress tools
+
+The **WordPress** tab also changes the plugins, the themes, the users and the debug mode of a
+site that is ready, and makes one-time sign-in links. Each change is a job
+`ConfigureWordPress`: the agent runs a list of WP-CLI commands with no shell, and then reads
+the site again. After an activation, the agent makes sure that WordPress loads, and runs the
+undo commands when it does not. A sign-in link adds the must-use plugin
+`cloudfactory-sign-in.php`, which signs in with the token of the link one time. A plan can
+give plugins and a theme to each new site: the job `InstallWordPress` installs them after
+WordPress. Refer to [wordpress.md](wordpress.md).
 
 ## Uptime checks
 

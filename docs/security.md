@@ -168,6 +168,12 @@ The product specification, section 6.4, gives the requirements.
 - The search of the container log runs as the website user, with the same limits as the file
   manager. The agent removes the control characters from each entry (finding G5-09), and the
   CLI removes them again before it writes to a terminal.
+- The visitor statistics are off by default. When they are on, the agent keeps no IP address
+  and no full user agent: it keeps the path with no query, the host of the referrer, the
+  country, the family of the browser and the name of a robot. The hash of a visitor uses a
+  random salt of the day. The salt is in a file of mode `0600`, and the agent deletes it at
+  the end of the day. The agent deletes the statistics of a website when they go off or when
+  the website goes. Refer to [visitor-statistics.md](visitor-statistics.md#privacy).
 
 ## WordPress
 
@@ -203,6 +209,24 @@ The product specification, section 6.4, gives the requirements.
 - WordPress does not update itself: the panel writes `AUTOMATIC_UPDATER_DISABLED` to
   `wp-config.php`. The panel does each update with a restore point and a health check, in
   the maintenance window of the server or when a user starts it.
+- A sign-in link of WordPress works one time, for 5 minutes from when the agent writes it.
+  The link always uses `https`, and the host is the name or a verified domain of the
+  website. The panel does not keep the token of the link. The site keeps only the SHA-256
+  hash of the token, and the must-use plugin `cloudfactory-sign-in.php` removes it at the
+  first sign-in. The job of the link is not in
+  the history of WP-CLI commands. A user with access to the website can sign in as each user
+  of the site. This gives the user no new rights: the user can change the code of the site.
+- A new password of a WordPress user goes to WP-CLI on standard input. The API gives it one
+  time, and the panel removes it from the job when the job ends.
+- The debug mode never sets `WP_DEBUG_LOG` to `true`, because each visitor can read
+  `wp-content/debug.log`. It sets `WP_DEBUG_DISPLAY` and `WP_DEBUG_LOG` to `false` before
+  `WP_DEBUG`, so the visitors never see the errors.
+- The access list of wp-admin is a rule of the edge proxy, not of WordPress. Thus a plugin
+  with an error cannot open wp-admin. The rule also covers the paths after a PHP file, for
+  example `/wp-login.php/x`, because PHP runs the first PHP file in the path. Refer to
+  [wordpress.md](wordpress.md#access-to-wp-admin).
+- The sign-in limit and the password-protected paths also cover the paths after a PHP file
+  in the list, for example `/xmlrpc.php/x`.
 - A token needs the scope `websites:write` for WordPress, and also `databases:write` to
   install WordPress, because the install makes a database. For a suspended customer, the
   panel refuses each WordPress change.
@@ -591,7 +615,7 @@ not trust it:
   not available"). The proxy does not connect to the port of the stopped website, and the
   page shows no data of the server.
 - The edge proxy can protect a website with a firewall, IP address rules, password-protected
-  paths and a sign-in limit. Refer to
+  paths, a sign-in limit and an access list of wp-admin. Refer to
   [architecture.md](architecture.md#protection-of-a-website).
 - The API never gives the password hashes of the protected paths. The audit log records each
   change of the protection with the parts that changed, but not the addresses or the
@@ -836,6 +860,16 @@ environment and of the website to the job when it sends the job to the agent. Ea
 access to a website of the project can read the shared variables in its container, so a team
 member with a list of websites cannot use projects. Refer to [projects.md](projects.md).
 
+The credentials of a secret manager account are encrypted with `APP_KEY`. The API gives only
+the names of the credentials, never the values (`api/tests/Feature/SecretManagerTest.php`). The
+panel keeps no value of a variable that comes from a secret manager. It reads the value when
+it sends a job to the agent, so the value is not in the database, not in `agent_jobs.payload`,
+not in the log, not in the audit log and not in an account export. The panel connects only to
+a public address of a secret manager, with no redirects and a time limit. Only an
+administrator can set an address in a private network. A new address needs the credentials
+again, so the panel never sends the credentials that it keeps to a different host. Refer to
+[secret-managers.md](secret-managers.md#security).
+
 These secrets are files, not rows in the database. Each file has mode 0600 or is in a
 directory with mode 0700:
 
@@ -1066,7 +1100,8 @@ Obey these rules:
   session of the user also has. A plugin does not give a member more access than its team
   role.
 - The settings that apply to all customers need the scope `platform`: the plans, the default
-  brand, the backup policy, the secondary DNS servers and the single sign-on providers.
+  brand and its DNS template, the backup policy, the secondary DNS servers and the single
+  sign-on providers.
 - A request that shows a secret needs the write scope, also when the request is a `GET`: the
   password of the backup repository (`platform:write`), the TSIG key of a secondary DNS server
   (`platform:write`) and the TSIG key of the zone transfers (`dns:write`).

@@ -16,7 +16,9 @@ DNS provider, refer to [DNS hosting](installation.md#dns-hosting) in the install
 5. Type the value. Refer to [Record types](#record-types).
 6. For an MX, SRV, HTTPS or SVCB record, type the priority.
 7. Select the TTL.
-8. Select **Add record**.
+8. For an A, AAAA or CNAME record of a zone at Cloudflare, turn the proxy on or off. Refer to
+   [The proxy of Cloudflare](#the-proxy-of-cloudflare).
+9. Select **Add record**.
 
 With the CLI:
 
@@ -199,6 +201,108 @@ it. Route 53, PowerDNS and Hetzner keep one record set for each name and type. A
 providers, the panel cannot have HTTPS or SVCB records with the same name and type: the sync
 fails until you remove the record set at the provider or the records in the panel.
 
+## The proxy of Cloudflare
+
+Cloudflare has a proxy for web traffic. When the proxy of a name is on, Cloudflare gives its
+own addresses for the name in the public DNS. Cloudflare receives the HTTP and HTTPS requests
+of the visitors, and sends them to the value of the record. Visitors do not see the address of
+the server.
+
+The panel keeps the proxy setting of each A, AAAA and CNAME record of a zone at Cloudflare. The
+panel is the source of the setting. When you change the setting at Cloudflare, the next sync of
+the zone sets it back to the setting of the panel.
+
+To turn on the proxy of a record:
+
+1. On the **DNS** page, open the zone.
+2. Open the menu of the record, and select **Change**.
+3. Turn on **Proxy through Cloudflare**.
+4. Select **Save record**.
+
+The list of records shows **Proxied** below the type of a record with the proxy on.
+
+With the CLI:
+
+```sh
+cf dns add example.com A shop 203.0.113.10 --proxied
+cf dns set example.com RECORD_ID --no-proxied
+```
+
+These rules apply:
+
+- Only A, AAAA and CNAME records can use the proxy. The panel refuses the proxy setting for
+  other types.
+- Only a zone at a DNS provider with a proxy can use it. Of the DNS plugins of the panel, only
+  Cloudflare has a proxy. The panel refuses the setting for a zone on the DNS servers of the
+  panel.
+- A new A, AAAA or CNAME record has the proxy off. The records that the panel makes for a
+  website also have the proxy off.
+- A change of only the proxy setting of a record of a website keeps the record of the website.
+  When the website moves to a different server, the panel changes the address and keeps the
+  proxy setting.
+- While the proxy is on, Cloudflare uses an automatic TTL. The panel keeps the TTL of the
+  record, and Cloudflare uses it again when you turn off the proxy.
+- Cloudflare uses the proxy for all the A and AAAA records of a name when one of them has the
+  proxy on. Give the same setting to all the address records of a name.
+- The proxy is only for HTTP and HTTPS. Do not turn it on for a mail server, an SSH host or a
+  different service. Turn it off for the name of an MX record.
+- Set the SSL/TLS encryption mode of the zone at Cloudflare to **Full (strict)**. With the mode
+  **Flexible**, Cloudflare sends HTTP to the server, the server sends the visitor to HTTPS
+  again, and the page does not open. The panel does not change the settings of the zone at
+  Cloudflare.
+
+### Websites behind the proxy
+
+The public DNS gives the addresses of Cloudflare for a name with the proxy on. Thus the server
+does not find its own address for the domain. Also, a certificate with HTTP validation can fail
+through the proxy, for example when Cloudflare sends all requests to HTTPS.
+
+For each domain of a website, the panel looks at the records of the zone of the panel. The
+domain is behind the proxy when these conditions are true:
+
+- The zone has an A, AAAA or CNAME record for the domain with the proxy on.
+- The records lead to an address of the server of the website. The panel follows CNAME records
+  to the zones of the same customer, and it uses a wildcard record when the domain has no
+  records.
+- The public DNS uses each of these zones. Thus the registrar of the domain gives the name
+  servers of Cloudflare. Until then, the public DNS gives the old records of the domain.
+
+For a domain behind the proxy, the panel does these things:
+
+- The panel shows that the domain points to the server. It does this when the server reports
+  the state of its domains, approximately one time each minute.
+- The panel gets a certificate with DNS validation for the domain, when the customer has no
+  certificate for the name. The certificate is on the **Certificates** page, and the panel
+  renews it as it renews the other certificates.
+
+The panel does not get the certificate in these conditions:
+
+- The customer has the maximum number of certificates.
+- The customer is suspended.
+- The panel uses the name for its own certificate.
+
+When the order of the certificate fails, the panel does not try again. Open the certificate on
+the **Certificates** page to see the error, and try again there. When you remove the
+certificate and the proxy is on, the panel gets a new certificate after the next report of the
+server.
+
+When you turn off the proxy, the certificate stays. Remove it on the **Certificates** page when
+you do not need it.
+
+### Moves and imports
+
+- When a zone moves to Cloudflare, the A, AAAA and CNAME records have the proxy off.
+- When a zone moves between two accounts at Cloudflare, each record keeps its setting.
+- When a zone moves to a DNS provider with no proxy, or to the DNS servers of the panel, the
+  records have no proxy setting.
+- When a zone comes from Cloudflare, the panel copies the proxy setting of each record that it
+  adds.
+- When Cloudflare has the proxy on for a record that the zone has already, the panel turns on
+  the proxy of the record. When Cloudflare has the proxy on for a name of a website, the panel
+  turns on the proxy of the records of the website for the name.
+- A move or an import does not turn off the proxy of a record. When the proxy goes off, the
+  public DNS shows the address of the server.
+
 ## Zone files
 
 The import of a zone file reads DS, TLSA, HTTPS and SVCB records in the form of BIND:
@@ -212,3 +316,115 @@ The import of a zone file reads DS, TLSA, HTTPS and SVCB records in the form of 
 
 The export writes the records in the same form as the DNS servers of the panel. A host name has
 a dot at the end, and the parameters have no quotation marks.
+
+## Zone templates
+
+A DNS template is a list of records that the panel adds to each new zone. For example, a
+template can have the MX, SPF and DMARC records of the mail service of a brand. The records of
+a template are ordinary records of the zone. The customer can change or remove them later.
+
+### Which template a zone gets
+
+- The administrator sets the default template of the panel.
+- A reseller can set the template of its brand. The zones of the reseller and the zones of its
+  customers get this template.
+- When the reseller has no template, the zones get the template of the nearest reseller above
+  it. When no reseller above it has a template, the zones get the default template.
+- A customer of the panel itself, and an administrator, get the default template.
+
+The panel uses the same rule as for the brand. A customer sees the brand of its reseller, and a
+reseller sees its own brand. Thus the zones of a reseller get the template of its own brand.
+With this rule, the MX record of a zone and the mail host name that the customer sees in the
+panel come from the same brand.
+
+### Variables
+
+The name and the value of a record can have these variables. The panel puts the values of the
+new zone in their place.
+
+| Variable | Value |
+| --- | --- |
+| `{domain}` | The name of the zone, for example `example.com`. |
+| `{ipv4}` | The public IPv4 addresses of the server of the oldest website of the customer that has a domain in the zone. The zone gets one record for each address. |
+| `{ipv6}` | The public IPv6 addresses of the same server. The zone gets one record for each address. |
+| `{mailHost}` | The mail host name of the brand of the customer. When the brand has no mail host name, the mail host name of the server that has the mail domains of the customer. Else, the mail host name of the first server of the panel with a mail server that runs. |
+
+For example, the record `@ MX 10 {mailHost}` gives `example.com. MX 10 mail.example.net.` in
+the zone `example.com`.
+
+A record with `{ipv4}` or `{ipv6}` gives one record for each address of the server. Thus, do
+not use these variables in an SPF record: a domain with two SPF records fails the SPF check
+(RFC 7208). Use the mechanism `a` or `mx` in the SPF record. The panel does not save an SPF
+record with `{ipv4}` or `{ipv6}`.
+
+### Set the template
+
+To set the default template:
+
+1. Go to **Settings** > **Brand**.
+2. In **DNS template**, select **Add record**.
+3. Select the type.
+4. Type the name.
+5. Type the value.
+6. Select **Add record**.
+7. Do steps 2 to 6 again for each record.
+8. Select **Save template**.
+
+A reseller sets the template of its brand in **DNS template** on the **Brand** page.
+
+With the CLI:
+
+```sh
+cf dns template --json > template.json
+cf dns template --file template.json
+```
+
+- `cf dns template` shows the template that you can change. For an administrator, it is the
+  default template. `--default` also selects the default template.
+- The file is a JSON list of records, or the output of `cf dns template --json`. Each record
+  has a `name`, a `type` and a `value`. It can also have a `ttl` (3600 when it has none), a
+  `priority` (MX, SRV, HTTPS and SVCB records) and `proxied` (A, AAAA and CNAME records).
+- An empty list removes the template. The zones then get the template of a reseller above, or
+  the default template.
+
+The panel checks the records when you save the template:
+
+- A template has at most 50 records.
+- The panel puts sample values in the variables: `example.com`, `192.0.2.1`, `2001:db8::1` and
+  `mail.example.net`. Then it checks each record as a record of a zone.
+- A template cannot have NS records for `@`, because the panel makes the NS records of the
+  zone. It also cannot have a CNAME record for `@`.
+- A name with a CNAME record cannot have other records, and a template cannot have the same
+  record two times.
+- A DS record needs the NS records of its name in the template.
+- An SPF record cannot have `{ipv4}` or `{ipv6}`.
+
+When a record is not correct, the panel shows the message under the record. A message can give
+the number of a different record. The column **#** shows the number of each record.
+
+### Make a zone with the template
+
+A new zone gets the records of the template after its NS records and the records of the
+websites of the customer.
+
+- On the **DNS** page, the form **New DNS zone** has the option **Add the records of the DNS
+  template**. The option shows the number of records of the template of the customer that you
+  select. When no template applies to the customer, the form does not show the option. Clear
+  the option to make a zone without the template. With the CLI, use
+  `cf dns create example.com --no-template`.
+- A zone at an external DNS provider gets the template only when it gets no records from the
+  provider. When the provider has records for the domain, the panel copies them, and the zone
+  does not get the template.
+- A zone that an account import makes does not get the template, because its records come from
+  the export.
+
+The panel checks each record again with the real zone. It does not add a record that the zone
+cannot take, and it shows the record and the reason after it makes the zone. For example:
+
+- The record has a variable with no value, for example `{ipv4}` when no website of the customer
+  has a domain in the zone.
+- The record is an A, AAAA or CNAME record for the name of a website on the panel. The website
+  keeps its address records.
+- The zone has the same record already, or the DNS provider of the zone does not take the type,
+  for example a CAA record at a provider without CAA records.
+- The zone has the maximum number of records.

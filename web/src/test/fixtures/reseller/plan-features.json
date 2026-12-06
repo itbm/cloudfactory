@@ -41,11 +41,29 @@
                 "default": true
             },
             {
+                "key": "log_forwarders",
+                "kind": "limit",
+                "label": "Log forwarders",
+                "description": "The number of log forwarders of each website. 0 turns log forwarding off.",
+                "default": 3,
+                "unit": "count",
+                "max": 10
+            },
+            {
                 "key": "page_cache",
                 "kind": "switch",
                 "label": "Page cache",
                 "description": "A website can keep its pages in the page cache of the edge proxy.",
                 "default": true
+            },
+            {
+                "key": "php_workers",
+                "kind": "limit",
+                "label": "PHP workers",
+                "description": "The largest number of PHP requests that a website runs at the same time. A website can set a smaller number.",
+                "default": 10,
+                "unit": "count",
+                "max": 256
             },
             {
                 "key": "self_restore",
@@ -66,6 +84,13 @@
                 "kind": "switch",
                 "label": "Web terminal and commands",
                 "description": "The users can open a shell and run commands in the container of a website.",
+                "default": true
+            },
+            {
+                "key": "visitor_stats",
+                "kind": "switch",
+                "label": "Visitor statistics",
+                "description": "The users can turn on the visitor statistics of a website: page views, visitors, pages, referrers and countries.",
                 "default": true
             },
             {

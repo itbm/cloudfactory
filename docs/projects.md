@@ -55,6 +55,9 @@ the install command also get the shared variables.
 The panel never shows the values. The web panel, the API and the CLI show only the names. To
 change a value, set it again.
 
+A shared variable can also get its value from a secret manager, for example HashiCorp Vault.
+Refer to [secret-managers.md](secret-managers.md).
+
 ## The limit of 50 variables
 
 A website has a maximum of 50 environment variables. The agent refuses a website with more.

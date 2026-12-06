@@ -64,6 +64,10 @@ gives what occurs when the switch is off.
 - **Web terminal and commands** (`terminal`): nobody can open the web terminal or run a
   command in the container of a website.
 
+- **Visitor statistics** (`visitor_stats`): nobody can turn on the visitor statistics of a
+  website. Statistics that are on stay on, and a user can turn them off. Refer to
+  [visitor-statistics.md](visitor-statistics.md).
+
 - **WordPress** (`wordpress`): the panel does not install WordPress, and the WordPress tools
   of a website do not operate.
 
@@ -75,8 +79,19 @@ The switches apply to all users, also to administrators, because they are a part
 the website. To use a feature that the plan does not have, give the website or the customer a
 different plan. The switch `self_restore` is different: it applies only to owners.
 
+A plan also has these limits:
+
+- **Log forwarders** (`log_forwarders`): the number of log forwarders of each website, from 0
+  to 10. The default is 3. 0 turns off log forwarding. Refer to
+  [log-forwarding.md](log-forwarding.md).
+
 To see the switches and the limits that a plan can set, use `GET /v1/plan-features` or
 `cf plans features`. The customer sees the features of its plan on the **My account** page.
+
+## New WordPress sites
+
+A plan can install plugins and a theme from WordPress.org in each new WordPress site of the
+plan. Refer to [wordpress.md](wordpress.md#defaults-of-a-plan).
 
 ## Add a switch or a limit
 

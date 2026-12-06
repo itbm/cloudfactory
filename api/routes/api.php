@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\DeletedWebsiteController;
 use App\Http\Controllers\Api\DeployController;
 use App\Http\Controllers\Api\DnsAccountController;
 use App\Http\Controllers\Api\DnsSecondaryController;
+use App\Http\Controllers\Api\DnsTemplateController;
 use App\Http\Controllers\Api\DnsZoneController;
 use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\FileController;
@@ -57,6 +58,7 @@ use App\Http\Controllers\Api\RolloutController;
 use App\Http\Controllers\Api\RuntimeController;
 use App\Http\Controllers\Api\SecurityController;
 use App\Http\Controllers\Api\ServerController;
+use App\Http\Controllers\Api\ServerRecoveryController;
 use App\Http\Controllers\Api\SetupController;
 use App\Http\Controllers\Api\SftpController;
 use App\Http\Controllers\Api\SsoController;
@@ -382,6 +384,10 @@ Route::prefix('v1')->group(function () {
             Route::post('servers/{id}/reboot', [ServerController::class, 'reboot']);
             Route::post('servers/{id}/update-agent', [ServerController::class, 'updateAgent']);
             Route::post('servers/{id}/check-connection', [ServerController::class, 'checkConnection']);
+            // G04: recover a lost server onto different servers from the newest backups.
+            Route::get('servers/{id}/recovery', [ServerRecoveryController::class, 'show']);
+            Route::post('servers/{id}/recovery', [ServerRecoveryController::class, 'store'])->middleware('throttle:10,1,post-server-recovery');
+            Route::post('servers/{id}/recovery/retry', [ServerRecoveryController::class, 'retry'])->middleware('throttle:10,1,post-server-recovery-retry');
             // Turns on email for a server with the email role.
             Route::put('servers/{id}/mail', [ServerController::class, 'setMail']);
             // The spam filter and the outbound relay of the mail server of a server.
@@ -449,6 +455,11 @@ Route::prefix('v1')->group(function () {
             // White label: the default brand of the panel.
             Route::get('brand/default', [BrandController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
             Route::put('brand/default', [BrandController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
+            // The DNS zone templates: the default template of the panel, and the template of a reseller.
+            Route::get('brand/default/dns-template', [DnsTemplateController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
+            Route::put('brand/default/dns-template', [DnsTemplateController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
+            Route::get('brand/dns-template', [DnsTemplateController::class, 'show']);
+            Route::put('brand/dns-template', [DnsTemplateController::class, 'update'])->middleware('throttle:10,1,put-brand-dns-template');
             Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['admin', 'scope:platform']);
         });
 
