@@ -142,15 +142,9 @@ class WebsiteController extends Controller
         }
 
         $image = Image::findOrFail($data['imageId']);
-        // Adversarial review, finding X1-12: the images of the panel itself are not for websites.
-        if ($image->family === 'edge') {
-            throw ValidationException::withMessages(['imageId' => 'Select an image for websites.']);
-        }
-        ContainerImages::refuseUse($image, $customer, $user, 'imageId');
-        if (! $user->isAdministrator() && (($image->custom && ! $image->ofCustomer()) || isset($data['serverId']))) {
-            throw ValidationException::withMessages($image->custom
-                ? ['imageId' => 'Select an official image.']
-                : ['serverId' => 'Only an administrator can select the server.']);
+        self::refuseImage($image, $customer, $user, 'imageId');
+        if (! $user->isAdministrator() && isset($data['serverId'])) {
+            throw ValidationException::withMessages(['serverId' => 'Only an administrator can select the server.']);
         }
         $plan = Plan::findOrFail($planId);
         // An administrator can select each server with the web role, also a server that does
@@ -207,32 +201,10 @@ class WebsiteController extends Controller
         $admin = $appAdmin = null;
         $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, $appInput, $user, &$admin, &$appAdmin) {
             self::checkWebsiteLimit($customer);
-            // The usual commands of the family, when the user gave none.
-            $defaults = $image->appDefaults();
-            $install = array_key_exists('installCommand', $data) ? trim((string) $data['installCommand']) : ($defaults['install'] ?? '');
-            $website = Website::create([
-                'name' => $data['name'],
-                'kind' => $kind,
-                'command' => isset($data['command']) ? trim($data['command']) : ($defaults['command'] ?? null),
-                'install_command' => $defaults && $install !== '' ? $install : null,
-                // A Node.js or Python website runs from its application directory: /app.
-                ...($defaults ? ['document_root' => '.'] : []),
-                ...(isset($data['documentRoot']) && ! $defaults ? ['document_root' => $data['documentRoot']] : []),
-                'application' => $data['application'] ?? '',
-                'customer_id' => $customer->id,
-                'server_id' => $server->id,
-                'plan_id' => $plan->id,
-                'image_id' => $image->id,
-                'unix_user' => $unixUser,
-                'status' => WebsiteStatus::Starting,
-                // The database drivers are on from the start: most PHP applications need one.
-                'extensions' => $image->isPhp() ? array_values(array_intersect(self::DEFAULT_EXTENSIONS, $plan->php_extensions)) : [],
-                'php_ini' => $image->isPhp() ? ['memory_limit' => '256M', 'upload_max_filesize' => '64M', 'max_execution_time' => '60'] : [],
-                'limits' => $plan->limits,
+            $website = self::newWebsite($customer, $plan, $image, $server, $kind, $data['name'], $unixUser, [
+                ...array_intersect_key($data, array_flip(['command', 'installCommand', 'documentRoot', 'application'])),
+                'domain' => $domain,
             ]);
-            if ($domain) {
-                $website->domains()->create($domain);
-            }
             // The database and the install request. The install starts when the website runs.
             if ($wordpress !== null) {
                 [$site, $password] = WordPress::prepare($website, $wordpress, $user);
@@ -665,30 +637,92 @@ class WebsiteController extends Controller
      * CF-09: the plan limits the number of websites of a customer. The caller runs this in a
      * transaction. The locks on the rows of the customer and of the resellers above it stop two
      * requests from passing at the same time. A staging copy and a preview are websites of the
-     * plan too.
+     * plan too. $new is the number of the new websites, for example of a stack file.
      *
      * @throws ValidationException
      */
-    public static function checkWebsiteLimit(Customer $customer): void
+    public static function checkWebsiteLimit(Customer $customer, int $new = 1, string $field = 'name'): void
     {
         $customer = Customer::lockForLimits($customer->id);
-        if ($customer->websites()->count() >= $customer->plan->websites) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites."]);
+        if ($customer->websites()->count() + $new > $customer->plan->websites) {
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites."]);
         }
         // Audit finding R6: the total of a reseller applies when the reseller makes a website for itself.
-        if ($customer->role === 'reseller' && Website::whereIn('customer_id', $customer->treeIds())->count() >= $customer->plan->websites) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites in total, for you and your customers."]);
+        if ($customer->role === 'reseller' && Website::whereIn('customer_id', $customer->treeIds())->count() + $new > $customer->plan->websites) {
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites in total, for you and your customers."]);
         }
         // R-07: the websites of the customers below a reseller count against the plan of the reseller.
         // Only the direct reseller is the provider of the customer. The message does not show the
         // plan of a reseller above it.
         foreach ($customer->ancestors()->load('plan') as $reseller) {
-            if (Website::whereIn('customer_id', $reseller->treeIds())->count() >= $reseller->plan->websites) {
-                throw ValidationException::withMessages(['name' => $reseller->id === $customer->reseller_id
+            if (Website::whereIn('customer_id', $reseller->treeIds())->count() + $new > $reseller->plan->websites) {
+                throw ValidationException::withMessages([$field => $reseller->id === $customer->reseller_id
                     ? "The {$reseller->plan->name} plan of your provider allows {$reseller->plan->websites} websites in total."
                     : 'Your provider has no space for more websites.']);
             }
         }
+    }
+
+    /**
+     * Refuses an image that is not for a new website of the customer: an image of the panel
+     * itself, a container image of a different customer, or a custom image of an administrator
+     * for a user who is not an administrator.
+     *
+     * @throws ValidationException
+     */
+    public static function refuseImage(Image $image, Customer $customer, User $user, string $field): void
+    {
+        // Adversarial review, finding X1-12: the images of the panel itself are not for websites.
+        if ($image->family === 'edge') {
+            throw ValidationException::withMessages([$field => 'Select an image for websites.']);
+        }
+        ContainerImages::refuseUse($image, $customer, $user, $field);
+        if (! $user->isAdministrator() && $image->custom && ! $image->ofCustomer()) {
+            throw ValidationException::withMessages([$field => 'Select an official image.']);
+        }
+    }
+
+    /**
+     * Makes the record of a new website with the defaults of its image and its plan. The caller
+     * runs this in a transaction, checks the plan limit, and sends the job CreateWebsite.
+     *
+     * With the key "installCommand", the website gets the install command of the user ("" for
+     * none). Without the key, it gets the default of the image.
+     *
+     * @param  array{command?: ?string, installCommand?: ?string, documentRoot?: string, application?: ?string, environment?: array<string, string>, projectEnvironmentId?: ?string, domain?: ?array}  $options
+     */
+    public static function newWebsite(Customer $customer, Plan $plan, Image $image, Server $server, string $kind, string $name, string $unixUser, array $options): Website
+    {
+        // The usual commands of the family, when the user gave none.
+        $defaults = $image->appDefaults();
+        $install = array_key_exists('installCommand', $options) ? trim((string) $options['installCommand']) : ($defaults['install'] ?? '');
+        $website = Website::create([
+            'name' => $name,
+            'kind' => $kind,
+            'command' => isset($options['command']) ? trim($options['command']) : ($defaults['command'] ?? null),
+            'install_command' => $defaults && $install !== '' ? $install : null,
+            // A Node.js or Python website runs from its application directory: /app.
+            ...($defaults ? ['document_root' => '.'] : []),
+            ...(isset($options['documentRoot']) && ! $defaults ? ['document_root' => $options['documentRoot']] : []),
+            'application' => $options['application'] ?? '',
+            'customer_id' => $customer->id,
+            'server_id' => $server->id,
+            'plan_id' => $plan->id,
+            'image_id' => $image->id,
+            'unix_user' => $unixUser,
+            'status' => WebsiteStatus::Starting,
+            // The database drivers are on from the start: most PHP applications need one.
+            'extensions' => $image->isPhp() ? array_values(array_intersect(self::DEFAULT_EXTENSIONS, $plan->php_extensions)) : [],
+            'php_ini' => $image->isPhp() ? ['memory_limit' => '256M', 'upload_max_filesize' => '64M', 'max_execution_time' => '60'] : [],
+            'limits' => $plan->limits,
+            ...(isset($options['environment']) ? ['environment' => $options['environment'] ?: null] : []),
+            ...(isset($options['projectEnvironmentId']) ? ['project_environment_id' => $options['projectEnvironmentId']] : []),
+        ]);
+        if (! empty($options['domain'])) {
+            $website->domains()->create($options['domain']);
+        }
+
+        return $website;
     }
 
     /**
