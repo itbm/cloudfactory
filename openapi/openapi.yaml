@@ -6271,6 +6271,115 @@ paths:
         '404': { description: The mailbox or the backup is not there. }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/deleted-mailboxes:
+    get:
+      tags: [Backups]
+      summary: List the deleted mailboxes
+      description: >-
+        The mailboxes that the panel removed while their backups stay
+        (`deleted_mailbox_backup_days`, 30 days by default). Before the mail server removes a
+        mailbox, it makes a last backup of the mailbox. A mailbox with no backup is not in the
+        list. The newest removal is first. The answer has up to 200 mailboxes.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string }, description: Only the mailboxes of this customer. }
+        - { name: domainId, in: query, schema: { type: string }, description: Only the mailboxes of this mail domain. }
+      responses:
+        '200':
+          description: The deleted mailboxes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DeletedMailbox' } }
+
+  /v1/deleted-mailboxes/{id}/restore:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Backups]
+      summary: Restore a deleted mailbox
+      description: >-
+        Makes the mailbox again with the same ID, the same size and the same encryption keys,
+        and a new password. When the mail server has the mailbox, the panel restores the
+        newest backup of the mailbox into it. The answer has the new password only one time.
+        The aliases and the forwarders of the mailbox do not come back. An owner can restore a
+        mailbox only when the plan has the switch `self_restore`. The token needs the scope
+        `mail:write` too.
+      responses:
+        '202':
+          description: The mailbox, its new password and the job that makes it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mailbox, password, job]
+                properties:
+                  mailbox: { $ref: '#/components/schemas/Mailbox' }
+                  password: { type: string }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { description: The token does not have the scope mail:write. }
+        '404': { description: The deleted mailbox is not there. }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/deleted-websites:
+    get:
+      tags: [Backups]
+      summary: List the deleted websites
+      description: >-
+        The websites that the panel removed while their backups stay
+        (`deleted_website_backup_days`, 30 days by default). Before the agent removes a
+        website, it makes a last backup of the website. A website with no backup of its files
+        is not in the list. The newest removal is first. The answer has up to 200 websites.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string }, description: Only the websites of this customer. }
+      responses:
+        '200':
+          description: The deleted websites.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DeletedWebsite' } }
+
+  /v1/deleted-websites/{id}/restore:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Backups]
+      summary: Restore a deleted website
+      description: >-
+        Makes the website again on its server with the same ID, then its databases, its
+        database users, its files and databases from the newest backups, its cron jobs and SFTP
+        access. The database users get the password hashes from the newest backup. When a step
+        fails, the restore stops and `restore.error` tells why. Send this request again to try
+        the jobs that failed again. An owner can restore a website only when the plan has the
+        switch `self_restore`. The token needs the scope `websites:write` too, and
+        `databases:write` when the website has databases.
+      responses:
+        '202':
+          description: The website, the first job and the parts that the restore cannot keep as they were.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [website, job, notes]
+                properties:
+                  website: { $ref: '#/components/schemas/Website' }
+                  job:
+                    oneOf:
+                      - { $ref: '#/components/schemas/Job' }
+                      - { type: 'null' }
+                  notes: { type: array, items: { type: string } }
+        '403': { description: The token does not have the scopes. }
+        '404': { description: The deleted website is not there. }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/backup-policy:
     get:
       tags: [Backups]
@@ -11823,6 +11932,47 @@ components:
             of each part.
         serverId: { type: string, description: The server whose repository has the snapshot. }
         createdAt: { type: string, format: date-time }
+    DeletedMailbox:
+      type: object
+      required: [id, address, domainId, customerId, quotaBytes, encrypted, deletedAt, removeAfter, canRestore]
+      properties:
+        id: { type: string }
+        address: { type: string }
+        domainId: { type: string }
+        customerId: { type: string }
+        customerName: { type: [string, 'null'] }
+        quotaBytes: { type: integer }
+        encrypted: { type: boolean, description: The mailbox had encryption. After a restore, its private key keeps the password from before the removal. }
+        backupAt: { type: [string, 'null'], format: date-time, description: The time of the newest backup. A restore has its messages. }
+        messages: { type: [integer, 'null'], description: The number of messages in the newest backup. }
+        deletedAt: { type: string, format: date-time }
+        removeAfter: { type: string, format: date-time, description: After this time, the panel removes the backups, and the mailbox cannot come back. }
+        canRestore: { type: boolean, description: False for an owner when the plan does not have the switch self_restore. }
+    DeletedWebsite:
+      type: object
+      required: [id, name, kind, customerId, serverId, domains, databases, deletedAt, removeAfter, restore, canRestore]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { $ref: '#/components/schemas/WebsiteKind' }
+        customerId: { type: string }
+        customerName: { type: [string, 'null'] }
+        serverId: { type: string }
+        domains: { type: array, items: { type: string } }
+        databases: { type: array, items: { type: string } }
+        backupAt: { type: [string, 'null'], format: date-time, description: The time of the newest backup of the files. }
+        deletedAt: { type: string, format: date-time }
+        removeAfter: { type: string, format: date-time, description: After this time, the panel removes the backups, and the website cannot come back. }
+        restore:
+          description: The restore that is in progress or that failed. Null when no restore started.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [step, error]
+              properties:
+                step: { type: string, enum: [website, databases, users, data, settings] }
+                error: { type: [string, 'null'], description: The job that failed and why. Send the restore again to try again. }
+        canRestore: { type: boolean, description: False for an owner when the plan does not have the switch self_restore. }
     MailboxBackup:
       type: object
       required: [id, kind, sizeBytes, messages, serverId, createdAt, lastRestore]

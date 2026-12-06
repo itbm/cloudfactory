@@ -702,6 +702,9 @@ message SetDatabaseUserRequest {
   // to the others.
   repeated string website_databases = 10;
   DatabaseServer database_server = 11;
+  // G15: the password hash from a backup, in place of a password. The user then has the
+  // password that it had at the time of the backup.
+  string password_hash = 12;
 }
 
 message DeleteDatabaseUserRequest {
@@ -748,6 +751,10 @@ message BackupRequest {
   // The paths in the website that the backup leaves out, for example "/wp-content/cache".
   // Each path starts with "/".
   repeated string excludes = 11;
+  // G15: the database users of the website in the database servers of the backup. The
+  // result of the job has the password hash of each user, so that the panel can make the
+  // user again with the same password.
+  repeated DatabaseRef users = 12;
 }
 
 // The snapshots of a website or a mailbox that the agent keeps. The policy applies to the

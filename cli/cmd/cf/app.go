@@ -42,7 +42,10 @@ Usage:
                                                        the app, and the default engine is the first engine of the app. The
                                                        command shows the password of the administrator once.
   cf websites set WEBSITE [--plan ID] [--application NAME] [--vcpus N] [--memory-mb N] [--disk-gb N] [--io-mb N] [--processes N]
-  cf websites delete WEBSITE
+  cf websites delete WEBSITE                           The agent makes a last backup first, when the website has backups.
+  cf websites deleted                                  List the deleted websites whose backups stay.
+  cf websites undelete WEBSITE                         Make a deleted website again on its server, with its databases, from
+                                                       its newest backup. Run it again to try a step that failed again.
   cf websites start|stop|restart|staging WEBSITE      staging shows the passwords of the new database users once.
   cf websites retry WEBSITE                            Make a website again after the first job failed.
   cf websites move WEBSITE --server SERVER
@@ -281,7 +284,10 @@ Usage:
   cf mail mailboxes backup ADDRESS         Back up all folders and messages of the mailbox now.
   cf mail mailboxes restore ADDRESS BACKUP Add the messages of the backup that the mailbox does not have, in their
                                            folders. The restore does not change or remove a message of the mailbox.
-  cf mail mailboxes delete ADDRESS         Remove a mailbox and its messages.
+  cf mail mailboxes delete ADDRESS         Remove a mailbox and its messages. The mail server makes a last backup first.
+  cf mail mailboxes deleted                List the deleted mailboxes whose backups stay.
+  cf mail mailboxes undelete ADDRESS       Make a deleted mailbox again with a new password, and restore the messages
+                                           of its newest backup. The panel shows the password one time.
   cf mail aliases list [--domain DOMAIN] [--customer ID]
   cf mail aliases create ADDRESS --to ADDRESS... [--forward]
                                            An alias sends to mailboxes of the customer. With --forward, the
@@ -1233,6 +1239,8 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodPost, "/websites", body)
 	case "set":
 		return a.websiteSet(ctx, args)
+	case "deleted", "undelete":
+		return a.deletedWebsites(ctx, sub, args)
 	case "delete", "start", "stop", "restart", "staging", "retry", "move":
 		if err := need(args, 1, "a website"); err != nil {
 			return err

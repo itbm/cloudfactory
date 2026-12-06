@@ -176,6 +176,25 @@ class RunDemoJob implements ShouldQueue
         return array_combine($names, array_map(fn ($n) => hash('sha256', $n.random_bytes(8)), $names));
     }
 
+    /**
+     * G15: the password hash of each MariaDB and Valkey user of a backup, so that a restore of
+     * a deleted website keeps the users. A PostgreSQL user gets a new password.
+     */
+    private static function userHashes(array $p): array
+    {
+        $hashes = [];
+        foreach ($p['users'] ?? [] as $u) {
+            $name = ($u['engine'] ?? '').':'.($u['name'] ?? '');
+            match ($u['engine'] ?? '') {
+                'mariadb' => $hashes[$name] = '*'.strtoupper(sha1($name)),
+                Database::VALKEY => $hashes[$name] = hash('sha256', $name),
+                default => null,
+            };
+        }
+
+        return $hashes;
+    }
+
     public static function result(AgentJob $job): array
     {
         $p = $job->payload;
@@ -186,7 +205,7 @@ class RunDemoJob implements ShouldQueue
             AgentAction::CreateDatabase => ($p['engine'] ?? '') === Database::VALKEY ? ['number' => self::freeValkeyNumber($job)] : [],
             // The demo agent sends the parts of an account export, as a real agent does.
             AgentAction::ExportWebsite => DemoExport::send($job),
-            AgentAction::Backup => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(40, 900) * 1024 ** 2, 'dumps' => self::dumps($p), 'forgotten' => []],
+            AgentAction::Backup => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(40, 900) * 1024 ** 2, 'dumps' => self::dumps($p), 'userHashes' => self::userHashes($p), 'forgotten' => []],
             AgentAction::BackupMailbox => self::mailboxBackup($p),
             AgentAction::BackupPanel => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(8, 60) * 1024 ** 2, 'forgotten' => []],
             // The demonstration has all messages of each backup in the mailbox already.
