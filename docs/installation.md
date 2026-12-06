@@ -529,6 +529,17 @@ server of the website. The panel shows the other databases of the backup, with t
 
 With an API token, a restore of the databases needs the scope `databases:write`.
 
+#### Download a backup
+
+A user can download a snapshot as an archive in the format of an account export:
+
+1. Open the website, and then open **Backups**.
+2. In the row of the snapshot, select **Download…**, and then **Prepare download**.
+3. When the state is **Ready**, select **Download**.
+
+With the CLI, use `cf backups download WEBSITE SNAPSHOT_ID`. To load the archive into a panel,
+import it. Refer to [account-export.md](account-export.md#download-a-backup).
+
 #### Restore a mailbox
 
 The panel makes a backup of all folders and messages of each mailbox each night. To restore

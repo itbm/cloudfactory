@@ -1289,22 +1289,9 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 	cleanup := func(ctx context.Context) { _ = d.removeStage(context.WithoutCancel(ctx), req.GetJobId()) }
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Long: true, Steps: []jobs.Step{
 		{Name: "Download snapshot", Do: func(ctx context.Context) error {
-			out, err := d.restic(ctx, r, "snapshots", req.GetSnapshotId())
-			if err != nil {
-				return err
-			}
 			// The snapshot is a snapshot of this website. The panel checks this too
 			// (adversarial review, findings G4-10 and X2-02).
-			var found []struct {
-				Tags []string `json:"tags"`
-			}
-			if err := json.Unmarshal([]byte(lastJSONLine(out)), &found); err != nil || len(found) != 1 {
-				return errors.New("the agent cannot read the snapshot from the backup storage")
-			}
-			if !slices.Contains(found[0].Tags, "website="+req.GetWebsiteId()) {
-				return errors.New("the snapshot is not a snapshot of this website")
-			}
-			return nil
+			return d.checkSnapshotOf(ctx, r, req.GetSnapshotId(), req.GetWebsiteId())
 		}},
 		{Name: "Restore", Do: func(ctx context.Context) error {
 			// A restore makes a copy of the website on the file system of the agent. It takes

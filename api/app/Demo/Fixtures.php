@@ -62,6 +62,7 @@ class Fixtures
         '/me/passkeys',
         '/mesh',
         '/networks',
+        '/notification-channels',
         '/notification-templates',
         '/notifications?perPage=50',
         '/pack-settings',
@@ -100,6 +101,7 @@ class Fixtures
      */
     public const WEBSITE_PATHS = [
         '/websites/{id}/access',
+        '/websites/{id}/backup-downloads',
         '/websites/{id}/backup-settings',
         '/websites/{id}/cache',
         '/websites/{id}/commands',
@@ -134,6 +136,7 @@ class Fixtures
         '/certificates/{id}' => Certificate::class,
         '/dns-zones/{id}' => DnsZone::class,
         '/mail/domains/{id}/logs?limit=50' => MailDomain::class,
+        '/mail/domains/{id}/sender-rules' => MailDomain::class,
         '/projects/{id}' => Project::class,
     ];
 
