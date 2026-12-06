@@ -18,9 +18,15 @@ The plugin needs Node.js 22. It has no dependencies.
 
 ## What the plugin changes at Cloudflare
 
-- The plugin changes only the record types of the panel: A, AAAA, CNAME, MX, TXT, SRV, CAA
-  and NS. Records of other types, for example HTTPS, do not change.
+- The plugin changes only the record types in `types` of `plugin.json`: all the record types
+  of the panel. Records of other types, for example SSHFP, do not change.
+- The plugin sends SRV, CAA, DS, TLSA, HTTPS and SVCB records as data fields (`data`).
+  Cloudflare shows the SvcParams of an HTTPS or SVCB record in quotation marks, for example
+  `alpn="h3,h2"`. The panel keeps them with no quotation marks.
 - The NS records of the zone itself do not change. Cloudflare keeps them.
+- An HTTPS or SVCB record with a parameter that the panel does not take, for example
+  `dohpath`, does not change. The records of the panel with the same name and type go next to
+  it.
 - A record that stays the same keeps its proxy setting. A changed record of the same name and
   type also keeps it.
 - The plugin sends the changes with the batch endpoint of Cloudflare, in parts of 200 changes.

@@ -207,7 +207,10 @@ export const DNS_DELEGATION: Record<DnsDelegation, { label: string; tone: Tone }
   unknown: { label: "Not checked", tone: "neutral" },
 };
 
-export const DNS_RECORD_TYPES: DnsRecordType[] = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"];
+export const DNS_RECORD_TYPES: DnsRecordType[] = ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"];
+
+/** The record types with a priority. For HTTPS and SVCB, it is the SvcPriority (RFC 9460). */
+export const DNS_PRIORITY_TYPES: DnsRecordType[] = ["MX", "SRV", "HTTPS", "SVCB"];
 
 /** "1 hour" for 3600. A value that is not a full unit stays in seconds. */
 export function ttlText(seconds: number): string {
