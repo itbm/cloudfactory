@@ -3845,8 +3845,9 @@ paths:
         must also allow the bucket. The names of the buckets are unique on all storage servers.
 
 
-        With no `storageInstanceId`, the bucket goes in the first storage instance of the
-        customer. When the customer has no storage instance, the first bucket also makes it, on
+        With no `storageInstanceId`, the bucket goes in the oldest storage instance of the
+        customer that operates, or else in its oldest storage instance. When the customer has no
+        storage instance, the first bucket also makes it, on
         the ready storage server with the smallest total disk limit of its storage instances.
         The storage instance gets 1 vCPU, 512 MB of memory and a disk of the free S3 storage of
         the plan: the limit `storage_bytes` of the plan, less the disk limits of the other
@@ -3878,8 +3879,8 @@ paths:
                     3 to 63 lower-case letters, digits and "-", for example "acme-photos". The
                     name starts and ends with a letter or a digit. It cannot start with "xn--" or
                     "sthree-", and it cannot end with "-s3alias", "--ol-s3", "--x-s3" or
-                    "--table-s3". SeaweedFS uses the names "filemeta", "healthz", "readyz" and
-                    "status".
+                    "--table-s3". It cannot be "filemeta", "healthz", "readyz" or "status":
+                    SeaweedFS uses these names.
                 customerId: { type: [string, 'null'], description: Default is the customer of the user. }
                 storageInstanceId: { type: [string, 'null'], description: 'A storage instance of a customer that you can see. The bucket gets the customer of the storage instance, and the panel ignores `customerId`.' }
       responses:
@@ -3922,10 +3923,18 @@ paths:
       description: >-
         The agent removes the grants for the bucket from the keys first. Then it removes the
         bucket and all its objects. You cannot restore the objects. The bucket has the status
-        `removing` until the job is complete. Then the name is free again. When the job fails,
-        the bucket gets its old status again, and a new job gives the keys their grants for the
-        bucket again. The response is 422 when the panel removes the bucket or its storage
-        instance.
+        `removing` until the job is complete. Then the name is free again.
+
+
+        When the job fails in its first step (Write keys), the bucket gets its old status again.
+        When it fails in a later step, SeaweedFS possibly removed the bucket, and the bucket gets
+        the status `failed`: remove it again or make it again. In the two cases, a new job gives
+        the keys their grants for the bucket again, and the keys with a grant for the bucket have
+        the status `pending` until the agent wrote them.
+
+
+        The response is 422 when the bucket has the status `creating` or `removing`, and when the
+        panel removes the storage instance of the bucket or could not make it.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4074,9 +4083,17 @@ paths:
         Only an administrator. The agent stops the SeaweedFS process and removes its data: all
         its buckets and their objects. You cannot restore them. When the job is complete, the
         panel also removes the buckets and the keys of the storage instance. The storage
-        instance has the status `removing` until the job is complete. The response is 422 when
-        the panel removes the storage instance, and when a job of the storage instance is in
-        progress, for example a job of a bucket or a key.
+        instance has the status `removing` until the job is complete.
+
+
+        When the job fails in its first step (Stop SeaweedFS), the storage instance gets its old
+        status again. When it fails in the step Remove data, the storage instance gets the status
+        `failed`: remove it again or make it again. When it fails in the last step (Configure
+        edge proxy), the data is gone, and the panel removes the records.
+
+
+        The response is 422 when the panel removes the storage instance, and when a job of the
+        storage instance is in progress, for example a job of a bucket or a key.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4089,7 +4106,12 @@ paths:
     post:
       tags: [Storage]
       summary: Make a failed storage instance again
-      description: Only an administrator. For a storage instance with the status `failed`. The response is 422 for each other status.
+      description: >-
+        Only an administrator. For a storage instance with the status `failed`. The response is
+        422 for each other status. A removal that failed possibly removed the data, so the panel
+        also makes the buckets of the storage instance again (the status `creating`), and writes
+        its keys again (the status `pending`). For the buckets and the keys that exist, these jobs
+        make no change.
       responses:
         '202':
           description: The job makes the storage instance.
@@ -4136,7 +4158,8 @@ paths:
 
         The key is in the storage instance of `storageInstanceId`. With no `storageInstanceId`,
         the key is in the storage instance of the bucket of its first grant. A key with no
-        grants is in the first storage instance of the customer.
+        grants is in the oldest storage instance of the customer that operates, or else in its
+        oldest storage instance.
 
 
         The answer has the secret key. The panel shows the secret key only in this answer. Keep
@@ -4201,7 +4224,8 @@ paths:
       summary: Change an S3 key
       description: >-
         Give a new name, new grants, or both. `grants` replaces all grants of the key. An empty
-        list removes all grants. The key keeps its access key ID and its secret key. New grants
+        list removes all grants. The key keeps its grants for the buckets with the status
+        `removing`: they go when the removal of the bucket is complete. The key keeps its access key ID and its secret key. New grants
         give the key the status `pending` until the agent wrote the keys of the storage instance.
         A new name only gives no job. The response is 422 when the panel removes the key, when a
         key with the name exists in the storage instance, when a bucket of a grant is not in the
@@ -11596,7 +11620,9 @@ components:
           enum: [creating, ready, failed, removing]
           description: >-
             "creating": the agent makes the bucket. "failed": the agent could not make the
-            bucket. "removing": the agent removes the bucket and all its objects.
+            bucket, or a removal failed after its first step and SeaweedFS possibly removed the
+            bucket. Remove it again or make it again. "removing": the agent removes the bucket
+            and all its objects.
         createdAt: { type: string, format: date-time }
     StorageLimits:
       type: object
@@ -11621,7 +11647,8 @@ components:
           enum: [starting, running, failed, removing]
           description: >-
             "starting": the agent makes the storage instance. "failed": the agent could not make
-            the storage instance. "removing": the agent removes the storage instance and its data.
+            the storage instance, or a removal failed in the step Remove data. Remove it again or
+            make it again. "removing": the agent removes the storage instance and its data.
         limits: { $ref: '#/components/schemas/StorageLimits' }
         createdAt: { type: string, format: date-time }
     StorageKey:
@@ -11645,7 +11672,8 @@ components:
             storage instance has the key. "failed": the agent could not write the key. The next
             job that writes the keys of the storage instance writes it again, or write it again
             with POST /v1/storage-keys/{id}/retry. "removing": the
-            agent removes the key. The key operates until the agent wrote the other keys.
+            agent removes the key. The key operates until the agent wrote the other keys. When
+            the job fails, the key stays "removing" and still operates: remove it again.
         grants: { type: array, items: { $ref: '#/components/schemas/StorageKeyGrant' }, description: 'The buckets that the key can use, in the order of their names.' }
         createdAt: { type: string, format: date-time }
     StorageKeyGrant:

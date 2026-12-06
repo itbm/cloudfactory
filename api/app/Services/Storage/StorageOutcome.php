@@ -112,10 +112,15 @@ class StorageOutcome
     private static function bucketRemoved(AgentJob $job, bool $succeeded, array $p): void
     {
         $instance = self::instanceOf($job);
-        $bucket = self::bucketOf($job, $p);
-        if ($succeeded && is_int($p['keysVersion'] ?? null) && $instance) {
+        if (! $instance) {
+            return;
+        }
+        // The locks are in the order of the requests: the storage instance, then the bucket.
+        $instance = StorageKeys::lock($instance);
+        if ($succeeded && is_int($p['keysVersion'] ?? null)) {
             StorageKeys::written($instance, $p['keysVersion'], true);
         }
+        $bucket = is_string($p['storageBucket'] ?? null) ? $instance->buckets()->lockForUpdate()->find($p['storageBucket']) : null;
         if (! $bucket || $bucket->status !== StorageBucket::REMOVING) {
             return;
         }
@@ -126,7 +131,9 @@ class StorageOutcome
         }
         $previous = is_string($p['previousStatus'] ?? null) ? $p['previousStatus'] : StorageBucket::FAILED;
         $bucket->update(['status' => (int) $job->step === 0 && $previous !== StorageBucket::CREATING ? $previous : StorageBucket::FAILED]);
-        if ($instance->status !== StorageInstance::REMOVING) {
+        // A storage instance that the panel removes, or that failed, does not operate. Its keys
+        // are written again when the administrator makes it again.
+        if (! in_array($instance->status, [StorageInstance::REMOVING, StorageInstance::FAILED], true)) {
             StorageKeys::writeAgain($instance, $bucket, "Give the keys the grants of bucket {$bucket->name} again");
         }
     }

@@ -115,6 +115,12 @@ The disk limit must fit in the free S3 storage of the plan of the customer. Refe
 A customer has a maximum of one storage instance on each storage server. A storage server has
 a maximum of 1000 storage instances.
 
+If the job fails, the status of the storage instance is **Failed**. Correct the cause. Then, in
+the row of the storage instance, open the menu and select **Try again**. With the CLI, use
+`cf storage retry STORAGE_INSTANCE`. The panel then also makes the buckets of the storage
+instance again and writes its keys again. For the buckets and the keys that exist, these jobs
+make no change.
+
 ## Change the limits
 
 1. Go to **Storage**.
@@ -159,7 +165,9 @@ its keys. If the job fails, the result depends on the step:
 
 - In step 1, the storage instance gets its previous status again.
 - In step 2, the status of the storage instance is **Failed**, because SeaweedFS does not
-  operate. Remove the storage instance again, or select **Try again** to make it again.
+  operate. The agent does not start it again. Remove the storage instance again, or select
+  **Try again** to make it again. **Try again** also makes its buckets and its keys again,
+  because the job possibly removed a part of the data.
 - In step 3, the data is gone, and the panel removes the records. The next job of the edge
   proxy removes the routes.
 
@@ -173,12 +181,12 @@ The buckets are private: only a key with a grant for the bucket can use it.
 
 The status of a bucket is one of these:
 
-| Status       | Meaning                                       |
-| ------------ | --------------------------------------------- |
-| **Creating** | The agent makes the bucket.                   |
-| **Ready**    | The bucket operates.                          |
-| **Failed**   | The agent could not make the bucket.          |
-| **Removing** | The agent removes the bucket and its objects. |
+| Status       | Meaning                                                                         |
+| ------------ | ------------------------------------------------------------------------------- |
+| **Creating** | The agent makes the bucket.                                                     |
+| **Ready**    | The bucket operates.                                                            |
+| **Failed**   | The agent could not make the bucket, or a removal failed after its first step.  |
+| **Removing** | The agent removes the bucket and its objects.                                   |
 
 ### Make a bucket
 
@@ -253,6 +261,8 @@ the CLI, use `cf storage retry STORAGE_INSTANCE`.
 3. Select **Remove bucket**.
 
 You cannot remove a bucket while its status is **Creating**. Wait until the job is complete.
+You cannot remove a bucket of a storage instance with the status **Failed**. An administrator
+must make the storage instance again first.
 
 With the CLI:
 
@@ -415,8 +425,9 @@ The key operates until the agent wrote the other keys. Then the panel removes th
 client with the key then gets the status 403.
 
 If the job fails, the key keeps the status **Removing**, and the key still operates. The row of
-the key shows the error. Correct the cause. Then open the menu in the row of the key and select
-**Remove** again. With the CLI, use `cf storage keys delete KEY` again.
+the key shows the error while the job is in the list of the newest jobs. Correct the cause. Then
+open the menu in the row of the key and select **Remove** again. With the CLI, use
+`cf storage keys delete KEY` again.
 
 ## Plan limits
 
@@ -571,6 +582,11 @@ make or change a key.
 - To remove a bucket, the agent first writes the keys with no grants for the bucket. Then it
   runs `s3.bucket.delete` and makes sure that the bucket is not in the list. SeaweedFS removes
   the objects and the volumes of the bucket.
+- When a removal of a storage instance starts, the agent marks the record of the storage
+  instance. The agent then does not start the storage instance again, also not at the start of
+  the agent. A later removal of a bucket fails. A job that makes a bucket or writes the keys
+  has the record of the panel: it makes the storage instance again and removes the mark. The
+  panel sends these jobs only after an administrator made the storage instance again.
 - The agent keeps the storage instance of each bucket in its state. The edge proxy gets a route
   for each bucket from this record. The jobs of different storage instances run at the same
   time. A lock in the agent makes each change of the route one step, so that a job does not

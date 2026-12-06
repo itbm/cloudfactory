@@ -333,6 +333,30 @@ func TestDeleteStorageBucketRemovesTheGrantsFirst(t *testing.T) {
 		t.Errorf("edge routes after a removal that failed: %+v", paths)
 	}
 	f.Rules = f.Rules[:len(f.Rules)-1]
+	// The agent does not start a storage instance that a removal stopped: not for the removal
+	// of a bucket, and not at its start.
+	if record, _, _ := d.State.StorageInstance(storageKey1); !record.Removing {
+		t.Error("the record is not marked for removal")
+	}
+	f.Calls = nil
+	late := &agentv1.DeleteStorageBucketRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000), Bucket: "acme-backups", StorageKeys: &agentv1.StorageKeys{Version: 9}}
+	if err := run(t)(d.DeleteStorageBucket(late)); err == nil || !strings.Contains(err.Error(), "Make the storage instance again") {
+		t.Errorf("a bucket removal in a storage instance that a removal stopped: %v", err)
+	}
+	if err := d.RefreshStorage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(f.Calls, func(c string) bool { return strings.Contains(c, "start cf-storage-") }) {
+		t.Errorf("the agent started the storage instance: %q", f.Calls)
+	}
+	// The panel made the storage instance again ("Try again"). A job of a bucket with the new
+	// record can run first: it makes the storage instance again and clears the mark.
+	if err := run(t)(d.SetStorageBucket(&agentv1.SetStorageBucketRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000), Bucket: "acme-backups"})); err != nil {
+		t.Fatal(err)
+	}
+	if record, _, _ := d.State.StorageInstance(storageKey1); record.Removing {
+		t.Error("the record is still marked for removal")
+	}
 
 	// The removal of the storage instance removes the routes of its buckets last.
 	if err := run(t)(d.DeleteStorageInstance(&agentv1.DeleteStorageInstanceRequest{JobId: jobID, StorageInstance: storageID})); err != nil {

@@ -57,7 +57,7 @@ class AgentController extends Controller
         if ($data['state'] === 'running') {
             $this->outcome->progress($job, $data['step'] ?? $job->step);
         } else {
-            $this->outcome->finish($job, JobState::from($data['state']), $data['error'] ?? null, $data['result'] ?? []);
+            $this->outcome->finish($job, JobState::from($data['state']), $data['error'] ?? null, $data['result'] ?? [], $data['step'] ?? null);
         }
 
         return response()->json(['ok' => true]);

@@ -327,6 +327,45 @@ class StorageBucketsTest extends TestCase
         $this->postJson('/api/v1/storage-buckets', ['name' => 'acme-photos'])->assertAccepted();
     }
 
+    public function test_the_panel_keeps_the_failed_step_of_the_final_report_of_the_agent(): void
+    {
+        $bucket = $this->withBucket();
+        $bucket->storageInstance->server->update(['agent_token_hash' => hash('sha256', 'cfa_secret'), 'certificate_fingerprint' => self::LOCAL_FINGERPRINT, 'local' => true]);
+        $this->actingWith($this->user(Role::Owner, $bucket->customer));
+        $job = $this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertAccepted()->json('job.id');
+
+        // The report of the start of "Remove bucket" is lost. The final report has the step.
+        $this->asLocalAgent('cfa_secret')->postJson("/api/agent/v1/jobs/{$job}/events", ['state' => 'running', 'step' => 0])->assertOk();
+        $this->asLocalAgent('cfa_secret')->postJson("/api/agent/v1/jobs/{$job}/events", ['state' => 'failed', 'step' => 1, 'error' => 'The removal failed.'])->assertOk();
+        $this->assertSame(1, AgentJob::findOrFail($job)->step);
+        $this->assertSame('failed', $bucket->fresh()->status);
+    }
+
+    public function test_a_storage_instance_that_failed_keeps_its_buckets_and_makes_them_again(): void
+    {
+        $bucket = $this->withBucket();
+        $instance = $bucket->storageInstance;
+        $this->actingWith($this->user());
+        $key = $this->postJson('/api/v1/storage-keys', ['name' => 'Uploads', 'grants' => [['bucketId' => $bucket->id, 'access' => 'read']]])->assertAccepted();
+        $this->finish($key->json('job.id'));
+
+        // A removal that fails in "Remove data" makes the storage instance "failed".
+        $this->finish($this->deleteJson("/api/v1/storage-instances/{$instance->id}")->assertAccepted()->json('job.id'), JobState::Failed, 1);
+        $this->assertSame('failed', $instance->fresh()->status);
+        // A job of a bucket would start SeaweedFS again.
+        $this->deleteJson("/api/v1/storage-buckets/{$bucket->id}")->assertJsonValidationErrors(['storageBucket' => 'could not make the storage instance']);
+
+        // "Try again" also makes the buckets and the keys again: the data is possibly gone.
+        $before = AgentJob::count();
+        $this->postJson("/api/v1/storage-instances/{$instance->id}/retry")->assertAccepted();
+        $jobs = AgentJob::orderBy('id')->skip($before)->take(10)->get();
+        $this->assertSame([AgentAction::SetStorageInstance, AgentAction::SetStorageBucket, AgentAction::SetStorageKeys], $jobs->pluck('action')->all());
+        $this->assertSame('Create bucket acme-photos', $jobs[1]->title);
+        $this->assertSame('creating', $bucket->fresh()->status);
+        $this->assertSame('pending', StorageKey::findOrFail($key->json('storageKey.id'))->status);
+        $this->assertSame(StorageKey::findOrFail($key->json('storageKey.id'))->version, $jobs[2]->payload['keysVersion']);
+    }
+
     public function test_a_removed_storage_instance_removes_its_buckets_and_keys(): void
     {
         $bucket = $this->withBucket();

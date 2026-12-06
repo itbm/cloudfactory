@@ -2,9 +2,13 @@
 
 namespace App\Services\Storage;
 
+use App\Enums\AgentAction;
+use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\StorageBucket;
 use App\Models\StorageInstance;
+use App\Models\StorageKey;
+use App\Services\JobDispatcher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -66,6 +70,34 @@ class StorageBuckets
         $instances = StorageInstance::where('customer_id', $customerId)->orderBy('created_at')->orderBy('id');
 
         return (clone $instances)->whereIn('status', [StorageInstance::STARTING, StorageInstance::RUNNING])->first() ?? $instances->first();
+    }
+
+    /**
+     * Makes the buckets and the keys of a storage instance again, after the administrator made
+     * the storage instance again. A removal of the storage instance that failed possibly
+     * removed its data. For buckets and keys that exist, the jobs make no change. The caller
+     * holds the lock on the storage instance.
+     */
+    public static function makeAgain(StorageInstance $instance): void
+    {
+        $customer = $instance->customer;
+        foreach ($instance->buckets()->where('status', '!=', StorageBucket::REMOVING)->orderBy('name')->get() as $bucket) {
+            $bucket->update(['status' => StorageBucket::CREATING]);
+            self::dispatch($bucket, $instance, "Create bucket {$bucket->name}");
+        }
+        if ($instance->storageKeys()->where('status', '!=', StorageKey::REMOVING)->exists()) {
+            StorageKeys::writeAgain($instance, null, "Write the keys of the storage instance of {$customer->name} again");
+        }
+    }
+
+    /** Sends the job that makes a bucket. */
+    public static function dispatch(StorageBucket $bucket, StorageInstance $instance, string $title): AgentJob
+    {
+        return app(JobDispatcher::class)->dispatch($instance->server, AgentAction::SetStorageBucket, [
+            'storageInstance' => $instance->forAgent(),
+            'bucket' => $bucket->name,
+            'storageBucket' => $bucket->id,
+        ], $title, ref: StorageOutcome::REF.$instance->id, customerId: $bucket->customer_id);
     }
 
     /**

@@ -81,6 +81,10 @@ type StorageRecord struct {
 	VCPUs       float64 `json:"vcpus,omitempty"`
 	MemoryBytes int64   `json:"memoryBytes,omitempty"`
 	DiskBytes   int64   `json:"diskBytes,omitempty"`
+	// Removing is set when a removal of the storage instance starts. The agent then does not
+	// start the storage instance again: a removal that failed possibly removed a part of the
+	// data. Only a new record from the panel (SetStorageInstance) clears it.
+	Removing bool `json:"removing,omitempty"`
 }
 
 // storageInstanceKey checks the ID of a storage instance from the panel, and gives its key:
@@ -198,6 +202,9 @@ func (d *Deps) DeleteStorageInstance(req *agentv1.DeleteStorageInstanceRequest) 
 			lock := d.storageLock(key)
 			lock.Lock()
 			defer lock.Unlock()
+			if err := d.markStorageRemoving(key); err != nil {
+				return err
+			}
 			return d.stopStorage(ctx, key)
 		}},
 		{Name: "Remove data", Do: func(ctx context.Context) error {
@@ -218,6 +225,17 @@ func (d *Deps) DeleteStorageInstance(req *agentv1.DeleteStorageInstanceRequest) 
 			return d.applyStorageEdge(ctx)
 		}},
 	}}, nil
+}
+
+// markStorageRemoving marks the record of a storage instance for removal. The caller holds the
+// lock of the storage instance.
+func (d *Deps) markStorageRemoving(key string) error {
+	record, ok, err := d.State.StorageInstance(key)
+	if err != nil || !ok || record.Removing {
+		return err
+	}
+	record.Removing = true
+	return d.State.PutStorageInstance(key, record)
 }
 
 // storageLock gives the lock of one storage instance. A job and the start of the agent hold
@@ -241,7 +259,8 @@ func (d *Deps) ensureStorageInstance(ctx context.Context, key string, record Sto
 		return err
 	}
 	err = d.startStorage(ctx, key, record)
-	if err != nil && known && old != record {
+	// A storage instance that a removal stopped does not start again with its old record.
+	if err != nil && known && !old.Removing && old != record {
 		restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), storageRestoreTime)
 		defer cancel()
 		return errors.Join(err, d.State.PutStorageInstance(key, old), d.startStorage(restore, key, old))
@@ -310,7 +329,7 @@ func (d *Deps) refreshStorageInstance(ctx context.Context, key string) error {
 	lock.Lock()
 	defer lock.Unlock()
 	record, ok, err := d.State.StorageInstance(key)
-	if err != nil || !ok {
+	if err != nil || !ok || record.Removing {
 		return err
 	}
 	return d.startStorage(ctx, key, record)

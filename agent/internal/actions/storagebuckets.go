@@ -192,19 +192,31 @@ func (d *Deps) storageStep(key string, do func(ctx context.Context) error) func(
 // ensureKnownStorage makes sure that a storage instance operates. A storage instance that the
 // agent does not have yet gets the record of the job. A storage instance that the agent has
 // keeps its record: only SetStorageInstance changes the limits. The caller holds the lock.
+//
+// A storage instance that a removal stopped also gets the record of the job. The panel sends a
+// job of a bucket or of the keys only for a storage instance that operates: the administrator
+// made it again, and this job can run before the job of the storage instance.
 func (d *Deps) ensureKnownStorage(ctx context.Context, key string, record StorageRecord) error {
-	if ok, err := d.startKnownStorage(ctx, key); ok || err != nil {
+	known, ok, err := d.State.StorageInstance(key)
+	if err != nil {
 		return err
 	}
-	return d.ensureStorageInstance(ctx, key, record)
+	if !ok || known.Removing {
+		return d.ensureStorageInstance(ctx, key, record)
+	}
+	return d.startStorage(ctx, key, known)
 }
 
 // startKnownStorage starts a storage instance that the agent has, and waits until it answers.
-// ok is false when the agent does not have the storage instance. The caller holds the lock.
+// ok is false when the agent does not have the storage instance. A storage instance that a
+// removal stopped gives an error. The caller holds the lock.
 func (d *Deps) startKnownStorage(ctx context.Context, key string) (ok bool, err error) {
 	known, ok, err := d.State.StorageInstance(key)
 	if err != nil || !ok {
 		return false, err
+	}
+	if known.Removing {
+		return true, fmt.Errorf("a removal stopped the storage instance %s. Make the storage instance again first", key)
 	}
 	return true, d.startStorage(ctx, key, known)
 }

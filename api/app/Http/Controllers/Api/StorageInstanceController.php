@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Models\StorageInstance;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
+use App\Services\Storage\StorageBuckets;
 use App\Services\Storage\StorageInstances;
 use App\Services\Storage\StorageKeys;
 use App\Services\Storage\StorageLimits;
@@ -128,8 +129,10 @@ class StorageInstanceController extends Controller
             }
             self::refuseOpenChange($locked);
             $locked->update(['status' => StorageInstance::STARTING]);
+            $job = $this->dispatch($locked, ['create' => true], "Create storage instance of {$instance->customer->name}");
+            StorageBuckets::makeAgain($locked);
 
-            return $this->dispatch($locked, ['create' => true], "Create storage instance of {$instance->customer->name}");
+            return $job;
         });
         $instance->refresh();
         Audit::record($request, 'Created storage instance again', "{$instance->customer->name} {$instance->server->name}", $instance->customer_id);

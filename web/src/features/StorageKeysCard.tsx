@@ -24,9 +24,13 @@ const ACCESS: Record<StorageAccess, string> = {
   write: "Read and write",
 };
 
-/** The jobs of a key. They have the reference of the storage instance, and their titles name the key. */
+/**
+ * The jobs of a key, newest first. They have the reference of the storage instance. Their titles
+ * name the key, or they write all the keys of the storage instance again (StorageKeys::writeAgain).
+ */
 const keyJobs = (jobs: Job[], k: StorageKey) =>
-  jobs.filter((j) => j.ref === storageJobRef(k.storageInstanceId) && j.action === "SetStorageKeys" && j.title.endsWith(` key ${k.name}`));
+  jobs.filter((j) => j.ref === storageJobRef(k.storageInstanceId) && j.action === "SetStorageKeys"
+    && (j.title.endsWith(` key ${k.name}`) || j.title.startsWith("Give the keys the grants of bucket ") || j.title.startsWith("Write the keys of the storage instance ")));
 
 /** The buckets that a key in the storage instance can get. */
 const bucketsOf = (buckets: StorageBucket[], instanceId: string | undefined) =>
@@ -77,11 +81,14 @@ export function StorageKeysCard({ keys, buckets, loading, error, onChange }: {
             {shown.map((k) => {
               const status = KEY_STATUS[k.status];
               const jobs = keyJobs(state.jobs, k);
-              const job = jobs.find(jobActive);
+              const waits = k.status === "pending" || k.status === "removing";
+              const job = waits ? jobs.find(jobActive) : undefined;
               // A removal that failed leaves the key "removing", and the key still operates. The
-              // user removes it again. The jobs are newest first.
-              const removalFailed = k.status === "removing" && !job && jobs[0]?.state === "failed";
-              const failed = k.status === "failed" ? jobs.find((j) => j.state === "failed") : removalFailed ? jobs[0] : undefined;
+              // user removes it again. The list of the jobs has only the newest jobs, so the
+              // action does not depend on the failed job.
+              const removeAgain = k.status === "removing" && !job;
+              // The error of the newest job, when that job failed. An older error is not the cause.
+              const failed = (k.status === "failed" || removeAgain) && jobs[0]?.state === "failed" ? jobs[0] : undefined;
               return (
                 <tr key={k.id}>
                   <td>
@@ -100,7 +107,7 @@ export function StorageKeysCard({ keys, buckets, loading, error, onChange }: {
                     {failed && <JobError job={failed} />}
                   </td>
                   <td className="cell-actions">
-                    {(k.status !== "removing" || removalFailed) && (
+                    {(k.status !== "removing" || removeAgain) && (
                       <RowMenu label={`Actions for the key ${k.name}`} actions={[
                         ...(k.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(k.id).then(onChange) }] : []),
                         ...(k.status !== "removing" ? [{ label: "Change", onSelect: () => setEditing(k) }] : []),
@@ -209,7 +216,7 @@ export function NewKeyDialog({ buckets, instances, onClose }: { buckets: Storage
         const r = await create.run({ name: name.trim(), storageInstanceId: instanceId, grants });
         if (r.ok) setMade(r.value);
       }}>
-        <FormError error={create.error} shown={["name", "customerId", "storageInstanceId", ...grantFields(grants)]} />
+        <FormError error={create.error} shown={["name", ...(customers.length > 1 ? ["customerId"] : []), ...(own.length > 1 ? ["storageInstanceId"] : []), ...grantFields(grants)]} />
         {customers.length > 1 && (
           <div style={{ marginBottom: 14 }}>
             <Field label="Customer" error={create.error?.fields.customerId}>

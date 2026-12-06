@@ -4,6 +4,7 @@ namespace App\Services\Storage;
 
 use App\Enums\AgentAction;
 use App\Models\AgentJob;
+use App\Models\Customer;
 use App\Models\StorageBucket;
 use App\Models\StorageInstance;
 use App\Models\StorageKey;
@@ -39,6 +40,9 @@ class StorageKeys
     public static function make(StorageInstance $instance, string $name, array $grants): array
     {
         return DB::transaction(function () use ($instance, $name, $grants) {
+            // The new row has a foreign key to the customer, so the database locks the customer
+            // row too. The customer goes first, as in each request (Customer::lockForLimits).
+            Customer::lockForLimits($instance->customer_id);
             $instance = self::lock($instance);
             StorageBuckets::checkUsable($instance, 'name');
             if ($instance->storageKeys()->count() >= StorageKey::MAX) {
@@ -177,16 +181,17 @@ class StorageKeys
     }
 
     /**
-     * Writes all keys of a storage instance again, with a new keys version: a removal of the
-     * bucket that failed possibly wrote the keys with no grants for it. The keys with a grant
-     * for the bucket get the new version, so that a failure of the job marks them "failed".
+     * Writes all keys of a storage instance again, with a new keys version. For example, a
+     * removal of a bucket that failed possibly wrote the keys with no grants for the bucket.
+     * The keys that the job concerns get the new version, so that a failure of the job marks
+     * them "failed": the keys with a grant for $bucket, or all keys with no $bucket.
      */
-    public static function writeAgain(StorageInstance $instance, StorageBucket $bucket, string $title): AgentJob
+    public static function writeAgain(StorageInstance $instance, ?StorageBucket $bucket, string $title): AgentJob
     {
         $version = DB::transaction(function () use ($instance, $bucket) {
             $version = self::nextVersion(self::lock($instance));
             $instance->storageKeys()->where('status', '!=', StorageKey::REMOVING)
-                ->whereHas('buckets', fn ($q) => $q->whereKey($bucket->id))
+                ->when($bucket, fn ($q) => $q->whereHas('buckets', fn ($b) => $b->whereKey($bucket->id)))
                 ->update(['status' => StorageKey::PENDING, 'version' => $version]);
 
             return $version;

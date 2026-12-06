@@ -121,16 +121,18 @@ class StorageBucketController extends Controller
     public function retry(Request $request, string $id): JsonResponse
     {
         $bucket = $this->find($request, $id);
-        if ($bucket->status !== StorageBucket::FAILED) {
-            throw ValidationException::withMessages(['storageBucket' => 'Only a bucket that the panel could not make can be made again.']);
-        }
         abort_if($bucket->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a bucket.');
-        $job = DB::transaction(function () use ($bucket) {
+        // The locks are in the order of destroy: the storage instance, then the bucket.
+        [$bucket, $job] = DB::transaction(function () use ($bucket) {
             $instance = StorageKeys::lock($bucket->storageInstance);
+            $locked = StorageBucket::lockForUpdate()->findOrFail($bucket->id)->setRelations($bucket->getRelations());
+            if ($locked->status !== StorageBucket::FAILED) {
+                throw ValidationException::withMessages(['storageBucket' => 'Only a bucket that the panel could not make can be made again.']);
+            }
             StorageBuckets::checkUsable($instance, 'storageBucket');
-            $bucket->update(['status' => StorageBucket::CREATING]);
+            $locked->update(['status' => StorageBucket::CREATING]);
 
-            return $this->dispatch($bucket, $instance, "Create bucket {$bucket->name}");
+            return [$locked, $this->dispatch($locked, $instance, "Create bucket {$locked->name}")];
         });
         Audit::record($request, 'Created bucket again', "{$bucket->customer->name} {$bucket->name}", $bucket->customer_id);
 
@@ -154,9 +156,9 @@ class StorageBucketController extends Controller
             if ($bucket->status === StorageBucket::CREATING) {
                 throw ValidationException::withMessages(['storageBucket' => 'The panel makes this bucket. Wait until the bucket is ready, then remove it.']);
             }
-            if ($instance->status === StorageInstance::REMOVING) {
-                throw ValidationException::withMessages(['storageBucket' => 'The panel removes this storage instance.']);
-            }
+            // A storage instance that failed does not operate. A job of the bucket would start
+            // SeaweedFS again.
+            StorageBuckets::checkUsable($instance, 'storageBucket');
             $previous = $bucket->status;
             $bucket->update(['status' => StorageBucket::REMOVING]);
 
@@ -175,10 +177,6 @@ class StorageBucketController extends Controller
 
     private function dispatch(StorageBucket $bucket, StorageInstance $instance, string $title): AgentJob
     {
-        return $this->jobs->dispatch($instance->server, AgentAction::SetStorageBucket, [
-            'storageInstance' => $instance->forAgent(),
-            'bucket' => $bucket->name,
-            'storageBucket' => $bucket->id,
-        ], $title, ref: StorageOutcome::REF.$instance->id, customerId: $bucket->customer_id);
+        return StorageBuckets::dispatch($bucket, $instance, $title);
     }
 }

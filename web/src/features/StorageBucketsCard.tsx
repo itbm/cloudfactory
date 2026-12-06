@@ -103,7 +103,8 @@ export function StorageBucketsCard({ buckets, loading, error, onChange }: {
               const status = BUCKET_STATUS[b.status];
               const jobs = bucketJobs(state.jobs, b);
               const job = jobs.find(jobActive);
-              const failed = b.status === "failed" ? jobs.find((j) => j.state === "failed") : undefined;
+              // The error of the newest job, when that job failed. An older error is not the cause.
+              const failed = b.status === "failed" && jobs[0]?.state === "failed" ? jobs[0] : undefined;
               return (
                 <tr key={b.id}>
                   <td>
@@ -118,7 +119,8 @@ export function StorageBucketsCard({ buckets, loading, error, onChange }: {
                     {failed && <JobError job={failed} />}
                   </td>
                   <td className="cell-actions">
-                    {b.status !== "removing" && (
+                    {/* The panel cannot remove a bucket that it makes. */}
+                    {b.status !== "removing" && b.status !== "creating" && (
                       <RowMenu label={`Actions for the bucket ${b.name}`} actions={[
                         ...(b.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(b.id).then(onChange) }] : []),
                         { label: "Remove", danger: true, onSelect: () => setRemoving(b) },

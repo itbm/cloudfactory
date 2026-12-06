@@ -240,6 +240,41 @@ describe("the buckets and the keys", () => {
     await waitFor(() => expect(storageChanges(api)).toEqual([["DELETE", `/storage-keys/${uploads.id}`, undefined]]));
   });
 
+  it("offers Remove for a removing key also when its failed job is not in the list of the jobs", async () => {
+    const api = await signedIn("owner");
+    const uploads = keys("owner").find((k) => k.name === "Shop uploads")!;
+    api.change<{ data: StorageKey[] }>("/storage-keys", (body) => { for (const k of body.data) if (k.id === uploads.id) k.status = "removing"; });
+    render(<MemoryRouter initialEntries={["/storage"]}><App /></MemoryRouter>);
+    await waitFor(() => expect(rows("Keys")[1].textContent).toContain("Removing"));
+    fireEvent.click(within(rows("Keys")[1]).getByRole("button", { name: "Actions for the key Shop uploads" }));
+    expect(screen.getByRole("menuitem", { name: "Remove" })).toBeTruthy();
+  });
+
+  it("shows the error of the job that wrote the keys again for a failed key", async () => {
+    const api = panelApi("owner");
+    const uploads = keys("owner").find((k) => k.name === "Shop uploads")!;
+    const ref = `storage-instance:${uploads.storageInstanceId}`;
+    api.change<{ data: StorageKey[] }>("/storage-keys", (body) => { for (const k of body.data) if (k.id === uploads.id) k.status = "failed"; });
+    api.change<{ data: unknown[] }>("/jobs?perPage=50", (body) => {
+      // An old failure of the key, and a newer failure of the job that wrote all the keys again.
+      body.data.unshift(apiJob({ id: "job-old", action: "SetStorageKeys", ref, title: "Create key Shop uploads", state: "failed", error: "An old error.", createdAt: "2026-11-13T10:00:00+00:00" }));
+      body.data.unshift(apiJob({ id: "job-again", action: "SetStorageKeys", ref, title: "Give the keys the grants of bucket acme-media again", state: "failed", error: "SeaweedFS did not answer." }));
+    });
+    await signIn(EMAIL.owner, "password");
+    render(<MemoryRouter initialEntries={["/storage"]}><App /></MemoryRouter>);
+    await waitFor(() => expect(rows("Keys")[1].textContent).toContain("SeaweedFS did not answer."));
+    expect(rows("Keys")[1].textContent).not.toContain("An old error.");
+  });
+
+  it("does not offer Remove for a bucket that the panel makes", async () => {
+    const api = await signedIn("owner");
+    const media = bucket("owner", "acme-media");
+    api.change<{ data: StorageBucket[] }>("/storage-buckets", (body) => { for (const b of body.data) if (b.id === media.id) b.status = "creating"; });
+    render(<MemoryRouter initialEntries={["/storage"]}><App /></MemoryRouter>);
+    await waitFor(() => expect(rows("Buckets")[1].textContent).toContain("Creating"));
+    expect(within(rows("Buckets")[1]).queryByRole("button", { name: "Actions for the bucket acme-media" })).toBeNull();
+  });
+
   it("tells an owner when its plan does not include S3 storage", async () => {
     const api = panelApi("owner");
     api.change<{ data: Plan[] }>("/plans", (body) => { for (const p of body.data) p.features.storage_buckets = 0; });
