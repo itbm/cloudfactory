@@ -1093,6 +1093,10 @@ export interface PanelCertificate {
 export interface Plan {
   id: string;
   name: string;
+  /** The reseller that made the plan. Only the customers below it can have the plan. Null: a plan of the provider. */
+  resellerId?: string | null;
+  /** The name of that reseller. */
+  resellerName?: string | null;
   limits: Limits;
   websites: number;
   /** The number of mailboxes of a customer with the plan. */
@@ -1114,7 +1118,10 @@ export interface Plan {
    * does not give it.
    */
   networks?: number;
-  /** The server group of the new websites of the plan (api/serverGroups.ts). Null: each server that is not reserved. */
+  /**
+   * The server group of the new websites of the plan (api/serverGroups.ts). Null: each server
+   * that is not reserved. Always null for a user that is not an administrator.
+   */
   serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;

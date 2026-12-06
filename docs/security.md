@@ -1365,12 +1365,19 @@ directory with mode 0700:
   reseller's customers. Only an administrator can change servers and images.
 - Only an administrator or the reseller of the customer can change the plan of a website. The
   panel checks the website limit of the plan in a database transaction, also for staging copies.
-- A reseller can give its customers only its own plan and the plans that an administrator sets
-  for it (`allowedPlanIds`). The websites of all customers of a reseller also count against the
-  website limit of the plan of the reseller.
+- A reseller can give its customers only its own plan, the plans that an administrator sets
+  for it (`allowedPlanIds`) and the plans that it made. A plan of a reseller must fit in the
+  plan of the reseller, and only the customers below that reseller can have it. The websites,
+  database servers, mailboxes, mail storage, DNS zones and named networks of all customers
+  below a reseller also count against the plan of the reseller. To make, change or delete its
+  own plans, a reseller needs the scopes `customers:write` and `platform:write`.
 - Only an administrator or the direct reseller of a customer can change the plan or the
   suspension of the customer. A reseller further up suspends the reseller between them. Thus a
   reseller below cannot lift a suspension that a reseller above set.
+- A change of a plan sends the new limits to each website of the plan. Thus the panel limits a
+  reseller to 60 plan changes in one hour. A website owner gets the status 403 for each plan ID,
+  so the answer does not tell which plans exist. An owner does not see the name of a reseller
+  above its own provider.
 - When an administrator suspends a customer, the panel deletes the API tokens of the customer.
   A suspended user cannot use the API. Only an administrator can lift a suspension that an
   administrator set. No request starts a website while its customer, or a reseller above its

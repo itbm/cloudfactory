@@ -2303,11 +2303,17 @@ export function savePlan(plan: Plan) {
     databaseLimits: plan.databaseLimits,
     dnsZones: plan.dnsZones,
     networks: plan.networks,
-    serverGroupId: plan.serverGroupId ?? null,
+    // Only an administrator selects the server group of a plan of the provider. With no value, the plan keeps its group.
+    ...(plan.serverGroupId !== undefined ? { serverGroupId: plan.serverGroupId } : {}),
     features: plan.features,
     wordpressDefaults: plan.wordpressDefaults,
   };
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());
+}
+
+/** Deletes a plan. The API refuses a plan that a customer, a website or a database server has. */
+export function deletePlan(planId: string) {
+  return call(() => live.request<void>("DELETE", `/plans/${planId}`)).then(() => refresh());
 }
 
 // Settings (FR-103, FR-104, FR-1303, FR-1813)
