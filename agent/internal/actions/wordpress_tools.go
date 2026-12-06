@@ -42,14 +42,20 @@ const (
 //go:embed wpmu/cloudfactory-sign-in.php
 var signInPlugin string
 
+// signInPluginMark is a line of the header of the must-use plugin. The agent replaces only a
+// file with this line, so that it does not remove a different plugin with the same name.
+const signInPluginMark = "Plugin Name: Cloudfactory sign-in links"
+
 // writeSignInPlugin writes the must-use plugin from stdin, as the user of the website, in
-// wp-content/mu-plugins of the document root ($1). It does not change a symbolic link.
+// wp-content/mu-plugins of the document root ($1). It does not change a symbolic link or a
+// different file with the name of the plugin.
 const writeSignInPlugin = `d="$1/wp-content"
 [ -d "$d" ] && [ ! -L "$d" ] || exit 3
 [ -e "$d/mu-plugins" ] || mkdir "$d/mu-plugins" || exit 1
 [ -d "$d/mu-plugins" ] && [ ! -L "$d/mu-plugins" ] || exit 4
 f="$d/mu-plugins/` + signInPluginName + `"
 [ -L "$f" ] && exit 4
+[ ! -e "$f" ] || { [ -f "$f" ] && grep -qF '` + signInPluginMark + `' "$f"; } || exit 5
 cat >"$f.tmp" && mv -f "$f.tmp" "$f"`
 
 // wpUser is one user of a WordPress site in the result of a check.
@@ -203,6 +209,8 @@ func (d *Deps) writeSignInPluginFile(ctx context.Context, site *Site) error {
 		return fmt.Errorf("the site has no wp-content directory in %s, so the agent cannot add the plugin of the sign-in links", documentRoot(site.Website))
 	case strings.Contains(err.Error(), "exit status 4"):
 		return errors.New("wp-content/mu-plugins or the plugin of the sign-in links is a symbolic link, so the agent does not change it")
+	case strings.Contains(err.Error(), "exit status 5"):
+		return errors.New("wp-content/mu-plugins/" + signInPluginName + " is a different file, so the agent does not replace it. Rename or remove that file, and try again")
 	}
 	return commandError("write the plugin of the sign-in links", err)
 }

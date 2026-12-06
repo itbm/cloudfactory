@@ -167,6 +167,22 @@ class WordPressToolsTest extends TestCase
         $this->patchJson("{$base}/astra-child", ['active' => true])->assertJsonValidationErrors('active');
     }
 
+    public function test_a_theme_in_a_subdirectory_has_a_slash_in_its_name(): void
+    {
+        $website = $this->wordpress(['themes' => [
+            ['name' => 'twentytwentyfive', 'title' => 'Twenty Twenty-Five', 'status' => 'active', 'version' => '1.3', 'update' => null],
+            ['name' => 'agency/client', 'title' => 'Client', 'status' => 'inactive', 'version' => '1.0', 'update' => null],
+        ]]);
+        $base = "/api/v1/websites/{$website->id}/wordpress/themes";
+
+        // The panel and the command line tool encode the slash as %2F.
+        $job = $this->job($this->patchJson("{$base}/agency%2Fclient", ['active' => true])->assertAccepted()->json('job.id'));
+        $this->assertSame([['args' => ['theme', 'activate', 'agency/client']]], $job->payload['steps']);
+        $this->finish($job, JobState::Succeeded, ['output' => '', 'failed' => []]);
+        $this->deleteJson("{$base}/agency%2Fclient")->assertAccepted();
+        $this->patchJson("{$base}/agency%2Fclient%2Fx", ['active' => true])->assertNotFound();
+    }
+
     public function test_a_failed_activation_keeps_the_output_and_the_state_of_the_site(): void
     {
         $website = $this->wordpress();
