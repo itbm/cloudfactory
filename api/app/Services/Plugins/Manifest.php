@@ -139,6 +139,7 @@ class Manifest
             'dnsProviders.*.name' => ['required', 'string', 'max:40'],
             'dnsProviders.*.path' => ['required', 'string', 'regex:'.self::PATH, 'not_regex:#\.\.#'],
             'dnsProviders.*.dnssec' => ['sometimes', 'boolean'],
+            'dnsProviders.*.proxy' => ['sometimes', 'boolean'],
             'dnsProviders.*.types' => ['sometimes', 'array', 'min:1'],
             'dnsProviders.*.types.*' => ['string', Rule::in(InputRules::DNS_RECORD_TYPES)],
             'dnsProviders.*.maxPriority' => ['sometimes', 'array:'.implode(',', Records::WITH_PRIORITY)],
@@ -219,6 +220,8 @@ class Manifest
             ], array_values($data['commands'] ?? [])),
             'dnsProviders' => array_map(fn (array $p) => [
                 'id' => $p['id'], 'name' => $p['name'], 'path' => $p['path'], 'dnssec' => (bool) ($p['dnssec'] ?? false),
+                // A proxy for A, AAAA and CNAME records, for example of Cloudflare (App\Services\Dns\Proxy).
+                'proxy' => (bool) ($p['proxy'] ?? false),
                 // The order of the panel, so that the list does not change with the order of the manifest.
                 'types' => array_values(array_intersect(InputRules::DNS_RECORD_TYPES, $p['types'] ?? InputRules::DNS_RECORD_TYPES)),
                 // The limits of the provider, only when the manifest gives them (Records::providerLimit).

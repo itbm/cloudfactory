@@ -7,6 +7,7 @@
 
 import * as live from "./live";
 import { ApiError, reload, track } from "./store";
+import type { SecretRef } from "./secrets";
 import type { DatabaseEngine, DatabaseServerStatus, WebsiteKind, WebsiteStatus } from "./types";
 
 /** A website in an environment of a project. */
@@ -31,6 +32,8 @@ export interface ProjectEnvironment {
   name: string;
   /** The names of the shared variables of the environment. */
   environment: string[];
+  /** The shared variables of the environment whose values are in a secret manager. */
+  secretReferences: SecretRef[];
   websites: ProjectWebsite[];
   databaseServers: ProjectDatabaseServer[];
 }
@@ -42,6 +45,8 @@ export interface Project {
   description: string;
   /** The names of the shared variables of the project. */
   environment: string[];
+  /** The shared variables of the project whose values are in a secret manager. */
+  secretReferences: SecretRef[];
   environments: ProjectEnvironment[];
   createdAt: string;
   updatedAt: string;

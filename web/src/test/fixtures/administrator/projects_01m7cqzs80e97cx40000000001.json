@@ -10,6 +10,7 @@
             "MAIL_FROM_ADDRESS",
             "SENTRY_DSN"
         ],
+        "secretReferences": [],
         "environments": [
             {
                 "id": "01m7cqzs80j8yk2j0000000001",
@@ -17,6 +18,16 @@
                 "environment": [
                     "APP_ENV",
                     "LOG_LEVEL"
+                ],
+                "secretReferences": [
+                    {
+                        "name": "STRIPE_SECRET",
+                        "accountId": "01m7cqzs80qy8avq0000000002",
+                        "accountName": "Acme Doppler",
+                        "kind": "doppler",
+                        "path": "shop/prd",
+                        "key": "STRIPE_SECRET_KEY"
+                    }
                 ],
                 "websites": [
                     {
@@ -66,6 +77,7 @@
                     "APP_ENV",
                     "LOG_LEVEL"
                 ],
+                "secretReferences": [],
                 "websites": [
                     {
                         "id": "01m7cqzs80jjfnwd0000000004",
@@ -82,6 +94,7 @@
                 "environment": [
                     "APP_ENV"
                 ],
+                "secretReferences": [],
                 "websites": [],
                 "databaseServers": []
             }

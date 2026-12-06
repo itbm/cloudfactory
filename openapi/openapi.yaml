@@ -64,6 +64,13 @@ tags:
       environment variables. Refer to docs/projects.md. These routes need the websites scope.
       The route of the project of a database server needs the databases scope. A team member
       with a list of websites cannot use them.
+  - name: Secret managers
+    description: >-
+      Accounts at HashiCorp Vault or OpenBao, Infisical and Doppler, and the environment
+      variables and build secrets whose values are in them (secret references). Refer to
+      docs/secret-managers.md. These routes need the websites scope. The API never gives a
+      credential or a value of a secret. A team member with a list of websites can only read the
+      references of its websites and apply them.
   - name: Backups
   - name: Exports
     description: >-
@@ -1408,6 +1415,14 @@ paths:
                     be more than the memory limit of the website. The panel refuses -1 (no limit). An
                     error has the key `phpIni.KEY` for each value that is not valid.
                   additionalProperties: { type: string }
+                phpWorkers:
+                  type: [integer, 'null']
+                  minimum: 1
+                  maximum: 256
+                  description: >-
+                    Only for a PHP website: the largest number of PHP requests at the same time (the
+                    PHP-FPM processes or the FrankenPHP threads). It cannot be more than the plan
+                    limit `php_workers`. Null gives the website the limit of the plan.
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
@@ -1485,7 +1500,12 @@ paths:
         website, of each runtime, has at most 50 variables. The 50 variables include the shared
         variables that the website gets from its project and its environment (`project.variables`
         of the website). A variable of the website replaces a shared variable with the same name,
-        so it does not add to the total. The response is 422 when the total is more than 50. It
+        so it does not add to the total. The secret references of the website, of its project and
+        of its environment count in the total too (docs/secret-managers.md). A value replaces the
+        secret reference of the website with the same name, and null removes only a value. A team
+        member with a list of websites gets 403 for a value with the name of a secret reference:
+        only a manager of the account can set the reference again. The
+        response is 422 when the total is more than 50. It
         is also 422 (field `variables`) for a preview that gets the variables of its website
         (the setting `copyEnvironment` of the previews, docs/projects.md). The names PORT, HOST,
         HOME, PATH, PWD and the names that start with CF_ are not available. The panel keeps the
@@ -1513,8 +1533,98 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: The variables of the container did not change. The panel keeps a change of the variables of the website. `job` is null. }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: The customer of the website is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/secret-references:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Secret managers]
+      summary: List the secret references of a website
+      description: >-
+        The environment variables of the website whose values are in a secret manager
+        (docs/secret-managers.md). The API gives the account, the path and the key of each
+        reference, never the value. The references of the project and of the environment of the
+        website are in the project (`secretReferences`).
+      responses:
+        '200':
+          description: The references, by name.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecretReferences' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Secret managers]
+      summary: Set or remove secret references of a website
+      description: >-
+        Sets a reference for each name, and removes the reference of each name with the value
+        null. A reference replaces the variable of the website with the same name. The name has
+        the rules of the name of an environment variable. The account must belong to the customer
+        of the website (field `references.NAME.accountId`). The path must agree with the kind of
+        the account (field `references.NAME.path`).
+
+
+        A reference counts as one variable in the 50 variables of the website, with the variables
+        and the references of its project and its environment. The response is 422 (field
+        `references`) when the website would have more than 50 variables. The panel reads the
+        values only when it sends a job with the website to the agent, and keeps no copy. When
+        the variables of the container change, the agent starts a new container with no stop (a
+        job `SetRuntime` with the title "Apply secret references"). If the panel cannot read a
+        value in the time limit, or a value is not a valid value of an environment variable, the
+        job fails before the agent gets it. The panel has 20 seconds for all reads of one job,
+        with the build secrets of a deploy. The message of the job gives the name, the account
+        and the key, never the value.
+
+
+        The response is 422 (field `variables`) for a preview that gets the variables of its
+        website (the setting `copyEnvironment` of the previews), and 422 (field `website`) for a
+        website that the panel could not make. It is 409 when the website moves to a different
+        server, and when the customer is suspended and the variables change. A team member with a
+        list of websites gets 403: a reference can read each secret that the account can read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SecretReferenceChanges' }
+      responses:
+        '202':
+          description: The references, and the job `SetRuntime`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecretReferencesJob' }
+        '200':
+          description: The variables of the container did not change, for example for the same reference again. `job` is null.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecretReferencesJob' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The website moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/secret-references/apply:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Secret managers]
+      summary: Read the secrets of a website again
+      description: >-
+        "Apply secrets": the agent starts a new container of the website with no stop (a job
+        `SetRuntime` with the title "Apply secrets"). The panel reads the current values of the
+        references when it sends the job. Use this route after a change of a value in the secret
+        manager: the panel does not know of such a change. A team member with a list of websites
+        can use it for a website of the list. The response is 422 (field `website`) for a website
+        that the panel could not make. It is 409 when the website moves to a different server,
+        and when the customer is suspended. The route has the limit of the checks of the
+        accounts, because each job connects to the secret managers.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The website moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit. }
 
   /v1/websites/{websiteId}/project:
     parameters:
@@ -3211,7 +3321,11 @@ paths:
       description: >-
         A secret is an environment variable of the build commands. The panel keeps the value
         encrypted, and no route gives it. The agent gets the secrets with each deploy and does
-        not keep them. A website can have 50 secrets.
+        not keep them. A website can have 50 secrets, with the secret references of the build
+        secrets. A value replaces the secret reference with the same name
+        (docs/secret-managers.md), so it does not add to the total. A team member with a list of
+        websites gets 403 for the name of a secret reference: only a manager of the account can
+        set the reference again.
       requestBody:
         required: true
         content:
@@ -3227,6 +3341,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Deploy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
@@ -3239,6 +3354,44 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Deploy' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/deploy/secret-references:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    patch:
+      tags: [Secret managers]
+      summary: Set or remove secret references of the build secrets
+      description: >-
+        Sets a reference for each name, and removes the reference of each name with the value
+        null. The build commands and the migration command of the next deploy get the values:
+        the panel reads them when it sends the deploy job, and keeps no copy. A reference
+        replaces the build secret with the same name. The name has the rules of the name of a
+        build secret. The account must belong to the customer of the website. A website has at
+        most 50 build secrets, and the references count in this total (422, field `references`).
+        The route starts no job. If the panel cannot read a value, or a value is not on one line
+        with 1 to 4096 characters, the deploy fails before the agent gets it.
+        `GET /v1/websites/{websiteId}/deploy` gives the references in `source.secretReferences`.
+
+
+        The response is 404 when the website has no Git source. It is 422 (field `repository`)
+        for a preview: change the references of its website. It is 422 (field `website`) for a
+        website that the panel could not make, and 409 when the website moves to a different
+        server. A team member with a list of websites gets 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SecretReferenceChanges' }
+      responses:
+        '200':
+          description: The references of the build secrets.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecretReferences' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The website moves to a different server. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/deploy/releases:
@@ -4706,7 +4859,9 @@ paths:
         Sets each variable with a value, and removes each variable with the value null. The
         names and the values have the rules of the variables of a website. Each website of the
         project gets these variables, then the variables of its environment, then its own
-        variables. A later value replaces an earlier value with the same name.
+        variables. A later value replaces an earlier value with the same name. A value replaces
+        the secret reference of the project with the same name, and the secret references count
+        in the 50 variables of each website (docs/secret-managers.md).
 
 
         Each website whose variables change gets a new container with no stop (a job
@@ -4724,6 +4879,37 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/ProjectJobs' }
         '200': { $ref: '#/components/responses/ProjectJobs' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/projects/{id}/secret-references:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Secret managers]
+      summary: Set or remove secret references of a project
+      description: >-
+        As for the references of a website. Each website of the project gets these references,
+        as it gets the shared variables of the project. A reference replaces the shared variable
+        of the project with the same name. The account must belong to the customer of the project.
+
+
+        Each website whose variables change gets a new container with no stop (a job `SetRuntime`
+        with the title "Apply secret references"). The same reference again starts no job. A
+        website that the panel could not make gets no job. The response is 422 (field
+        `references`) when a website would have more than 50 variables. It is 409 when a website
+        whose variables change moves to a different server, and when the customer is suspended
+        and the variables of a website change. A team member with a list of websites gets 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SecretReferenceChanges' }
+      responses:
+        '202': { $ref: '#/components/responses/ProjectJobs' }
+        '200': { $ref: '#/components/responses/ProjectJobs' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: A website moves to a different server, or the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -4834,6 +5020,181 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: A website moves to a different server, or the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/project-environments/{id}/secret-references:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Secret managers]
+      summary: Set or remove secret references of an environment
+      description: >-
+        As for the references of a project. The references of the environment replace the
+        variables and the references of the project with the same name. A reference replaces the
+        shared variable of the environment with the same name. Only the websites of this
+        environment get a new container. A preview in the environment "preview" gets these
+        references also when its website does not give its variables to the previews.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SecretReferenceChanges' }
+      responses:
+        '202': { $ref: '#/components/responses/ProjectJobs' }
+        '200': { $ref: '#/components/responses/ProjectJobs' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/secret-accounts:
+    get:
+      tags: [Secret managers]
+      summary: List secret manager accounts and the kinds of secret managers
+      description: >-
+        The accounts of the customers that you can see, by name. `kinds` has the kinds of secret
+        managers, with the credentials and the settings of their accounts: HashiCorp Vault or
+        OpenBao (`vault`), Infisical and Doppler. The web panel makes its form from this list. The
+        API never gives the value of a credential.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string, maxLength: 64 }, description: Only the accounts of this customer. }
+      responses:
+        '200':
+          description: The accounts and the kinds.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/SecretAccount' } }
+                  kinds: { type: array, items: { $ref: '#/components/schemas/SecretManagerKind' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Secret managers]
+      summary: Add a secret manager account
+      description: >-
+        The panel signs in with the credentials before it keeps the account. When the sign-in
+        fails, the response is 422 (field `credentials`) with the cause, for example the HTTP
+        status of the secret manager. The account belongs to one customer, and only the websites,
+        the projects and the environments of that customer can use it. A website owner can leave
+        out `customerId`. The name is unique for the customer. A customer has at most 20
+        accounts. The panel keeps the credentials encrypted. For Vault, it keeps only the
+        credentials of the sign-in of the setting `auth`.
+
+
+        The address starts with `https://`. It has a host name, an optional port, and no path,
+        user or query. The panel keeps the scheme and the host name in lower case. Each address
+        of the host name must be public. Only an administrator can
+        give an address in a private network or with `http://`. No account connects to the
+        loopback interface or to a link-local address. At each connection, the panel connects
+        only to the addresses that it checked, follows no redirect, and waits at most 5 seconds
+        for the connection and 10 seconds for the answer. Doppler always uses
+        `https://api.doppler.com`. With no address, Infisical uses `https://app.infisical.com`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind, credentials]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60, description: One line of text. }
+                kind: { $ref: '#/components/schemas/SecretManagerKindId' }
+                address: { type: [string, 'null'], maxLength: 255, example: 'https://vault.example.com:8200' }
+                credentials:
+                  type: object
+                  additionalProperties: { type: [string, 'null'], maxLength: 4096 }
+                  description: >-
+                    A value for each credential of the kind (`kinds`): printable ASCII characters
+                    with no spaces. For Vault, the setting `auth` gives the necessary credentials:
+                    `token`, or `roleId` and `secretId`.
+                  example: { roleId: ROLE_ID, secretId: SECRET_ID }
+                settings:
+                  type: object
+                  additionalProperties: { type: [string, 'null'], maxLength: 200 }
+                  description: A value for each setting of the kind (`kinds`). A setting with no value gets its default.
+                  example: { auth: approle, mount: secret }
+                customerId: { type: [string, 'null'], description: A customer that you control. The default is the customer of the user. }
+      responses:
+        '201':
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecretAccount' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit. }
+
+  /v1/secret-accounts/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Secret managers]
+      summary: Change a secret manager account
+      description: >-
+        Changes the name, the address, the settings or the credentials. The kind does not change.
+        An empty or absent credential keeps its current value, and an absent setting keeps its
+        current value. After a change of the address, the settings or the credentials, the panel
+        signs in again. It keeps the change only when the sign-in succeeds (422, field
+        `credentials`). A change of the name only does not sign in. An address that an
+        administrator set stays permitted while it does not change. A different address of a
+        customer must be public. A different address needs the credentials of the sign-in again
+        (422, field `credentials.ID`, with no request to the new address): the panel never sends
+        the credentials that it keeps to a different host. The change starts no job: the next job
+        uses the new values.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60, description: One line of text. }
+                address: { type: [string, 'null'], maxLength: 255 }
+                credentials: { type: object, additionalProperties: { type: [string, 'null'], maxLength: 4096 } }
+                settings: { type: object, additionalProperties: { type: [string, 'null'], maxLength: 200 } }
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecretAccount' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit. }
+    delete:
+      tags: [Secret managers]
+      summary: Remove a secret manager account
+      description: >-
+        The response is 422 (field `account`) while references use the account. The message
+        names the references and their websites, projects and environments. Remove the
+        references first. The copies of the references on the previews that get the variables of
+        their website do not count: they go with the account.
+      responses:
+        '204': { description: The account is removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/secret-accounts/{id}/check:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Secret managers]
+      summary: Sign in again with a secret manager account
+      description: >-
+        The panel signs in with the account, and records the time in `checkedAt` and the cause of
+        a failure in `checkError`. The response is 200 also when the sign-in fails. The panel does
+        not check the accounts on a schedule.
+      responses:
+        '200':
+          description: The account with the result of the sign-in.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecretAccount' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { description: More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit. }
 
   /v1/certificates:
     get:
@@ -5101,9 +5462,10 @@ paths:
       tags: [DNS]
       summary: Change a record of a DNS zone
       description: >-
-        Changes the name, the value, the TTL or the priority. The type of a record does not
-        change. A record that the panel made for a website (`managed` is `website`) becomes a
-        record of the user: the panel does not change it after that. The response is 422 for an
+        Changes the name, the value, the TTL, the priority or the proxy. The type of a record
+        does not change. A record that the panel made for a website (`managed` is `website`)
+        becomes a record of the user: the panel does not change it after that. A change of only
+        `proxied` keeps the record of the website. The response is 422 for an
         NS record of the zone itself (`managed` is `ns`). It is also 422 (`errors.name`) for a
         change of the name of the last NS record of a name with DS records. Remove the DS
         records first.
@@ -7249,6 +7611,87 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Server' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/servers/{id}/recovery:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Servers]
+      summary: Get the recovery of a lost server
+      description: >-
+        Before a recovery, `plan` has the parts of the server that a recovery makes again. When
+        a recovery started, `plan` is null and `recovery` has its state.
+      responses:
+        '200':
+          description: The plan or the recovery.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan: { oneOf: [{ $ref: '#/components/schemas/ServerRecoveryPlan' }, { type: 'null' }] }
+                  recovery: { oneOf: [{ $ref: '#/components/schemas/ServerRecovery' }, { type: 'null' }] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Servers]
+      summary: Recover a lost server
+      description: >-
+        Only for a server that is offline. First the panel fences the server: the server gets the
+        state `lost`, its agent cannot report again, and its open jobs fail. Then the panel moves
+        the websites and the database servers to `serverId`, and the mail domains to
+        `mailServerId`. It makes them again from the newest backups in the repository of the
+        lost server. Each mailbox gets a new password. The answer has the passwords one time
+        only. The changes cannot be undone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serverId]
+              properties:
+                serverId: { type: string, description: A healthy server with the web role. }
+                mailServerId: { type: [string, 'null'], description: A healthy server with email. Necessary when the lost server has mail domains and is not a member of a mail cluster. }
+      responses:
+        '202':
+          description: The recovery started.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recovery: { $ref: '#/components/schemas/ServerRecovery' }
+                  mailboxPasswords:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        address: { type: string }
+                        password: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/servers/{id}/recovery/retry:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Servers]
+      summary: Try a recovery that failed again
+      description: The panel sends again the jobs of the step that failed.
+      responses:
+        '202':
+          description: The recovery continues.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recovery: { $ref: '#/components/schemas/ServerRecovery' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/mesh:
     get:
@@ -11060,7 +11503,10 @@ components:
         environment:
           type: array
           items: { type: string }
-          description: The names of the environment variables of the website. The API never gives the values.
+          description: >-
+            The names of the environment variables of the website with a value in the panel. The
+            API never gives the values. `GET /v1/websites/{websiteId}/secret-references` gives the
+            variables whose values are in a secret manager.
         project:
           type: [object, 'null']
           description: >-
@@ -11076,7 +11522,8 @@ components:
               items: { type: string }
               description: >-
                 The names of the variables that the website gets from the project and the
-                environment. A variable in `environment` replaces a variable with the same name.
+                environment, also the secret references. A variable of the website replaces a
+                variable with the same name.
         status: { $ref: '#/components/schemas/WebsiteStatus' }
         maintenance: { type: boolean, description: True when the edge proxy gives the maintenance page to the visitors. }
         runtime:
@@ -11094,6 +11541,8 @@ components:
             workerMode: { type: boolean }
             extensions: { type: array, items: { type: string } }
             phpIni: { type: object, additionalProperties: { type: string } }
+            phpWorkers: { type: [integer, 'null'], description: The number of PHP workers that the website set. Null means the limit of the plan. The agent uses the smaller of this number and the limit of the plan. }
+            phpWorkersLimit: { type: [integer, 'null'], description: The PHP worker limit of the plan of the website. Null for a website that is not PHP and for a background worker. }
             previousImageId: { type: [string, 'null'] }
             documentRoot: { type: string, description: 'The directory in /app that the web server serves. "." is /app. For a Node.js or Python website, the application directory: the start command and the install command run in it.' }
             supportEndsAt: { type: [string, 'null'], format: date }
@@ -11364,7 +11813,8 @@ components:
             webhookUrl: { type: [string, 'null'], description: 'A signed POST request to this address starts a deploy when the trigger is "webhook". Only a token with the scope to change websites gets it.' }
             webhookSecret: { type: [string, 'null'], description: The secret of the webhook signatures. Only a token with the scope to change websites gets it. }
             deployQueued: { type: boolean, description: True when a push came during a deploy. The panel deploys it when the deploy is complete. }
-            secrets: { type: array, items: { type: string }, description: The names of the secrets. No route gives a value. }
+            secrets: { type: array, items: { type: string }, description: The names of the secrets with a value in the panel. No route gives a value. }
+            secretReferences: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The secrets whose values are in a secret manager (docs/secret-managers.md). }
         releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
     Release:
       type: object
@@ -11717,6 +12167,14 @@ components:
             Refer to docs/dns.md.
         ttl: { type: integer, minimum: 60, maximum: 604800, description: In seconds. The default is 3600. }
         priority: { type: [integer, 'null'], minimum: 0, maximum: 65535, description: 'Necessary for MX, SRV, HTTPS and SVCB records. For HTTPS and SVCB, it is the SvcPriority: 0 is the alias mode.' }
+        proxied:
+          type: [boolean, 'null']
+          description: >-
+            The proxy of the DNS provider, for example Cloudflare. Only for an A, AAAA or CNAME
+            record of a zone at a provider with a proxy (`DnsZone.provider.proxy`). The response
+            is 422 (`errors.proxied`) for a different record. A new record has false when the
+            request has no value. A change keeps the value when the request has none. The
+            provider uses its automatic TTL for a proxied record. Refer to docs/dns.md.
     DnsRecord:
       type: object
       properties:
@@ -11726,6 +12184,7 @@ components:
         value: { type: string }
         ttl: { type: integer }
         priority: { type: [integer, 'null'] }
+        proxied: { type: [boolean, 'null'], description: 'True or false for an A, AAAA or CNAME record of a zone at a DNS provider with a proxy, for example Cloudflare. Null for the other records.' }
         managed:
           type: [string, 'null']
           enum: [ns, website, null]
@@ -11804,6 +12263,7 @@ components:
             accountName: { type: string }
             name: { type: string, description: 'The name of the provider, for example Cloudflare.' }
             types: { type: array, items: { $ref: '#/components/schemas/DnsRecordType' }, description: The record types that the provider takes. The panel refuses a record of a different type, and a move of a zone with such a record to the provider. }
+            proxy: { type: boolean, description: 'True when the provider has a proxy for A, AAAA and CNAME records, for example Cloudflare. The records then have `proxied`.' }
             state: { type: string, enum: [ok, pending, failed], description: The state of the last change at the provider. }
             error: { type: [string, 'null'], description: The error of the last try. }
             active: { type: boolean, description: True when the provider answers for the zone. Some providers wait until the registrar has their name servers. }
@@ -12091,6 +12551,7 @@ components:
         account: { type: [string, 'null'], description: The name of the account at the provider, as the plugin gives it. }
         dnssec: { type: boolean, description: True when the provider can sign the zones. }
         types: { type: array, items: { type: string }, description: The record types that the provider takes. }
+        proxy: { type: boolean, description: True when the provider has a proxy for A, AAAA and CNAME records. }
         credentials: { type: object, additionalProperties: { type: [string, 'null'] }, description: The values of the fields that are not secret. A secret field is null. Empty for a customer and an account of the panel. }
         zones: { type: integer, description: The zones that use the account. A customer counts only its own zones. }
         checkedAt: { type: [string, 'null'], format: date-time }
@@ -12105,6 +12566,7 @@ components:
         name: { type: string }
         dnssec: { type: boolean }
         types: { type: array, items: { type: string } }
+        proxy: { type: boolean, description: True when the provider has a proxy for A, AAAA and CNAME records. }
         credentials:
           type: array
           items:
@@ -12414,12 +12876,13 @@ components:
         roles: { type: array, items: { $ref: '#/components/schemas/ServerRole' } }
         state:
           type: string
-          enum: [joining, healthy, agent_update, degraded, offline, rebooting]
+          enum: [joining, healthy, agent_update, degraded, offline, rebooting, lost]
           description: >-
             `degraded`: the agent answers, but a necessary service does not run, or the panel
             cannot connect to the agent. `services` gives the service and the reason, and
             `connectionError` gives the reason of a failed connection. A degraded server with
-            a service that does not run continues to do work.
+            a service that does not run continues to do work. `lost`: an administrator recovered
+            the server onto different servers. Its agent cannot report again.
         agentVersion: { type: [string, 'null'] }
         agentUpdateAvailable:
           type: boolean
@@ -12539,6 +13002,67 @@ components:
             servers: { type: integer, description: The number of servers in the group. }
             plans: { type: integer, description: The number of plans that use the group. }
             createdAt: { type: [string, 'null'], format: date-time }
+    ServerRecovery:
+      type: object
+      description: >-
+        The recovery of a lost server. The steps are in this sequence. When all jobs of a step
+        succeed, the next step starts. A job that fails stops the recovery.
+      properties:
+        id: { type: string }
+        serverId: { type: string, description: The lost server. }
+        serverName: { type: string }
+        targetServerId: { type: string, description: The server that gets the websites and the database servers. }
+        targetServerName: { type: [string, 'null'] }
+        mailServerId: { type: [string, 'null'], description: The server that gets the mail domains. Null when the lost server had no mail domains. }
+        mailServerName: { type: [string, 'null'] }
+        state: { type: string, enum: [running, failed, complete] }
+        step: { type: [string, 'null'], enum: [databaseServers, websites, databases, users, data, settings, mailDomains, mailboxes, messages, null] }
+        steps: { type: array, items: { type: string } }
+        error: { type: [string, 'null'], description: The job that failed and its error. }
+        notes:
+          type: array
+          items: { type: string }
+          description: The parts with no backup, and the database users that got a new password.
+        websites: { type: integer }
+        databaseServers: { type: integer }
+        mailDomains: { type: integer }
+        mailboxes: { type: integer }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+    ServerRecoveryPlan:
+      type: object
+      description: The parts of the server that a recovery makes again from the newest backups.
+      properties:
+        serverId: { type: string }
+        websites:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              customerId: { type: string }
+              backupAt: { type: [string, 'null'], format: date-time, description: The newest backup of the files in the repository of the server. Null when there is no backup. }
+        databaseServers:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              engine: { type: string }
+              customerId: { type: string }
+              databases: { type: integer }
+        mailDomains:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              customerId: { type: string }
+              mailboxes: { type: integer }
+        mailCluster: { type: boolean, description: True for a member of a mail cluster. Its mail stays on the other members. }
     Image:
       type: object
       properties:
@@ -13183,8 +13707,9 @@ components:
         A project of a customer (docs/projects.md). It groups websites and database servers in
         environments. A website gets the shared variables of the project, then the variables of
         its environment, then its own variables. A later value replaces an earlier value with the
-        same name. The API gives the names of the variables, never the values.
-      required: [id, customerId, name, description, environment, environments]
+        same name, also when one of them is a secret reference. The API gives the names of the
+        variables, never the values.
+      required: [id, customerId, name, description, environment, secretReferences, environments]
       properties:
         id: { type: string }
         customerId: { type: string }
@@ -13193,7 +13718,11 @@ components:
         environment:
           type: array
           items: { type: string }
-          description: The names of the shared variables of the project.
+          description: The names of the shared variables of the project with a value in the panel.
+        secretReferences:
+          type: array
+          items: { $ref: '#/components/schemas/SecretReference' }
+          description: The shared variables of the project whose values are in a secret manager (docs/secret-managers.md).
         environments:
           type: array
           items: { $ref: '#/components/schemas/ProjectEnvironment' }
@@ -13202,14 +13731,18 @@ components:
         updatedAt: { type: [string, 'null'], format: date-time }
     ProjectEnvironment:
       type: object
-      required: [id, name, environment, websites, databaseServers]
+      required: [id, name, environment, secretReferences, websites, databaseServers]
       properties:
         id: { type: string }
         name: { $ref: '#/components/schemas/ProjectEnvironmentName' }
         environment:
           type: array
           items: { type: string }
-          description: The names of the shared variables of the environment. They replace the variables of the project with the same name.
+          description: The names of the shared variables of the environment with a value in the panel. They replace the variables of the project with the same name.
+        secretReferences:
+          type: array
+          items: { $ref: '#/components/schemas/SecretReference' }
+          description: The shared variables of the environment whose values are in a secret manager. They replace the variables of the project with the same name.
         websites:
           type: array
           description: The websites of the environment, by name.
@@ -13255,6 +13788,115 @@ components:
             rules of the variables of a website.
           additionalProperties: { type: [string, 'null'], maxLength: 4096 }
           example: { APP_ENV: staging, OLD_KEY: null }
+    SecretAccount:
+      type: object
+      description: >-
+        An account at a secret manager (docs/secret-managers.md). It belongs to one customer. The
+        API never gives the value of a credential.
+      required: [id, customerId, kind, name, address, privateAddress, settings, credentials, variables, checkedAt, checkError]
+      properties:
+        id: { type: string }
+        customerId: { type: string, description: Only the websites, the projects and the environments of this customer can use the account. }
+        kind: { $ref: '#/components/schemas/SecretManagerKindId' }
+        name: { type: string, maxLength: 60 }
+        address: { type: string, example: 'https://vault.example.com:8200' }
+        privateAddress: { type: boolean, description: True when an administrator set the address. Only then can it be in a private network or start with http://. }
+        settings:
+          type: object
+          additionalProperties: { type: string }
+          description: The settings of the kind, which are not secret.
+          example: { auth: token, mount: secret, authMount: approle }
+        credentials: { type: array, items: { type: string }, description: The names of the credentials that have a value. The API never gives the values. }
+        variables: { type: integer, description: The number of references that use the account. The copies on the previews that get the variables of their website do not count. }
+        checkedAt: { type: [string, 'null'], format: date-time, description: The time of the last sign-in. }
+        checkError: { type: [string, 'null'], description: The cause of the failure of the last sign-in. Null when it succeeded. }
+        createdAt: { type: [string, 'null'], format: date-time }
+    SecretManagerKind:
+      type: object
+      description: A kind of secret manager, with the fields of its accounts.
+      properties:
+        id: { $ref: '#/components/schemas/SecretManagerKindId' }
+        name: { type: string, example: HashiCorp Vault }
+        address: { type: string, description: The default address. Empty when there is no default. }
+        fixedAddress: { type: boolean, description: True when the accounts always use `address`. The panel ignores a different address. }
+        credentials:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+              secret: { type: boolean, description: True when the form hides the value. }
+              optional: { type: boolean }
+        settings:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+              optional: { type: boolean }
+              pattern: { type: string, description: A regular expression for the value. }
+              options: { type: array, items: { type: string }, description: The permitted values. }
+              default: { type: string }
+        path: { type: string, description: The path of a reference for this kind. }
+        key: { type: string, description: The key of a reference for this kind. }
+    SecretManagerKindId:
+      type: string
+      enum: [doppler, infisical, vault]
+      description: '"vault" is HashiCorp Vault or OpenBao, with the KV secrets engine version 2.'
+    SecretReference:
+      type: object
+      description: >-
+        An environment variable or a build secret whose value is in a secret manager. The API
+        gives where the value is, never the value.
+      required: [name, accountId, accountName, kind, path, key]
+      properties:
+        name: { type: string, description: The name of the variable or of the build secret. }
+        accountId: { type: string }
+        accountName: { type: string }
+        kind: { $ref: '#/components/schemas/SecretManagerKindId' }
+        path: { type: string, description: 'The KV path under the mount in Vault, the folder in Infisical, or PROJECT/CONFIG in Doppler.' }
+        key: { type: string, description: The key in the secret in Vault, or the name of the secret in Infisical and Doppler. }
+    SecretReferenceChanges:
+      type: object
+      required: [references]
+      properties:
+        references:
+          type: object
+          maxProperties: 50
+          description: >-
+            A reference for each name, or null to remove the reference. Null removes only a
+            reference, not a value.
+          additionalProperties:
+            oneOf:
+              - type: 'null'
+              - type: object
+                required: [accountId, key]
+                properties:
+                  accountId: { type: string, description: An account of the same customer. }
+                  path:
+                    type: string
+                    default: ''
+                    description: >-
+                      Vault: necessary, names of letters, digits, ".", "_" and "-" with "/"
+                      between them, for example shop/production. Infisical: "/" or a folder such
+                      as /shop. Empty is "/". Doppler: PROJECT/CONFIG with lower-case letters,
+                      digits, "_" and "-", for example shop/prd. Empty is the project and the
+                      config of a service token.
+                  key: { type: string, minLength: 1, maxLength: 255, description: One line with no "/". }
+          example:
+            DATABASE_PASSWORD: { accountId: ACCOUNT_ID, path: shop/production, key: password }
+            OLD_PASSWORD: null
+    SecretReferences:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The references, by name. }
+    SecretReferencesJob:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The references of the website, by name. }
+        job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
     Plan:
       allOf:
         - { $ref: '#/components/schemas/PlanInput' }
