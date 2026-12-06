@@ -248,6 +248,9 @@ class LogForwarderTest extends TestCase
         $plan = $this->site->plan;
         $plan->update(['features' => ['log_forwarders' => 4]]);
         $this->postJson($this->base(), self::loki())->assertAccepted();
+        $plan->update(['features' => ['log_forwarders' => 1]]);
+        $this->postJson($this->base(), self::loki())->assertJsonValidationErrors('plan')
+            ->assertJsonPath('errors.plan.0', 'The plan of this website permits 1 log forwarder. Remove one first, or ask your provider for a different plan.');
         $plan->update(['features' => ['log_forwarders' => 0]]);
         $this->postJson($this->base(), self::loki())->assertJsonValidationErrors('plan')
             ->assertJsonPath('errors.plan.0', 'The plan of this website does not include log forwarding. Ask your provider for a different plan.');

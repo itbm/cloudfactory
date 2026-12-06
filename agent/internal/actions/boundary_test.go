@@ -16,6 +16,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/hostupdate"
 	"github.com/itbm/cloudfactory/agent/internal/mailcluster"
+	"github.com/itbm/cloudfactory/agent/internal/maillogs"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
 	"github.com/itbm/cloudfactory/agent/internal/selfupdate"
 )
@@ -138,6 +139,8 @@ func TestTheRootHelperRunsTheCommandsOfThePolicy(t *testing.T) {
 		jailOf(root, dumps) + resticHead + "backup " + dumps + " --tag " + tagOne + " --tag kind=scheduled-databases",
 		resticHead + "forget --tag " + tagOne + ",kind=manual-databases --group-by  --keep-last 10",
 		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + "/public/index.php",
+		// A full website with its databases: the files and the dumps.
+		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --include " + dumps,
 		// The backup of a mailbox reads stdin and its restore writes to stdout: no jail.
 		resticHead + "backup --stdin --stdin-filename mailbox.tar --tag " + mailboxTag + " --tag kind=scheduled",
 		resticHead + "dump 1a2b3c4d /mailbox.tar",
@@ -364,6 +367,9 @@ func TestTheRootHelperRefusesCommandsOutsideThePolicy(t *testing.T) {
 		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + root.Host.SitesDir + "/../etc",
 		resticHead + "restore latest:/etc --target " + stage + " --include " + app,
 		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --overwrite always",
+		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --include /etc",
+		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --exclude " + dumps,
+		resticHead + "restore 1a2b3c4d --target " + stage + " --include " + app + " --include " + dumps + " --include " + dumps,
 		// The backup of a mailbox reads only stdin, and its restore writes only to stdout.
 		resticHead + "backup --stdin --stdin-filename mailbox.tar --tag " + mailboxTag + " --tag kind=manual " + app,
 		resticHead + "backup --stdin --stdin-filename ../x --tag " + mailboxTag + " --tag kind=manual",
@@ -523,6 +529,11 @@ func TestTheRootHelperRefusesValuesOutsideTheLimits(t *testing.T) {
 		"a mail cluster with no members":  {opMailNodeSet, mailNodeIn{Cluster: mailcluster.Cluster{Name: "mail-1", Hostname: "mail.example.net", Self: 1}, DBPassword: mailSecret, KeepSecret: mailSecret, PeerSecret: mailSecret}},
 		"a mail cluster name with a line": {opMailNodeSet, mailNodeIn{Cluster: mailcluster.Cluster{Name: "a\nwsrep_provider=/tmp/x.so", Hostname: "mail.example.net", Self: 1}}},
 		"remove the SFTP keys of a path":  {opSftpRemove, userIn{User: "../../etc/passwd"}},
+		"a mail log read with no lines":   {opMailJournal, mailJournalIn{Lines: 0}},
+		"a mail log read of many lines":   {opMailJournal, mailJournalIn{Lines: maillogs.MaxLines + 1}},
+		"a mail log read before 1970":     {opMailJournal, mailJournalIn{Since: -1, Lines: 10}},
+		"a mail log read after 9999":      {opMailJournal, mailJournalIn{Until: maxMicros + 1, Lines: 10}},
+		"a mail log read that ends early": {opMailJournal, mailJournalIn{Since: 20, Until: 10, Lines: 10}},
 
 		"a database server with a path":   {opDBPrepare, prepare(func(in *serverIn) { in.Server.ID = "../../etc" })},
 		"a database server in upper case": {opDBPrepare, prepare(func(in *serverIn) { in.Server.ID = mariaServerID })},

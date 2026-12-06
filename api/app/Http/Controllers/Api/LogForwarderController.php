@@ -65,7 +65,8 @@ class LogForwarderController extends Controller
             throw ValidationException::withMessages(['plan' => 'The plan of this website does not include log forwarding. Ask your provider for a different plan.']);
         }
         if (LogForwarder::where('website_id', $website->id)->count() >= $limit) {
-            throw ValidationException::withMessages(['plan' => "The plan of this website permits {$limit} log forwarders. Remove one first, or ask your provider for a different plan."]);
+            $noun = $limit === 1 ? 'log forwarder' : 'log forwarders';
+            throw ValidationException::withMessages(['plan' => "The plan of this website permits {$limit} {$noun}. Remove one first, or ask your provider for a different plan."]);
         }
         $values = self::checked([
             'kind' => $data['kind'],

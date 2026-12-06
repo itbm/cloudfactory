@@ -4,6 +4,13 @@
     "body": {
         "data": [
             {
+                "key": "container_images",
+                "kind": "switch",
+                "label": "Own container images",
+                "description": "The customer can run websites from container images of their own, from a registry. Each image runs in the gVisor sandbox with the limits of the plan.",
+                "default": false
+            },
+            {
                 "key": "dns",
                 "kind": "switch",
                 "label": "DNS hosting",
@@ -32,6 +39,13 @@
                 "default": 3,
                 "unit": "count",
                 "max": 10
+            },
+            {
+                "key": "page_cache",
+                "kind": "switch",
+                "label": "Page cache",
+                "description": "A website can keep its pages in the page cache of the edge proxy.",
+                "default": true
             },
             {
                 "key": "self_restore",

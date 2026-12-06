@@ -72,7 +72,7 @@ class NetworkController extends Controller
             throw ValidationException::withMessages(['customerId' => 'Select a customer that you control.']);
         }
         $network = DB::transaction(function () use ($customerId, $data) {
-            $customer = Customer::with('plan')->lockForUpdate()->findOrFail($customerId);
+            $customer = Customer::lockForLimits($customerId);
             Networks::checkLimit($customer);
             if (Network::where(['customer_id' => $customer->id, 'name' => $data['name']])->exists()) {
                 throw ValidationException::withMessages(['name' => 'This customer has a network with this name.']);

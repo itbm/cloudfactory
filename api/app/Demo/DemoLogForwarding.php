@@ -7,8 +7,8 @@ use App\Services\AgentCallException;
 
 /**
  * The log forwarding of the demonstration agent (docs/log-forwarding.md). Each forwarder that
- * is on has a fixed state: some entries sent and a few dropped. A test entry fails for an
- * address that has "fail".
+ * is on has a fixed state: some entries sent and a few dropped, and the last batch some seconds
+ * ago. A test entry fails for an address that has "fail".
  */
 final class DemoLogForwarding
 {
@@ -37,7 +37,7 @@ final class DemoLogForwarding
             'id' => $f->id,
             'sent' => (string) (18240 - 6100 * $i),
             'dropped' => (string) (12 * ($i + 1)),
-            'lastSentAt' => '2026-11-29T09:59:58Z',
+            'lastSentAt' => now()->subSeconds(2 + 40 * $i)->toIso8601ZuluString(),
         ]))->all()];
     }
 }

@@ -13,6 +13,7 @@ import { bytes, longDate, percent, ratio, relativeTime } from "../lib/format";
 import { certificateUntil, DISK_LIMIT_NOT_APPLIED, jobActive, WEBSITE_KIND, WEBSITE_STATUS } from "../lib/labels";
 import { AccessTab, SshCard } from "./website/AccessTab";
 import { BackupsTab } from "./website/BackupsTab";
+import { CacheTab } from "./website/CacheTab";
 import { CommandsTab } from "./website/CommandsTab";
 import { CronTab } from "./website/CronTab";
 import { DatabasesTab } from "./website/DatabasesTab";
@@ -44,6 +45,7 @@ const TABS = [
   ["commands", "Commands"],
   ["logs", "Logs"],
   ["security", "Security"],
+  ["cache", "Cache"],
   ["backups", "Backups"],
   ["access", "SFTP"],
   ["settings", "Settings"],
@@ -51,6 +53,7 @@ const TABS = [
 
 /** The tabs of a website with domains. A private website and a worker get no requests from the internet. */
 const PUBLIC_ONLY: string[] = [
+  "cache",
   "domains",
   "statistics",
   "uptime",
@@ -322,6 +325,7 @@ export function WebsiteDetailPage() {
               <span className={`status-pill status-${status.tone}`}><Status tone={status.tone}>{status.label}</Status></span>
               {website.kind !== "public" && <span className="tag">{WEBSITE_KIND[website.kind]}</span>}
               {website.previewOf && <span className="tag">Preview</span>}
+              {website.maintenance && <span className="badge badge-warning">Maintenance mode</span>}
               {website.managedByTerraform && <TerraformBadge />}
             </div>
             <p className="detail-meta">
@@ -381,6 +385,7 @@ export function WebsiteDetailPage() {
             </Empty>
           </div>
         ))}
+        {tab === "cache" && <CacheTab key={website.id} website={website} />}
         {tab === "backups" && <BackupsTab website={website} />}
         {tab === "access" && <AccessTab website={website} />}
         {tab === "settings" && <SettingsTab website={website} />}

@@ -14,6 +14,7 @@ enum AgentAction: string
     case AddDomain = 'AddDomain';
     case Backup = 'Backup';
     case BackupMailbox = 'BackupMailbox';
+    case BackupPanel = 'BackupPanel';
     case CheckWordPress = 'CheckWordPress';
     case ConfigureHost = 'ConfigureHost';
     case CreateDatabase = 'CreateDatabase';
@@ -43,6 +44,7 @@ enum AgentAction: string
     case OpenTerminal = 'OpenTerminal';
     case PrepareMailNode = 'PrepareMailNode';
     case PruneBackups = 'PruneBackups';
+    case PurgeWebsiteCache = 'PurgeWebsiteCache';
     case Reboot = 'Reboot';
     case ReceiveDatabaseServer = 'ReceiveDatabaseServer';
     case ReceiveWebsite = 'ReceiveWebsite';
@@ -80,6 +82,7 @@ enum AgentAction: string
     case SetStorageInstance = 'SetStorageInstance';
     case SetStorageServer = 'SetStorageServer';
     case SetVisitorStats = 'SetVisitorStats';
+    case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
     case StageWordPress = 'StageWordPress';
@@ -94,6 +97,7 @@ enum AgentAction: string
             self::AddDomain => ['Add edge proxy route', 'Check DNS', 'Get TLS certificate'],
             self::Backup => ['Snapshot files', 'Dump databases', 'Upload to object storage', 'Apply retention'],
             self::BackupMailbox => ['Export and upload the messages', 'Apply retention'],
+            self::BackupPanel => ['Dump the panel database', 'Upload to backup storage', 'Apply retention'],
             self::CheckWordPress => ['Check WordPress'],
             self::ConfigureHost => ['Save settings', 'Restart websites', 'Restart services'],
             self::CreateDatabase => ['Create database', 'Create user', 'Allow the website container only'],
@@ -123,11 +127,12 @@ enum AgentAction: string
             // again with no stop.
             self::InstallDependencies => ['Install dependencies', ...self::SetRuntime->steps()],
             self::InstallHostUpdates => ['Download packages', 'Install packages', 'Restart changed services only'],
-            self::InstallWordPress => ['Check the website', 'Create database', 'Download WordPress', 'Install WordPress', 'Check WordPress'],
+            self::InstallWordPress => ['Check the website', 'Create database', 'Download WordPress', 'Install WordPress', 'Install plugins', 'Check WordPress'],
             self::MakeArchive => ['Make the archive'],
             self::OpenTerminal => ['Open the terminal'],
             self::PrepareMailNode => ['Make keys'],
             self::PruneBackups => ['Remove backups of deleted and moved websites, and of deleted mailboxes', 'Remove unused data'],
+            self::PurgeWebsiteCache => ['Purge the page cache'],
             self::Reboot => ['Drain the edge proxy', 'Stop containers', 'Reboot', 'Start containers', 'Check all services'],
             self::ReceiveDatabaseServer => ['Prepare database server', 'Receive data', 'Start database server'],
             self::ReceiveWebsite => ['Create Unix user', 'Receive files', 'Pull and check image signature', 'Start container in gVisor', 'Configure edge proxy', 'Set SFTP access and cron jobs', 'Get TLS certificate'],
@@ -165,6 +170,7 @@ enum AgentAction: string
             self::SetStorageInstance => ['Start SeaweedFS'],
             self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
             self::SetVisitorStats => ['Set visitor statistics'],
+            self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],
             // FR-205: the WordPress site of a new staging copy gets the address of the copy.
