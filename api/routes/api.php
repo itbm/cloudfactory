@@ -4,6 +4,7 @@ use App\Http\Controllers\Agent\AgentController;
 use App\Http\Controllers\Agent\DatabaseDumpFileController;
 use App\Http\Controllers\Agent\ExportPartController;
 use App\Http\Controllers\Agent\JoinController;
+use App\Http\Controllers\Agent\SshSessionController;
 use App\Http\Controllers\Agent\TerminalController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AccountExportController;
@@ -568,6 +569,9 @@ Route::prefix('agent/v1')->group(function () {
         // (DatabaseDumpFileController).
         Route::put('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'upload']);
         Route::get('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'download']);
+        // The agent asks to open each SSH session (docs/security.md#the-ssh-shell). The limit
+        // "ssh-sessions" is for each website and for each server (AppServiceProvider).
+        Route::post('ssh-sessions', [SshSessionController::class, 'store'])->middleware('throttle:ssh-sessions');
         Route::post('terminal-sessions/{id}/commands', [TerminalController::class, 'commands']);
         Route::post('terminal-sessions/{id}/end', [TerminalController::class, 'end']);
         // The uploaded archive of an import, for a server with a download job of the import.

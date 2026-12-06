@@ -20,6 +20,7 @@ use App\Plans\WordPressDefaults;
 use App\Services\Audit;
 use App\Services\BandwidthBlocks;
 use App\Services\JobDispatcher;
+use App\Services\SessionAccess;
 use App\Validation\Input;
 use App\Validation\PhpIni;
 use Illuminate\Http\JsonResponse;
@@ -271,6 +272,8 @@ class PlanController extends Controller
         } elseif ($limitsChanged) {
             $made[] = self::applyMemoryToPhpIni($jobs, $website, $oldMemory);
         }
+        // A plan with no SSH shell turns off the shell of the website.
+        $made[] = SessionAccess::revokeSsh($jobs, $website, $plan);
 
         return array_values(array_filter($made));
     }

@@ -284,6 +284,7 @@ class JobOutcome
             AgentAction::SetSftp => $website?->update([
                 'sftp_enabled' => (bool) ($p['enabled'] ?? false),
                 'sftp_keys' => $p['authorizedKeys'] ?? [],
+                'sftp_shell' => (bool) $p['shell'],
             ]),
             AgentAction::ConfigureHost => $job->server->update(['gvisor_platform' => $p['gvisorPlatform'] ?? $job->server->gvisor_platform]),
             // The agent gives the new state of the certificate. The panel does not wait for the next report.
@@ -320,7 +321,7 @@ class JobOutcome
             AgentAction::RunCommand => self::commandRan($job, $result),
             // The shell started. The agent reports the commands and the end of the session.
             AgentAction::OpenTerminal => TerminalSession::whereKey($p['sessionId'] ?? '')->where('website_id', $job->website_id)->where('state', TerminalSession::OPENING)
-                ->update(['state' => TerminalSession::OPEN, 'started_at' => now()]),
+                ->update(['state' => TerminalSession::OPEN, 'started_at' => now(), 'seen_at' => now()]),
             AgentAction::Deploy => $website && self::deployed($job, $website, $result),
             AgentAction::ActivateRelease => $website && self::releaseLive($website, (string) ($p['releaseId'] ?? '')),
             AgentAction::Reboot => $job->server->update(['state' => 'healthy', 'reboot_required' => false]),
@@ -619,7 +620,7 @@ class JobOutcome
         }
         // The new server gets the current state of the bandwidth block.
         app(BandwidthBlocks::class)->moved($website, (bool) ($p['bandwidthBlocked'] ?? false));
-        $this->changedWhileMoving($website, (array) ($p['website'] ?? []));
+        $this->changedWhileMoving($website, (array) ($p['website'] ?? []), (bool) ($p['sftpShell'] ?? false));
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
 
         return true;
@@ -647,9 +648,11 @@ class JobOutcome
         }
         // The old server turned off SFTP for the move.
         if ($website->sftp_enabled && ($website->sftp_keys ?? []) !== []) {
-            $jobs->dispatch($website->server, AgentAction::SetSftp, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'enabled' => true, 'authorizedKeys' => $website->sftp_keys],
+            $jobs->dispatch($website->server, AgentAction::SetSftp, JobDispatcher::sftpPayload($website),
                 "Turn on SFTP access of {$website->name} again", $website);
         }
+        // A change of the plan while the website moved did not turn off the SSH shell.
+        SessionAccess::revokeSsh($jobs, $website);
         $jobs->dispatch($job->server, AgentAction::DeleteWebsite, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'databases' => [], 'databaseUsers' => [], 'moved' => true],
             "Remove the incomplete copy of {$website->name}", $website);
         Mesh::refreshLater();
@@ -662,14 +665,24 @@ class JobOutcome
 
     /**
      * A change of the plan or a rollout while the website moved went to the old server. The
-     * new server got the website from before the change, so it gets the change now.
+     * new server got the website from before the change, so it gets the change now. A change of
+     * the plan does not turn off the SSH shell while the website moves (SessionAccess::revokeSsh),
+     * so the new server gets that change now too. As in revokeSsh, the plan of the reseller does
+     * not count (SessionAccess::keepsShell).
      *
      * @param  array<string, mixed>  $sent  The website in the job of the new server.
+     * @param  bool  $sentShell  The SSH shell in the job of the new server.
      */
-    private function changedWhileMoving(Website $website, array $sent): void
+    private function changedWhileMoving(Website $website, array $sent, bool $sentShell): void
     {
-        $now = JobDispatcher::websitePayload($website->fresh(['image', 'domains']))['website'];
+        $fresh = $website->fresh(['image', 'domains']);
+        $now = JobDispatcher::websitePayload($fresh)['website'];
         $jobs = app(JobDispatcher::class);
+        $shell = $fresh->sftp_shell && SessionAccess::keepsShell($fresh);
+        if ($shell !== $sentShell) {
+            $jobs->dispatch($website->server, AgentAction::SetSftp, array_replace(JobDispatcher::sftpPayload($fresh), ['shell' => $shell]),
+                ($shell ? 'Turn on' : 'Turn off')." the SSH shell of {$website->name}", $website);
+        }
         if (($sent['limits'] ?? null) != $now['limits']) {
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $now['limits']], 'Apply resource limits', $website);
         }
