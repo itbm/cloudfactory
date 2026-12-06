@@ -289,12 +289,17 @@ names that start with `CF_`. A value is on one line and has a maximum of 4096 ch
   switches. If the health check fails, the old container continues with the old values.
 - The install command and the build commands of a deploy also get the variables. The secrets of
   the Git source replace a variable with the same name.
+- A website in a project also gets the shared variables of the project and of its environment.
+  The 50 variables include them. Refer to [projects.md](projects.md).
 
 ### Runtimes from packs
 
 A [pack](packs.md) adds a runtime of the type `app`, for example Go. The agent runs it as it
-runs Node.js and Python, with the same unit and the same isolation. The pack gives only data:
-names, usual commands, and images with digests.
+runs Node.js and Python, with the same unit and the same isolation. A runtime pack gives only
+data: names, usual commands, and images with digests. An app pack adds no runtime: it gives the
+archives and the commands that install an app in a new website. The agent runs these commands
+only in a container of the website (refer to
+[The app contract cf-app/1](packs.md#the-app-contract-cf-app1)).
 
 ```text
  publisher ── pack.json + pack.json.sig + signed images
@@ -575,6 +580,28 @@ part of each request.
 - The website has no page cache in this mode.
 
 Refer to [edge.md](edge.md#panel-users-only).
+
+### Static copy
+
+A WordPress site can have a static copy. The plugin Staatic crawls the website in its container
+and writes the copy to `/app/static-copy` (the job `PublishStaticCopy`). The crawler uses the web
+server of the container as an HTTP proxy, so it gets WordPress and not the copy.
+
+```text
+ Visitor ──► edge route ──► no access cookie: vars cf_static=1 ──► cache ──► container: /app/static-copy
+                │
+                └─► access cookie ──► agent /verify ──► 204 ──► cache bypass ──► container: WordPress
+```
+
+- The edge route sets the header `X-Cloudfactory-Static` from the variable for each website,
+  with an empty value when the request does not get the copy. Thus a visitor cannot select
+  the copy with the header.
+- The FrankenPHP image (`images/frankenphp/Caddyfile`) and the Apache image
+  (`images/apache-php-fpm/apache.conf`) give the files of the copy for the header, with no PHP.
+- The users of the panel open WordPress with the ticket and the cookie of the panel-only mode.
+  The page cache does not keep a request with the access cookie.
+
+Refer to [edge.md](edge.md#static-copy).
 
 ## Malware scan
 
@@ -2829,6 +2856,31 @@ not keep them.
   date after which its backups can go (30 days by default).
 - On Sunday, each healthy server removes the backups of those websites from its repository,
   and then the data that no snapshot uses.
+
+### Schedule of the website backups
+
+The scheduler runs `cloudfactory:backups` each minute (`RunBackups`).
+
+- Each day, at the time of the policy, the command starts the nightly backups of the websites,
+  the mailboxes and the panel.
+- The plan limit `backupsPerDay` (1, 2, 3, 4, 6, 8, 12 or 24) gives more backups of each
+  website of the plan. Each hour has one slot, at the minute of the policy time. The command
+  starts the backups of a slot that is at the interval `24 / backupsPerDay` after the policy
+  time (`BackupSchedule::startDue`). The setting `backups_last_slot` keeps the last slot, so
+  each slot starts once. After a stop of the scheduler, the command starts only the newest
+  slot. It skips a website with a backup or a restore in progress.
+- The backups of these slots are scheduled backups (`kind=scheduled`). For a website with more
+  than one backup each day, the retention also has `hourly`: restic
+  `--keep-within-hourly <hours>h` keeps the newest backup of each hour in the last hours of the
+  policy (24 by default). After that time, the daily, weekly and monthly policy applies.
+- A website can leave up to 20 paths out of its backups (`backup_excludes`). Each path is a
+  path of the website, with the input rule `restorePath`. The agent sends each path to restic
+  as `--exclude <app directory><path>`, with the characters `\ * ? [` escaped, so that restic
+  reads the path as a literal path. The policy of the root helper accepts only `--exclude`
+  options with a path in the directory of the website (`agent/internal/actions/backup_schedule.go`).
+  A backup of only the databases on a different server has no excluded paths.
+- With `backups_enabled` off, the command starts no scheduled backup of the website. A user
+  can still start a backup.
 
 ## Account exports
 

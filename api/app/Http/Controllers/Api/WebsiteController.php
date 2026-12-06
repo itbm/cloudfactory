@@ -38,6 +38,7 @@ use App\Services\Networks;
 use App\Services\Placement;
 use App\Services\Plugins\Hooks;
 use App\Services\Previews;
+use App\Services\Projects\Projects;
 use App\Services\WebsiteRemoval;
 use App\Services\WordPress;
 use App\Validation\Input;
@@ -78,7 +79,7 @@ class WebsiteController extends Controller
     {
         $request->validate(['status' => ['nullable', Rule::enum(WebsiteStatus::class)], 'q' => ['nullable', 'string', 'max:200']]);
         $websites = $this->visibleWebsites($request)
-            ->with(['image', 'domains', 'server', 'previewOf'])
+            ->with(['image', 'domains', 'server', 'previewOf', 'projectEnvironment.project'])
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
             // whereLike ignores the case of the letters in each database engine.
             ->when($request->query('q'), fn ($q, $s) => $q->whereLike('name', '%'.$s.'%'))
@@ -529,6 +530,8 @@ class WebsiteController extends Controller
                 'status' => WebsiteStatus::Starting,
                 'staging_of' => $source->id,
                 'managed_by_terraform' => false,
+                // The environment "staging" of the project of the website (docs/projects.md).
+                'project_environment_id' => Projects::environmentForStaging($source),
             ])->save();
             $copy->domains()->create($domain);
             [$copies, $users, $credentials, $servers] = $this->copyDatabases($source, $copy);
