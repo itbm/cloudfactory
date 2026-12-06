@@ -128,6 +128,12 @@ class RuntimeController extends Controller
             }
             $changes['extensions'] = array_values($data['extensions']);
         }
+        // The ionCube loader is only in the built-in Apache and PHP-FPM images (Image::hasIonCube).
+        if (in_array('ioncube', $changes['extensions'] ?? $website->extensions, true) && ! $newImage->hasIonCube()) {
+            throw ValidationException::withMessages(isset($changes['image_id'])
+                ? ['imageId' => "{$newImage->name} does not have the ionCube loader. Turn off the extension ioncube first."]
+                : ['extensions' => 'The ionCube loader works only with the built-in Apache + PHP-FPM images, not with FrankenPHP or the images of packs. Change the runtime first.']);
+        }
         if (isset($data['phpIni'])) {
             // CF-15: the table phpIni of schema/input-rules.json gives the settings and the range
             // of each value. The agent checks each value with the same table. The answer has an

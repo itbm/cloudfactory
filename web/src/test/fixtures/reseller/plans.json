@@ -30,7 +30,8 @@
                     "pdo_pgsql",
                     "redis",
                     "imagick",
-                    "soap"
+                    "soap",
+                    "ioncube"
                 ],
                 "databaseServers": 20,
                 "databaseLimits": {
@@ -88,7 +89,8 @@
                     "pdo_pgsql",
                     "redis",
                     "imagick",
-                    "soap"
+                    "soap",
+                    "ioncube"
                 ],
                 "databaseServers": 6,
                 "databaseLimits": {
