@@ -282,19 +282,17 @@
       "pattern": "^{imageTag}$",
       "message": "Use 1 to 128 letters, digits, underscores, dots and hyphens. Do not start with a dot or a hyphen."
     },
-    "iniKey": {
-      "what": "php.ini key",
-      "doc": "The name of a php.ini setting.",
-      "pattern": "^[a-z_.]{1,64}$",
-      "message": "Use 1 to 64 lower-case letters, underscores and dots."
+    "iniNumber": {
+      "what": "php.ini number",
+      "doc": "A whole number for a php.ini setting, with no zero at the start: PHP reads 0100 as an octal number. The table phpIni gives the range of each setting.",
+      "pattern": "^(0|[1-9][0-9]{0,6})$",
+      "message": "Enter a whole number with no zero at the start."
     },
-    "iniValue": {
-      "what": "php.ini value",
-      "doc": "A php.ini value. It is on one line, has no double quotes and does not end with a backslash.",
-      "pattern": "^[^\"\\n\\r\\x00]*$",
-      "not": ["\\\\$"],
-      "maxLength": 200,
-      "message": "Use at most 200 characters on one line, with no double quotes and no backslash at the end."
+    "iniSize": {
+      "what": "php.ini size",
+      "doc": "A size for a php.ini setting: a number of 1 to 6 digits with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting.",
+      "pattern": "^([1-9][0-9]{0,12}|[1-9][0-9]{0,5}[KMGkmg])$",
+      "message": "Enter a size, for example 256M."
     },
     "ipv4": {
       "what": "IPv4 address",
@@ -492,6 +490,12 @@
       "echo": false,
       "message": "Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----."
     },
+    "timeZone": {
+      "what": "time zone",
+      "doc": "The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP.",
+      "pattern": "^[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,32}){0,2}$",
+      "message": "Enter a time zone, for example Europe/London."
+    },
     "tsigName": {
       "what": "TSIG key name",
       "go": "TSIGName",
@@ -564,6 +568,10 @@
     "dnsRecordTypes": {
       "doc": "The types of DNS record that a user can make.",
       "values": ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"]
+    },
+    "iniBooleans": {
+      "doc": "The values of a php.ini setting that is on or off.",
+      "values": ["On", "Off", "on", "off", "1", "0"]
     },
     "mailLogStatuses": {
       "doc": "The states of an entry of the delivery log of a mail server.",
@@ -754,6 +762,144 @@
     "wpCliArguments": {
       "doc": "The largest number of arguments of one WP-CLI command.",
       "value": 40
+    }
+  },
+  "phpIni": {
+    "allow_url_fopen": {
+      "type": "bool",
+      "description": "PHP can open a file at a URL, for example with file_get_contents().",
+      "example": "Off"
+    },
+    "date.timezone": {
+      "type": "timezone",
+      "description": "The time zone of the date and time functions of PHP.",
+      "example": "Europe/London"
+    },
+    "display_errors": {
+      "type": "bool",
+      "description": "PHP shows the errors in the page. Use Off on a live website.",
+      "example": "Off"
+    },
+    "error_reporting": {
+      "type": "enum",
+      "description": "The types of error that PHP reports.",
+      "example": "E_ALL & ~E_DEPRECATED",
+      "values": ["E_ALL", "E_ALL & ~E_DEPRECATED", "E_ALL & ~E_DEPRECATED & ~E_NOTICE", "E_ALL & ~E_NOTICE", "E_ERROR | E_WARNING | E_PARSE"],
+      "bare": true
+    },
+    "max_execution_time": {
+      "type": "int",
+      "description": "The longest time that a script can run.",
+      "example": "60",
+      "min": 1,
+      "max": 3600,
+      "unit": "seconds"
+    },
+    "max_file_uploads": {
+      "type": "int",
+      "description": "The largest number of files in one upload.",
+      "example": "20",
+      "min": 1,
+      "max": 1000
+    },
+    "max_input_time": {
+      "type": "int",
+      "description": "The longest time that PHP can use to read the data of a request.",
+      "example": "60",
+      "min": 1,
+      "max": 3600,
+      "unit": "seconds"
+    },
+    "max_input_vars": {
+      "type": "int",
+      "description": "The largest number of input variables in one request.",
+      "example": "1000",
+      "min": 100,
+      "max": 100000
+    },
+    "memory_limit": {
+      "type": "size",
+      "description": "The largest quantity of memory that one script can use.",
+      "example": "256M",
+      "min": 16777216,
+      "max": 1099511627776,
+      "memoryBound": true
+    },
+    "opcache.max_accelerated_files": {
+      "type": "int",
+      "description": "The largest number of scripts in the OPcache.",
+      "example": "10000",
+      "min": 200,
+      "max": 1000000
+    },
+    "opcache.memory_consumption": {
+      "type": "int",
+      "description": "The memory of the OPcache.",
+      "example": "128",
+      "min": 8,
+      "max": 1048576,
+      "unit": "megabytes",
+      "memoryBound": true
+    },
+    "opcache.revalidate_freq": {
+      "type": "int",
+      "description": "The time between two checks of OPcache for changed scripts.",
+      "example": "2",
+      "min": 0,
+      "max": 3600,
+      "unit": "seconds"
+    },
+    "opcache.validate_timestamps": {
+      "type": "bool",
+      "description": "OPcache checks for changed scripts. Off is faster, but then a changed script has no effect until the website starts again.",
+      "example": "On"
+    },
+    "output_buffering": {
+      "type": "int",
+      "description": "The size of the output buffer. 0 turns the buffer off.",
+      "example": "4096",
+      "min": 0,
+      "max": 1048576,
+      "unit": "bytes"
+    },
+    "post_max_size": {
+      "type": "size",
+      "description": "The largest size of the data of one request. Make it larger than upload_max_filesize.",
+      "example": "64M",
+      "min": 1,
+      "max": 17179869184
+    },
+    "realpath_cache_size": {
+      "type": "size",
+      "description": "The size of the cache of file paths.",
+      "example": "4096K",
+      "min": 4096,
+      "max": 67108864
+    },
+    "session.gc_maxlifetime": {
+      "type": "int",
+      "description": "The time after which PHP can delete the data of a session.",
+      "example": "1440",
+      "min": 60,
+      "max": 2592000,
+      "unit": "seconds"
+    },
+    "short_open_tag": {
+      "type": "bool",
+      "description": "PHP reads <? as the start of PHP code.",
+      "example": "Off"
+    },
+    "upload_max_filesize": {
+      "type": "size",
+      "description": "The largest size of one uploaded file.",
+      "example": "64M",
+      "min": 1,
+      "max": 17179869184
+    },
+    "zlib.output_compression": {
+      "type": "bool",
+      "description": "PHP compresses the pages with gzip. Usually the web server of the website already compresses them.",
+      "example": "Off"
     }
   }
 }

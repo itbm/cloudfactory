@@ -285,6 +285,7 @@ class WebsiteController extends Controller
         if (isset($data['limits'])) {
             $changes['limits'] = $data['limits'];
         }
+        $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update($changes);
 
         $job = null;
@@ -295,6 +296,7 @@ class WebsiteController extends Controller
         }
         if (isset($data['limits'])) {
             $job = $this->jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
+            PlanController::applyMemoryToPhpIni($this->jobs, $website, $oldMemory);
         }
         Audit::record($request, 'Changed website', $website->name, $website->customer_id);
 

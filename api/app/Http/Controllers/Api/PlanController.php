@@ -17,6 +17,7 @@ use App\Plans\WebsiteLimits;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
+use App\Validation\PhpIni;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -206,6 +207,7 @@ class PlanController extends Controller
         $extensions = array_values(array_intersect($website->extensions, $plan->php_extensions));
         $limitsChanged = $limits && $website->limits != $plan->limits;
         $extensionsChanged = $extensions !== array_values($website->extensions);
+        $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update(array_filter([
             'limits' => $limitsChanged ? $plan->limits : null,
             'extensions' => $extensionsChanged ? $extensions : null,
@@ -214,11 +216,31 @@ class PlanController extends Controller
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
         }
         if ($extensionsChanged) {
-            $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + [
-                'previousImageId' => $website->image_id,
-                'previousTag' => $website->currentTag(),
-            ], 'Apply PHP extensions of the plan', $website);
+            self::applyRuntime($jobs, $website, 'Apply PHP extensions of the plan');
+        } elseif ($limitsChanged) {
+            self::applyMemoryToPhpIni($jobs, $website, $oldMemory);
         }
+    }
+
+    /**
+     * A smaller memory limit can be less than a php.ini value, for example memory_limit. The
+     * agent then writes the memory limit in the php.ini file in place of the value. A larger
+     * memory limit can give the website its value again. In both cases, the website gets a new
+     * container with the new file.
+     */
+    public static function applyMemoryToPhpIni(JobDispatcher $jobs, Website $website, int $oldMemoryBytes): void
+    {
+        if ($website->image?->isPhp() && PhpIni::memoryChangesFile((array) $website->php_ini, $oldMemoryBytes, (int) ($website->limits['memoryBytes'] ?? 0))) {
+            self::applyRuntime($jobs, $website, 'Apply the memory limit to php.ini');
+        }
+    }
+
+    private static function applyRuntime(JobDispatcher $jobs, Website $website, string $title): void
+    {
+        $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + [
+            'previousImageId' => $website->image_id,
+            'previousTag' => $website->currentTag(),
+        ], $title, $website);
     }
 
     public static function present(Plan $p): array

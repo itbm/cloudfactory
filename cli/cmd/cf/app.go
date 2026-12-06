@@ -51,9 +51,11 @@ Usage:
   cf runtime set WEBSITE [--image ID] [--worker-mode on|off] [--extensions a,b] [--ini key=value]...
                          [--document-root DIR] [--command COMMAND] [--install COMMAND]
                                                        --command: the start command of a worker or of a Node.js or
-                                                       Python website. --install "": no install step.
+                                                       Python website. --install "": no install step. --ini: the
+                                                       values replace all php.ini values, so give each value.
   cf runtime install WEBSITE                           Run the install command, for example npm ci, then start the
                                                        Node.js or Python website again with no stop.
+  cf runtime ini-settings                              The php.ini settings that --ini accepts, with their values.
   cf env list WEBSITE                                  The names of the environment variables. The panel does not show values.
   cf env set WEBSITE NAME                              The value is read from CF_VALUE or stdin. The website starts again with no stop.
   cf env unset WEBSITE NAME...
@@ -167,6 +169,12 @@ Usage:
   cf maintenance off WEBSITE
   cf maintenance allow WEBSITE [--add RANGE]... [--remove RANGE]... [--me] [--none]
   cf maintenance message WEBSITE TEXT | --brand        The message on the page. --brand: the message of the brand.
+  cf panel-only show WEBSITE                           Who can open the website: all visitors, or only the users of the panel.
+  cf panel-only on WEBSITE                             Only the users of the panel who can see the website can open it. The
+                                                       edge proxy sends each other visitor to the sign-in page of the panel.
+  cf panel-only off WEBSITE                            All visitors can open the website again.
+  cf panel-only open WEBSITE [PATH]                    An address that signs you in to the website, for 60 seconds.
+  cf panel-only sign-out WEBSITE                       Sign out all users of the website. They open it from the panel again.
   cf previews list WEBSITE                             The settings and the preview websites of the pull requests.
   cf previews set WEBSITE [--on | --off] [--domain DOMAIN] [--limit N] [--copy-environment | --no-copy-environment]
                                                        Each preview is a website pr-NUMBER.DOMAIN. Use a sub-domain of a
@@ -346,6 +354,7 @@ Usage:
   cf backups restore WEBSITE SNAPSHOT [--scope website|database|file] [--item ITEM] [--remove-new-files] [--no-databases]
                        A full website includes its databases. --no-databases restores the files only.
                        --remove-new-files is for a full website. It deletes the files that are not in the backup.
+  cf backups panel [list|create]   The encrypted backups of the panel. "sudo cf-agent panel restore" restores one.
   cf backups policy
   cf backups policy password   Show the restic repository and its password for each server. Keep a copy in a safe place.
   cf backups policy set [--daily N] [--weekly N] [--monthly N] [--time HH:MM] [--target REPOSITORY]
@@ -732,6 +741,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.cache(ctx, sub, rest)
 	case "maintenance":
 		return a.maintenance(ctx, sub, rest)
+	case "panel-only":
+		return a.panelOnly(ctx, sub, rest)
 	case "previews", "preview":
 		return a.previews(ctx, sub, rest)
 	case "plugins", "plugin":
@@ -1206,6 +1217,9 @@ func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 func (a *app) runtime(ctx context.Context, sub string, args []string) error {
+	if sub == "ini-settings" {
+		return a.phpIniSettings(ctx)
+	}
 	if err := need(args, 1, "a website"); err != nil {
 		return err
 	}
@@ -1675,6 +1689,9 @@ func (a *app) databaseUsers(ctx context.Context, sub string, args []string) erro
 func (a *app) backups(ctx context.Context, sub string, args []string) error {
 	if sub == "policy" {
 		return a.backupPolicy(ctx, args)
+	}
+	if sub == "panel" {
+		return a.panelBackups(ctx, args)
 	}
 	if err := need(args, 1, "a website"); err != nil {
 		return err

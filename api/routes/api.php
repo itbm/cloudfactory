@@ -42,6 +42,7 @@ use App\Http\Controllers\Api\NetworkController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\NotificationTemplateController;
 use App\Http\Controllers\Api\PackController;
+use App\Http\Controllers\Api\PanelBackupController;
 use App\Http\Controllers\Api\PanelCertificateController;
 use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\PasswordResetController;
@@ -350,6 +351,9 @@ Route::prefix('v1')->group(function () {
             // Second audit, finding F08: the key of one server for the object storage.
             Route::put('backup-policy/servers/{serverId}/credentials', [BackupController::class, 'updateServerCredentials'])->middleware(['admin', 'scope:platform']);
             Route::delete('backup-policy/servers/{serverId}/credentials', [BackupController::class, 'destroyServerCredentials'])->middleware(['admin', 'scope:platform']);
+            // G05: the encrypted backups of the panel.
+            Route::get('panel-backups', [PanelBackupController::class, 'index'])->middleware(['admin', 'scope:platform']);
+            Route::post('panel-backups', [PanelBackupController::class, 'store'])->middleware(['admin', 'throttle:10,1,post-panel-backups', 'scope:platform']);
         });
 
         Route::middleware(['admin', 'scope:servers'])->group(function () {

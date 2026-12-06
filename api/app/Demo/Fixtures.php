@@ -65,7 +65,9 @@ class Fixtures
         '/notifications?perPage=50',
         '/pack-settings',
         '/packs',
+        '/panel-backups',
         '/panel-certificate',
+        '/php-ini-settings',
         '/plan-features',
         '/plans',
         '/plugin-actions',
@@ -95,6 +97,7 @@ class Fixtures
      * line, in alphabetical order.
      */
     public const WEBSITE_PATHS = [
+        '/websites/{id}/access',
         '/websites/{id}/cache',
         '/websites/{id}/commands',
         '/websites/{id}/cron-jobs',

@@ -609,10 +609,6 @@ export function setDocumentRoot(websiteId: string, documentRoot: string) {
   return call(() => live.request<JobAnswer>("PUT", `/websites/${websiteId}/runtime`, { documentRoot: root })).then((r) => track(r.job));
 }
 
-export function setPhpSettings(websiteId: string, extensions: string[], phpIni: Record<string, string>) {
-  return call(() => live.request<JobAnswer>("PUT", `/websites/${websiteId}/runtime`, { extensions, phpIni })).then((r) => track(r.job));
-}
-
 // Files, logs, cron jobs and deploys
 //
 // The panel reads these when the user opens their page, and does not keep them in the state.

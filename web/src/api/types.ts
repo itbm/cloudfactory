@@ -763,11 +763,13 @@ export interface Autoresponder {
   /** RFC 3339 in UTC. Null: no start, or no end. */
   startsAt: string | null;
   endsAt: string | null;
-  /** Not null: the active filter rules (Sieve script) of the mailbox. They stop when the autoresponder is on. */
+  /** Not null: the filter rules (Sieve script) that stop while the autoresponder is on, for example the rules of a mail program. The filter rules of the webmail do not stop. */
   filterScript: string | null;
+  /** True: the filter rules of filterScript start again when the panel turns off the autoresponder. */
+  filterScriptRestarts: boolean;
 }
 
-export type AutoresponderInput = Omit<Autoresponder, "filterScript">;
+export type AutoresponderInput = Omit<Autoresponder, "filterScript" | "filterScriptRestarts">;
 
 /**
  * A backup of a mailbox: a restic snapshot of all folders and messages, in the repository of
