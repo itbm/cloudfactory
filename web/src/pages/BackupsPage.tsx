@@ -5,6 +5,7 @@ import type { ServerStorageKey } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, ConfirmButton, Field, FormError, Modal, PageHeader, Status, TableWrap } from "../components/ui";
 import { BackupsPanel } from "../features/BackupsPanel";
+import { PanelBackupsCard } from "../features/PanelBackupsCard";
 
 export function BackupsPage() {
   const state = useStore();
@@ -17,6 +18,7 @@ export function BackupsPage() {
         <div className="stack">
           {isAdmin && <PolicyCard />}
           {isAdmin && <ServerKeysCard />}
+          {isAdmin && <PanelBackupsCard />}
           <BackupsPanel />
         </div>
       </main>

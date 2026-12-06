@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -22,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *   "default". 0 means that the customer has only "default".
  * - "features" are the switches and the limits of app/Plans/Features that the plan sets. Use
  *   allows() and limit(): they give the default value of a feature that the plan does not set.
+ * - "server_group_id" is the server group of the new websites of the plan (App\Services\Placement).
  */
 #[Fillable([
     'database_limits',
@@ -35,6 +37,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'name',
     'networks',
     'php_extensions',
+    'server_group_id',
     'websites',
 ])]
 class Plan extends Model
@@ -99,6 +102,12 @@ class Plan extends Model
     public function websites(): HasMany
     {
         return $this->hasMany(Website::class);
+    }
+
+    /** The server group of the new websites of the plan, or null for each server that is not reserved. */
+    public function serverGroup(): BelongsTo
+    {
+        return $this->belongsTo(ServerGroup::class);
     }
 
     /** The database servers that have this plan. */
