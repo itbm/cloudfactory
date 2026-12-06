@@ -17,6 +17,7 @@ use App\Models\MailAlias;
 use App\Models\Mailbox;
 use App\Models\MailboxSnapshot;
 use App\Models\MailDomain;
+use App\Models\Plan;
 use App\Models\Release;
 use App\Models\Rollout;
 use App\Models\Snapshot;
@@ -721,7 +722,8 @@ class JobOutcome
     /**
      * SetDatabaseServer failed. A change of the limits has the plan and the limits from before
      * the change in "previous": the agent kept them, for example because the data does not
-     * fit on a smaller disk. The panel records the same.
+     * fit on a smaller disk. The panel records the same. A database server keeps its current
+     * plan when the plan from before the change no longer exists.
      *
      * @param  array<string, mixed>  $p
      */
@@ -731,9 +733,10 @@ class JobOutcome
         if (! is_array($previous) || ! is_array($previous['limits'] ?? null)) {
             return;
         }
+        $planId = is_string($previous['planId'] ?? null) ? $previous['planId'] : null;
         DatabaseServer::find($job->database_server_id)?->update(array_filter([
             'limits' => $previous['limits'],
-            'plan_id' => is_string($previous['planId'] ?? null) ? $previous['planId'] : null,
+            'plan_id' => $planId !== null && Plan::whereKey($planId)->exists() ? $planId : null,
         ], fn ($v) => $v !== null));
     }
 

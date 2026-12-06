@@ -458,7 +458,7 @@ Route::prefix('v1')->group(function () {
             Route::patch('customers/{id}', [CustomerController::class, 'update'])->middleware('throttle:customer-changes');
             Route::get('plan-features', [PlanController::class, 'features']);
             Route::get('plans', [PlanController::class, 'index']);
-            Route::post('plans', [PlanController::class, 'store'])->middleware(['admin', 'scope:platform']);
+            Route::post('plans', [PlanController::class, 'store'])->middleware(['throttle:plan-changes', 'scope:platform']);
             // White label: the default brand of the panel.
             Route::get('brand/default', [BrandController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
             Route::put('brand/default', [BrandController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
@@ -467,7 +467,8 @@ Route::prefix('v1')->group(function () {
             Route::put('brand/default/dns-template', [DnsTemplateController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
             Route::get('brand/dns-template', [DnsTemplateController::class, 'show']);
             Route::put('brand/dns-template', [DnsTemplateController::class, 'update'])->middleware('throttle:10,1,put-brand-dns-template');
-            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['admin', 'scope:platform']);
+            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['throttle:plan-changes', 'scope:platform']);
+            Route::delete('plans/{id}', [PlanController::class, 'destroy'])->middleware(['throttle:plan-changes', 'scope:platform']);
         });
 
         // Audit finding B5: the users who can sign in.
