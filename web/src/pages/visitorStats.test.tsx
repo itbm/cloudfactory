@@ -87,21 +87,45 @@ describe("the visitor statistics of a website", () => {
       asked.push(p);
       const s = sample(ACME);
       const days = p.includes("from=2026-11-08") ? 7 : 365;
-      return { ...s, from: p.slice(p.indexOf("from=") + 5, p.indexOf("&")), days: s.days.slice(-Math.min(days, 30)) };
+      return { ...s, from: p.slice(p.indexOf("from=") + 5, p.indexOf("&")), days: s.days.slice(-Math.min(days, 30)), totals: { ...s.totals, pageViews: days * 1000 } };
     });
     open(ACME);
-    await waitFor(() => expect(within(card("Visitor statistics")).getByLabelText("Totals of 30 days")).toBeTruthy());
+    const s = sample(ACME);
+    const totals = (label: string) => within(card("Visitor statistics")).getByLabelText(`Totals of ${label}`).textContent;
+    await waitFor(() => expect(totals("30 days")).toContain(`Page views${s.totals.pageViews.toLocaleString("en-GB")}`));
     fireEvent.click(within(card("Visitor statistics")).getByRole("button", { name: "7 days" }));
-    await waitFor(() => expect(within(card("Visitor statistics")).getByLabelText("Totals of 7 days")).toBeTruthy());
+    // While the range loads, the old totals keep their own label.
+    expect(within(card("Visitor statistics")).getByRole("status").textContent).toBe("Loading the statistics of 7 days…");
+    expect(totals("30 days")).toContain(`Page views${s.totals.pageViews.toLocaleString("en-GB")}`);
+    await waitFor(() => expect(totals("7 days")).toContain("Page views7,000"));
+    expect(within(card("Visitor statistics")).queryByRole("status")).toBeNull();
     expect(asked).toEqual([`${path(ACME)}?from=2026-11-08&to=2026-11-14`]);
     fireEvent.click(within(card("Visitor statistics")).getByRole("button", { name: "12 months" }));
     await waitFor(() => expect(asked).toHaveLength(2));
     expect(asked[1]).toBe(`${path(ACME)}?from=2025-11-15&to=2026-11-14`);
-    await waitFor(() => expect(within(card("Visitor statistics")).getByLabelText("Totals of 12 months")).toBeTruthy());
+    await waitFor(() => expect(totals("12 months")).toContain("Page views365,000"));
     // The default range needs no dates.
     fireEvent.click(within(card("Visitor statistics")).getByRole("button", { name: "30 days" }));
-    await waitFor(() => expect(within(card("Visitor statistics")).getByLabelText("Totals of 30 days")).toBeTruthy());
+    await waitFor(() => expect(totals("30 days")).toContain(`Page views${s.totals.pageViews.toLocaleString("en-GB")}`));
     expect(asked).toHaveLength(2);
+  });
+
+  it("keeps the range and the actions when a read fails, and tries again", async () => {
+    const api = await signedIn("owner");
+    let fail = true;
+    api.on(`GET ${path(ACME)}?*`, () => (fail ? [503, { message: "The server of this website does not answer." }] : sample(ACME)));
+    open(ACME);
+    await rows("Pages");
+    fireEvent.click(within(card("Visitor statistics")).getByRole("button", { name: "90 days" }));
+    await waitFor(() => expect(within(card("Visitor statistics")).getByRole("alert").textContent).toBe("The server of this website does not answer."));
+    const statistics = within(card("Visitor statistics"));
+    expect(statistics.getAllByRole("button", { name: /^(7 days|30 days|90 days|12 months)$/ })).toHaveLength(4);
+    expect(statistics.getByRole("button", { name: "Turn off statistics" })).toBeTruthy();
+    expect(within(main()).queryByRole("heading", { name: "Pages" })).toBeNull();
+    fail = false;
+    fireEvent.click(statistics.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(statistics.queryByRole("alert")).toBeNull());
+    expect(await rows("Pages")).toHaveLength(10);
   });
 
   it("turns the statistics on, and shows an empty state before the first request", async () => {
@@ -132,7 +156,12 @@ describe("the visitor statistics of a website", () => {
 
   it("turns the statistics off after a confirmation", async () => {
     const api = await signedIn("owner");
-    api.on(`PUT ${path(ACME)}`, () => [202, { enabled: true, job: apiJob({ action: "SetVisitorStats" }) }]);
+    let off = false;
+    api.on(`GET ${path(ACME)}`, () => (off ? sample(OFF) : sample(ACME)));
+    api.on(`PUT ${path(ACME)}`, () => {
+      off = true;
+      return [202, { enabled: true, job: apiJob({ action: "SetVisitorStats" }) }];
+    });
     open(ACME);
     fireEvent.click(await within(main()).findByRole("button", { name: "Turn off statistics" }));
     const dialog = screen.getByRole("dialog", { name: "Turn off visitor statistics?" });
@@ -140,6 +169,22 @@ describe("the visitor statistics of a website", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Turn off and delete" }));
     await waitFor(() => expect(changes(api)).toEqual([{ method: "PUT", path: path(ACME), body: { enabled: false } }]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Visitor statistics are off" })).toBeTruthy());
+    expect(within(main()).queryByRole("heading", { name: "Pages" })).toBeNull();
+  });
+
+  it("explains a server with no country database, and a database with no known license", async () => {
+    const api = await signedIn("owner");
+    api.change<VisitorStats>(path(ACME), (b) => { b.countryAttribution = null; b.countryDatabase = false; });
+    open(ACME);
+    await rows("Countries");
+    expect(card("Countries").textContent).toContain("The server has no country database, so the countries are unknown.");
+    cleanup();
+    api.change<VisitorStats>(path(ACME), (b) => { b.countryDatabase = true; });
+    open(ACME);
+    await rows("Countries");
+    expect(card("Countries").textContent).not.toContain("country database");
+    expect(within(card("Countries")).queryByRole("link")).toBeNull();
   });
 
   it("refuses the statistics when the plan does not include them", async () => {
@@ -148,7 +193,16 @@ describe("the visitor statistics of a website", () => {
     open(OFF);
     const on = await screen.findByRole("button", { name: "Turn on statistics" });
     expect(on.hasAttribute("disabled")).toBe(true);
-    expect(card("Visitor statistics").textContent).toContain("The plan of this website does not include visitor statistics. Ask your provider for a different plan.");
+    expect(card("Visitor statistics").textContent).toContain("The plan does not include visitor statistics. Ask your provider for a different plan.");
+    // The plan of the website or the plan of its reseller can refuse the statistics.
+    cleanup();
+    reset();
+    const admin = await signedIn("administrator");
+    admin.change<VisitorStats>(path(OFF), (b) => { b.allowed = false; });
+    open(OFF);
+    expect((await screen.findByRole("button", { name: "Turn on statistics" })).hasAttribute("disabled")).toBe(true);
+    expect(card("Visitor statistics").textContent).toContain("The plan of this website or of its reseller does not include visitor statistics.");
+    expect(card("Visitor statistics").textContent).not.toContain("Settings tab");
   });
 
   it("shows the statistics with no actions to a user who can only read", async () => {

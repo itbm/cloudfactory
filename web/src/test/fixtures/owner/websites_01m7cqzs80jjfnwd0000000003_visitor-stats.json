@@ -22,6 +22,7 @@
         "browsers": [],
         "bots": [],
         "statusCodes": [],
-        "countryAttribution": null
+        "countryAttribution": null,
+        "countryDatabase": false
     }
 }

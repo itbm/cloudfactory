@@ -152,6 +152,9 @@ func TestStatsOnAndOff(t *testing.T) {
 	if err := a.dispatch(ctx, []string{"stats", "on"}); err == nil || err.Error() != "give a website" {
 		t.Errorf("no website: %v", err)
 	}
+	if !builtin["stats"] {
+		t.Error("stats is a command of cf. A plugin must not replace it")
+	}
 }
 
 func TestThousandsAndShare(t *testing.T) {

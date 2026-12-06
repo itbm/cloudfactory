@@ -55,3 +55,13 @@ func TestTheTopListOrdersTheSameCountsByName(t *testing.T) {
 		t.Errorf("top: %v, want %v", got, want)
 	}
 }
+
+func TestTheTopListKeepsOnlyValidUTF8(t *testing.T) {
+	k := newTopK(10)
+	k.add("/\xff/a", 1)
+	k.add("/\ufffd/a", 1)
+	want := []Count{{"/\ufffd/a", 2}}
+	if got := k.top(10); !reflect.DeepEqual(got, want) {
+		t.Errorf("top: %+v, want %+v", got, want)
+	}
+}

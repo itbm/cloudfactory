@@ -50,7 +50,11 @@ const TABS = [
 ] as const;
 
 /** The tabs of a website with domains. A private website and a worker get no requests from the internet. */
-const PUBLIC_ONLY: string[] = ["domains", "statistics", "uptime"];
+const PUBLIC_ONLY: string[] = [
+  "domains",
+  "statistics",
+  "uptime",
+];
 
 function UpdateBanner({ website }: { website: Website }) {
   const state = useStore();

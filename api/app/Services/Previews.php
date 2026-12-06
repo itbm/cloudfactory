@@ -290,6 +290,8 @@ class Previews
                 'unix_user' => WebsiteController::unixUser($name),
                 'status' => WebsiteStatus::Starting,
                 'managed_by_terraform' => false,
+                // The agent has no visitor statistics for the preview.
+                'visitor_stats' => false,
                 // The first deploy sets the document root of its release.
                 'document_root' => $website->image->isApp() ? '.' : 'public',
                 'environment' => $source->preview_environment ? $website->variables() : [],

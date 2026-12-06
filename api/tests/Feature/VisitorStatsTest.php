@@ -83,7 +83,7 @@ class VisitorStatsTest extends TestCase
             ->assertJsonPath('enabled', false)->assertJsonPath('allowed', true)
             ->assertJsonPath('from', '2026-11-07')->assertJsonPath('to', '2026-12-06')
             ->assertJsonPath('days', [])->assertJsonPath('totals.pageViews', 0)->assertJsonPath('pages', [])
-            ->assertJsonPath('countryAttribution', null);
+            ->assertJsonPath('countryAttribution', null)->assertJsonPath('countryDatabase', false);
         Http::assertNothingSent();
 
         $this->putJson($this->base(), ['enabled' => true])->assertAccepted()
@@ -108,7 +108,8 @@ class VisitorStatsTest extends TestCase
             ->assertJsonPath('countries.1.name', 'unknown')
             ->assertJsonPath('bots', [['name' => 'Googlebot', 'count' => 100]])
             ->assertJsonPath('statusCodes.3', ['name' => '502', 'count' => 30])
-            ->assertJsonPath('countryAttribution', ['text' => 'IP geolocation by DB-IP', 'url' => 'https://db-ip.com', 'license' => 'CC BY 4.0']);
+            ->assertJsonPath('countryAttribution', ['text' => 'IP geolocation by DB-IP', 'url' => 'https://db-ip.com', 'license' => 'CC BY 4.0'])
+            ->assertJsonPath('countryDatabase', true);
         Http::assertSent(fn ($r) => str_ends_with($r->url(), '/GetVisitorStats') && $r['websiteId'] === $this->site->id
             && $r['from'] === '2026-12-03' && $r['to'] === '2026-12-06');
 
@@ -130,12 +131,33 @@ class VisitorStatsTest extends TestCase
         $this->site->update(['visitor_stats' => true]);
         Http::fake([self::AGENT.'GetVisitorStats' => Http::sequence()
             ->push(['enabled' => true, 'countryDatabase' => 'GeoLite2-Country'])
+            ->push(['enabled' => true, 'countryDatabase' => 'Example-Country'])
             ->push(['enabled' => true])
             ->push(['code' => 'unavailable', 'message' => 'this agent has no visitor statistics'], 503)]);
         $this->getJson($this->base())->assertOk()->assertJsonPath('countryAttribution.url', 'https://www.maxmind.com')
-            ->assertJsonCount(30, 'days')->assertJsonPath('totals.requests', 0);
-        $this->getJson($this->base())->assertOk()->assertJsonPath('countryAttribution', null);
+            ->assertJsonPath('countryDatabase', true)->assertJsonCount(30, 'days')->assertJsonPath('totals.requests', 0);
+        // A database with no known license has no attribution, but it has countries.
+        $this->getJson($this->base())->assertOk()->assertJsonPath('countryAttribution', null)->assertJsonPath('countryDatabase', true);
+        $this->getJson($this->base())->assertOk()->assertJsonPath('countryAttribution', null)->assertJsonPath('countryDatabase', false);
         $this->getJson($this->base())->assertStatus(503)->assertJsonPath('message', 'This agent has no visitor statistics');
+    }
+
+    public function test_a_staging_copy_and_a_preview_start_with_the_statistics_off(): void
+    {
+        // The agent has no statistics for a new website: the copy must not show them as on.
+        $source = $this->website($this->site->customer, $this->site->server, $this->site->image, 'acme.example', ['visitor_stats' => true]);
+        $this->actingWith($this->owner);
+        $copy = Website::findOrFail($this->postJson("/api/v1/websites/{$source->id}/staging")->assertAccepted()->json('website.id'));
+        $this->assertFalse($copy->visitor_stats);
+        $this->getJson($this->base($copy))->assertOk()->assertJsonPath('enabled', false);
+
+        $this->putJson("/api/v1/websites/{$source->id}/deploy", ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main'])->assertOk();
+        $this->putJson("/api/v1/websites/{$source->id}/previews", ['enabled' => true, 'domain' => 'preview.acme.example'])->assertOk();
+        $preview = $this->postJson("/api/v1/websites/{$source->id}/previews", ['number' => 12, 'branch' => 'feature/x'])->assertAccepted()->json('preview.websiteId');
+        $this->assertFalse(Website::findOrFail($preview)->visitor_stats);
+        $this->assertTrue($source->fresh()->visitor_stats);
+        $this->assertSame(0, AgentJob::where('action', AgentAction::SetVisitorStats->value)->count());
+        Http::assertNothingSent();
     }
 
     public function test_the_plan_and_the_website_must_permit_statistics(): void

@@ -9042,11 +9042,12 @@ components:
         statusCodes: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The requests of each status code, in the order of the codes. }
         countryAttribution:
           type: [object, 'null']
-          description: The attribution that the license of the country database of the agent asks for. Null when the agent has no country database.
+          description: The attribution that the license of the country database of the agent asks for. Null when the agent has no country database, or a database with no known license.
           properties:
             text: { type: string, example: IP geolocation by DB-IP }
             url: { type: string, example: 'https://db-ip.com' }
             license: { type: string, example: CC BY 4.0 }
+        countryDatabase: { type: boolean, description: True when the agent has a country database. Without one, each country is "unknown". }
     VisitorStatsCount:
       type: object
       properties:

@@ -113,8 +113,8 @@ the browsers.
 
 ### Pages and referrers
 
-- A page is the path of the request with no query string and no fragment. The agent keeps
-  at most 512 bytes of a path.
+- A page is the path of the request with no query string and no fragment. The path stays
+  encoded, as the request sent it. The agent keeps at most 512 bytes of a path.
 - A referrer is the host of the `Referer` header, in lower case, with no `www.` and no port.
   The agent keeps only `http` and `https` referrers. It removes the host of the request
   itself, so a link from a page of the website to a different page is not a referrer.
@@ -191,7 +191,8 @@ To use a local file, for example the GeoLite2-Country database of MaxMind:
 
 The agent checks the local file as it checks a download. When the file changes, the agent
 opens the new file within one hour. The panel shows the attribution of MaxMind for a
-GeoLite2 database. The license of a different database is your responsibility.
+GeoLite2 database. For a different database, the panel shows no attribution. The license of
+a different database is your responsibility.
 
 ## How the agent keeps the statistics
 
@@ -204,6 +205,8 @@ GeoLite2 database. The license of a different database is your responsibility.
 - The receiver of the access log gives each entry to a tap of the statistics. The tap puts
   the entry in a queue of 20,000 entries and returns at once. When the queue is full, the
   agent drops the entry and counts it. The edge proxy never waits.
+- When the aggregator cannot count an entry, it drops the entry, counts it and writes an
+  error to the log of the agent. An entry of the access log cannot stop the agent.
 - The aggregator keeps the current day of each website in memory. It writes the day to a
   file each minute and when the agent stops. It writes a new file and then renames it. The
   files have mode `0600`.

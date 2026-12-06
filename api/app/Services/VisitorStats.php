@@ -123,6 +123,7 @@ class VisitorStats
             'totals' => [...$totals, 'clientErrors' => $errors(400), 'serverErrors' => $errors(500)],
             ...$lists,
             'countryAttribution' => self::attribution((string) ($result['countryDatabase'] ?? '')),
+            'countryDatabase' => (string) ($result['countryDatabase'] ?? '') !== '',
         ];
     }
 
@@ -140,6 +141,7 @@ class VisitorStats
             'totals' => [...array_fill_keys(self::DAY_FIELDS, 0), 'clientErrors' => 0, 'serverErrors' => 0],
             ...array_fill_keys(self::LISTS, []),
             'countryAttribution' => null,
+            'countryDatabase' => false,
         ];
     }
 

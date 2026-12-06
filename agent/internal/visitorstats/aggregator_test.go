@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/itbm/cloudfactory/agent/internal/sitelogs"
 )
@@ -78,8 +80,8 @@ func feed(g *Aggregator, website string, entries ...sitelogs.Access) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.rollover()
-	for i := range entries {
-		g.count(website, &entries[i])
+	for _, a := range entries {
+		g.safeCount(queued{site: website, a: a})
 	}
 }
 
@@ -244,6 +246,37 @@ func TestTheDayEndsAtMidnightInUTC(t *testing.T) {
 	}
 }
 
+func TestRequestsFromTheInternetCannotStopTheAggregator(t *testing.T) {
+	g, _ := newAggregator(t, "2026-12-06T10:00:00Z")
+	robot := page("81.2.69.10", "/")
+	robot.UserAgent = "Mozilla/5.0 ȺȺȺȺȺbot"
+	absolute := page("81.2.69.10", "http://shop.example.com/%ff/../")
+	feed(g, site, robot, absolute)
+	// An entry that makes the count fail is dropped. The next entries are counted.
+	g.Country = func(ip netip.Addr) string {
+		if ip.String() == "203.0.113.9" {
+			panic("a failed lookup")
+		}
+		return ""
+	}
+	feed(g, site, page("203.0.113.9", "/"), page("192.0.2.1", "/next"))
+	if g.Dropped() != 1 {
+		t.Errorf("dropped: %d, want 1", g.Dropped())
+	}
+	r := stats(t, g, "2026-12-06", "2026-12-06")
+	if !reflect.DeepEqual(r.Bots, []Count{{"bot", 1}}) {
+		t.Errorf("bots: %+v", r.Bots)
+	}
+	for _, c := range r.Pages {
+		if !utf8.ValidString(c.Name) {
+			t.Errorf("the page %q is not valid UTF-8", c.Name)
+		}
+	}
+	if !slices.Contains(r.Pages, Count{"/%ff/../", 1}) || !slices.Contains(r.Pages, Count{"/next", 1}) {
+		t.Errorf("pages: %+v", r.Pages)
+	}
+}
+
 func TestTheAggregatorReadsTheCurrentDayAgainAfterARestart(t *testing.T) {
 	g, c := newAggregator(t, "2026-12-06T09:00:00Z")
 	feed(g, site, page("81.2.69.10", "/"), page("8.8.8.8", "/shop"))
@@ -276,6 +309,40 @@ func TestTheAggregatorReadsTheCurrentDayAgainAfterARestart(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(g.Dir, "salt-2026-12-06")); !os.IsNotExist(err) {
 		t.Error("the old salt is there after the start")
+	}
+}
+
+func TestAStartClosesOnlyTheLastOpenDays(t *testing.T) {
+	g, c := newAggregator(t, "2026-12-06T10:00:00Z")
+	dir := filepath.Join(g.Dir, site)
+	open := func(date string) {
+		l := newLive(date)
+		l.requests, l.pageViews = 1, 1
+		l.visitors.add(7)
+		d := l.day(true)
+		if err := g.writeDay(site, &d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only the newest days can be open. The start does not read the days before the newest
+	// closed day: the file that is not valid gives no error.
+	if err := writeFile(dir, "2026-11-01.json", []byte("not valid")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(dir, "2026-12-04.json", []byte(`{"date":"2026-12-04","requests":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	open("2026-12-05")
+	open("2026-12-06")
+	c.set("2026-12-07T09:00:00Z")
+	g2 := &Aggregator{Dir: g.Dir, Now: c.now}
+	if err := g2.Load(); err != nil {
+		t.Fatal(err)
+	}
+	for _, date := range []string{"2026-12-05", "2026-12-06"} {
+		if d := readFile(t, filepath.Join(dir, date+".json")); d.Sketch != nil || d.Visitors != 1 {
+			t.Errorf("%s: %+v", date, d)
+		}
 	}
 }
 

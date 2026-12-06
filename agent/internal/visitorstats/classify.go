@@ -113,7 +113,7 @@ func bot(ua string) string {
 	if strings.TrimSpace(ua) == "" {
 		return NoUserAgent
 	}
-	lower := strings.ToLower(ua)
+	lower := asciiLower(ua)
 	for _, b := range knownBots {
 		if strings.Contains(lower, b.match) {
 			return b.name
@@ -133,6 +133,18 @@ func bot(ua string) string {
 	return ""
 }
 
+// asciiLower changes only the letters A to Z to lower case. Unlike strings.ToLower, it does not
+// change the length of the text, so a position in the result is the same position in the text.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
 // maxBotName is the largest name of a robot, in bytes.
 const maxBotName = 40
 
@@ -142,6 +154,7 @@ func productAt(ua string, i int) string {
 	isName := func(r byte) bool {
 		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.'
 	}
+	i = min(max(i, 0), len(ua))
 	start, end := i, i
 	for start > 0 && isName(ua[start-1]) {
 		start--
@@ -178,14 +191,16 @@ func isAsset(p string) bool {
 // maxPath is the largest path that a list keeps, in bytes.
 const maxPath = 512
 
-// pagePath gives the path of a request with no query string and no fragment.
+// pagePath gives the path of a request with no query string and no fragment. The path stays
+// encoded, as the request sent it.
 func pagePath(uri string) string {
 	p, _, _ := strings.Cut(uri, "?")
 	p, _, _ = strings.Cut(p, "#")
 	if p == "" || p[0] != '/' {
-		// An absolute form or the form of CONNECT: keep only the path.
+		// An absolute form or the form of CONNECT: keep only the path. A decoded path can have
+		// bytes that are not UTF-8, for example from "%ff".
 		if u, err := url.Parse(p); err == nil && u.Path != "" {
-			p = u.Path
+			p = u.EscapedPath()
 		} else {
 			p = "/"
 		}

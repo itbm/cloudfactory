@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"container/heap"
 	"slices"
+	"strings"
 )
 
 // Count is a name and its count in a list of the top values, for example a path and its page
@@ -42,8 +43,10 @@ func newTopK(capacity int) *topK {
 	return &topK{capacity: capacity, index: map[string]*topItem{}}
 }
 
-// add counts n occurrences of a value.
+// add counts n occurrences of a value. A name that is not valid UTF-8 gets U+FFFD in place of
+// the bad bytes, because a protobuf string must be valid UTF-8.
 func (t *topK) add(name string, n int64) {
+	name = strings.ToValidUTF8(name, "\uFFFD")
 	if it := t.index[name]; it != nil {
 		it.count += n
 		heap.Fix(&t.items, it.pos)

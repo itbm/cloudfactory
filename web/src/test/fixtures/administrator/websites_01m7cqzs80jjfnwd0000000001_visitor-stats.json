@@ -517,6 +517,7 @@
             "text": "IP geolocation by DB-IP",
             "url": "https://db-ip.com",
             "license": "CC BY 4.0"
-        }
+        },
+        "countryDatabase": true
     }
 }

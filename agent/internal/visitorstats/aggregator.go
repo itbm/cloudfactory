@@ -147,21 +147,25 @@ func (g *Aggregator) Run(ctx context.Context) {
 			g.Flush()
 			return
 		case e := <-g.queue:
-			g.mu.Lock()
-			g.rollover()
-			g.count(e.site, &e.a)
-		batch:
-			for range batchEntries {
-				select {
-				case e := <-g.queue:
-					g.count(e.site, &e.a)
-				default:
-					break batch
-				}
-			}
-			g.mu.Unlock()
+			g.countBatch(e)
 		case <-tick.C:
 			g.Flush()
+		}
+	}
+}
+
+// countBatch counts an entry and at most batchEntries entries that wait after it, with one lock.
+func (g *Aggregator) countBatch(first queued) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.rollover()
+	g.safeCount(first)
+	for range batchEntries {
+		select {
+		case e := <-g.queue:
+			g.safeCount(e)
+		default:
+			return
 		}
 	}
 }
@@ -173,16 +177,28 @@ func (g *Aggregator) countQueued() {
 	for {
 		select {
 		case e := <-g.queue:
-			g.count(e.site, &e.a)
+			g.safeCount(e)
 		default:
 			return
 		}
 	}
 }
 
+// safeCount counts an entry. When the count fails, it drops the entry and logs the error: an
+// entry of the access log must never stop the agent. The caller holds g.mu.
+func (g *Aggregator) safeCount(e queued) {
+	defer func() {
+		if r := recover(); r != nil {
+			g.dropped.Add(1)
+			slog.Error("count an entry of the visitor statistics", "website", e.site, "err", r)
+		}
+	}()
+	g.count(e.site, &e.a)
+}
+
 // Load reads the websites, the salt of the current day and the current day of each website.
-// It closes the days of the files that are before the current day, removes the files of the
-// websites that have statistics off, and removes the days older than MaxDays.
+// Before that, it tidies the files (see tidy). The work on the files does not hold g.mu, so the
+// reads of the statistics and the changes of the websites do not wait for it.
 func (g *Aggregator) Load() error {
 	g.init()
 	if err := os.MkdirAll(g.Dir, 0o700); err != nil {
@@ -197,18 +213,40 @@ func (g *Aggregator) Load() error {
 		set[id] = true
 	}
 	g.enabled.Store(&set)
+	today := g.now().Format(DateLayout)
+	errs := []error{g.tidy(set, today)}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.files.Lock()
 	defer g.files.Unlock()
-	today := g.now().Format(DateLayout)
-	var errs []error
 	errs = append(errs, g.useSalt(today))
 	g.today = today
+	// Set can change the websites while tidy works.
+	for id := range *g.enabled.Load() {
+		l := newLive(today)
+		if d, err := g.readDay(id, today); err == nil {
+			if l, err = liveFrom(d); err != nil {
+				slog.Warn("the visitor statistics of the current day are not valid", "website", id, "err", err)
+				l = newLive(today)
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		g.days[id] = l
+	}
+	return errors.Join(errs...)
+}
+
+// tidy removes the files of the websites that have statistics off, closes the days before today
+// that are still open, and removes the days older than MaxDays.
+func (g *Aggregator) tidy(set map[string]bool, today string) error {
+	g.files.Lock()
+	defer g.files.Unlock()
 	entries, err := os.ReadDir(g.Dir)
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, e := range entries {
 		if !e.IsDir() || validate.ID(e.Name()) != nil {
 			continue
@@ -220,16 +258,6 @@ func (g *Aggregator) Load() error {
 	for id := range set {
 		errs = append(errs, os.MkdirAll(g.siteDir(id), 0o700))
 		errs = append(errs, g.closeOld(id, today))
-		l := newLive(today)
-		if d, err := g.readDay(id, today); err == nil {
-			if l, err = liveFrom(d); err != nil {
-				slog.Warn("the visitor statistics of the current day are not valid", "website", id, "err", err)
-				l = newLive(today)
-			}
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, err)
-		}
-		g.days[id] = l
 	}
 	errs = append(errs, g.prune(today))
 	return errors.Join(errs...)
@@ -503,14 +531,16 @@ func (g *Aggregator) writeDay(websiteID string, d *Day) error {
 }
 
 // closeOld closes the days of a website before today that still have registers: the agent
-// stopped before the end of the day, and started after it. The caller holds g.files.
+// stopped before the end of the day, and started after it. Only the last days of the agent can
+// be open, so closeOld reads the days from the newest, and stops at the first closed day. (Stats
+// also closes an open day when it reads it.) The caller holds g.files.
 func (g *Aggregator) closeOld(websiteID, today string) error {
 	entries, err := os.ReadDir(g.siteDir(websiteID))
 	if err != nil {
 		return err
 	}
 	var errs []error
-	for _, e := range entries {
+	for _, e := range slices.Backward(entries) {
 		date, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok || !isDate(date) || date >= today {
 			continue
@@ -521,7 +551,7 @@ func (g *Aggregator) closeOld(websiteID, today string) error {
 			continue
 		}
 		if d.Sketch == nil {
-			continue
+			break
 		}
 		closeDay(d)
 		errs = append(errs, g.writeDay(websiteID, d))

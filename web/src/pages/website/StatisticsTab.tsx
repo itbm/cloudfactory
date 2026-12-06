@@ -40,6 +40,12 @@ export function countryName(code: string): string {
   }
 }
 
+/** The range of an answer, by its number of days. */
+function rangeOf(data: VisitorStats): { label: string; chart: UsageRange } {
+  const days = Math.round((Date.parse(`${data.to}T00:00:00Z`) - Date.parse(`${data.from}T00:00:00Z`)) / 86_400_000) + 1;
+  return RANGES.find((x) => x.days === days) ?? { label: `${days} days`, chart: RANGES.find((x) => x.days >= days)?.chart ?? "1y" };
+}
+
 /**
  * The visitor statistics of a website (docs/visitor-statistics.md): the agent of its server
  * counts the requests of the edge proxy for each day in UTC while the statistics are on.
@@ -57,8 +63,12 @@ export function StatisticsTab({ website }: { website: Website }) {
     [website.id, range],
   );
   const data = stats.data;
+  // When a read fails, statistics that were on keep the "Turn off" action.
+  const [wasOn, setWasOn] = useState(false);
   useEffect(() => {
-    if (data && today === null) setToday(data.to);
+    if (!data) return;
+    setWasOn(data.enabled);
+    if (today === null) setToday(data.to);
   }, [data, today]);
   const [confirmOff, setConfirmOff] = useState(false);
   const toggle = useAction(async (enabled: boolean) => {
@@ -68,21 +78,20 @@ export function StatisticsTab({ website }: { website: Website }) {
     stats.reload();
   });
 
-  if (!data) {
+  if (!data && !stats.error) {
     return (
       <Card title="Visitor statistics">
         <div className="card-body">
-          <FormError error={stats.error} />
-          {!stats.error && <p className="muted" aria-busy="true">Loading the statistics…</p>}
+          <p className="muted" aria-busy="true">Loading the statistics…</p>
         </div>
       </Card>
     );
   }
 
-  if (!data.enabled) {
+  if (data && !data.enabled) {
     const planText = owner
-      ? "The plan of this website does not include visitor statistics. Ask your provider for a different plan."
-      : "The plan of this website does not include visitor statistics. Change the plan on the Settings tab.";
+      ? "The plan does not include visitor statistics. Ask your provider for a different plan."
+      : "The plan of this website or of its reseller does not include visitor statistics.";
     return (
       <Card title="Visitor statistics">
         <div className="card-body">
@@ -108,39 +117,54 @@ export function StatisticsTab({ website }: { website: Website }) {
     );
   }
 
-  const t = data.totals;
+  // The statistics are on, or the read failed. While a different range loads, the old answer
+  // stays, dimmed, with its own range in the labels.
+  const on = data ? data.enabled : wasOn;
+  const shown = data && rangeOf(data);
+  const dim = stats.loading ? { opacity: 0.5 } : undefined;
   return (
     <div className="stack" aria-busy={stats.loading}>
       <Card title="Visitor statistics" actions={<Tabs label="Time range" current={range} onSelect={setRange} items={RANGES} />}>
         <div className="card-body">
           <FormError error={stats.error ?? toggle.error} />
-          {t.requests === 0 ? (
-            <Empty title="No requests in this range">
-              <p>The server counts the requests to the domains of this website from the time that the statistics are on. New requests show here within a minute.</p>
-            </Empty>
+          {!data || !shown ? (
+            <div className="btn-group">
+              <button type="button" className="btn" disabled={stats.loading} onClick={stats.reload}>{stats.loading ? "Trying again…" : "Try again"}</button>
+            </div>
           ) : (
-            <Overview data={data} label={r.label} chart={r.chart} />
+            <>
+              {stats.loading && <p className="muted small" role="status">Loading the statistics of {r.label}…</p>}
+              <div style={dim}>
+                {data.totals.requests === 0 ? (
+                  <Empty title="No requests in this range">
+                    <p>The server counts the requests to the domains of this website from the time that the statistics are on. New requests show here within a minute.</p>
+                  </Empty>
+                ) : (
+                  <Overview data={data} label={shown.label} chart={shown.chart} />
+                )}
+              </div>
+            </>
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
             <p className="muted small" style={{ flex: 1, minWidth: 240 }}>
               Unique visitors are the sum of the unique visitors of each day: a visitor on two days counts on each day. Robots are not in the page views, the visitors, the pages, the referrers, the countries and the browsers. Days are in UTC.
             </p>
-            {canChange && <button type="button" className="btn" onClick={() => setConfirmOff(true)}>Turn off statistics</button>}
+            {canChange && on && <button type="button" className="btn" onClick={() => setConfirmOff(true)}>Turn off statistics</button>}
           </div>
         </div>
       </Card>
-      {t.requests > 0 && (
-        <div className="grid-2">
-          <TopTable title="Pages" column="Page" unit="Views" items={data.pages} total={t.pageViews} code />
-          <TopTable title="Referrers" column="Host" unit="Views" items={data.referrers} total={t.pageViews}
+      {data && data.totals.requests > 0 && (
+        <div className="grid-2" style={dim}>
+          <TopTable title="Pages" column="Page" unit="Views" items={data.pages} total={data.totals.pageViews} code />
+          <TopTable title="Referrers" column="Host" unit="Views" items={data.referrers} total={data.totals.pageViews}
             empty="No page view came from a link on a different website." />
-          <TopTable title="Countries" column="Country" unit="Views" items={data.countries} total={t.pageViews} name={countryName}
+          <TopTable title="Countries" column="Country" unit="Views" items={data.countries} total={data.totals.pageViews} name={countryName}
             footer={data.countryAttribution
               ? <>Country data: <a href={data.countryAttribution.url} target="_blank" rel="noreferrer">{data.countryAttribution.text}</a> ({data.countryAttribution.license}).</>
-              : "The server has no country database, so the countries are unknown."} />
-          <TopTable title="Browsers" column="Browser" unit="Views" items={data.browsers} total={t.pageViews} />
-          <TopTable title="Status codes" column="Status" unit="Requests" items={data.statusCodes} total={t.requests} />
-          <TopTable title="Robots" column="Robot" unit="Requests" items={data.bots} total={t.botRequests}
+              : !data.countryDatabase && "The server has no country database, so the countries are unknown."} />
+          <TopTable title="Browsers" column="Browser" unit="Views" items={data.browsers} total={data.totals.pageViews} />
+          <TopTable title="Status codes" column="Status" unit="Requests" items={data.statusCodes} total={data.totals.requests} />
+          <TopTable title="Robots" column="Robot" unit="Requests" items={data.bots} total={data.totals.botRequests}
             empty="No robot sent a request." />
         </div>
       )}

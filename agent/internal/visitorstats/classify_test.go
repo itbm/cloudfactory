@@ -55,6 +55,26 @@ func TestRobots(t *testing.T) {
 	}
 }
 
+func TestLettersThatGetLongerInLowerCaseDoNotMoveTheName(t *testing.T) {
+	// The lower case of U+023A has 3 bytes, and the letter has 2. A position in a text in lower
+	// case can be after the end of the text.
+	for ua, want := range map[string]string{
+		"ȺȺȺȺbot":                  "bot",
+		"Mozilla/5.0 (ȺȺȺȺ) bot":   "bot",
+		"Mozilla/5.0 ȺȺȺȺȺbot":     "bot",
+		"Mozilla/5.0 ȺȺ ScanBot/2": "ScanBot",
+	} {
+		if got := bot(ua); got != want {
+			t.Errorf("%q: %q, want %q", ua, got, want)
+		}
+	}
+	for _, i := range []int{-1, 0, 3, 4, 50} {
+		if got := productAt("abc", i); got != "abc" {
+			t.Errorf("productAt at %d: %q", i, got)
+		}
+	}
+}
+
 func TestPathsAndAssets(t *testing.T) {
 	for uri, want := range map[string]string{
 		"/":                         "/",
@@ -62,6 +82,9 @@ func TestPathsAndAssets(t *testing.T) {
 		"/a/b/?q=1#top":             "/a/b/",
 		"":                          "/",
 		"https://example.com/x?y=1": "/x",
+		// The path of an absolute form stays encoded, as the path of the usual form does.
+		"http://shop.example/%ff/../":   "/%ff/../",
+		"http://shop.example/caf%C3%A9": "/caf%C3%A9",
 	} {
 		if got := pagePath(uri); got != want {
 			t.Errorf("%q: %q, want %q", uri, got, want)

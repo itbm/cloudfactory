@@ -40,6 +40,8 @@ export interface VisitorStats {
   statusCodes: VisitorStatsCount[];
   /** The attribution that the license of the country database asks for. */
   countryAttribution: { text: string; url: string; license: string } | null;
+  /** False when the server has no country database: each country is "unknown". */
+  countryDatabase: boolean;
 }
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {

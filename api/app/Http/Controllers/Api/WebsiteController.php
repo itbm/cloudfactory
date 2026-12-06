@@ -525,6 +525,8 @@ class WebsiteController extends Controller
                 'unix_user' => self::unixUser($name),
                 'status' => WebsiteStatus::Starting,
                 'staging_of' => $source->id,
+                // The agent has no visitor statistics for the copy.
+                'visitor_stats' => false,
                 'managed_by_terraform' => false,
             ])->save();
             $copy->domains()->create($domain);
