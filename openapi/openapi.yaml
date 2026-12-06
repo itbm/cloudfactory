@@ -960,9 +960,11 @@ paths:
       tags: [Websites]
       summary: Create a website
       description: >-
-        FR-201. The panel selects the web server with the fewest websites when you do not give
-        `serverId`. A healthy server comes before a degraded server. A server in a different state
-        does not get a website. A PHP website starts with the extensions opcache, intl, gd, zip,
+        FR-201. When you do not give `serverId`, the panel selects a web server that accepts new
+        websites, by the server group and the placement policy of the plan (docs/server-groups.md).
+        The default policy selects the server with the fewest websites. A healthy server comes
+        before a degraded server. A server in a different state does not get a website. A PHP
+        website starts with the extensions opcache, intl, gd, zip,
         mysqli, pdo_mysql and pdo_pgsql when the plan has them. The edge proxy serves the primary
         domain only after it is verified (refer to "Add a redirect or an alias").
 
@@ -988,7 +990,7 @@ paths:
                 application: { type: string, maxLength: 100 }
                 imageId: { type: string }
                 planId: { type: string, description: The plan of the customer when you do not give it. Only an administrator or the reseller of the customer can give a different plan. }
-                serverId: { type: string }
+                serverId: { type: string, description: 'Only an administrator. Each server with the web role, also a server outside the server group of the plan or a server that does not accept new websites.' }
                 customerId: { type: string, description: Necessary for administrators and resellers. }
                 wordpress:
                   allOf: [{ $ref: '#/components/schemas/WordPressInstall' }]
@@ -1391,16 +1393,51 @@ paths:
                 phpIni:
                   type: object
                   description: >-
-                    Permitted keys and values: memory_limit (16M to the memory limit of the website),
-                    upload_max_filesize and post_max_size (a size up to 16G), max_execution_time (1 to
-                    3600), max_input_vars (100 to 100000), display_errors (On or Off), date.timezone (a
-                    time zone), opcache.memory_consumption (8 to the memory limit in megabytes). The
-                    panel refuses -1 (no limit).
+                    All the php.ini values of the website. The object replaces the values that the
+                    website has, so give each value. An empty object removes all values.
+                    `GET /v1/php-ini-settings` gives the permitted
+                    keys, and the type and the range of each value (the table phpIni of
+                    schema/input-rules.json). A size or a number of megabytes with `memoryBound` cannot
+                    be more than the memory limit of the website. The panel refuses -1 (no limit). An
+                    error has the key `phpIni.KEY` for each value that is not valid.
                   additionalProperties: { type: string }
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/php-ini-settings:
+    get:
+      tags: [Websites]
+      summary: List the php.ini settings that a website can change
+      description: |
+        The keys that `PUT /v1/websites/{websiteId}/runtime` accepts in `phpIni`, with the type and
+        the range of each value. The table phpIni of schema/input-rules.json gives the settings,
+        and the agent checks each value with the same table. Refer to docs/php.md.
+      responses:
+        '200':
+          description: The settings, in alphabetical order of their keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, type, description, example, min, max, unit, values, memoryBound]
+                      properties:
+                        key: { type: string, description: 'For example memory_limit.' }
+                        type: { type: string, enum: [bool, enum, int, size, timezone] }
+                        description: { type: string }
+                        example: { type: string, description: 'A valid value, for example 256M.' }
+                        min: { type: [integer, 'null'], description: 'The smallest value of an int (in its unit) or of a size (in bytes).' }
+                        max: { type: [integer, 'null'], description: 'The largest value of an int (in its unit) or of a size (in bytes).' }
+                        unit: { type: [string, 'null'], enum: [bytes, megabytes, seconds, null], description: The unit of an int. }
+                        values: { type: [array, 'null'], items: { type: string }, description: 'The permitted values of an enum, or On and Off for a bool.' }
+                        memoryBound: { type: boolean, description: The value cannot be more than the memory limit of the website. }
 
   /v1/websites/{websiteId}/runtime/revert:
     parameters:
@@ -1846,6 +1883,117 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
         '503': { description: The panel cannot connect to the server of the website. }
 
+  /v1/websites/{websiteId}/access:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read who can open a website
+      description: >-
+        True in `panelOnly` when only the users of the panel who can see the website can open it.
+        The edge proxy then sends each other visitor to the sign-in page of the panel.
+      responses:
+        '200':
+          description: The access of the website.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access: { $ref: '#/components/schemas/WebsiteAccess' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change who can open a website
+      description: >-
+        With `panelOnly` true, the edge proxy lets a request through to the website only with the
+        access cookie of the website. A visitor with no cookie goes to the page
+        `/websites/{websiteId}/open` of the panel. A user who can see the website gets a one-time
+        ticket there, and the agent changes the ticket for a cookie for 12 hours. A website for
+        panel users only has no page cache, and an uptime check gets a redirect (302). The agent
+        changes only the route of the website in the edge proxy (a job `SetWebsiteEdge`). The
+        container does not restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [panelOnly]
+              properties:
+                panelOnly: { type: boolean }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access: { $ref: '#/components/schemas/WebsiteAccess' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/access/sign-out:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Sign out all users of a website for panel users only
+      description: >-
+        Makes a new access key for the website (a job `SetWebsiteEdge`). The cookies and the
+        tickets of the old key are not valid, so each user must open the website from the panel
+        again.
+      responses:
+        '202':
+          description: The job gives the new key to the agent.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+
+  /v1/websites/{websiteId}/access/ticket:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Open a website for panel users only
+      description: >-
+        Gives the address that signs the user in to the website: the path
+        `/.cloudfactory/sign-in` on a domain of the website, with a one-time ticket for 60
+        seconds. Send the browser there at once. The agent sets the access cookie and sends the
+        browser to the path of `to`. An address on a host that is not a domain of the website
+        opens the home page of the primary domain. The panel records each ticket in the audit
+        log.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to: { type: [string, 'null'], maxLength: 2048, description: 'The https address on the website to open, for example https://example.com/wp-admin/.' }
+      responses:
+        '200':
+          description: The sign-in address.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string, format: uri }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many tickets. Try again after one minute. }
+
   /v1/websites/{websiteId}/cache:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -1864,7 +2012,8 @@ paths:
                 type: object
                 properties:
                   cache: { $ref: '#/components/schemas/WebsiteCache' }
-                  planAllows: { type: boolean, description: True when the plan of the website permits a page cache (the plan feature `page_cache`). }
+                  planAllows: { type: boolean, description: True when the plans of the website and of its reseller permit a page cache (the plan feature `page_cache`). }
+                  panelOnly: { type: boolean, description: True when only panel users can open the website. Such a website has no page cache. }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Websites]
@@ -1895,6 +2044,7 @@ paths:
                 properties:
                   cache: { $ref: '#/components/schemas/WebsiteCache' }
                   planAllows: { type: boolean }
+                  panelOnly: { type: boolean }
                   job: { $ref: '#/components/schemas/Job' }
         '200': { description: Nothing changed. `job` is null. }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1922,7 +2072,7 @@ paths:
                 properties:
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The page cache of the website is off, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '409': { description: The page cache of the website is off, only panel users can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
         '429': { description: Too many purges. Try again after one minute. }
 
   /v1/websites/{websiteId}/maintenance:
@@ -3716,7 +3866,7 @@ paths:
                   description: A name for the customer, for example "shop". With none, the name is the engine and a number, for example "mariadb-1".
                 customerId: { type: [string, 'null'], description: Default is the customer of the user. }
                 planId: { type: [string, 'null'], description: Default is the plan of the customer. }
-                serverId: { type: [string, 'null'], description: An administrator can select each server with the web role. Other users can select a server that has a website of the customer. }
+                serverId: { type: [string, 'null'], description: An administrator can select each server with the web role. Other users can select a server that has a website of the customer and that accepts new websites. }
                 limits: { $ref: '#/components/schemas/DatabaseLimits' }
       responses:
         '202':
@@ -4921,7 +5071,9 @@ paths:
 
 
         A customer has all its mail domains on one server. By default, that is the first
-        server with email turned on. Only an administrator can set `serverId`. The mail server
+        server with email turned on that accepts new websites: a server of the server group of
+        the plan first, and never a server of a different reserved group
+        (docs/server-groups.md). Only an administrator can set `serverId`. The mail server
         makes the DKIM keys of the domain. When the job is complete, `records` of the mail
         domain has the DNS records to add.
       requestBody:
@@ -5237,9 +5389,17 @@ paths:
         automatic message. The mail server keeps the text when the autoresponder is off.
 
 
-        The mail server runs one Sieve script for each mailbox. When the autoresponder is on,
-        the filter rules of the mailbox (`filterScript`) stop, and they do not start again when
-        the autoresponder is off.
+        The mail server runs one Sieve script for each mailbox. The filter rules of the webmail
+        include the autoresponder, so they continue to work. Other filter rules, for example the
+        rules of a mail program (`filterScript`), stop while the autoresponder is on. When
+        `filterScriptRestarts` is true, they start again when this request turns off the
+        autoresponder.
+
+
+        When the mailbox is full, the mail server does not change the filter rules of the
+        webmail, and the answer is 422. A request that turns on the autoresponder leaves it
+        off. A request that turns off the autoresponder sets its last day to now, so that it
+        does not answer.
       requestBody:
         required: true
         content:
@@ -5711,6 +5871,44 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/panel-backups:
+    get:
+      tags: [Backups]
+      summary: List the backups of the panel
+      description: >-
+        Administrators only. Each backup is a restic snapshot with the dump of the panel
+        database, the settings and the certificates of the panel, and the identity of the agent
+        of the panel server. The repository is "panel" below the backup target. The recovery key
+        of the panel server encrypts it, and the panel does not have the key. The nightly job
+        makes a backup at the time of the backup policy, and the installer makes one before an
+        update of the panel. To restore a backup, run "cf-agent panel restore" as root on the
+        panel server. The newest backup is first. The answer has up to 100 backups.
+      responses:
+        '200':
+          description: The backups.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, repository, unavailable, running]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PanelBackup' } }
+                  repository: { type: [string, 'null'], description: The restic repository of the panel backups. Null when no backup target is set. }
+                  unavailable: { type: [string, 'null'], description: Why the panel cannot make a backup now. Null when it can. }
+                  running: { type: boolean, description: True when a backup of the panel is queued or runs. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Backups]
+      summary: Back up the panel now
+      description: >-
+        Administrators only. The agent of the panel server makes a manual backup of the panel
+        with the shared key of the backup storage. The panel keeps the newest manual backups
+        (`manual` in the backup policy). The panel has one backup at a time.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/backup-policy/repository-password:
     get:
       tags: [Backups]
@@ -5963,7 +6161,19 @@ paths:
     post:
       tags: [Servers]
       summary: Make a join token
-      description: FR-1201. Give the token to the install script with `--join`. The token works once and expires after one day.
+      description: >-
+        FR-1201. Give the token to the install script with `--join`. The token works once and
+        expires after one day. The new server gets the server group and the location of the
+        token.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                serverGroupId: { type: [string, 'null'], description: The server group of the new server. }
+                location: { type: [string, 'null'], maxLength: 100, description: 'The location of the new server, for example `Frankfurt`.' }
       responses:
         '201':
           description: The token and the install command.
@@ -5977,6 +6187,8 @@ paths:
                   command: { type: string, description: The install command. When the panel has a CA, the command has its fingerprint (--panel-ca-sha256). }
                   installUrl: { type: string, description: 'The address of the installation script in the command: the script of the release of this panel, or the value of CF_INSTALL_URL.' }
                   panelCaSha256: { type: [string, 'null'], description: The SHA-256 fingerprint of the root certificate of the panel CA. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/servers/{id}:
     parameters:
@@ -6003,6 +6215,13 @@ paths:
               properties:
                 name: { type: string, pattern: '^[a-z][a-z0-9-]{1,30}$' }
                 location: { type: string }
+                serverGroupId: { type: [string, 'null'], description: The server group of the server. Null removes the server from its group. }
+                acceptsWebsites:
+                  type: boolean
+                  description: >-
+                    False: the panel puts no new website on the server, and selects it for no new
+                    database server and no new mail domain. The server keeps its websites. An
+                    administrator can still select the server for a new website.
                 roles: { type: array, minItems: 1, items: { $ref: '#/components/schemas/ServerRole' } }
                 gvisorPlatform: { type: string, enum: [systrap, kvm], description: KVM needs a bare-metal server. }
                 updatePolicy: { type: string, enum: [security, all, manual] }
@@ -6476,6 +6695,119 @@ paths:
                 properties:
                   server: { $ref: '#/components/schemas/Server' }
                   job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-groups:
+    get:
+      tags: [Servers]
+      summary: List the server groups
+      description: Only an administrator. Refer to docs/server-groups.md.
+      responses:
+        '200':
+          description: The server groups, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ServerGroup' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Servers]
+      summary: Add a server group
+      description: >-
+        Only an administrator. Put servers in the group with `PATCH /v1/servers/{id}`, and give
+        plans the group with `serverGroupId`. A new website of a plan with a group goes only to a
+        server of the group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/ServerGroupInput' }
+                - { required: [name] }
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerGroup' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-groups/placement:
+    get:
+      tags: [Servers]
+      summary: Get the default placement policy
+      description: Only an administrator. The policy that selects the server of a new website of a plan with no server group.
+      responses:
+        '200':
+          description: The policy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  policy: { $ref: '#/components/schemas/PlacementPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Servers]
+      summary: Set the default placement policy
+      description: Only an administrator. The default is `fewest-websites`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [policy]
+              properties:
+                policy: { $ref: '#/components/schemas/PlacementPolicy' }
+      responses:
+        '200':
+          description: The new policy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  policy: { $ref: '#/components/schemas/PlacementPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-groups/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Servers]
+      summary: Change a server group
+      description: Only an administrator. A request can give only some of the fields.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServerGroupInput' }
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerGroup' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Servers]
+      summary: Remove a server group
+      description: >-
+        Only an administrator. The answer is status 422 for a group with servers or with plans.
+        Move the servers to a different group, and select a different group for the plans, first.
+        The join tokens of the group that no server used stop.
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
@@ -9763,6 +10095,13 @@ components:
         adminUser: { type: string, minLength: 3, maxLength: 60, description: 'The first administrator. Not "admin" or "administrator".', example: jane }
         adminEmail: { type: string, format: email }
         locale: { type: [string, 'null'], default: en_GB, description: A WordPress locale., example: de_DE }
+        plugins:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          description: The plugins from WordPress.org that the panel installs and activates after WordPress. A plugin that does not install does not stop the install. The site then gives the error.
+          items: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$' }
+          example: [woocommerce]
     WordPressAdmin:
       type: object
       description: The sign-in of the first administrator. The panel shows the password one time and does not keep it.
@@ -10077,6 +10416,11 @@ components:
               id: { type: integer, example: 942100 }
               message: { type: string }
               data: { type: string, description: The part of the request that the rule found. }
+    WebsiteAccess:
+      type: object
+      description: Who can open a website.
+      properties:
+        panelOnly: { type: boolean, description: True when only the users of the panel who can see the website can open it. }
     WebsiteCache:
       type: object
       description: The page cache of a website in the edge proxy.
@@ -10702,6 +11046,16 @@ components:
             present: { type: integer, description: The messages that were in the mailbox already. }
             tooLarge: { type: integer, description: The messages that are larger than the upload limit of the mail server. The restore did not add them. }
             failed: { type: integer, description: The other messages that the mail server did not accept. }
+    PanelBackup:
+      type: object
+      required: [id, kind, resticId, sizeBytes, target, createdAt]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [scheduled, manual, update], description: '`update`: the backup before an update of the panel.' }
+        resticId: { type: string, description: The ID of the restic snapshot. Give it to "cf-agent panel restore --snapshot". }
+        sizeBytes: { type: integer }
+        target: { type: string, description: The restic repository of the backup. }
+        createdAt: { type: string, format: date-time }
     AccountExport:
       type: object
       properties:
@@ -10859,6 +11213,8 @@ components:
         id: { type: string }
         name: { type: string }
         location: { type: string }
+        serverGroupId: { type: [string, 'null'], description: The server group of the server. Null when the server is in no group. }
+        acceptsWebsites: { type: boolean, description: False when the panel puts no new website on the server. }
         roles: { type: array, items: { $ref: '#/components/schemas/ServerRole' } }
         state:
           type: string
@@ -10958,6 +11314,35 @@ components:
         addresses: { type: array, items: { type: string }, description: The public IP addresses that the agent reported. The panel uses them for the A and AAAA records of the websites on the server. }
         websites: { type: [integer, 'null'] }
         lastSeenAt: { type: [string, 'null'], format: date-time }
+    PlacementPolicy:
+      type: string
+      enum: [fewest-websites, least-load, random]
+      description: >-
+        The rule that selects the server of a new website. `fewest-websites`: the server with
+        the fewest websites. `least-load`: the server with the lowest load in the last 30
+        minutes, the higher of the average CPU use and the average memory use. A server with no
+        usage samples comes after the servers with a load. `random`: a random server. A server
+        that the panel can connect to, and a healthy server, always come first.
+    ServerGroupInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100, description: 'Required for a new group. Each group has a different name. The panel does not compare the case: `Europe` and `europe` are the same name.' }
+        description: { type: [string, 'null'], maxLength: 500 }
+        placement: { $ref: '#/components/schemas/PlacementPolicy' }
+        reserved:
+          type: boolean
+          description: >-
+            True: only the plans with this group can use the servers of the group. A plan with no
+            group does not use them. The default is false.
+    ServerGroup:
+      allOf:
+        - { $ref: '#/components/schemas/ServerGroupInput' }
+        - type: object
+          properties:
+            id: { type: string }
+            servers: { type: integer, description: The number of servers in the group. }
+            plans: { type: integer, description: The number of plans that use the group. }
+            createdAt: { type: [string, 'null'], format: date-time }
     Image:
       type: object
       properties:
@@ -11248,7 +11633,7 @@ components:
         createdAt: { type: string, format: date-time }
     Autoresponder:
       type: object
-      required: [enabled, subject, text, startsAt, endsAt, filterScript]
+      required: [enabled, subject, text, startsAt, endsAt, filterScript, filterScriptRestarts]
       properties:
         enabled: { type: boolean }
         subject: { type: [string, 'null'], description: 'Null: the subject is "Auto:" and the subject of the message.' }
@@ -11258,9 +11643,16 @@ components:
         filterScript:
           type: [string, 'null']
           description: >-
-            The name of the active filter rules (a Sieve script) of the mailbox, for example the
-            rules that the user made in the webmail. They stop when the autoresponder is on.
-            Null when no other script is active.
+            The name of the filter rules (a Sieve script) of the mailbox that stop while the
+            autoresponder is on, for example the rules of a mail program. While the
+            autoresponder is off, they are active. While it is on, they stopped. The filter
+            rules of the webmail do not stop. Null when no filter rules stop, or when the
+            autoresponder is on and the mailbox has more than one script, so that the agent
+            does not know which script stopped. The answer of the PUT request names the script
+            that it stopped.
+        filterScriptRestarts:
+          type: boolean
+          description: True when the filter rules of `filterScript` start again when the panel turns off the autoresponder.
     MailAlias:
       type: object
       required: [id, address, localPart, domainId, customerId, kind, destinations, status]
@@ -11451,6 +11843,11 @@ components:
             The number of named private networks of a customer with the plan, in addition to the
             network "default". 0 turns named networks off. A request with no value keeps the
             value of the plan. A new plan gets 0.
+        serverGroupId:
+          type: [string, 'null']
+          description: >-
+            The server group of the new websites of the plan. Null: each server that is not in
+            a reserved group. A request with no value keeps the group of the plan.
         databaseLimits:
           $ref: '#/components/schemas/DatabaseLimits'
           description: >-

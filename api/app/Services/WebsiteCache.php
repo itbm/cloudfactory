@@ -18,7 +18,7 @@ use App\Validation\InputRules;
  *
  * The panel keeps the value in the column "edge" of the website, with the maintenance mode
  * (WebsiteEdge). The agent gets the value only when the page cache is on, the plan of the website
- * permits it and the website has domains.
+ * permits it, and the website has domains and is not for panel users only.
  *
  * A purge removes the pages of the website from the cache. The panel starts one after each job
  * that changes the files or the database of the website (jobFinished). The must-use plugin that
@@ -65,10 +65,10 @@ final class WebsiteCache
         return PlanFeatures::allows($website, 'page_cache');
     }
 
-    /** True when the edge proxy keeps the pages of the website. */
+    /** True when the edge proxy keeps the pages of the website. A panel-only website has no page cache. */
     public static function active(Website $website): bool
     {
-        return self::of($website)['enabled'] && $website->isPublic() && self::planAllows($website);
+        return self::of($website)['enabled'] && $website->isPublic() && self::planAllows($website) && ! WebsiteAccess::on($website);
     }
 
     /**

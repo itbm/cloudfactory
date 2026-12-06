@@ -3,12 +3,14 @@
 namespace Database\Seeders\Demo;
 
 use App\Services\EdgePages;
+use App\Services\WebsiteAccess;
 
 /**
- * The maintenance mode, the page cache and the pages of the brands (docs/edge.md). The storefront
- * of Acme is in maintenance mode, and the office of Acme can see it. The website of Acme has a
- * page cache that does not keep the member pages. Northwind Agency has its own texts for the
- * maintenance page and for the first page of a new website.
+ * The maintenance mode, the page cache, the panel-only mode and the pages of the brands
+ * (docs/edge.md). The storefront of Acme is in maintenance mode, and the office of Acme can see
+ * it. The website of Acme has a page cache that does not keep the member pages. Only panel users
+ * can open the dashboard of Acme. Northwind Agency has its own texts for the maintenance page
+ * and for the first page of a new website.
  */
 class EdgeSeeder extends AreaSeeder
 {
@@ -25,6 +27,8 @@ class EdgeSeeder extends AreaSeeder
             'ttlSeconds' => 600,
             'exclude' => ['/members/'],
         ]]]);
+        $dashboard = $this->website('dashboard.acme.example.com');
+        $dashboard->update(['edge' => ['access' => WebsiteAccess::change($dashboard, true)]]);
         EdgePages::save($this->customer('ops@northwind.example.com'), [
             'maintenance' => ['title' => 'Back soon', 'message' => 'Northwind is updating this website. Please try again in a few minutes.'],
             'newWebsite' => ['message' => 'Northwind Agency made this website. Your new pages come soon.'],

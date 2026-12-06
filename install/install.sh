@@ -98,6 +98,8 @@ WEBSITE_NETWORKS=""
 # Without user quotas, the agent makes a disk image for each new website and each new database
 # server that has a disk limit.
 DISK_QUOTAS=1
+# G05: an update of a panel makes a backup of the panel first, unless the operator refuses it.
+PANEL_BACKUP=1
 
 usage() {
 	cat <<'USAGE'
@@ -142,6 +144,7 @@ Options:
                        database servers. Each new website and each new database server with
                        a disk limit then gets a disk image, unless you turn on the quotas
                        yourself.
+  --skip-panel-backup  On an update of a panel, do not make a backup of the panel first.
   --check              Do only the checks. Do not change the system.
   --help               Show this help.
 USAGE
@@ -184,6 +187,7 @@ while [ $# -gt 0 ]; do
 	--allow-website-smtp) WEBSITE_SMTP=1 ;;
 	--allow-website-network) WEBSITE_NETWORKS="$WEBSITE_NETWORKS $(value "$@")"; shift ;;
 	--no-disk-quotas) DISK_QUOTAS=0 ;;
+	--skip-panel-backup) PANEL_BACKUP=0 ;;
 	--check) CHECK_ONLY=1 ;;
 	--help | -h) usage; exit 0 ;;
 	*) usage >&2; fail "unknown option: $1" ;;
@@ -1247,6 +1251,16 @@ ENV
 	# unless you give --certificate.
 	set -- --domain "$DOMAIN" --registry "$REGISTRY"
 	[ -n "$CERTIFICATE" ] && set -- "$@" --certificate "$CERTIFICATE"
+	# G05: the recovery key of the panel backups. Only root can read it, and the panel does not
+	# have it. The script makes it once.
+	RECOVERY=$(/usr/local/bin/cf-agent panel recovery-key) || fail "could not make the recovery key of the panel backups."
+	# An update of a panel that operates: a backup of the panel first. The installer can then
+	# put back the panel when the update fails ("cf-agent panel restore").
+	if [ "$PANEL_BACKUP" -eq 1 ] && systemctl --user --machine=cf-panel@ is-active --quiet cf-panel-api.service 2>/dev/null; then
+		step "Back up the panel before the update"
+		/usr/local/bin/cf-agent panel backup --kind update ||
+			fail "the backup of the panel failed. Correct the cause, or run the script again with --skip-panel-backup."
+	fi
 	/usr/local/bin/cf-agent panel install "$@"
 
 	step "Make the first administrator"
@@ -1299,6 +1313,11 @@ if [ "$MODE" = panel ]; then
 	info "The panel is installed. Open https://$DOMAIN"
 	# The certificate method of the panel, and the root certificate of the panel CA.
 	/usr/local/bin/cf-agent panel certificate || true
+	# A new recovery key: the operator must keep a copy now.
+	case "$RECOVERY" in
+	"Made a new recovery key"*) info "$RECOVERY" ;;
+	*) info "The recovery key of the panel backups is in $CF_ETC/panel-recovery.key. Keep a copy in a safe place, away from this server." ;;
+	esac
 	if [ -n "${PASSWORD:-}" ]; then
 		info "Sign in as $EMAIL with this password: $PASSWORD"
 		info "This password is temporary. The panel asks you for a new password when you sign in."
