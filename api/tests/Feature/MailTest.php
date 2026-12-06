@@ -235,6 +235,48 @@ class MailTest extends TestCase
         }
     }
 
+    public function test_the_failed_event_of_the_agent_gives_the_step_that_failed(): void
+    {
+        $this->hosting();
+        $this->host->forceFill(['agent_token_hash' => hash('sha256', 'cfa_mail'), 'certificate_fingerprint' => self::LOCAL_FINGERPRINT, 'local' => true])->save();
+        $this->actingWith($this->user());
+        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'virusScan' => false];
+        $this->host->update(['mail_settings' => $old]);
+        $relay = ['host' => 'smtp.relay.example.net', 'port' => 2525, 'username' => null];
+        $job = $this->putJson("/api/v1/servers/{$this->host->id}/mail/settings", ['spamFilter' => false, 'spamScore' => 8, 'relay' => $relay, 'virusScan' => true])->assertAccepted()->json('job.id');
+        // The event "running" of step 1 did not arrive. The event "failed" has the step.
+        $events = "/api/agent/v1/jobs/{$job}/events";
+        $this->asLocalAgent('cfa_mail')->postJson($events, ['state' => 'running', 'step' => 0])->assertOk();
+        $this->asLocalAgent('cfa_mail')->postJson($events, ['state' => 'failed', 'step' => 2, 'error' => 'Set virus scan: failed'])->assertOk();
+        $this->assertSame(2, AgentJob::findOrFail($job)->step);
+        $this->getJson("/api/v1/servers/{$this->host->id}")
+            ->assertJsonPath('mail.settings', [...$old, 'spamFilter' => false, 'spamScore' => 8, 'relay' => [...$relay, 'hasPassword' => false]]);
+    }
+
+    public function test_the_old_relay_comes_back_with_no_password_after_a_change_of_the_password(): void
+    {
+        $this->hosting();
+        $this->actingWith($this->user());
+        $url = "/api/v1/servers/{$this->host->id}/mail/settings";
+        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => ['host' => 'a.relay.example.net', 'port' => 587, 'username' => 'ua'], 'virusScan' => false];
+        $new = ['host' => 'b.relay.example.net', 'port' => 587, 'username' => 'ub', 'password' => 'pb'];
+        foreach ([0 => false, 2 => true] as $step => $hasPassword) {
+            $this->host->refresh()->update(['mail_settings' => $old, 'mail_relay_password' => 'pa']);
+            $job = $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5, 'relay' => $new, 'virusScan' => false])->assertAccepted()->json('job.id');
+            $this->finish($job, JobState::Failed, step: $step);
+            // The panel does not keep the old password. The next save asks for it.
+            $this->getJson("/api/v1/servers/{$this->host->id}")
+                ->assertJsonPath('mail.settings.relay.host', $step === 0 ? 'a.relay.example.net' : 'b.relay.example.net')
+                ->assertJsonPath('mail.settings.relay.hasPassword', $hasPassword);
+            $this->assertSame($hasPassword ? 'pb' : null, $this->host->fresh()->mail_relay_password);
+        }
+        // A save with the same password keeps the password of the old relay.
+        $this->host->refresh()->update(['mail_settings' => $old, 'mail_relay_password' => 'pa']);
+        $job = $this->putJson($url, ['spamFilter' => false, 'spamScore' => 5, 'relay' => $old['relay'], 'virusScan' => false])->assertAccepted()->json('job.id');
+        $this->finish($job, JobState::Failed);
+        $this->assertSame('pa', $this->host->fresh()->mail_relay_password);
+    }
+
     public function test_mail_settings_need_a_mail_server_that_is_not_in_a_cluster(): void
     {
         $this->actingWith($this->user());

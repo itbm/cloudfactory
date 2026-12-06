@@ -26,8 +26,9 @@ check_file=/tmp/cf-mail-scan-check.txt
 printf 'Cloudfactory: a check of the virus scan of incoming mail.\n' >"$check_file"
 # check_clamd scans the check file with clamd, and fails when clamd cannot scan. clamdscan
 # passes the file descriptor of the file to clamd, as clamav-milter does with each message.
-# Thus clamd does not copy the file, and the check does not fail when /tmp is full. The scans
-# wait while clamd loads new signatures (about 12 seconds), so the time limit is longer.
+# Thus clamd does not copy the file, and the check does not fail when /tmp is full. During a
+# reload of the signatures, the scans wait for the scans that run, then for 5 seconds at most
+# (IdleTimeout in clamd.conf), then for the load. Thus the time limit is long.
 check_clamd() {
 	timeout 120 clamdscan --quiet --fdpass - <"$check_file"
 }

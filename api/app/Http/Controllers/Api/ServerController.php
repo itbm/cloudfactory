@@ -184,6 +184,9 @@ class ServerController extends Controller
             }
         }
         $previous = $server->mail_settings;
+        // The panel does not keep the old password. When the job fails before the step of the
+        // relay, the old relay comes back with no password (MailSettings::failed).
+        $passwordChanged = $password !== $server->mail_relay_password;
         $settings = [
             'spamFilter' => (bool) $data['spamFilter'],
             'spamScore' => round((float) $data['spamScore'], 1),
@@ -192,7 +195,7 @@ class ServerController extends Controller
             'virusScan' => (bool) $data['virusScan'],
         ];
         $server->update(['mail_settings' => $settings, 'mail_relay_password' => $password]);
-        $job = $this->jobs->dispatch($server, AgentAction::SetMailSettings, [...MailSettings::payload($settings), 'revert' => ['mail_settings' => $previous]], "Change mail settings of {$server->name}");
+        $job = $this->jobs->dispatch($server, AgentAction::SetMailSettings, [...MailSettings::payload($settings), 'revert' => ['mail_settings' => $previous, 'relayPasswordChanged' => $passwordChanged]], "Change mail settings of {$server->name}");
         Audit::record($request, 'Changed mail settings', $server->name.($relay ? " relay {$relay['host']}:{$relay['port']}" : ''));
 
         return response()->json(['server' => self::present($server), 'job' => new JobResource($job)], 202);

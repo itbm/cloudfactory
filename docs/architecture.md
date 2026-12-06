@@ -797,6 +797,12 @@ virus scan". The agent does not undo a step that completed. Thus, when the job f
 panel keeps the new settings of the steps that completed. It puts back the settings from
 before the change for the step that failed and for the steps after it. It always puts back
 the setting of the virus scan from before the change (`App\Services\MailSettings::failed`).
+The agent sends the number of the step that failed in its last event of the job, so the panel
+has it also when an earlier event did not arrive.
+
+The panel does not keep the old password of a relay. Thus when the job changed the password
+and failed before the step "Set outbound relay" completed, the old relay comes back with no
+password. The next save of the mail settings asks for the password.
 
 A member of a mail cluster has the default settings: the panel does not change the settings
 of a cluster.
@@ -861,7 +867,7 @@ usually for some days.
 clamav-milter refuses a message with malware (`OnInfected Reject`). Do not use
 `OnInfected Quarantine`: the mail server has no quarantine, and it then puts the malware in
 the mailbox. The mail server waits at most 60 seconds for each answer of the milter
-(`dataTimeout`). clamav-milter waits at most 45 seconds for clamd (`ReadTimeout`). Thus a slow
+(`dataTimeout`). clamav-milter waits at most 55 seconds for clamd (`ReadTimeout`). Thus a slow
 scan gives a clear 451.
 
 The signatures:
@@ -875,7 +881,11 @@ The signatures:
   signatures changed, clamd loads them again. The agent does not restart the scanner.
 - By default, clamd keeps the old signatures in memory while it loads the new signatures.
   This needs two times the memory. The image sets `ConcurrentDatabaseReload no`, so clamd
-  keeps only one copy. During a reload (approximately 12 seconds), the scans wait.
+  keeps only one copy. During a reload, the new scans wait.
+- With `ConcurrentDatabaseReload no`, a reload starts only when all the worker threads of
+  clamd have stopped. A thread with no work stops after `IdleTimeout`. The default is 30
+  seconds, and the image sets 5 seconds. Thus the new scans wait for the scans that run, then
+  for 5 seconds at most, then for the load (approximately 10 to 15 seconds).
 - With no signatures, clamd does not start. Thus the agent updates the signatures before it
   starts the scanner.
 - freshclam tests the new signatures before it installs them (`TestDatabases yes`). Thus a
@@ -884,8 +894,9 @@ The signatures:
   signatures. It continues to run, but each scan fails, and each message from the internet
   gets a 451.
 - The start script finds this state. Approximately each 60 seconds, it scans a small clean
-  input with clamd, and waits at most 120 seconds for the result. Thus a reload does not
-  cause a failed check. After 2 failed checks in a row, the script stops clamd and
+  input with clamd, and waits at most 120 seconds for the result. A reload can wait for a
+  long scan, so one check can fail during a reload. But a reload alone does not cause 2
+  failed checks in a row. After 2 failed checks in a row, the script stops clamd and
   clamav-milter, and ends with an error. Then systemd starts the scanner again, and clamd
   loads all the signatures.
 
@@ -910,6 +921,13 @@ The agent turns the virus scan on and off in this sequence:
   gets a 451 until clamd operates.
 - To turn it off, the agent removes the milter first. Then it stops the scanner. Thus no
   message gets a 451 during the change. The agent keeps the Unix user `cf-mail-scan`.
+- When the scanner does not start in a job that turns on the virus scan, the agent removes
+  the scanner again. When the agent cannot stop the scanner, the job error says so.
+- When the agent cannot remove the scanner in a job that turns off the virus scan, it starts
+  the scanner again and adds the milter again. Thus the server agrees with the panel, which
+  shows the virus scan as on after the job failed. When the scanner cannot start again, the
+  mail server accepts mail with no virus scan, and the job error says so. In both cases, save
+  the mail settings again with the virus scan off.
 - The root helper writes the file `/etc/cloudfactory/mail/virus-scan` while the virus scan is
   on. At each start of the agent and at "Restart services", the agent starts the scanner
   again and sets the milter from this file. It also removes a milter when the file is not
@@ -934,8 +952,10 @@ The firewall:
 The state:
 
 - While the virus scan is on, the status report of the agent has the service
-  `mail-virus-scan`. When the unit `cf-mail-scan.service` does not operate, the server is
-  degraded. The page of the server shows the command that shows the cause:
+  `mail-virus-scan`. When the unit `cf-mail-scan.service` does not operate, or the milter
+  port does not answer in 3 seconds, the server is degraded. systemd shows the unit as active
+  as soon as the container runs, also while clamd loads the signatures. Thus the report asks
+  the milter too. The page of the server shows the command that shows the cause:
   `journalctl _SYSTEMD_USER_UNIT=cf-mail-scan.service -n 50`.
 - The delivery log shows a message with malware as `refused`. It shows a message that gets
   a 451 because of the scanner as `deferred`. The log of the mail server does not have the

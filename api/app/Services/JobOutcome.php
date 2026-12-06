@@ -89,19 +89,25 @@ class JobOutcome
         ]);
     }
 
-    /** @param array<string, mixed> $result */
-    public function finish(AgentJob $job, JobState $state, ?string $error = null, array $result = []): void
+    /**
+     * The job is complete. $step is the step of the last event of the agent: for a job that
+     * failed, the step that failed. The panel keeps the step of the job when it has no step,
+     * for example after a time-out.
+     *
+     * @param  array<string, mixed>  $result
+     */
+    public function finish(AgentJob $job, JobState $state, ?string $error = null, array $result = [], ?int $step = null): void
     {
         // Adversarial review, finding A3-02: the change of the state and the effects of the
         // result are one transaction. If an effect fails, the job stays open, and the next
         // report of the agent applies the result again. Before, the result was lost.
         $website = null;
-        $applied = DB::transaction(function () use ($job, $state, $error, $result, &$website) {
+        $applied = DB::transaction(function () use ($job, $state, $error, $result, $step, &$website) {
             $changed = self::changeOpen($job, fn (AgentJob $j) => [
                 'state' => $state,
                 // The agent has the passwords now. The panel does not keep them.
                 'payload' => self::withoutPasswords($j->payload),
-                'step' => $state === JobState::Succeeded ? count($j->steps) : $j->step,
+                'step' => $state === JobState::Succeeded ? count($j->steps) : min($step ?? $j->step, count($j->steps)),
                 'error' => $error,
                 'result' => $state === JobState::Succeeded ? self::keptResult($j, $result) : null,
                 'finished_at' => now(),
@@ -439,7 +445,7 @@ class JobOutcome
             AgentAction::SetMailServer => $job->server->update(($p['previous']['status'] ?? null) === 'running' && ! $job->server->mailDomains()->exists()
                 ? ['mail_hostname' => $p['previous']['hostname'] ?? $job->server->mail_hostname, 'mail_status' => 'running']
                 : ['mail_status' => 'failed']),
-            // The settings of the steps that completed stay. The password of a relay stays.
+            // The settings of the steps that completed stay.
             AgentAction::SetMailSettings => MailSettings::failed($job),
             AgentAction::SetMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]),
             // The catch-all address and the sender rules from before the change.

@@ -57,7 +57,9 @@ class AgentController extends Controller
         if ($data['state'] === 'running') {
             $this->outcome->progress($job, $data['step'] ?? $job->step);
         } else {
-            $this->outcome->finish($job, JobState::from($data['state']), $data['error'] ?? null, $data['result'] ?? []);
+            // The step of a job that failed is the step that failed. The agent sends the step in
+            // the last event too, so that the panel has it when an event "running" was lost.
+            $this->outcome->finish($job, JobState::from($data['state']), $data['error'] ?? null, $data['result'] ?? [], $data['step'] ?? null);
         }
 
         return response()->json(['ok' => true]);

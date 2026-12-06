@@ -45,10 +45,15 @@ const (
 	// mailScanUndoWait is the longest time for the work that puts back the earlier state after
 	// a job step that failed (mailScanUndoContext).
 	mailScanUndoWait = 2 * time.Minute
+	// mailScanReportWait is the longest time that the status report waits for the answer of
+	// the milter (mailScanService).
+	mailScanReportWait = 3 * time.Second
 )
 
 type mailScanIn struct {
 	Enable bool
+	// Undo is true for the removal after a first start that failed (removeMailScan).
+	Undo bool
 }
 
 var (
@@ -60,6 +65,13 @@ var (
 	// errMailScanStaysOn is the error of a job that cannot turn on the virus scan, and then
 	// cannot remove the milter from the mail server.
 	errMailScanStaysOn = errors.New("the virus scan stays on, because the agent cannot remove the scanner from the mail server. To turn off the virus scan, save the mail settings again with the virus scan off")
+	// errMailScanNotStopped is the error of a job that cannot turn on the virus scan, and then
+	// cannot stop the scanner. The flag stays, so RefreshMail can give the mail server the
+	// milter again.
+	errMailScanNotStopped = errors.New("the agent cannot stop the virus scanner, so the virus scan can turn on again when the agent starts. To remove the scanner, save the mail settings again with the virus scan off")
+	// errMailScanNoScan is the error of a job that cannot turn off the virus scan, and then
+	// cannot start the scanner again. The mail server has no milter.
+	errMailScanNoScan = errors.New("the mail server now accepts mail from the internet with no virus scan. To turn off the virus scan, save the mail settings again with the virus scan off")
 )
 
 // mailScanFlag exists while the virus scan is on. Root owns it.
@@ -68,7 +80,7 @@ func (d *Deps) mailScanFlag() string { return filepath.Join(d.mailConfigDir(), "
 func (d *Deps) mailScanRootOps() map[string]gate.Handler {
 	return map[string]gate.Handler{
 		opMailScanSet: gate.Op(func(ctx context.Context, in mailScanIn) (bool, error) {
-			return d.setMailScan(ctx, in.Enable)
+			return d.callMailScan(ctx, in)
 		}),
 	}
 }
@@ -76,12 +88,26 @@ func (d *Deps) mailScanRootOps() map[string]gate.Handler {
 // setMailScan makes the virus scanner, or with enable false, removes it. It gives true when
 // the unit changed: the container must start again. The worker starts the container.
 func (d *Deps) setMailScan(ctx context.Context, enable bool) (changed bool, err error) {
+	return d.callMailScan(ctx, mailScanIn{Enable: enable})
+}
+
+// undoMailScan removes the scanner after a first start that failed (removeMailScan).
+func (d *Deps) undoMailScan(ctx context.Context) error {
+	_, err := d.callMailScan(ctx, mailScanIn{Undo: true})
+	return err
+}
+
+// callMailScan does the work of setMailScan and undoMailScan in the root helper.
+func (d *Deps) callMailScan(ctx context.Context, in mailScanIn) (changed bool, err error) {
 	if d.Gate != nil {
-		err = d.Gate.Call(ctx, opMailScanSet, mailScanIn{Enable: enable}, &changed)
+		err = d.Gate.Call(ctx, opMailScanSet, in, &changed)
 		return changed, err
 	}
-	if !enable {
-		return false, d.removeMailScan(ctx)
+	switch {
+	case in.Undo:
+		return false, d.removeMailScan(ctx, true)
+	case !in.Enable:
+		return false, d.removeMailScan(ctx, false)
 	}
 	return d.prepareMailScan(ctx)
 }
@@ -171,7 +197,12 @@ func (d *Deps) stopMailScan(ctx context.Context) error {
 // scanner from the firewall, and the flag last. Thus after an error, the flag stays: the
 // virus scan is not off (removeVirusScan). The Unix user and its image stay, so that the
 // scanner can start again with no pull. It is safe to run it again.
-func (d *Deps) removeMailScan(ctx context.Context) error {
+//
+// With undo, the removal is after a first start that failed (addVirusScan). The mail server has
+// no milter, and the panel shows the virus scan as off. Thus the flag goes as soon as the
+// scanner stops: with no flag, RefreshMail does not turn on the virus scan again. Rules of the
+// scanner that stay in the firewall do no harm, and the next load of the firewall removes them.
+func (d *Deps) removeMailScan(ctx context.Context, undo bool) error {
 	dir, err := d.Host.UnitDir(host.MailScanUser)
 	var unknown user.UnknownUserError
 	switch {
@@ -182,6 +213,11 @@ func (d *Deps) removeMailScan(ctx context.Context) error {
 	default:
 		if err := d.stopMailScan(ctx); err != nil {
 			return err
+		}
+		if undo {
+			if err := d.removeMailScanFlag(); err != nil {
+				return err
+			}
 		}
 		if _, err := os.Stat(filepath.Join(dir, mailScanUnit)); err == nil {
 			if err := d.Host.RemoveUnit(host.MailScanUser, mailScanUnit); err != nil {
@@ -195,6 +231,12 @@ func (d *Deps) removeMailScan(ctx context.Context) error {
 	if err := d.loadMailFirewall(ctx, false); err != nil {
 		return err
 	}
+	return d.removeMailScanFlag()
+}
+
+// removeMailScanFlag removes the flag of the virus scan. A flag that is not there is not an
+// error.
+func (d *Deps) removeMailScanFlag() error {
 	if err := os.Remove(d.mailScanFlag()); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -257,7 +299,8 @@ func (d *Deps) setVirusScan(ctx context.Context, on bool) error {
 // addVirusScan turns on the virus scan. When it fails, it removes the scanner again, so that
 // the server agrees with the panel. When the agent cannot remove the milter from the mail
 // server, the scanner and the flag stay: the mail server must not send mail to a scanner that
-// is not there.
+// is not there. When the agent cannot stop the scanner, the flag stays too, and the error
+// tells the administrator.
 func (d *Deps) addVirusScan(ctx context.Context, c *stalwart.Client) error {
 	err := d.startMailScan(ctx)
 	// started is true when the mail server can have the milter, also after an error.
@@ -274,15 +317,20 @@ func (d *Deps) addVirusScan(ctx context.Context, c *stalwart.Client) error {
 			return errors.Join(err, offErr, errMailScanStaysOn)
 		}
 	}
-	_, removeErr := d.setMailScan(undo, false)
+	removeErr := d.undoMailScan(undo)
+	if removeErr != nil {
+		if info, infoErr := d.mailInfo(undo); infoErr != nil || info.VirusScan {
+			return errors.Join(err, removeErr, infoErr, errMailScanNotStopped)
+		}
+	}
 	return errors.Join(err, removeErr)
 }
 
 // repairVirusScan is the step with the virus scan already on. It makes the scanner of this
 // agent version and gives the mail server the milter. A scanner that does not answer in time
 // does not stop the step, so that a fault of the scanner does not stop each change of the
-// mail settings. The status report shows the scanner (mailScanService), and the milter stays:
-// the mail server asks the senders to send again later.
+// mail settings. The status report shows a scanner that does not answer (mailScanService), and
+// the milter stays: the mail server asks the senders to send again later.
 func (d *Deps) repairVirusScan(ctx context.Context, c *stalwart.Client) error {
 	err := d.startMailScan(ctx)
 	if errors.Is(err, errMailScanNotReady) {
@@ -294,9 +342,11 @@ func (d *Deps) repairVirusScan(ctx context.Context, c *stalwart.Client) error {
 
 // removeVirusScan removes the milter from the mail server, and then the scanner. After a job
 // that failed, the panel shows the virus scan as on. Thus when the removal of the scanner
-// fails and the flag stays, the mail server gets the milter again, so that the server agrees
-// with the panel. A scanner that does not answer gets no milter again: the mail server would
-// ask the senders of each message to send again later.
+// fails and the flag stays, the scanner starts again and the mail server gets the milter
+// again, so that the server agrees with the panel. As in RefreshMail, the agent does not wait
+// for the answer of the scanner: until it answers, the mail server asks the senders to send
+// again later. When the scanner cannot start again, the mail server has no milter, and the
+// error tells the administrator.
 func (d *Deps) removeVirusScan(ctx context.Context, c *stalwart.Client) error {
 	if err := c.SetVirusScan(ctx, quadlet.ServiceAddress, quadlet.MailScanPort, false); err != nil {
 		return err
@@ -311,10 +361,13 @@ func (d *Deps) removeVirusScan(ctx context.Context, c *stalwart.Client) error {
 	if infoErr != nil || !info.VirusScan {
 		return errors.Join(err, infoErr)
 	}
-	if probeErr := mailScanProbe(undo, d); probeErr != nil {
-		return err
+	if runErr := d.runMailScan(undo); runErr != nil {
+		return errors.Join(err, runErr, errMailScanNoScan)
 	}
-	return errors.Join(err, c.SetVirusScan(undo, quadlet.ServiceAddress, quadlet.MailScanPort, true))
+	if milterErr := c.SetVirusScan(undo, quadlet.ServiceAddress, quadlet.MailScanPort, true); milterErr != nil {
+		return errors.Join(err, milterErr, errMailScanNoScan)
+	}
+	return err
 }
 
 // mailScanUndoContext gives the context for the work that puts back the earlier state after a
@@ -333,6 +386,14 @@ func (d *Deps) startMailScan(ctx context.Context) error {
 	if err := d.updateSignatures(ctx); err != nil {
 		return err
 	}
+	if err := d.runMailScan(ctx); err != nil {
+		return err
+	}
+	return d.mailScanReady(ctx)
+}
+
+// runMailScan makes the scanner and starts it. It does not wait for the answer of the scanner.
+func (d *Deps) runMailScan(ctx context.Context) error {
 	changed, err := d.setMailScan(ctx, true)
 	if err != nil {
 		return err
@@ -349,10 +410,8 @@ func (d *Deps) startMailScan(ctx context.Context) error {
 		}
 		verb = "restart"
 	}
-	if _, err := d.Host.Systemctl(ctx, host.MailScanUser, verb, mailScanService); err != nil {
-		return err
-	}
-	return d.mailScanReady(ctx)
+	_, err = d.Host.Systemctl(ctx, host.MailScanUser, verb, mailScanService)
+	return err
 }
 
 // mailScanReady waits until the milter of the scanner answers. A scanner that does not answer
@@ -465,15 +524,24 @@ func (d *Deps) UpdateMailSignatures(ctx context.Context) {
 
 // mailScanService reports the virus scanner while the virus scan is on. It is not optional:
 // while the scanner does not operate, the mail server accepts no mail from the internet.
+//
+// systemd shows the container as active as soon as it runs, also while clamd loads the
+// signatures. Thus only an answer of the milter shows that the scanner operates.
+// clamav-milter answers also while clamd loads new signatures.
 func (d *Deps) mailScanService(ctx context.Context) (panel.Service, bool) {
 	info, err := d.mailInfo(ctx)
 	if err != nil || !info.VirusScan {
 		return panel.Service{}, false
 	}
-	s := panel.Service{Name: mailScanReport, State: "running"}
-	if out, err := d.Host.Systemctl(ctx, host.MailScanUser, "is-active", mailScanService); err != nil || strings.TrimSpace(out) != "active" {
-		s.State = "stopped"
-		s.Detail = "The virus scan of incoming mail does not operate, so the mail server asks senders to try again later. To see the cause, run on the server: journalctl _SYSTEMD_USER_UNIT=" + mailScanService + " -n 50"
+	running := panel.Service{Name: mailScanReport, State: "running"}
+	if out, err := d.Host.Systemctl(ctx, host.MailScanUser, "is-active", mailScanService); err == nil && strings.TrimSpace(out) == "active" {
+		probe, cancel := context.WithTimeout(ctx, mailScanReportWait)
+		err := mailScanProbe(probe, d)
+		cancel()
+		if err == nil {
+			return running, true
+		}
 	}
-	return s, true
+	return panel.Service{Name: mailScanReport, State: "stopped",
+		Detail: "The virus scan of incoming mail does not operate. Until it operates, the mail server can ask senders to try again later. To see the cause, run on the server: journalctl _SYSTEMD_USER_UNIT=" + mailScanService + " -n 50"}, true
 }

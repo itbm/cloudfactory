@@ -519,9 +519,10 @@ func TestAFailedStartKeepsTheScannerWhenTheMilterCannotGo(t *testing.T) {
 }
 
 // When the removal of the scanner fails, the flag stays, and the panel shows the virus scan
-// as on again. A scanner that still answers then gets the milter again, so that the server
-// agrees with the panel. A scanner that does not answer gets no milter.
-func TestAFailedTurnOffPutsTheMilterBackWhileTheScannerAnswers(t *testing.T) {
+// as on again. The scanner then starts again with no wait for its answer, and the mail server
+// gets the milter again, so that the server agrees with the panel. When the scanner cannot
+// start again, the mail server has no milter, and the error tells the administrator.
+func TestAFailedTurnOffStartsTheScannerAgain(t *testing.T) {
 	d, f, server, events := mailScanDeps(t)
 	ctx := context.Background()
 	root := rootOf(d)
@@ -535,10 +536,11 @@ func TestAFailedTurnOffPutsTheMilterBackWhileTheScannerAnswers(t *testing.T) {
 		events.add("stop scanner fails")
 		return errors.New("exit status 1")
 	}}}, rules...)
-	if err := virusScanStep(t, d, false)(ctx); err == nil || !strings.Contains(err.Error(), "exit status 1") {
+	err := virusScanStep(t, d, false)(ctx)
+	if err == nil || !strings.Contains(err.Error(), "exit status 1") || errors.Is(err, errMailScanNoScan) {
 		t.Fatalf("stop: err = %v", err)
 	}
-	if got := events.take(); !slices.Equal(got, []string{"milter destroy", "reload", "stop scanner fails", "probe", "milter create", "reload"}) {
+	if got := events.take(); !slices.Equal(got, []string{"milter destroy", "reload", "stop scanner fails", "start scanner", "milter create", "reload"}) {
 		t.Errorf("stop: events = %v", got)
 	}
 	if len(server.milters()) != 1 {
@@ -548,17 +550,38 @@ func TestAFailedTurnOffPutsTheMilterBackWhileTheScannerAnswers(t *testing.T) {
 		t.Errorf("stop: the flag: %v", err)
 	}
 
-	// The scanner stops, and then the firewall does not load. The flag stays, because the
-	// agent removes it last. The scanner does not answer, so the milter does not come back.
-	f.Rules = append([]execx.Rule{{Prefix: "nft -c -f " + root.firewallFile(), Err: errors.New("exit status 1")}}, rules...)
-	mailScanProbe = func(context.Context, *Deps) error {
-		events.add("probe")
-		return errors.New("connection reset by peer")
+	// The scanner stops and its unit goes, and then systemd does not reload one time. The flag
+	// stays, because the agent removes it last. The scanner gets its unit again and starts.
+	reloadFailed := false
+	f.Rules = append([]execx.Rule{{Prefix: unit + "daemon-reload", Do: func() error {
+		if !reloadFailed {
+			reloadFailed = true
+			return errors.New("exit status 1")
+		}
+		return nil
+	}}}, rules...)
+	err = virusScanStep(t, d, false)(ctx)
+	if err == nil || !strings.Contains(err.Error(), "exit status 1") || errors.Is(err, errMailScanNoScan) {
+		t.Fatalf("daemon-reload: err = %v", err)
 	}
-	if err := virusScanStep(t, d, false)(ctx); err == nil || !strings.Contains(err.Error(), "exit status 1") {
+	if got := events.take(); !slices.Equal(got, []string{"milter destroy", "reload", "stop scanner", "restart scanner", "milter create", "reload"}) {
+		t.Errorf("daemon-reload: events = %v", got)
+	}
+	if len(server.milters()) != 1 {
+		t.Errorf("daemon-reload: milters = %v", server.milters())
+	}
+	dir, _ := root.Host.UnitDir(host.MailScanUser)
+	if _, err := os.Stat(filepath.Join(dir, mailScanUnit)); err != nil {
+		t.Errorf("daemon-reload: the unit: %v", err)
+	}
+
+	// The scanner stops, and then the firewall does not load. The scanner cannot start again,
+	// because the firewall still does not load. The mail server has no milter.
+	f.Rules = append([]execx.Rule{{Prefix: "nft -c -f " + root.firewallFile(), Err: errors.New("exit status 1")}}, rules...)
+	if err := virusScanStep(t, d, false)(ctx); !errors.Is(err, errMailScanNoScan) || !strings.Contains(err.Error(), "exit status 1") {
 		t.Fatalf("firewall: err = %v", err)
 	}
-	if got := events.take(); !slices.Equal(got, []string{"milter destroy", "reload", "stop scanner", "probe"}) {
+	if got := events.take(); !slices.Equal(got, []string{"milter destroy", "reload", "stop scanner"}) {
 		t.Errorf("firewall: events = %v", got)
 	}
 	if len(server.milters()) != 0 {
@@ -578,6 +601,66 @@ func TestAFailedTurnOffPutsTheMilterBackWhileTheScannerAnswers(t *testing.T) {
 	}
 	if rules := mailFirewallOf(t, d); strings.Contains(rules, "987") {
 		t.Errorf("the firewall keeps the rules of the scanner:\n%s", rules)
+	}
+}
+
+// The removal after a first start that failed removes the flag as soon as the scanner stops,
+// also when the firewall does not load. Then RefreshMail does not turn on the virus scan, and
+// the next start is a first start again. When the scanner does not stop, the flag stays, and
+// the error tells the administrator.
+func TestAFailedFirstStartRemovesTheFlagWhenTheScannerStops(t *testing.T) {
+	d, f, server, events := mailScanDeps(t)
+	ctx := context.Background()
+	root := rootOf(d)
+	rules := f.Rules
+	f.Rules = append([]execx.Rule{{Prefix: "nft -c -f " + root.firewallFile(), Err: errors.New("exit status 1")}}, rules...)
+	err := virusScanStep(t, d, true)(ctx)
+	if err == nil || !strings.Contains(err.Error(), "exit status 1") || errors.Is(err, errMailScanNotStopped) {
+		t.Fatalf("firewall: err = %v", err)
+	}
+	if got := events.take(); !slices.Equal(got, []string{"stop scanner"}) {
+		t.Errorf("firewall: events = %v", got)
+	}
+	if _, err := os.Stat(root.mailScanFlag()); !os.IsNotExist(err) {
+		t.Errorf("firewall: the flag stays: %v", err)
+	}
+	if _, ok := d.mailScanService(ctx); ok {
+		t.Error("firewall: the report has a scanner that is off")
+	}
+
+	// The firewall loads again. RefreshMail does not start the scanner or add the milter.
+	f.Rules = rules
+	f.Calls = nil
+	if err := d.RefreshMail(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(server.milters()) != 0 || f.Called("systemctl --user --machine=cf-mail-scan@") {
+		t.Errorf("refresh: milters = %v, calls = %v", server.milters(), f.Calls)
+	}
+	events.take()
+
+	// The next start is a first start: a scanner that does not answer goes again.
+	mailScanProbe = func(context.Context, *Deps) error { return errors.New("connection reset by peer") }
+	if err := virusScanStep(t, d, true)(ctx); err == nil || !strings.Contains(err.Error(), "the virus scanner does not answer") {
+		t.Fatalf("again: err = %v", err)
+	}
+	if got := events.take(); !slices.Equal(got, []string{"restart scanner", "stop scanner"}) {
+		t.Errorf("again: events = %v", got)
+	}
+	if _, err := os.Stat(root.mailScanFlag()); !os.IsNotExist(err) {
+		t.Errorf("again: the flag stays: %v", err)
+	}
+
+	// The scanner does not stop.
+	f.Rules = append([]execx.Rule{{Prefix: "systemctl --user --machine=cf-mail-scan@ stop " + mailScanService, Err: errors.New("exit status 1")}}, rules...)
+	if err := virusScanStep(t, d, true)(ctx); !errors.Is(err, errMailScanNotStopped) || !strings.Contains(err.Error(), "the virus scanner does not answer") {
+		t.Fatalf("stop: err = %v", err)
+	}
+	if _, err := os.Stat(root.mailScanFlag()); err != nil {
+		t.Errorf("stop: the flag: %v", err)
+	}
+	if len(server.milters()) != 0 {
+		t.Errorf("stop: milters = %v", server.milters())
 	}
 }
 
@@ -806,7 +889,8 @@ func TestTheChangesOfTheVirusScanHaveTheLock(t *testing.T) {
 }
 
 // The status report has the scanner only while the virus scan is on. A scanner that does not
-// operate makes the server degraded.
+// operate makes the server degraded. systemd shows the container as active as soon as it runs,
+// so the report also asks the milter.
 func TestTheReportHasTheVirusScanner(t *testing.T) {
 	d, f, _, _ := mailScanDeps(t)
 	ctx := context.Background()
@@ -828,6 +912,19 @@ func TestTheReportHasTheVirusScanner(t *testing.T) {
 	d.FillReport(ctx, &r)
 	if !slices.Contains(r.Services, panel.Service{Name: "mail-virus-scan", State: "running"}) {
 		t.Errorf("services = %+v", r.Services)
+	}
+	var limit time.Duration
+	mailScanProbe = func(ctx context.Context, _ *Deps) error {
+		if deadline, ok := ctx.Deadline(); ok {
+			limit = time.Until(deadline)
+		}
+		return errors.New("connection reset by peer")
+	}
+	if s, ok := d.mailScanService(ctx); !ok || s.State != "stopped" || !strings.Contains(s.Detail, "journalctl") {
+		t.Errorf("active with no answer: %+v, %v", s, ok)
+	}
+	if limit <= 0 || limit > mailScanReportWait {
+		t.Errorf("the probe has the time limit %v", limit)
 	}
 }
 

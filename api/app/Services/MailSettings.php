@@ -95,7 +95,9 @@ class MailSettings
      * undo a step that completed. The step of the job is the step that failed. The panel keeps
      * the new settings of the steps that completed, and it puts back the old settings of the
      * other steps. The virus scan always goes back: the agent undoes a virus scan that it
-     * turned on, and it keeps the scanner when it cannot turn it off.
+     * turned on, and it keeps the scanner when it cannot turn it off. The panel does not keep
+     * the old password of the relay. Thus when the old relay comes back after a change of the
+     * password, it has no password, and the next save asks for it.
      */
     public static function failed(AgentJob $job): void
     {
@@ -106,10 +108,13 @@ class MailSettings
         if ($completed('Set spam filter')) {
             $settings = [...$settings, 'spamFilter' => $new['spamFilter'], 'spamScore' => $new['spamScore'], 'rejectScore' => $new['rejectScore']];
         }
+        $update = [];
         if ($completed('Set outbound relay')) {
             $settings['relay'] = $new['relay'];
+        } elseif ($job->payload['revert']['relayPasswordChanged'] ?? false) {
+            $update['mail_relay_password'] = null;
         }
-        $job->server->update(['mail_settings' => $settings]);
+        $job->server->update([...$update, 'mail_settings' => $settings]);
     }
 
     /**
