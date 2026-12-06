@@ -45,6 +45,10 @@ class DemoAgentClient extends AgentClient
             return DemoLogForwarding::call($method, $payload);
         }
 
+        if (in_array($method, DemoVisitorStats::METHODS, true)) {
+            return DemoVisitorStats::call($method, $payload);
+        }
+
         return str_ends_with($method, 'Autoresponder') ? DemoMail::call($method, $payload) : DemoSite::call($method, $payload);
     }
 

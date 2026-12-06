@@ -1870,6 +1870,67 @@ paths:
         '429': { description: Too many tests. }
         '503': { description: The panel cannot connect to the server of the website. }
 
+  /v1/websites/{websiteId}/visitor-stats:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the visitor statistics of a website
+      description: >-
+        The agent of the server of the website counts the requests of the edge proxy for the
+        website while the statistics are on (docs/visitor-statistics.md). It keeps one record
+        for each day in UTC, for 400 days. The agent keeps no IP address and no full user agent.
+        `visitors` of a day is the number of unique visitors of that day. The visitors of a
+        range are the sum of the days, because a visitor on two days counts on each day. Robots
+        are not in the page views, the visitors, the pages, the referrers, the countries and the
+        browsers. When the statistics are off, the answer has no days and the panel does not
+        ask the agent. At most 300 requests in each minute.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date, example: '2026-10-16' }, description: The first day (UTC). The default is 29 days before `to`. }
+        - { name: to, in: query, schema: { type: string, format: date, example: '2026-11-14' }, description: The last day (UTC). The default is today. A range has at most 400 days. }
+      responses:
+        '200':
+          description: The statistics.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VisitorStats' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests. }
+        '503': { description: The panel cannot connect to the server of the website. }
+    put:
+      tags: [Websites]
+      summary: Turn the visitor statistics of a website on or off
+      description: >-
+        The job turns the statistics on or off in the agent of the server of the website.
+        `enabled` in the answer changes when the job succeeds. Off deletes all days of the
+        website on the server. Only a website with domains can have statistics on. The plan of
+        the website must permit visitor statistics (plan feature `visitor_stats`). Turning off
+        is always permitted. After a move to a different server, the new server counts from
+        the move, and the days on the old server go with the old copy of the website.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '202':
+          description: The job turns the statistics on or off.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean, description: The value before the job. }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The website has no server, has no domains, moves to a different server, or its customer is suspended.' }
+        '422': { description: 'A value is not valid, the plan does not permit visitor statistics (field `plan`), or the website failed (field `website`).' }
+
   /v1/websites/{websiteId}/security:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -8942,6 +9003,54 @@ components:
       type: object
       properties:
         value: { type: string }
+        count: { type: integer }
+    VisitorStats:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        allowed: { type: boolean, description: False when the plan of the website or of its reseller does not permit visitor statistics. }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        days:
+          type: array
+          description: Each day of the range, the oldest first, with zeros for a day with no requests. Empty when the statistics are off.
+          items:
+            type: object
+            properties:
+              date: { type: string, format: date }
+              requests: { type: integer }
+              pageViews: { type: integer }
+              visitors: { type: integer, description: The unique visitors of the day (an estimate, about 1% error). }
+              bytes: { type: integer }
+              botRequests: { type: integer }
+        totals:
+          type: object
+          description: The sums of the days. `visitors` is the sum of the daily unique visitors.
+          properties:
+            requests: { type: integer }
+            pageViews: { type: integer }
+            visitors: { type: integer }
+            bytes: { type: integer }
+            botRequests: { type: integer }
+            clientErrors: { type: integer, description: The requests with a status from 400 to 499. }
+            serverErrors: { type: integer, description: The requests with a status from 500 to 599. }
+        pages: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The page views of each path, with no query string. At most 100, the largest first. }
+        referrers: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The page views of each referring host, with no other path. At most 100. }
+        countries: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The page views of each country (ISO 3166-1 alpha-2 code, or "unknown"). At most 100. }
+        browsers: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The page views of each browser family. }
+        bots: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The requests of each robot. At most 100. }
+        statusCodes: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The requests of each status code, in the order of the codes. }
+        countryAttribution:
+          type: [object, 'null']
+          description: The attribution that the license of the country database of the agent asks for. Null when the agent has no country database.
+          properties:
+            text: { type: string, example: IP geolocation by DB-IP }
+            url: { type: string, example: 'https://db-ip.com' }
+            license: { type: string, example: CC BY 4.0 }
+    VisitorStatsCount:
+      type: object
+      properties:
+        name: { type: string }
         count: { type: integer }
     UsageHistory:
       type: object

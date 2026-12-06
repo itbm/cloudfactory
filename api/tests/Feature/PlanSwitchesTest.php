@@ -43,7 +43,7 @@ class PlanSwitchesTest extends TestCase
         $this->actingWith($this->user());
         $keys = collect($this->getJson('/api/v1/plan-features')->assertOk()->json('data'))->where('kind', 'switch');
 
-        $this->assertSame(['dns', 'email', 'git_deploys', 'self_restore', 'staging', 'terminal', 'wordpress'], $keys->pluck('key')->all());
+        $this->assertSame(['dns', 'email', 'git_deploys', 'self_restore', 'staging', 'terminal', 'visitor_stats', 'wordpress'], $keys->pluck('key')->all());
         $this->assertTrue($keys->every(fn (array $f) => $f['default'] === true));
         $plan = $this->plan();
         foreach ($keys->pluck('key') as $key) {

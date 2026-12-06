@@ -56,6 +56,7 @@
                 "self_restore": true,
                 "staging": true,
                 "terminal": true,
+                "visitor_stats": true,
                 "wordpress": true
             }
         },
