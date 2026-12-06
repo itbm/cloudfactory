@@ -323,6 +323,15 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/actions/wordpress_staging.go`
   - `web/src/pages/website/WordPressTab.tsx`
 
+- WordPress object cache: the plugin Redis Object Cache with a Valkey database of the website, which the panel makes and removes. A staging copy gets its own Valkey database. The **WordPress** tab, `cf wordpress object-cache` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md#object-cache). Not tested on a real server
+
+  Where:
+
+  - `api/app/Services/WordPressObjectCache.php`
+  - `agent/internal/actions/wordpress_object_cache.go`
+  - `web/src/pages/website/ObjectCacheCard.tsx`
+  - `cli/cmd/cf/wordpress_tools.go`
+
 - WordPress tools: install plugins and themes from WordPress.org or from the `https://` address of a ZIP file, activate, deactivate and delete them, with a check that WordPress loads after an activation and an undo when it does not. The users of the site, a new password for a user, one-time sign-in links to wp-admin for 5 minutes, the debug mode with no errors for the visitors, and an access list of IP addresses for wp-admin in the edge proxy. The plugins and the theme of a plan for each new WordPress site. The **WordPress** tab, `cf wordpress` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md). Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the install of the theme of a plan, the sign-in plugin and the access rule of wp-admin in the edge container. `TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image
 
   Where:

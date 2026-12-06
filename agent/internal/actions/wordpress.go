@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -627,10 +628,19 @@ tar -xzf "$dir/files.tar.gz"`, "sh", dir, d.siteRoot(site)}
 	}
 	// The dump loads as a temporary user with access to this database only (CF-06), through
 	// the filter of the engine (finding G3-02).
-	return d.restoreDump(ctx, s, name, func(ctx context.Context, client []string) error {
+	err = d.restoreDump(ctx, s, name, func(ctx context.Context, client []string) error {
 		read := []string{"runuser", "-u", site.UnixUser, "--", "cat", "--", filepath.Join(dir, "database.sql")}
 		return d.pipeFiltered(ctx, read, client, drv.dumpFilter())
 	})
+	if err != nil {
+		return err
+	}
+	// The object cache (wordpress_object_cache.go) has the values of the database before the
+	// restore. A site with no object cache has nothing to flush.
+	if _, err := d.wp(ctx, site, "", append([]string{"cache", "flush"}, wpMaintenance...)...); err != nil {
+		slog.Warn("no flush of the object cache after the restore point", "website", site.ID, "err", err)
+	}
+	return nil
 }
 
 // pipeFiltered sends the output of the command from to the command to, through filter as a

@@ -2863,7 +2863,7 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
     patch:
       tags: [WordPress]
-      summary: Change the automatic updates or the debug mode of WordPress
+      summary: Change the automatic updates, the debug mode or the object cache of WordPress
       description: >-
         In the maintenance window of its server, the panel looks for updates one time each day.
         It updates WordPress, the plugins and the themes as these settings allow, with a restore
@@ -2871,6 +2871,14 @@ paths:
         major version, for example 6.8.1 to 6.8.3. A change of `debug` is a job: the agent sets
         WP_DEBUG in wp-config.php. With debug on, WP_DEBUG_DISPLAY and WP_DEBUG_LOG are false:
         PHP reports the errors to the log of the website, and the visitors do not see them.
+        A change of `objectCache` is a job (docs/wordpress.md#object-cache). On: the panel makes
+        a Valkey database of the website and its user, in a Valkey database server of the
+        customer on the server of the website, and the agent sets the connection in
+        wp-config.php, installs and activates the plugin Redis Object Cache and turns on its
+        drop-in. When a step fails, the agent undoes all steps, and the panel removes the
+        database. Off: the agent removes the drop-in, deactivates the plugin, removes the
+        connection and removes the Valkey database. A change of `objectCache` needs the scope
+        databases:write. Send `debug` and `objectCache` in two requests.
       requestBody:
         required: true
         content:
@@ -2880,6 +2888,7 @@ paths:
               properties:
                 autoUpdates: { $ref: '#/components/schemas/WordPressAutoUpdates' }
                 debug: { type: boolean }
+                objectCache: { type: boolean, description: Turns the object cache on or off. }
       responses:
         '200':
           description: The WordPress site. The change has no job.
@@ -2891,7 +2900,7 @@ paths:
                   wordpress: { $ref: '#/components/schemas/WordPress' }
                   job: { type: 'null' }
         '202':
-          description: The WordPress site, and the job that changes the debug mode.
+          description: The WordPress site, and the job that changes the debug mode or the object cache.
           content:
             application/json:
               schema:
@@ -2899,8 +2908,9 @@ paths:
                 properties:
                   wordpress: { $ref: '#/components/schemas/WordPress' }
                   job: { $ref: '#/components/schemas/Job' }
+        '403': { description: 'For objectCache: the token does not have the scope databases:write.' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'For debug: WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'For debug and objectCache: WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/check:
@@ -11756,6 +11766,13 @@ components:
         plugins: { type: array, items: { $ref: '#/components/schemas/WordPressItem' } }
         themes: { type: array, items: { $ref: '#/components/schemas/WordPressItem' } }
         debug: { type: [boolean, 'null'], description: WP_DEBUG in wp-config.php at the last check. Null when the panel does not know it. }
+        objectCache:
+          type: object
+          description: The object cache (docs/wordpress.md#object-cache).
+          properties:
+            'on': { type: boolean, description: True when the last job turned the object cache on. }
+            databaseId: { type: [string, 'null'], description: The Valkey database of the object cache, from the request to turn it on until it is off. }
+            database: { type: [string, 'null'], example: acme_x7k2_wpcache }
         checkedAt: { type: [string, 'null'], format: date-time }
         autoUpdates: { $ref: '#/components/schemas/WordPressAutoUpdates' }
         lastUpdate:

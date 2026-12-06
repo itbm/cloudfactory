@@ -1697,12 +1697,21 @@ export interface WordPressSite {
   themes: WordPressItem[];
   /** WP_DEBUG in wp-config.php at the last check, or null when the panel does not know it. */
   debug: boolean | null;
+  /** The object cache: Redis Object Cache with a Valkey database of the website (docs/wordpress.md#object-cache). */
+  objectCache: WordPressObjectCache;
   checkedAt: string | null;
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;
   /** The files with no uploads, and the database, from before the last update. */
   restorePoint: { at: string; version: string | null; database: boolean } | null;
   error: string | null;
+}
+
+/** The object cache of a WordPress site. The database is there from the request to turn it on until it is off. */
+export interface WordPressObjectCache {
+  on: boolean;
+  databaseId: string | null;
+  database: string | null;
 }
 
 /** One WP-CLI command that a user ran, with its output. */

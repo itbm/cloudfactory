@@ -87,6 +87,7 @@ enum AgentAction: string
     case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
+    case SetWordPressObjectCache = 'SetWordPressObjectCache';
     case StageWordPress = 'StageWordPress';
     case UpdateAgent = 'UpdateAgent';
     case UpdateWordPress = 'UpdateWordPress';
@@ -178,6 +179,9 @@ enum AgentAction: string
             self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],
+            // The steps to turn the object cache on. WordPressObjectCache::OFF_STEPS are the
+            // steps to turn it off.
+            self::SetWordPressObjectCache => ['Create the Valkey database', 'Connect WordPress to Valkey', 'Turn on the object cache', 'Check WordPress'],
             // FR-205: the WordPress site of a new staging copy gets the address of the copy.
             self::StageWordPress => ['Replace the site address', 'Hide from search engines', 'Check WordPress'],
             self::UpdateAgent => ['Download agent binary', 'Check signature', 'Keep previous binary for rollback', 'Restart agent'],

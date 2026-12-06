@@ -14,6 +14,17 @@
                 "sizeBytes": 325058560,
                 "number": null,
                 "keys": null
+            },
+            {
+                "id": "01m7cqzs803h34e2000000000d",
+                "engine": "valkey",
+                "name": "acmeexam_322a_wpcache",
+                "databaseServerId": "01m7cqzs80df38970000000002",
+                "host": "valkey.internal",
+                "port": 6379,
+                "sizeBytes": 0,
+                "number": 3,
+                "keys": 4210
             }
         ],
         "users": [
@@ -27,6 +38,20 @@
                     {
                         "databaseId": "01m7cqzs803h34e20000000001",
                         "database": "acmeexam_322a_wp",
+                        "privileges": "readwrite"
+                    }
+                ]
+            },
+            {
+                "id": "01m7cqzs80nsqn8g000000000e",
+                "engine": "valkey",
+                "name": "acmeexam_322a_wpcache",
+                "access": "website",
+                "databaseServerId": "01m7cqzs80df38970000000002",
+                "grants": [
+                    {
+                        "databaseId": "01m7cqzs803h34e2000000000d",
+                        "database": "acmeexam_322a_wpcache",
                         "privileges": "readwrite"
                     }
                 ]
@@ -152,7 +177,7 @@
                     "diskBytes": 134217728,
                     "diskSizeBytes": 10737418240
                 },
-                "databases": 2,
+                "databases": 3,
                 "maxDatabases": 20,
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",
