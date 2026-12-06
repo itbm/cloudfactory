@@ -73,7 +73,7 @@ return new class extends Migration
             $table->string('type', 10);
             $table->unsignedInteger('ttl');
             $table->text('value');
-            // Only for MX and SRV.
+            // Only for the types of Records::WITH_PRIORITY, for example MX.
             $table->unsignedInteger('priority')->nullable();
             // A record that the panel made and keeps: "ns" (the name servers of the zone) or
             // "website" (the address of a website that has the name as a domain).

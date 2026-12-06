@@ -476,7 +476,7 @@ export interface Server {
   addresses: string[];
 }
 
-export type DnsRecordType = "A" | "AAAA" | "CNAME" | "MX" | "TXT" | "SRV" | "CAA" | "NS";
+export type DnsRecordType = "A" | "AAAA" | "CNAME" | "HTTPS" | "SVCB" | "MX" | "TXT" | "SRV" | "CAA" | "TLSA" | "NS" | "DS";
 
 export interface DnsRecord {
   id: string;
@@ -486,7 +486,7 @@ export interface DnsRecord {
   value: string;
   /** In seconds. */
   ttl: number;
-  /** Only an MX or an SRV record has a priority. */
+  /** Only a record of a type in DNS_PRIORITY_TYPES (lib/labels) has a priority. */
   priority?: number;
   /** A record that the panel made: a name server of the zone, the address of a website, or a TXT record of the DNS validation of a certificate while the order runs. */
   managed?: "ns" | "website" | "acme";
@@ -620,6 +620,8 @@ export interface DnsZoneProvider {
   accountName: string;
   /** The name of the provider, for example Cloudflare. */
   name: string;
+  /** The record types that the provider takes. The zone can have only records of these types. */
+  types: DnsRecordType[];
   /** The last change at the provider. */
   state: "ok" | "pending" | "failed";
   error?: string;

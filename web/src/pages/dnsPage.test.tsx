@@ -152,6 +152,60 @@ describe("the page of a DNS zone", () => {
     expect(screen.getByRole("main").textContent).toContain("mx3.mail.example");
   });
 
+  it("shows the HTTPS and TLSA records, and adds an HTTPS record with the SvcPriority", async () => {
+    const api = await open("owner", () => `/dns/${zone("acme.example.com").id}`);
+    const id = zone("acme.example.com").id;
+    const main = screen.getByRole("main");
+    await waitFor(() => expect(main.textContent).toContain(". alpn=h3,h2"));
+    const https = within(main).getByText(". alpn=h3,h2").closest("tr")!;
+    expect(https.textContent).toContain("HTTPS");
+    expect(https.textContent).toContain("Priority 1");
+    const tlsa = within(main).getByText("_443._tcp").closest("tr")!;
+    expect(tlsa.textContent).toContain("TLSA");
+    expect(tlsa.textContent).toContain("3 1 1 2236bc74");
+    fireEvent.click(within(main).getByRole("button", { name: "TLSA" }));
+    expect(main.textContent).not.toContain(". alpn=h3,h2");
+
+    api.on(`POST /dns-zones/${id}/records`, (body) => {
+      const record = { id: "new", ...(body as object), managed: null };
+      api.change<{ records: unknown[] }>(`/dns-zones/${id}`, (z) => { z.records.push(record); });
+      return [202, { record, jobs: [job("j2")] }];
+    });
+    api.on("GET /jobs/j2", () => ({ data: job("j2") }));
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Type"), { target: { value: "HTTPS" } });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "cdn" } });
+    // The priority of an HTTPS record starts at 1. The priority 0 is the alias mode.
+    const priority = within(dialog).getByLabelText("Priority (SvcPriority)") as HTMLInputElement;
+    expect(priority.value).toBe("1");
+    expect(dialog.textContent).toContain("0 is the alias mode");
+    fireEvent.change(priority, { target: { value: "0" } });
+    fireEvent.change(within(dialog).getByLabelText("Target and parameters"), { target: { value: "cdn.provider.example" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add record" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: `/dns-zones/${id}/records`, body: { type: "HTTPS", name: "cdn", value: "cdn.provider.example", ttl: 3600, priority: 0 } });
+    fireEvent.click(within(main).getByRole("button", { name: "HTTPS" }));
+    expect(within(main).getByText("cdn.provider.example").closest("tr")!.textContent).toContain("Priority 0 (alias mode)");
+  });
+
+  it("offers only the record types of the DNS provider of the zone", async () => {
+    const api = await signedIn("owner");
+    const id = getState().dnsZones.find((z) => z.name === "acmeshop.example.com")!.id;
+    const types = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"];
+    api.change<{ data: { name: string; provider: { types: string[] } | null }[] }>("/dns-zones", (b) => { b.data.find((z) => z.name === "acmeshop.example.com")!.provider!.types = types; });
+    api.change<{ provider: { types: string[] } }>(`/dns-zones/${id}`, (z) => { z.provider.types = types; });
+    const { refresh } = await import("../api/store");
+    await refresh();
+    render(<MemoryRouter initialEntries={[`/dns/${id}`]}><App /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain("mx1.mail.example"));
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    const dialog = screen.getByRole("dialog");
+    const options = within(within(dialog).getByLabelText("Type")).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(types);
+    expect(dialog.textContent).toContain("Cloudflare does not take all the record types.");
+  });
+
   it("shows the error of a field of a record", async () => {
     const api = await open("owner", () => `/dns/${zone("acme.example.com").id}`);
     const id = zone("acme.example.com").id;
