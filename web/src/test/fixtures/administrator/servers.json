@@ -7,6 +7,8 @@
                 "id": "01m7cqzs807rnxfq0000000004",
                 "name": "mail-1",
                 "location": "London",
+                "serverGroupId": null,
+                "acceptsWebsites": true,
                 "roles": [
                     "email"
                 ],
@@ -91,6 +93,8 @@
                 "id": "01m7cqzs807rnxfq0000000001",
                 "name": "web-1",
                 "location": "London",
+                "serverGroupId": "01m7cqzs804h205p0000000001",
+                "acceptsWebsites": true,
                 "roles": [
                     "web",
                     "database",
@@ -187,6 +191,8 @@
                 "id": "01m7cqzs807rnxfq0000000002",
                 "name": "web-2",
                 "location": "Amsterdam",
+                "serverGroupId": "01m7cqzs804h205p0000000001",
+                "acceptsWebsites": true,
                 "roles": [
                     "web",
                     "database",
@@ -314,6 +320,8 @@
                 "id": "01m7cqzs807rnxfq0000000003",
                 "name": "web-3",
                 "location": "Frankfurt",
+                "serverGroupId": "01m7cqzs804h205p0000000001",
+                "acceptsWebsites": false,
                 "roles": [
                     "web"
                 ],

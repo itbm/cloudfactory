@@ -1248,7 +1248,8 @@ class DemoSeeder extends Seeder
     {
         $snapshot = new Snapshot([
             'website_id' => $website->id, 'kind' => $kind, 'restic_id' => hash('sha256', $website->id.$kind.$at->format('c').$serverId), 'size_bytes' => max($size, self::MB),
-            'databases' => $databases, 'dump_hashes' => [],
+            // The demo agent "checks" each dump with the hash from the backup.
+            'databases' => $databases, 'dump_hashes' => array_combine($databases, array_map(fn ($d) => hash('sha256', $d.$at->format('c')), $databases)),
             'server_id' => $serverId ?? $website->server_id, 'part' => $serverId ? Snapshot::DATABASES : Snapshot::WEBSITE,
         ]);
         $snapshot->created_at = $at > now() ? now()->subHours(20) : $at;

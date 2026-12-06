@@ -568,6 +568,52 @@ customer. Refer to [edge.md](edge.md).
 The edge proxy also gives a built-in page for a website that used its bandwidth for the
 month. Refer to [plans.md](plans.md#bandwidth-block).
 
+### Page cache
+
+The edge proxy can keep the pages of a website in memory, after the protection of the website.
+The module is `cache-handler` (Souin) with the Otter memory store. The memory store keeps a
+number of pages that the agent calculates from the memory of the server. A change of a route
+does not empty the cache, because the store stays when Caddy loads a new configuration.
+
+```text
+ Visitor ──► edge route: purge path ─► maintenance ─► protection ─► cache ─► website
+                           │
+ WordPress plugin ─PURGE──┘──► agent 169.254.77.1:19515 (token check) ──► Souin admin API
+```
+
+- The panel sends `PurgeWebsiteCache` after the jobs that change the files or the database.
+- The must-use plugin of WordPress sends `PURGE` to `/.cloudfactory/purge` on the home domain.
+  The route sends the request to the agent on `169.254.77.1:19515` (`edgehooks`), and sets the
+  ID of the website. The host firewall lets only root and the edge user connect to the private
+  service address, so a website cannot call the agent directly.
+- The agent purges with the Souin admin API on the admin socket of Caddy. The purge removes
+  the keys of the domains of the website.
+
+Refer to [edge.md](edge.md#page-cache).
+
+### Panel users only
+
+The edge proxy can let only the users of the panel open a website. The edge route sends each
+request to the agent on `169.254.77.1:19515` first (`edgehooks`), as `forward_auth` does. The
+agent checks the access cookie of the website with the key of the website, and the panel is not
+part of each request.
+
+```text
+ Visitor ──► edge route ──► agent /verify ──► 204: protection ─► website
+                               │
+                               └─► 302 to panel /websites/{id}/open ──► ticket (HMAC, 60 s)
+                                     ──► website /.cloudfactory/sign-in ──► agent sets cookie
+```
+
+- The panel makes a key of 32 bytes for each website, and keeps it encrypted. The job
+  `SetWebsiteEdge` gives the key and the sign-in page of the panel to the agent.
+- A ticket and a cookie have a signature: an HMAC-SHA256 with the key of the ID of the website,
+  the expiry and the ID of the user. A ticket also has a nonce. The agent keeps the nonces of
+  the tickets in memory until they expire, so a ticket works one time only.
+- The website has no page cache in this mode.
+
+Refer to [edge.md](edge.md#panel-users-only).
+
 ## Malware scan
 
 The agent can scan the files of a website for malware with ClamAV. The user starts a scan
@@ -798,11 +844,55 @@ agent, with no job:
 - In a mail cluster, a different member answers when the server of the mail domain is offline
   (`MailClusters::member`).
 
+#### Filter rules and the autoresponder
+
 The mail server makes a Sieve script with the name `vacation` from the autoresponder. Stalwart
-runs one active Sieve script for each mailbox. When the autoresponder is on, the filter rules
-that the user made in the webmail stop. They do not start again when the autoresponder is off.
-The answer has `filterScript`, the name of the other active script, and the web panel tells the
-user about it.
+runs one active Sieve script for each mailbox. When the script `vacation` becomes active, the
+active script stops.
+
+The webmail keeps its filter rules in a Sieve script that starts with the rules as JSON. The
+webmail makes the Sieve commands from the JSON. It writes the rules into the active script of
+the mailbox, or into a new script `filters` when the mailbox has no script.
+
+Before each change of the autoresponder, the agent reads the scripts of the mailbox and finds
+the script of the filter rules: the active script, or the script that the autoresponder
+stopped (`SetAutoresponder` in `agent/internal/stalwart/autoresponder.go`). The agent knows
+the stopped script only when the mailbox has one script that is not `vacation`. Then:
+
+- When the filter rules are from the webmail, they stay active. To turn on the
+  autoresponder, the agent sets its texts and then adds the flag `includeVacation` to the
+  JSON and the command `include :personal :optional "vacation";` to the script. The webmail
+  does the same when the user turns on the autoresponder in the webmail. Thus the filter
+  rules and the autoresponder both operate. To turn off the autoresponder, the agent removes
+  only the flag and the include that the webmail writes (`agent/internal/stalwart/filters.go`).
+- Other filter rules, for example the rules of a mail program, stop while the autoresponder
+  is on. The answer has `filterScript`, the name of the script, and `filterScriptRestarts`.
+  The web panel and `cf mail autoresponder` tell the user about it.
+- When the panel turns off the autoresponder, the agent first makes the stopped script active
+  again. It does this only when the mailbox has one script that is not `vacation`, also when
+  the user stopped this script before the autoresponder started. When the autoresponder is
+  off, the agent does not start a script that is not active.
+
+Each step leaves the mailbox in a state from which the next request continues. For example,
+when a request fails after the agent made the stopped script active, a new request finds the
+script as the active script.
+
+The mail server does not change a Sieve script of a full mailbox. The answer is then 422:
+
+- When the agent cannot add the include, the autoresponder stays off. A full mailbox refuses
+  new mail, so the autoresponder cannot answer until the mailbox has space.
+- When the agent cannot remove the include, it sets the last day of the autoresponder to now,
+  so that the autoresponder does not answer. The mail server makes the script `vacation`
+  again, and this needs no space in the mailbox. The user turns off the autoresponder again
+  when the mailbox has space.
+
+The agent does not change the forwarding of the webmail for the time of the autoresponder
+("vacation forwarding"). The webmail sets its period to the days of the autoresponder each
+time that the user saves the autoresponder in the webmail. When the panel changes the days,
+the forwarding keeps its earlier period.
+
+The panel does not change the filter rules. On the Email page, the menu of a mailbox has
+**Filter rules**. It opens the filter rules in the webmail (`https://MAIL-HOST/settings/filters`).
 
 ### Webmail (Bulwark)
 
@@ -1605,7 +1695,8 @@ to look for it and to run WP-CLI.
 A user installs WordPress in one of two ways:
 
 - On the **New website** page, for a public website with a PHP runtime and the application
-  WordPress or WooCommerce. The panel installs WordPress after the job `CreateWebsite`.
+  WordPress or WooCommerce. The panel installs WordPress after the job `CreateWebsite`. For
+  WooCommerce, the panel also installs the WooCommerce plugin.
 - With **Install WordPress** on the **WordPress** tab of a website that runs.
 
 The panel makes a MariaDB database and a database user with the name `<Unix user>_wp`, in a
@@ -1627,7 +1718,11 @@ The job `InstallWordPress` has these steps:
    updates, not WordPress. For Apache, the agent writes the rewrite rules to `.htaccess`.
    FrankenPHP sends each request with no file to `index.php`. The passwords go to WP-CLI on
    standard input, not in the arguments.
-5. **Check WordPress.** The agent reads the versions and the updates.
+5. **Install plugins.** `wp plugin install --activate` for each plugin of the install request
+   (`wordpress.plugins` in the API, up to 10 slugs from WordPress.org). A plugin that does not
+   install does not stop the job: WordPress works without it. The result of the job gives the
+   error of each such plugin, and the WordPress tab shows them.
+6. **Check WordPress.** The agent reads the versions and the updates.
 
 The site address is `https://<website name>`. A domain that is not verified is not in the
 records of the agent (CF-03), so the panel gives the address in the job.
@@ -2848,6 +2943,33 @@ five Quadlet units for the user `cf-panel`. Each unit is a container in gVisor.
 
 The edge proxy sends the panel domain to the ports 19080 and 19081. It ends the TLS connection
 of the browser with the certificate of the panel domain.
+
+### Backups of the panel
+
+Each night, after the backups of the websites, the panel starts a backup of the panel
+(`BackupPanel`) on the panel server. The installer makes one before an update
+(`cf-agent panel backup --kind update`), and an administrator can make one at any time.
+
+```text
+ root helper ──► pg_dump in cf-panel-db ──► /var/lib/cloudfactory/panel-backup/panel.dump
+ worker ──► root helper ──► restic backup in a jail ──► <target>/panel
+```
+
+- The snapshot has the dump of the panel database, `panel.env`, the certificates of the panel
+  (`panel/pki`), the CA of the panel in the edge proxy, and the settings and the certificate
+  of the agent of the panel server. The paths are fixed: the worker gives no path.
+- The password of the repository is the recovery key in `/etc/cloudfactory/panel-recovery.key`.
+  Only root can read it, and the jail shows it to restic. The worker and the panel do not have
+  it. With this key, the policy of the root helper permits only a backup of the panel paths,
+  the list of the panel snapshots and the retention (`agent/internal/actions/panelbackup.go`).
+- The panel sends the shared key of the backup storage with the job, and no password.
+- Each snapshot has the tags `panel` and `kind=scheduled`, `kind=manual` or `kind=update`. The
+  retention applies to the snapshots of one kind.
+- `cf-agent panel restore` runs as root, with no panel. It restores a snapshot into a
+  directory that only root can read, stops the panel, puts back the files with the owners of
+  this server, loads the dump with `pg_restore --single-transaction`, and starts the panel
+  (`agent/internal/actions/panelrestore.go`). The API applies the migrations of a later
+  release when it starts.
 
 ### The panel certificate
 

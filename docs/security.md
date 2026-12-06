@@ -597,6 +597,24 @@ not trust it:
 - The root helper reads the firewall log of the edge proxy only as a regular file of the user
   `cf-edge`, with no symbolic links. The worker gives only the ID of a website that the agent
   knows, and gets only the events of that website.
+- The page cache never keeps a page for a request with a sign-in, cart or comment cookie of
+  WordPress or WooCommerce, a request with `Authorization`, or an answer with `Set-Cookie`.
+  Thus the cache does not give the page of one visitor to a different visitor. The firewall
+  and the other protection examine each request before the cache. Refer to
+  [edge.md](edge.md#page-cache).
+- The purge path of a website goes to the agent on `169.254.77.1:19515`. The edge route sets
+  the ID of the website, and replaces the ID that the request gives. The agent purges only
+  with the token of that website: an HMAC-SHA256 of the ID with a secret of the agent in
+  `<dataDir>/edgehooks/key` (mode `0600`). Thus a website can purge only its own pages. The
+  agent purges at most one time each second for each website.
+- A website for panel users only lets a request through only with a valid access cookie. The
+  agent checks the cookie for each request, with the key of the website. The panel gives a
+  ticket only to a user who can see the website, and records each ticket in the audit log. A
+  ticket lasts 60 seconds, the agent accepts 2 minutes at most, and it works one time only.
+  The cookie lasts 12 hours, and it is `Secure`, `HttpOnly`, `SameSite=Lax` and for the host
+  only (`__Host-`). The agent sends the browser only to a path on the same host after the
+  sign-in. The panel keeps the key encrypted and never gives it in the API. A new key signs out
+  all users. Refer to [edge.md](edge.md#panel-users-only).
 
 ## Malware scan
 

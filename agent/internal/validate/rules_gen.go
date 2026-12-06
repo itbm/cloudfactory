@@ -403,29 +403,27 @@ var ruleImageTag = rule{
 // The tag of an image.
 func ImageTag(s string) error { return ruleImageTag.check(s) }
 
-var ruleIniKey = rule{
-	what:    "php.ini key",
-	pattern: regexp.MustCompile(`^[a-z_.]{1,64}$`),
+var ruleIniNumber = rule{
+	what:    "php.ini number",
+	pattern: regexp.MustCompile(`^(0|[1-9][0-9]{0,6})$`),
 	echo:    true,
 }
 
-// IniKey checks a value with the rule "iniKey" of schema/input-rules.json.
+// IniNumber checks a value with the rule "iniNumber" of schema/input-rules.json.
 //
-// The name of a php.ini setting.
-func IniKey(s string) error { return ruleIniKey.check(s) }
+// A whole number for a php.ini setting, with no zero at the start: PHP reads 0100 as an octal number. The table phpIni gives the range of each setting.
+func IniNumber(s string) error { return ruleIniNumber.check(s) }
 
-var ruleIniValue = rule{
-	what:      "php.ini value",
-	pattern:   regexp.MustCompile(`^[^"\n\r\x00]*$`),
-	not:       []*regexp.Regexp{regexp.MustCompile(`\\$`)},
-	maxLength: 200,
-	echo:      true,
+var ruleIniSize = rule{
+	what:    "php.ini size",
+	pattern: regexp.MustCompile(`^([1-9][0-9]{0,12}|[1-9][0-9]{0,5}[KMGkmg])$`),
+	echo:    true,
 }
 
-// IniValue checks a value with the rule "iniValue" of schema/input-rules.json.
+// IniSize checks a value with the rule "iniSize" of schema/input-rules.json.
 //
-// A php.ini value. It is on one line, has no double quotes and does not end with a backslash.
-func IniValue(s string) error { return ruleIniValue.check(s) }
+// A size for a php.ini setting: a number of 1 to 6 digits with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting.
+func IniSize(s string) error { return ruleIniSize.check(s) }
 
 var ruleIPv4 = rule{
 	what:    "IPv4 address",
@@ -731,6 +729,17 @@ var ruleSSHPrivateKey = rule{
 // A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree.
 func SSHPrivateKey(s string) error { return ruleSSHPrivateKey.check(s) }
 
+var ruleTimeZone = rule{
+	what:    "time zone",
+	pattern: regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,32}){0,2}$`),
+	echo:    true,
+}
+
+// TimeZone checks a value with the rule "timeZone" of schema/input-rules.json.
+//
+// The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP.
+func TimeZone(s string) error { return ruleTimeZone.check(s) }
+
 var ruleTSIGName = rule{
 	what:      "TSIG key name",
 	pattern:   regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`),
@@ -875,8 +884,8 @@ func init() {
 	rules["image"] = &ruleImage
 	rules["imageReference"] = &ruleImageReference
 	rules["imageTag"] = &ruleImageTag
-	rules["iniKey"] = &ruleIniKey
-	rules["iniValue"] = &ruleIniValue
+	rules["iniNumber"] = &ruleIniNumber
+	rules["iniSize"] = &ruleIniSize
 	rules["ipv4"] = &ruleIPv4
 	rules["ipv6"] = &ruleIPv6
 	rules["logCursor"] = &ruleLogCursor
@@ -904,6 +913,7 @@ func init() {
 	rules["sshKey"] = &ruleSSHKey
 	rules["sshKnownHosts"] = &ruleSSHKnownHosts
 	rules["sshPrivateKey"] = &ruleSSHPrivateKey
+	rules["timeZone"] = &ruleTimeZone
 	rules["tsigName"] = &ruleTSIGName
 	rules["tsigSecret"] = &ruleTSIGSecret
 	rules["unixUser"] = &ruleUnixUser
@@ -917,6 +927,9 @@ func init() {
 
 // The types of DNS record that a user can make.
 var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"}
+
+// The values of a php.ini setting that is on or off.
+var iniBooleans = []string{"On", "Off", "on", "off", "1", "0"}
 
 // The states of an entry of the delivery log of a mail server.
 var mailLogStatuses = []string{"accepted", "delivered", "junk", "deferred", "bounced", "refused"}
@@ -944,6 +957,12 @@ const MaxArchivePaths = 2000
 
 // MaxBuildCommands: The largest number of build commands of a deploy.
 const MaxBuildCommands = 10
+
+// MaxCacheExcludePaths: The largest number of paths that the page cache of a website does not keep.
+const MaxCacheExcludePaths = 50
+
+// MaxCacheTtl: The longest time in seconds that the page cache keeps a page of a website.
+const MaxCacheTtl = 86400
 
 // MaxCertificateBytes: The largest size of a certificate chain or of a private key in PEM format, in bytes.
 const MaxCertificateBytes = 65536
@@ -1011,6 +1030,9 @@ const MaxLogEntries = 1000
 // MaxLogFilters: The largest number of status codes or of methods in a search in the logs.
 const MaxLogFilters = 10
 
+// MinLowCacheTtl: The shortest time in seconds that the page cache keeps a page of a website.
+const MinLowCacheTtl = 60
+
 // MinLowSignInLimit: The smallest sign-in limit of a website that is not 0.
 const MinLowSignInLimit = 3
 
@@ -1038,8 +1060,37 @@ const MaxSignInLimit = 600
 // MaxSignInPaths: The largest number of sign-in paths of a website.
 const MaxSignInPaths = 20
 
+// MaxWordpressPlugins: The largest number of plugins that the agent installs with a new WordPress site.
+const MaxWordpressPlugins = 10
+
 // MaxWordpressUpdates: The largest number of plugins or themes in one update of a WordPress site.
 const MaxWordpressUpdates = 200
 
 // MaxWpCliArguments: The largest number of arguments of one WP-CLI command.
 const MaxWpCliArguments = 40
+
+// phpIni has each php.ini setting that a website can change, by its key.
+var phpIni = map[string]*IniSetting{}
+
+func init() {
+	phpIni["allow_url_fopen"] = &IniSetting{Type: "bool"}
+	phpIni["date.timezone"] = &IniSetting{Type: "timezone"}
+	phpIni["display_errors"] = &IniSetting{Type: "bool"}
+	phpIni["error_reporting"] = &IniSetting{Type: "enum", Values: []string{"E_ALL", "E_ALL & ~E_DEPRECATED", "E_ALL & ~E_DEPRECATED & ~E_NOTICE", "E_ALL & ~E_NOTICE", "E_ERROR | E_WARNING | E_PARSE"}, Bare: true}
+	phpIni["max_execution_time"] = &IniSetting{Type: "int", Min: 1, Max: 3600, Unit: "seconds"}
+	phpIni["max_file_uploads"] = &IniSetting{Type: "int", Min: 1, Max: 1000}
+	phpIni["max_input_time"] = &IniSetting{Type: "int", Min: 1, Max: 3600, Unit: "seconds"}
+	phpIni["max_input_vars"] = &IniSetting{Type: "int", Min: 100, Max: 100000}
+	phpIni["memory_limit"] = &IniSetting{Type: "size", Min: 16777216, Max: 1099511627776, MemoryBound: true}
+	phpIni["opcache.max_accelerated_files"] = &IniSetting{Type: "int", Min: 200, Max: 1000000}
+	phpIni["opcache.memory_consumption"] = &IniSetting{Type: "int", Min: 8, Max: 1048576, Unit: "megabytes", MemoryBound: true}
+	phpIni["opcache.revalidate_freq"] = &IniSetting{Type: "int", Min: 0, Max: 3600, Unit: "seconds"}
+	phpIni["opcache.validate_timestamps"] = &IniSetting{Type: "bool"}
+	phpIni["output_buffering"] = &IniSetting{Type: "int", Min: 0, Max: 1048576, Unit: "bytes"}
+	phpIni["post_max_size"] = &IniSetting{Type: "size", Min: 1, Max: 17179869184}
+	phpIni["realpath_cache_size"] = &IniSetting{Type: "size", Min: 4096, Max: 67108864}
+	phpIni["session.gc_maxlifetime"] = &IniSetting{Type: "int", Min: 60, Max: 2592000, Unit: "seconds"}
+	phpIni["short_open_tag"] = &IniSetting{Type: "bool"}
+	phpIni["upload_max_filesize"] = &IniSetting{Type: "size", Min: 1, Max: 17179869184}
+	phpIni["zlib.output_compression"] = &IniSetting{Type: "bool"}
+}

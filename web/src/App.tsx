@@ -3,6 +3,7 @@ import { useStore } from "./api/hooks";
 import { retryLoad, signOut } from "./api/store";
 import { BrandTheme } from "./components/Brand";
 import { Layout } from "./components/Layout";
+import { PanelLanguage } from "./i18n/Language";
 import { HOME, canOpen } from "./lib/roles";
 import { AccountPage } from "./pages/AccountPage";
 import { AlertsPage } from "./pages/AlertsPage";
@@ -21,10 +22,12 @@ import { ImportsPage } from "./pages/ImportsPage";
 import { JobsPage } from "./pages/JobsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NewWebsitePage } from "./pages/NewWebsitePage";
+import { OpenWebsitePage } from "./pages/OpenWebsitePage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { NetworkPage } from "./pages/NetworkPage";
 import { ForgotPasswordPage, ResetPasswordPage } from "./pages/PasswordResetPages";
 import { PlansPage } from "./pages/PlansPage";
+import { ServerGroupsPage } from "./pages/ServerGroupsPage";
 import { ServersPage } from "./pages/ServersPage";
 import { SetPasswordPage } from "./pages/SetPasswordPage";
 import { SetTotpPage } from "./pages/SetTotpPage";
@@ -85,6 +88,7 @@ export function App() {
   return (
     <>
       <BrandTheme />
+      <PanelLanguage />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -98,6 +102,7 @@ export function App() {
             <Route path="network" element={<NetworkPage />} />
             <Route path="servers" element={<ServersPage />} />
             <Route path="servers/:id" element={<ServersPage />} />
+            <Route path="server-groups" element={<ServerGroupsPage />} />
             <Route path="updates" element={<UpdatesPage />} />
             <Route path="customers" element={<CustomersPage />} />
             <Route path="customers/:tab" element={<CustomersPage />} />
@@ -107,6 +112,7 @@ export function App() {
             <Route path="websites" element={<WebsitesPage />} />
             <Route path="websites/new" element={<NewWebsitePage />} />
             <Route path="websites/:id" element={<WebsiteDetailPage />} />
+            <Route path="websites/:id/open" element={<OpenWebsitePage />} />
             <Route path="websites/:id/:tab" element={<WebsiteDetailPage />} />
             <Route path="files" element={<FilesPage />} />
             <Route path="databases" element={<DatabasesPage />} />

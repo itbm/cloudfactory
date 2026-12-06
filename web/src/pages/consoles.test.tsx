@@ -36,6 +36,7 @@ describe("the console of each role", () => {
       "Overview",
       "Finish setup",
       "Servers",
+      "Server groups",
       "Network",
       "Images and updates",
       "Customers",

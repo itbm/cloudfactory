@@ -12,6 +12,7 @@ import { Card, Field, FormError, PageHeader, Status } from "../components/ui";
 import { EdgePagesCard } from "../features/EdgePages";
 import { longDate, relativeTime } from "../lib/format";
 import { THEME_CHOICES, type Scheme, type ThemeChoice } from "../lib/theme";
+import { LANGUAGES } from "../i18n";
 import { CopyField } from "./website/AccessTab";
 
 /** The largest logo, as the API checks it. */
@@ -36,8 +37,8 @@ const SCHEMES: Scheme[] = ["light", "dark"];
 type BrandChange = { [K in keyof BrandFields]?: BrandFields[K] | null };
 
 /**
- * The name, colour, logo, support email and default theme of a brand, with a preview in the
- * two themes. "fallback" gives the values that the panel shows for an empty field.
+ * The name, colour, logo, support email, default theme and default language of a brand, with a
+ * preview in the two themes. "fallback" gives the values that the panel shows for an empty field.
  */
 export function BrandForm({ saved, fallback, onSave, description }: {
   saved: BrandFields;
@@ -50,6 +51,7 @@ export function BrandForm({ saved, fallback, onSave, description }: {
   const [logo, setLogo] = useState<string | null>(saved.logo ?? null);
   const [email, setEmail] = useState(saved.supportEmail ?? "");
   const [theme, setTheme] = useState<ThemeChoice>(saved.theme ?? "system");
+  const [locale, setLocale] = useState(saved.locale ?? "");
   const [logoError, setLogoError] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,7 +73,7 @@ export function BrandForm({ saved, fallback, onSave, description }: {
 
   const save = async () => {
     setBusy(true); setError(null); setDone(false);
-    const change: BrandChange = { name: name.trim() || null, colour: colour.trim() || null, logo, supportEmail: email.trim() || null, theme: theme === "system" ? null : theme };
+    const change: BrandChange = { name: name.trim() || null, colour: colour.trim() || null, logo, supportEmail: email.trim() || null, theme: theme === "system" ? null : theme, locale: locale || null };
     try {
       await onSave(change);
       setDone(true);
@@ -86,7 +88,7 @@ export function BrandForm({ saved, fallback, onSave, description }: {
     <Card title="Name, colour and logo">
       <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <p className="muted" style={{ marginBottom: 16 }}>{description}</p>
-        <FormError error={error} shown={["name", "colour", "logo", "supportEmail", "theme", "branding.name", "branding.colour", "branding.logo", "branding.supportEmail", "branding.theme"]} />
+        <FormError error={error} shown={["name", "colour", "logo", "supportEmail", "theme", "locale", "branding.name", "branding.colour", "branding.logo", "branding.supportEmail", "branding.theme", "branding.locale"]} />
         <div className="brand-form">
           <div>
             <Field label="Name" hint={`Shown in the menu, on the sign-in page and in the browser tab. Empty: ${fallback.name}.`} error={error?.fields.name ?? error?.fields["branding.name"]}>
@@ -120,6 +122,14 @@ export function BrandForm({ saved, fallback, onSave, description }: {
               {(p) => (
                 <select {...p} className="select" value={theme} onChange={(e) => setTheme(e.target.value as ThemeChoice)}>
                   {THEME_CHOICES.map((c) => <option key={c} value={c}>{THEME_LABEL[c]}</option>)}
+                </select>
+              )}
+            </Field>
+            <Field label="Default language" hint="The language of a user who did not select one. Each user can select a language in the user menu." error={error?.fields.locale ?? error?.fields["branding.locale"]}>
+              {(p) => (
+                <select {...p} className="select" value={locale} onChange={(e) => setLocale(e.target.value)}>
+                  <option value="">The language of the browser, else English</option>
+                  {LANGUAGES.map((l) => <option key={l.tag} value={l.tag} lang={l.tag}>{l.name}</option>)}
                 </select>
               )}
             </Field>
@@ -166,6 +176,7 @@ export function DefaultBrandSettings() {
     logo: saved.logo ?? undefined,
     supportEmail: saved.supportEmail ?? undefined,
     theme: saved.theme === "system" ? undefined : saved.theme,
+    locale: saved.locale ?? undefined,
   };
   return (
     <div className="stack">

@@ -49,6 +49,15 @@ type fakeEdge struct {
 	brands []string
 	// certs are the certificates from the panel that SetCertificates got last.
 	certs []caddy.Certificate
+	// purges are the hosts of each purge of the page cache.
+	purges [][]string
+}
+
+func (f *fakeEdge) Purge(_ context.Context, hosts []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.purges = append(f.purges, hosts)
+	return nil
 }
 
 func (f *fakeEdge) SetCertificates(_ context.Context, certs []caddy.Certificate) error {

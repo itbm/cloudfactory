@@ -58,7 +58,8 @@ func (h *Host) EnsureStorageInstanceUser(ctx context.Context, unixUser, home str
 }
 
 // SetStorageInstanceQuota sets the user quota of the Unix user of a storage instance on the
-// file system at mount. 0 bytes removes the limit.
+// file system at mount. The limits are the same as the limits of a database server
+// (SetDatabaseQuota): the number of files comes from the bytes. 0 bytes removes the limit.
 func (h *Host) SetStorageInstanceQuota(ctx context.Context, unixUser, mount string, bytes int64) error {
 	if err := CheckStorageInstanceUser(unixUser); err != nil {
 		return err

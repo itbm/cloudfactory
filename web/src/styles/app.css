@@ -307,6 +307,7 @@ p { margin: 0; }
 .user-menu-list button[aria-checked="true"] { font-weight: 600; }
 .user-menu-list button[aria-checked="true"] > svg:last-child { color: var(--primary-text); }
 .user-menu-label { flex: 1; min-width: 0; }
+.user-menu-tag { flex: none; width: 16px; color: var(--text-muted); font-size: 11px; font-weight: 600; text-align: center; text-transform: uppercase; }
 .user-menu-note { color: var(--text-muted); font-weight: 400; }
 .user-menu-title { padding: 6px 10px 2px; color: var(--text-muted); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .user-menu-error { padding: 6px 10px; color: var(--danger); font-size: 13px; }
@@ -828,7 +829,7 @@ a.cell-title:hover { text-decoration: underline; }
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow-popover);
 }
-.notifications-panel header { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; }
+.notifications-panel header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; padding: 6px 8px; }
 .notifications-panel ul { margin: 0; padding: 0; list-style: none; max-height: 60vh; overflow-y: auto; }
 .notifications-panel li a { display: block; padding: 10px 8px; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; }
 .notifications-panel li a:hover { background: var(--surface-muted); }

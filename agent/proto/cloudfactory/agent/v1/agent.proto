@@ -31,6 +31,9 @@ service AgentService {
   // Makes a backup of all folders and messages of one mailbox in the restic repository of
   // this server.
   rpc BackupMailbox(BackupMailboxRequest) returns (JobAccepted);
+  // Makes an encrypted backup of the panel on the panel server: a dump of the panel database,
+  // the settings and the certificates of the panel, and the identity of the agent.
+  rpc BackupPanel(BackupPanelRequest) returns (JobAccepted);
   // Reads the versions of WordPress, of its plugins and of its themes, and the updates that
   // are available. The result has the inventory.
   rpc CheckWordPress(CheckWordPressRequest) returns (JobAccepted);
@@ -80,6 +83,7 @@ service AgentService {
   rpc OpenTerminal(OpenTerminalRequest) returns (JobAccepted);
   rpc PrepareMailNode(PrepareMailNodeRequest) returns (JobAccepted);
   rpc PruneBackups(PruneBackupsRequest) returns (JobAccepted);
+  rpc PurgeWebsiteCache(PurgeWebsiteCacheRequest) returns (JobAccepted);
   rpc Reboot(HostRequest) returns (JobAccepted);
   rpc ReceiveDatabaseServer(ReceiveDatabaseServerRequest) returns (JobAccepted);
   rpc ReceiveWebsite(ReceiveWebsiteRequest) returns (JobAccepted);
@@ -468,11 +472,17 @@ message Autoresponder {
   // The period of the autoresponder, in RFC 3339 (UTC). Empty: no start, or no end.
   string starts_at = 4;
   string ends_at = 5;
-  // Only in an answer: the name of the active Sieve script of the mailbox, for example the
-  // filter rules that the user made in the webmail. The mail server runs one script for each
-  // mailbox, so the autoresponder stops this script when it is on. Empty: no other script is
-  // active.
+  // Only in an answer: the name of the Sieve script with the filter rules of the mailbox that
+  // stop while the autoresponder is on, for example the rules of a mail program. While the
+  // autoresponder is off, the script is active. While it is on, the script stopped. The mail
+  // server runs one script for each mailbox. The filter rules of the webmail include the
+  // autoresponder, so they do not stop. Empty: no rules stop, or the autoresponder is on and
+  // the mailbox has more than one script, so the agent does not know which script stopped.
+  // The answer of SetAutoresponder names the script that it stopped.
   string filter_script = 6;
+  // Only in an answer: true when the agent makes filter_script active again when it turns off
+  // the autoresponder.
+  bool filter_script_restarts = 7;
 }
 
 message SetAutoresponderRequest {
@@ -778,6 +788,34 @@ message RestoreRequest {
   // Scope "database": the ID of the customer of the website. It is necessary for a website
   // of a different server.
   string customer = 12;
+  // Scope "website": the databases to restore with the files. The agent checks the dump of
+  // each database before it changes the website. Then it restores the files, and then the
+  // databases.
+  repeated DatabaseRestore databases = 13;
+}
+
+// A database of a full restore of a website.
+message DatabaseRestore {
+  string engine = 1;
+  string name = 2;
+  // The SHA-256 hash of the dump at backup time.
+  string dump_sha256 = 3;
+  // The ID of its database server.
+  string database_server = 4;
+}
+
+// G05: a backup of the panel. The repository has its own password: the recovery key in a file
+// that only root on the panel server can read. The panel does not have the recovery key, so
+// the request has no RESTIC_PASSWORD.
+message BackupPanelRequest {
+  string job_id = 1;
+  // "scheduled", "manual" or "update" (the backup before an update of the panel).
+  string kind = 2;
+  // The restic repository of the panel backups, for example "s3:s3.amazonaws.com/bucket/panel".
+  string target = 3;
+  map<string, string> credentials = 4;
+  // When set, the agent removes the snapshots of this kind that the policy does not keep.
+  Retention retention = 5;
 }
 
 // Makes a backup of one mailbox. The snapshot has the tags "mailbox=<mailbox_id>" and
@@ -1565,6 +1603,10 @@ message InstallWordPressRequest {
   // The address of the site: "https://" and the name of the website. The edge proxy can serve
   // the name later, when the owner verifies the domain.
   string url = 12;
+  // The slugs of the plugins from WordPress.org that the agent installs and activates after
+  // WordPress, for example "woocommerce". Up to 10. A plugin that does not install does not stop
+  // the install: the result gives its error.
+  repeated string plugins = 13;
 }
 
 message CheckWordPressRequest {

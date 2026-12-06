@@ -34,6 +34,8 @@ type Edge interface {
 	EnsureBase(ctx context.Context) error
 	Apply(ctx context.Context, s caddy.Site) error
 	Remove(ctx context.Context, websiteID string) error
+	// Purge removes the pages of some hosts from the page cache.
+	Purge(ctx context.Context, hosts []string) error
 	// PanelCertificate gives the certificate method of the panel domain, or "" with no panel.
 	PanelCertificate(ctx context.Context, domain string) (string, error)
 	SetPanelCertificate(ctx context.Context, domain, method string) error
@@ -109,6 +111,12 @@ type Deps struct {
 	Exports ExportUploader
 	// ResticPasswordFile holds the encryption key of the backups.
 	ResticPasswordFile string
+	// PanelRecoveryKeyFile holds the recovery key of the panel backups (panelbackup.go). Only
+	// root can read it. The panel does not have the key.
+	PanelRecoveryKeyFile string
+	// AgentConfigFile is the settings file of the agent. A backup of the panel has it, so that
+	// a restore keeps the identity of the agent of the panel server.
+	AgentConfigFile string
 	// DataDir holds the state of the agent. Only root can read it. The agent keeps database
 	// dumps and restores there, not in the home directory of a website (CF-05, CF-06).
 	DataDir string
@@ -205,6 +213,9 @@ type Deps struct {
 	PublicAddresses []string
 	// InterfaceAddrs gives the addresses of the network interfaces. Nil means net.InterfaceAddrs.
 	InterfaceAddrs func() ([]net.Addr, error)
+	// CacheToken gives the purge token of a website for the must-use plugin of WordPress
+	// (edgehooks.Token). Nil means no plugin.
+	CacheToken func(websiteID string) string
 	// SftpReady checks that the SFTP container answers on a port. Nil means an SSH connection
 	// to quadlet.ServiceAddress. Tests replace it.
 	SftpReady func(ctx context.Context, port int) error

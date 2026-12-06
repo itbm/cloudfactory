@@ -320,6 +320,9 @@ func (d *Deps) allowJail(args, env []string) error {
 	if c.keyFile && d.ResticPasswordFile != "" {
 		shown = append(shown, d.ResticPasswordFile)
 	}
+	if c.panelKey {
+		shown = append(shown, d.PanelRecoveryKeyFile)
+	}
 	if c.sshDir != "" {
 		shown = append(shown, c.sshDir)
 	}
@@ -340,6 +343,9 @@ type resticCommand struct {
 	stdin bool
 	// sshDir is the directory of the SSH files of a command on an SFTP target.
 	sshDir string
+	// panelKey is true when restic reads the recovery key of the panel backups. restic can
+	// then only make, list and remove the panel backups (panelbackup.go).
+	panelKey bool
 }
 
 // checkRestic checks a restic command against the forms of the policy (resticArgs).
@@ -363,10 +369,14 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 	sftp := isSFTP(args[1])
 	args = args[2:]
 	if len(args) >= 2 && args[0] == "--password-file" {
-		if args[1] != d.ResticPasswordFile {
+		switch {
+		case args[1] == d.ResticPasswordFile:
+			c.keyFile = true
+		case d.PanelRecoveryKeyFile != "" && args[1] == d.PanelRecoveryKeyFile:
+			c.panelKey = true
+		default:
 			return errors.New("restic can read only the key file of the agent")
 		}
-		c.keyFile = true
 		args = args[2:]
 	}
 	// An SFTP target: ssh gets only the fixed options with the SSH files of this command, not
@@ -386,6 +396,9 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 	}
 	command, args := args[3], args[4:]
 	c.command = command
+	if c.panelKey {
+		return d.panelResticArgs(command, args, c)
+	}
 	snapshots := func(ids []string) bool {
 		return len(ids) > 0 && !slices.ContainsFunc(ids, func(id string) bool { return !snapshotID.MatchString(id) })
 	}
@@ -456,7 +469,8 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		c.paths = []string{args[0], args[1]}
 		return nil
 	case "restore":
-		if len(args) != 5 || !snapshotID.MatchString(args[0]) || args[1] != "--target" || args[3] != "--include" {
+		// One include, or two for a full website with its databases: the files and the dumps.
+		if (len(args) != 5 && len(args) != 7) || !snapshotID.MatchString(args[0]) || args[1] != "--target" || args[3] != "--include" || (len(args) == 7 && args[5] != "--include") {
 			break
 		}
 		// The target is the directory of a restore job, which only root can read.
@@ -469,9 +483,11 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		if entries, err := os.ReadDir(args[2]); err != nil || len(entries) != 0 {
 			return errors.New("restic can restore only into a new, empty directory of a restore job")
 		}
-		include := args[4]
-		if filepath.Clean(include) != include || !(strings.HasPrefix(include, d.Host.SitesDir+"/") || strings.HasPrefix(include, filepath.Join(d.DataDir, "dumps")+"/")) {
-			return errors.New("restic can restore only the files and the database dumps of a website")
+		for i := 4; i < len(args); i += 2 {
+			include := args[i]
+			if filepath.Clean(include) != include || !(strings.HasPrefix(include, d.Host.SitesDir+"/") || strings.HasPrefix(include, filepath.Join(d.DataDir, "dumps")+"/")) {
+				return errors.New("restic can restore only the files and the database dumps of a website")
+			}
 		}
 		return nil
 	}

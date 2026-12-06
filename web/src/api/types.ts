@@ -427,6 +427,10 @@ export interface Server {
   id: string;
   name: string;
   location: string;
+  /** The server group of the server (api/serverGroups.ts). Undefined: no group. */
+  serverGroupId?: string;
+  /** False: the panel puts no new website on the server. */
+  acceptsWebsites: boolean;
   roles: ServerRole[];
   agentVersion: string;
   cpuPercent: number;
@@ -767,11 +771,13 @@ export interface Autoresponder {
   /** RFC 3339 in UTC. Null: no start, or no end. */
   startsAt: string | null;
   endsAt: string | null;
-  /** Not null: the active filter rules (Sieve script) of the mailbox. They stop when the autoresponder is on. */
+  /** Not null: the filter rules (Sieve script) that stop while the autoresponder is on, for example the rules of a mail program. The filter rules of the webmail do not stop. */
   filterScript: string | null;
+  /** True: the filter rules of filterScript start again when the panel turns off the autoresponder. */
+  filterScriptRestarts: boolean;
 }
 
-export type AutoresponderInput = Omit<Autoresponder, "filterScript">;
+export type AutoresponderInput = Omit<Autoresponder, "filterScript" | "filterScriptRestarts">;
 
 /**
  * A backup of a mailbox: a restic snapshot of all folders and messages, in the repository of
@@ -1073,6 +1079,8 @@ export interface Plan {
    * does not give it.
    */
   networks?: number;
+  /** The server group of the new websites of the plan (api/serverGroups.ts). Null: each server that is not reserved. */
+  serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
 }
@@ -1386,11 +1394,6 @@ export interface State {
   /** The theme and the language that the user chose (api/interface.ts). */
   interface?: InterfacePreferences;
   jobs: Job[];
-  /** The fingerprint of the panel CA for the join command. */
-  joinCaSha256?: string;
-  /** The installation script of the release of the panel, for the join command. */
-  joinInstallUrl?: string;
-  joinToken: string;
   mailAliases: MailAlias[];
   mailClusters: MailCluster[];
   mailDomains: MailDomain[];
