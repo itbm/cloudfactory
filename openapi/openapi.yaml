@@ -15,9 +15,9 @@ info:
     A GET request that shows a secret needs the write scope: the TSIG key of the zone transfers
     (`dns:write`), the TSIG key of a secondary DNS server and the password of the backup
     repository (`platform:write`). The settings that apply to all customers need the scope
-    `platform`: the plans (POST and PATCH), the default brand, the backup policy, the secondary
-    DNS servers and the single sign-on providers. A sign-in session gets the scopes of the team
-    role of the user (TeamRole).
+    `platform`: the plans (POST, PATCH and DELETE), the default brand, the backup policy, the
+    secondary DNS servers and the single sign-on providers. A sign-in session gets the scopes of
+    the team role of the user (TeamRole).
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only

@@ -996,7 +996,8 @@ directory with mode 0700:
   for it (`allowedPlanIds`) and the plans that it made. A plan of a reseller must fit in the
   plan of the reseller, and only the customers below that reseller can have it. The websites,
   database servers, mailboxes, mail storage, DNS zones and named networks of all customers
-  below a reseller also count against the plan of the reseller.
+  below a reseller also count against the plan of the reseller. To make, change or delete its
+  own plans, a reseller needs the scopes `customers:write` and `platform:write`.
 - Only an administrator or the direct reseller of a customer can change the plan or the
   suspension of the customer. A reseller further up suspends the reseller between them. Thus a
   reseller below cannot lift a suspension that a reseller above set.
