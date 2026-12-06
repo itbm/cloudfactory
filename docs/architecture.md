@@ -1492,8 +1492,9 @@ shows the public key.
 
 The job `Deploy` has these steps:
 
-1. **Get the code.** The agent clones the branch into `releases/<release ID>` in the
-   directory of the website.
+1. **Get the code.** The agent gets the last commit of the branch into
+   `releases/<release ID>` in the directory of the website. The Git directory is in the home
+   directory of the website user, not in the release (`GIT_DIR`), and Git runs no hook.
 2. **Build.** The agent runs the build commands in that directory.
 3. **Migrate the database.** The agent runs the migration command, if the source has one.
    This step is the last step before the switch. When a build command fails, no migration

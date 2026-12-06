@@ -133,6 +133,11 @@ The product specification, section 6.4, gives the requirements.
 - A check of the branch for a deploy on a schedule runs `git ls-remote` in the build
   container of the website, as the website user, with the deploy key of the website. The
   host of the agent runs no Git command. The agent removes the key after the check.
+- The website can write in a new release while the step "Get the code" writes the files. The
+  Git directory of that step is thus not in the release. It is in the home directory of the
+  website user, which the website and SFTP cannot open, and only the build container mounts
+  it. Git runs no hook. Thus the website cannot give Git a hook or a configuration file that
+  reads the deploy key.
 - The migration command runs in the build container, before the switch, with the build
   secrets. A customer controls this command, as it controls the build commands.
 - A deploy that builds the image of a website from a Dockerfile runs Buildah in the builder

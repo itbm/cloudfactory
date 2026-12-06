@@ -98,7 +98,7 @@ func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
 	var fetch, build string
 	for _, c := range f.Calls {
 		if strings.HasPrefix(c, buildStart) {
-			if strings.Contains(c, "git clone") {
+			if strings.Contains(c, "git init") {
 				fetch = c
 			} else {
 				build = c
@@ -106,7 +106,7 @@ func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
 		}
 	}
 	// Git runs in the builder: the image of the release does not exist yet.
-	if !strings.Contains(fetch, "--userns=keep-id --cap-drop=all --security-opt=no-new-privileges --read-only") || !strings.Contains(fetch, " "+testBuilder+" sh -c set -e\ngit clone") {
+	if !strings.Contains(fetch, "--userns=keep-id --cap-drop=all --security-opt=no-new-privileges --read-only") || !strings.Contains(fetch, " "+testBuilder+" sh -c set -e\nexport GIT_WORK_TREE") {
 		t.Errorf("fetch = %s", fetch)
 	}
 	for _, want := range []string{
@@ -251,7 +251,7 @@ func TestGitRunsInTheBuilderForACustomImage(t *testing.T) {
 	}
 	// Git runs in the builder, and the build commands run in the image of the website, which
 	// the agent pulled first.
-	if fetch, _ := called(f, buildStart); !strings.Contains(fetch, " "+testBuilder+" sh -c set -e\ngit clone") {
+	if fetch, _ := called(f, buildStart); !strings.Contains(fetch, " "+testBuilder+" sh -c set -e\nexport GIT_WORK_TREE") {
 		t.Errorf("fetch = %s", fetch)
 	}
 	builds := buildCalls(f)
@@ -268,7 +268,7 @@ func TestGitRunsInTheBuilderForACustomImage(t *testing.T) {
 	if err := run(t)(d.Deploy(deployRequest())); err != nil {
 		t.Fatal(err)
 	}
-	if fetch, _ := called(f, buildStart); !strings.Contains(fetch, " "+siteImage+" sh -c set -e\ngit clone") {
+	if fetch, _ := called(f, buildStart); !strings.Contains(fetch, " "+siteImage+" sh -c set -e\nexport GIT_WORK_TREE") {
 		t.Errorf("fetch = %s", fetch)
 	}
 }

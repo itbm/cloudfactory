@@ -46,10 +46,20 @@ const (
 
 // fetchScript gets one commit of a branch into the working directory and writes its ID and
 // its subject. "$1" is the branch and "$2" is the repository.
+//
+// The website can write in the release while Git writes the files, so the Git directory is not
+// in the release: it is gitDirPath, which only the build container mounts (GIT_DIR). Git thus
+// never reads a configuration file or a hook that the website wrote, and no hook can read the
+// deploy key. Git runs no hook at all.
 const fetchScript = `set -e
-git clone --quiet --depth 1 --single-branch --branch "$1" -- "$2" .
-git log -1 --format='cf-commit:%H %s'
-rm -rf .git`
+export GIT_WORK_TREE="$PWD"
+git init --quiet --template=
+git -c core.hooksPath=/dev/null fetch --quiet --depth 1 -- "$2" "refs/heads/$1"
+git -c core.hooksPath=/dev/null checkout --quiet --force FETCH_HEAD
+git log -1 --format='cf-commit:%H %s' FETCH_HEAD`
+
+// gitDirPath is the place of the Git directory of a deploy in the build container.
+const gitDirPath = "/run/cf-git"
 
 // deployKeyPath is the place of the private SSH key in the build container.
 const deployKeyPath = "/run/cf-deploy-key"
@@ -364,6 +374,18 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 			}
 			// Git never asks for a name or a password: the job has no terminal.
 			options = append(options, "--env=GIT_TERMINAL_PROMPT=0")
+			// The Git directory is in the home directory of the website user, which the website
+			// and SFTP cannot open (fetchScript).
+			gitDir := filepath.Join(d.deployFiles(user), id+".git")
+			if _, err := d.asUser(ctx, user, "", "sh", "-c", `umask 077 && rm -rf -- "$1" && mkdir -p -- "$1"`, "sh", gitDir); err != nil {
+				return err
+			}
+			defer func() {
+				if _, err := d.asUser(context.WithoutCancel(ctx), user, "", "rm", "-rf", "--", gitDir); err != nil {
+					slog.Warn("remove the Git directory of the deploy", "website", w.GetId(), "err", err)
+				}
+			}()
+			options = append(options, "--volume="+gitDir+":"+gitDirPath+":Z", "--env=GIT_DIR="+gitDirPath)
 			out, err := d.buildWith(ctx, orDefault(d.BuildLimit, 20*time.Minute), gitImage, w, path.Join("/app", ReleasesDir, id), options, fetchScript, req.GetBranch(), req.GetRepository())
 			if err != nil {
 				if keyErr := hostKeyError(err); keyErr != nil {
