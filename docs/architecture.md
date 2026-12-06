@@ -2740,13 +2740,17 @@ updated websites back to the old tag.
 The panel changes a website only when its job succeeds. The website then gets the new tag, and
 the digest of the job in `image_pin`, because the image keeps the old digest until the end of
 the rollout. Thus its later jobs do not go back to the old version. An empty digest pulls the
-tag. A job that fails, or that the roll back stops, changes nothing in the panel. A job that
-the panel sends while the update runs has the version of before the update, because the update
-can fail. The agent runs that job after the update, so the panel then sends the new version
-again (`RolloutEngine::updated`). When a deploy or a go back is in progress, the panel sends it
-when that job is complete (`thenRuntime`). When this change fails, the website gets the version
-of the last such job again. A roll back gives the old tag and no `image_pin`. A website that
-changes to a different image during the rollout does not get the update.
+tag. A job that fails, or that the roll back stops, changes nothing in the panel.
+
+A job that the panel sends while the update runs has the version of before the update, because
+the update can fail. The agent runs that job after the update. Thus when the update succeeds,
+the panel sends the new version again after that job, and the failure data of that job gets
+the version of the update (`RolloutEngine::updated`). When a deploy or a go back is in
+progress, the panel sends the new version when that job is complete (`thenRuntime`).
+
+A website whose deploy or go back is in progress gets the update in a later stage. A roll back
+gives the old tag and no `image_pin`, and it also waits for a deploy or a go back. A website
+that changes to a different image during the rollout does not get the update.
 
 At the end of a rollout, the updated websites that run the new version lose their
 `image_pin`. A different website keeps the old tag. It also keeps the old digest in

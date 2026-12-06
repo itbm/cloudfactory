@@ -120,9 +120,10 @@ class RolloutEngine
         // The image has the previous version until the end of the rollout. Thus the website
         // gets the previous tag with the digest of the image, and no pin.
         $previous = ['image_tag' => $rollout->from_tag, 'image_pin' => null];
-        // The job would wait behind the deploy or the go back of the website, with the image of
-        // before that job. The panel sends it when that job is complete (ImageBuilds).
-        if (ImageBuilds::busy($website) && ImageBuilds::sendAfterJob($website, $title, $rollout->from_tag)) {
+        // The job would wait behind the deploy or the go back of the website, with the image and
+        // the release of before that job. The panel sends it when that job is complete
+        // (ImageBuilds).
+        if (ImageBuilds::lockOpenJob($website) !== null && ImageBuilds::sendAfterJob($website, $title, $rollout->from_tag)) {
             $website->update($previous);
 
             return;
@@ -183,38 +184,67 @@ class RolloutEngine
      * The agent runs such a job after the update, and the payload of a job does not change. So
      * the panel sends the new version again after that job. When a deploy or a go back is in
      * progress, the panel sends it when that job is complete, with the release of that job
-     * (ImageBuilds::sendAfterJob). When this change fails, the website gets the version of the
-     * last such job, unless the website changed after this change (revertIf).
+     * (ImageBuilds::sendAfterJob). When such a job fails, it puts back the version of the update,
+     * not the version of before the update (reverted).
      */
     private function updated(Rollout $rollout, AgentJob $job): void
     {
         $website = Website::with(['image', 'domains', 'server'])->find($job->website_id);
-        if ($website === null || $website->image_id !== $rollout->image_id) {
+        if ($website === null) {
             return;
         }
+        $version = ['digest' => (string) ($job->payload['website']['imageDigest'] ?? '')];
         // The deploy or the go back first, and then the website: the order of JobOutcome.
         $deploy = ImageBuilds::lockOpenJob($website);
-        $version = ['digest' => (string) ($job->payload['website']['imageDigest'] ?? '')];
+        $website->refresh();
+        $this->reverted($rollout, $website, $job, $version);
+        if ($website->image_id !== $rollout->image_id || $website->built_image !== null) {
+            return;
+        }
         $website->update(['image_tag' => $rollout->to_tag, 'image_pin' => $version]);
 
         $reference = $rollout->image->reference.':';
-        $last = AgentJob::where('website_id', $website->id)->whereKeyNot($job->id)->whereNull('finished_at')
-            ->orderBy('created_at')->orderBy('id')->get(['id', 'payload'])
-            ->filter(fn (AgentJob $open) => str_starts_with((string) ($open->payload['website']['image'] ?? ''), $reference)
-                && ($open->payload['website']['image'] !== $reference.$rollout->to_tag || (string) ($open->payload['website']['imageDigest'] ?? '') !== $version['digest']))
-            ->last();
-        if ($last === null) {
+        $behind = AgentJob::where('website_id', $website->id)->whereKeyNot($job->id)->whereNull('finished_at')->get(['id', 'payload'])
+            ->contains(fn (AgentJob $open) => str_starts_with((string) ($open->payload['website']['image'] ?? ''), $reference)
+                && ($open->payload['website']['image'] !== $reference.$rollout->to_tag || (string) ($open->payload['website']['imageDigest'] ?? '') !== $version['digest']));
+        if (! $behind) {
             return;
         }
+        // No "revert": when this change fails, the website keeps the version of the update.
         $title = "Update {$rollout->image->name} to {$rollout->to_tag}";
-        $more = [
-            'revert' => ['image_tag' => substr((string) $last->payload['website']['image'], strlen($reference)), 'image_pin' => ['digest' => (string) ($last->payload['website']['imageDigest'] ?? '')]],
-            'revertIf' => ['image_id' => $rollout->image_id, 'image_pin' => $version],
-        ];
-        if ($deploy !== null && ImageBuilds::sendAfterJob($website, $title, $rollout->to_tag, $more)) {
+        if ($deploy !== null && ImageBuilds::sendAfterJob($website, $title, $rollout->to_tag)) {
             return;
         }
-        $this->dispatcher->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + $more, $title, $website, $rollout->to_tag);
+        $this->dispatcher->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website), $title, $website, $rollout->to_tag);
+    }
+
+    /**
+     * The open jobs of a website that the panel sent while its update ran have the version of
+     * before the update in their failure data ("revert", "previousTag"). When such a job fails,
+     * the agent keeps the container of the update. So the failure data gets the version of the
+     * update: the new tag and the pin of the job.
+     *
+     * @param  array{digest: string}  $version
+     */
+    private function reverted(Rollout $rollout, Website $website, AgentJob $job, array $version): void
+    {
+        foreach (AgentJob::where('website_id', $website->id)->whereKeyNot($job->id)->whereNull('finished_at')->get(['id', 'payload']) as $open) {
+            $p = $open->payload;
+            $revert = $p['revert'] ?? null;
+            if (is_array($revert)) {
+                // The image that the job puts back. A job of a different image does not change.
+                $image = $revert['image_id'] ?? $p['revertIf']['image_id'] ?? $website->image_id;
+                if ($image !== $rollout->image_id || ! (array_key_exists('image_tag', $revert) || array_key_exists('image_pin', $revert))) {
+                    continue;
+                }
+                $p['revert'] = array_merge($revert, ['image_tag' => $rollout->to_tag, 'image_pin' => $version]);
+            } elseif (isset($p['previousTag']) && ($p['previousImageId'] ?? $website->image_id) === $rollout->image_id) {
+                $p['previousTag'] = $rollout->to_tag;
+            } else {
+                continue;
+            }
+            $open->update(['payload' => $p]);
+        }
     }
 
     private function stageBusy(Rollout $rollout): bool
@@ -295,15 +325,13 @@ class RolloutEngine
         $handled = [...$rollout->updated_ids, ...array_column($rollout->rolled_back, 'websiteId')];
         // A website that moves to a different server gets the new image in a later stage. At
         // the end of the rollout, a website that still moves keeps the old tag. A website that
-        // runs a built image, or whose deploy or go back runs one now, is the same: the job of
-        // the update would put back the image of before that job (ImageBuilds).
+        // runs a built image, or whose deploy or go back is in progress, is the same: the job of
+        // the update would put back the image and the release of before that job (Deploys::busy).
         $waiting = Website::whereIn('id', $rollout->website_ids)
             ->where(fn ($q) => $q->where('status', WebsiteStatus::Moving->value)->orWhereNotNull('built_image')
                 ->orWhereHas('releases', fn ($r) => $r->where('state', Release::BUILDING))
                 ->orWhereIn('id', AgentJob::select('website_id')->where('action', AgentAction::ActivateRelease->value)->whereNull('finished_at')))
-            ->get()
-            ->filter(fn (Website $w) => $w->status === WebsiteStatus::Moving || ImageBuilds::busy($w) || $w->built_image !== null)
-            ->modelKeys();
+            ->pluck('id')->all();
         // A website that changed to a different image, that the panel could not make, or that
         // was removed does not get the update.
         $gone = array_diff($rollout->website_ids, Website::whereIn('id', $rollout->website_ids)->where('image_id', $rollout->image_id)

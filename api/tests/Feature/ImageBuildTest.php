@@ -450,7 +450,39 @@ class ImageBuildTest extends TestCase
         $this->assertSame(['registry.example/acme/storefront:2.0', 'sha256:'.str_repeat('3', 64)], [$again->payload['website']['image'], $again->payload['website']['imageDigest']]);
         $this->assertSame($website->fresh()->document_root, $again->payload['website']['documentRoot']);
         $this->assertStringContainsString($answer['release']['id'], $again->payload['website']['documentRoot']);
-        $this->assertSame(['image_tag' => '1.0', 'image_pin' => ['digest' => self::DIGEST]], $again->payload['revert']);
+    }
+
+    public function test_an_update_and_its_roll_back_wait_for_a_deploy_with_build_commands(): void
+    {
+        $customer = $this->customer($this->plan(['features' => ['container_images' => true]]));
+        $image = $this->image(['name' => 'Storefront', 'family' => 'custom', 'php_version' => null, 'reference' => 'registry.example/acme/storefront', 'tag' => '1.0',
+            'digest' => self::DIGEST, 'container_port' => 8080, 'custom' => true, 'available_tag' => '2.0', 'available_digest' => 'sha256:'.str_repeat('3', 64)]);
+        $server = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        [$canary, $deploying] = array_map(fn ($name) => $this->website($customer, $server, $image, $name), ['canary.example', 'deploying.example']);
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->connect($deploying, ['buildMode' => 'commands']);
+        $this->deploy($deploying, null);
+        $first = $this->postJson("/api/v1/websites/{$deploying->id}/deploy/releases")->assertAccepted()->json();
+
+        // The update would wait behind the deploy, with the release of before the deploy.
+        $rollout = app(RolloutEngine::class)->start($image->fresh());
+        $this->assertSame([$canary->id], AgentJob::where('rollout_id', $rollout->id)->pluck('website_id')->all());
+        $this->finish(AgentJob::findOrFail($first['job']['id']), JobState::Succeeded, ['commit' => str_repeat('b', 40), 'imageId' => '']);
+
+        // The deploy is complete, so the next stage updates the website. A second deploy
+        // starts while that update runs, and the administrator rolls back.
+        $this->finish(AgentJob::where('rollout_id', $rollout->id)->where('website_id', $canary->id)->sole(), JobState::Succeeded);
+        $update = AgentJob::where('rollout_id', $rollout->id)->where('website_id', $deploying->id)->sole();
+        app(JobOutcome::class)->started($update);
+        $second = $this->postJson("/api/v1/websites/{$deploying->id}/deploy/releases")->assertAccepted()->json();
+        app(RolloutEngine::class)->rollBack($rollout->fresh());
+        $this->finish($update, JobState::Succeeded);
+        // The job of the roll back waits for the deploy, and then has its release.
+        $this->assertSame(0, AgentJob::where('website_id', $deploying->id)->where('title', 'Roll back Storefront to 1.0')->count());
+        $this->finish(AgentJob::findOrFail($second['job']['id']), JobState::Succeeded, ['commit' => str_repeat('c', 40), 'imageId' => '']);
+        $back = AgentJob::where('website_id', $deploying->id)->where('title', 'Roll back Storefront to 1.0')->sole();
+        $this->assertSame(['registry.example/acme/storefront:1.0', self::DIGEST], [$back->payload['website']['image'], $back->payload['website']['imageDigest']]);
+        $this->assertStringContainsString($second['release']['id'], $back->payload['website']['documentRoot']);
     }
 
     public function test_a_move_keeps_only_the_built_image_that_the_website_runs(): void
