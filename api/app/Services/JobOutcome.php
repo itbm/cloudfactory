@@ -37,6 +37,7 @@ use App\Services\Packs\Packs;
 use App\Services\Plugins\Events;
 use App\Services\Plugins\Hosting;
 use App\Services\Storage\StorageOutcome;
+use App\Services\Storage\StorageWebsites;
 use App\Validation\PhpIni;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -909,6 +910,8 @@ class JobOutcome
         }
         // G15: a user can restore the website while its backups stay.
         WebsiteRebuild::recordDeleted($website);
+        // The S3 key of the website goes, and its bucket stays (docs/storage.md#website-storage).
+        StorageWebsites::websiteRemoved($website);
 
         return (bool) $website->delete();
     }

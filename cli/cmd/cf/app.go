@@ -308,6 +308,12 @@ Usage:
                                                        NAME: 3 to 63 lower-case letters, digits and hyphens. The
                                                        name is unique on all storage servers. The first bucket of
                                                        a customer also makes its storage instance.
+  cf storage buckets cors BUCKET [--origin ORIGIN]... [--clear]
+                                                       The origins that can send requests to the bucket from a
+                                                       browser (CORS), for example https://shop.example.com. With
+                                                       no flags, show the origins. --origin replaces all the
+                                                       origins. --clear removes them. The bucket browser of the
+                                                       panel always works.
   cf storage buckets retry BUCKET                      Make a bucket again after its first job failed.
   cf storage buckets delete BUCKET                     Remove a bucket and all its objects. You cannot restore them.
   cf storage keys list [--customer ID] [--storage-instance ID]
@@ -322,6 +328,24 @@ Usage:
                                                        --grant replaces all the grants. --no-grants removes them.
   cf storage keys retry KEY                            Write the keys again after the job of a key failed.
   cf storage keys delete KEY                           Remove a key. The websites that use it lose their access.
+  cf storage objects list BUCKET [--prefix PREFIX]     The folders and the objects of a bucket. --prefix photos/
+                                                       shows the folder photos. KEY in the commands below is the
+                                                       full key of an object, for example photos/cat.jpg.
+  cf storage objects link BUCKET KEY [--put] [--expires DURATION]
+                                                       Show a temporary link that downloads an object. With --put,
+                                                       the link uploads the object. Anyone with the link can use it.
+                                                       DURATION: 1m to 7d, for example 15m (the default), 1h or 7d.
+  cf storage objects rm BUCKET KEY                     Remove an object. You cannot restore it.
+  cf storage website show WEBSITE                      The bucket and the key of a website, and the names of its
+                                                       S3 environment variables.
+  cf storage website on WEBSITE [--bucket BUCKET] [--name NAME]
+                                                       Give a website a bucket and a key with a write grant. The
+                                                       website gets the S3 environment variables, for example
+                                                       AWS_BUCKET and AWS_ENDPOINT. --bucket: a bucket of the
+                                                       customer with no website. --name: the name of a new bucket.
+                                                       With no --bucket and no --name, the panel makes a name.
+  cf storage website off WEBSITE                       Remove the key and the variables of a website. The bucket
+                                                       and its objects stay.
   cf databases list WEBSITE
   cf databases create WEBSITE --engine ENGINE --name NAME [--no-user] [--database-server DATABASE_SERVER]
                       [--extension NAME]...

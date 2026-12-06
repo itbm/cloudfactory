@@ -298,6 +298,13 @@ names that start with `CF_`. A value is on one line and has a maximum of 4096 ch
 - The panel keeps the values encrypted in the column `websites.environment`. The API gives the
   names only. The panel adds the values to the job when it sends the job, so they are not in
   the `agent_jobs` table.
+- While the storage of a website is on and its key is active, the panel also adds the 9
+  storage variables, for example `AWS_BUCKET` and `AWS_SECRET_ACCESS_KEY`. It adds them at
+  send time, to the same field of the job as the variables of the user
+  (`website.environment`). They are not in `websites.environment`, so the exports, the
+  previews and the staging copies do not have them. While the storage is on, a variable of the
+  user cannot have one of these names, and the storage variables count in the limit of 50.
+  Refer to [storage.md](storage.md#website-storage).
 - The agent writes the variables to the file `env` (or `env-b` for the second container of a
   runtime change) in the configuration directory of the website. The file has the mode `0600`
   and the website user is its owner. The container unit names it with `EnvironmentFile=`, so
@@ -2873,7 +2880,8 @@ The flow of a storage instance:
 2. An administrator makes a storage instance for a customer. The panel gives it a free port
    from 18000 to 18999 and sends `SetStorageInstance`.
 3. The root helper makes the Unix user, the disk (a user quota or a disk image), the data
-   directory, an empty identity file and the unit. It starts the unit.
+   directory, the key of the identity `cf-agent`, an identity file with only this identity,
+   and the unit. It starts the unit.
 4. The worker waits until the S3 API answers on the port. A request with no key gets the
    status 403, so a status below 500 shows that SeaweedFS operates.
 5. `DeleteStorageInstance` stops the unit, removes the Unix user and removes the files.
