@@ -151,6 +151,13 @@ func TestObjectCacheOn(t *testing.T) {
 			t.Fatalf("the password is in the arguments: %s", c)
 		}
 	}
+	// The job records in the block that it activated the plugin, before the activation.
+	if _, in := lastInput(f, asSite+"sh -c "+writeWPConfigScript); !strings.Contains(in, objectCacheActivated) {
+		t.Errorf("wp-config.php = %q", in)
+	}
+	if write := lastCallIndex(f.Calls, asSite+"sh -c "+writeWPConfigScript); write > activate {
+		t.Errorf("write %d, activate %d", write, activate)
+	}
 
 	// A plugin that is installed and active stays as it is.
 	d, f, _ = withObjectCache(t, siteConfig,
@@ -161,6 +168,28 @@ func TestObjectCacheOn(t *testing.T) {
 	if f.Called(wpCmd+"plugin install") || f.Called(wpCmd+"plugin activate") || !f.Called(wpCmd+"redis enable") {
 		t.Errorf("calls: %v", f.Calls)
 	}
+	if _, in := lastInput(f, asSite+"sh -c "+writeWPConfigScript); strings.Contains(in, objectCacheActivated) {
+		t.Errorf("wp-config.php = %q", in)
+	}
+}
+
+// lastInput gives the last call with this prefix and its stdin.
+func lastInput(f *execx.Fake, prefix string) (string, string) {
+	i := lastCallIndex(f.Calls, prefix)
+	if i < 0 {
+		return "", ""
+	}
+	return f.Calls[i], f.Inputs[i]
+}
+
+// lastCallIndex gives the index of the last call with this prefix, or -1.
+func lastCallIndex(calls []string, prefix string) int {
+	for i := len(calls) - 1; i >= 0; i-- {
+		if strings.HasPrefix(calls[i], prefix) {
+			return i
+		}
+	}
+	return -1
 }
 
 func TestObjectCacheOnUndoesAFailedChange(t *testing.T) {
@@ -198,11 +227,43 @@ func TestObjectCacheOnUndoesAFailedChange(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "wp-config.php sets WP_REDIS_HOST already") {
 		t.Errorf("err = %v", err)
 	}
-	if f.Called(asSite+"sh -c "+writeWPConfigScript) || f.Called(wpCmd+"plugin install") {
+	// The plugin and the drop-in of the site stay: the undo changes only what the job did.
+	if f.Called(asSite+"sh -c "+writeWPConfigScript) || f.Called(wpCmd+"plugin install") || f.Called(wpCmd+"eval "+objectCacheRemoveDropIn) || f.Called(wpCmd+"plugin deactivate") {
 		t.Errorf("calls: %v", f.Calls)
 	}
 	if _, found := v.passwords[cacheName]; found {
 		t.Error("the Valkey database stays")
+	}
+
+	// The agent cannot remove the drop-in, for example because MariaDB does not answer. The
+	// block stays with WP_REDIS_DISABLED, which turns the drop-in off.
+	d, f, v = withObjectCache(t, siteConfig,
+		execx.Rule{Prefix: wpCmd + "eval " + objectCacheCheck, Err: errors.New("exit status 1: Error: Error establishing a database connection.")},
+		execx.Rule{Prefix: wpCmd + "eval " + objectCacheRemoveDropIn, Err: errors.New("exit status 1: Error: Error establishing a database connection.")})
+	if err := run(t)(d.SetWordPressObjectCache(objectCacheRequest(true))); err == nil {
+		t.Fatal("no error")
+	}
+	if _, in := lastInput(f, asSite+"sh -c "+writeWPConfigScript); !strings.Contains(in, "define( 'WP_REDIS_DISABLED', true );") || strings.Contains(in, cachePW) {
+		t.Errorf("wp-config.php = %q", in)
+	}
+	if _, found := v.passwords[cacheName]; found || f.Called(wpCmd+"plugin deactivate") {
+		t.Errorf("Valkey user %v, calls %v", found, f.Calls)
+	}
+
+	// The job runs again after a restart of the agent: the plugin is active, and the block
+	// records that the job activated it. The undo deactivates it.
+	again, err := setWPConfigObjectCache(siteConfig, objectCacheOnLines(objectCacheRequest(true), 1, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, f, _ = withObjectCache(t, again,
+		execx.Rule{Prefix: wpCmd + "plugin is-installed redis-cache"}, execx.Rule{Prefix: wpCmd + "plugin is-active redis-cache"},
+		execx.Rule{Prefix: wpCmd + "eval " + objectCacheCheck, Output: "cf-object-cache:off NOAUTH"})
+	if err := run(t)(d.SetWordPressObjectCache(objectCacheRequest(true))); err == nil {
+		t.Fatal("no error")
+	}
+	if f.Called(wpCmd+"plugin activate") || !f.Called(wpCmd+"plugin deactivate redis-cache") {
+		t.Errorf("calls: %v", f.Calls)
 	}
 }
 
@@ -241,8 +302,22 @@ func TestObjectCacheOff(t *testing.T) {
 	if _, in := called(f, asSite+"sh -c "+writeWPConfigScript); in != siteConfig {
 		t.Errorf("wp-config.php = %q", in)
 	}
-	if _, found := v.passwords[cacheName]; found || job.Result()["wordpress"] == nil {
+	if _, found := v.passwords[cacheName]; found || job.Result()["wordpress"] == nil || job.Result()["removed"] != true {
 		t.Errorf("Valkey user %v, result %v", found, job.Result())
+	}
+
+	// WordPress does not load after the change, for example because of a different plugin.
+	// The job fails, and its result tells the panel that the object cache is gone.
+	d, _, _ = withObjectCache(t, on, execx.Rule{Prefix: wpCmd + "eval " + wpLoadCode, Err: errors.New("exit status 255: PHP Fatal error: broken plugin")})
+	job, err = d.SetWordPressObjectCache(objectCacheRequest(false))
+	if err = runSteps(t, job, err); err == nil || job.Result()["removed"] != true {
+		t.Errorf("err %v, result %v", err, job.Result())
+	}
+	// A failure before the removal: the panel keeps the object cache on.
+	d, _, _ = withObjectCache(t, on, execx.Rule{Prefix: wpCmd + "eval " + objectCacheRemoveDropIn, Err: errors.New("exit status 1: Error: PHP could not remove")})
+	job, err = d.SetWordPressObjectCache(objectCacheRequest(false))
+	if err = runSteps(t, job, err); err == nil || job.Result()["removed"] != false {
+		t.Errorf("err %v, result %v", err, job.Result())
 	}
 
 	// With no database and no block, the job changes nothing and succeeds.
@@ -345,10 +420,82 @@ func TestTheObjectCacheIsFlushedAfterAChangeOfTheDatabase(t *testing.T) {
 	if flush := callIndex(f.Calls, wpCmd+"cache flush --skip-plugins --skip-themes"); flush < replace || replace < 0 {
 		t.Errorf("replace %d, flush %d: %v", replace, flush, f.Calls)
 	}
+
+	// An object cache that does not connect has nothing to flush. The copy is still hidden
+	// from search engines.
+	d, f = withWordPress(t)
+	f.Rules = append([]execx.Rule{{Prefix: wpCmd + "cache flush", Err: errors.New("exit status 1: Error: The object cache could not be flushed.")}}, f.Rules...)
+	if err := run(t)(d.StageWordPress(&agentv1.StageWordPressRequest{JobId: jobID2, WebsiteId: websiteID, Url: "https://staging.acme.example", FromUrls: []string{"https://acme.example"}})); err != nil {
+		t.Fatal(err)
+	}
+	if !f.Called(wpCmd + "option update blog_public 0") {
+		t.Errorf("calls: %v", f.Calls)
+	}
 }
 
+// A restore point keeps the object cache as it is now: the panel knows the object cache, and
+// the restore point can be from before a change of it.
+func TestARestorePointKeepsTheObjectCache(t *testing.T) {
+	on, err := setWPConfigObjectCache(siteConfig, objectCacheLines(cacheName, cachePW, 6379, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore := func(t *testing.T, now, restored string, rules ...execx.Rule) *execx.Fake {
+		t.Helper()
+		d, f, _ := withObjectCache(t, now, rules...)
+		path := d.Host.AppDir("acme_x7k2") + "/public/wp-config.php"
+		read := slices.IndexFunc(f.Rules, func(r execx.Rule) bool { return r.Prefix == asSite+"sh -c for f do" })
+		f.Rules = append([]execx.Rule{
+			{Prefix: asSite + "sh -c [ -f \"$1/files.tar.gz\" ]", Output: "files\n"},
+			// The files of the restore point have their own wp-config.php.
+			{Prefix: asSite + "sh -c set -e\ndir=$1 root=$2", Do: func() error {
+				f.Rules[read+2].Output = path + "\n" + restored
+				return nil
+			}},
+		}, f.Rules...)
+		if err := run(t)(d.RestoreWordPress(&agentv1.RestoreWordPressRequest{JobId: jobID2, WebsiteId: websiteID})); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+
+	// The object cache is on, and the restore point is from before it: the agent writes the
+	// block again, activates the plugin and copies the drop-in.
+	f := restore(t, on, siteConfig)
+	files := callIndex(f.Calls, asSite+"sh -c set -e\ndir=$1 root=$2")
+	write := callIndex(f.Calls, asSite+"sh -c "+writeWPConfigScript)
+	install := callIndex(f.Calls, wpCmd+"plugin install redis-cache")
+	activate := callIndex(f.Calls, wpCmd+"plugin activate redis-cache")
+	enable := callIndex(f.Calls, wpCmd+"redis enable")
+	if files < 0 || write < files || install < write || activate < install || enable < activate {
+		t.Errorf("files %d, write %d, install %d, activate %d, enable %d: %v", files, write, install, activate, enable, f.Calls)
+	}
+	if _, in := called(f, asSite+"sh -c "+writeWPConfigScript); in != on {
+		t.Errorf("wp-config.php = %q", in)
+	}
+
+	// The object cache is off, and the restore point is from a time with the object cache on.
+	f = restore(t, siteConfig, on, execx.Rule{Prefix: wpCmd + "plugin is-active redis-cache"})
+	remove := callIndex(f.Calls, wpCmd+"eval "+objectCacheRemoveDropIn)
+	deactivate := callIndex(f.Calls, wpCmd+"plugin deactivate redis-cache --skip-plugins --skip-themes")
+	write = callIndex(f.Calls, asSite+"sh -c "+writeWPConfigScript)
+	if remove < 0 || deactivate < remove || write < deactivate || f.Called(wpCmd+"redis enable") {
+		t.Errorf("drop-in %d, deactivate %d, write %d: %v", remove, deactivate, write, f.Calls)
+	}
+	if _, in := called(f, asSite+"sh -c "+writeWPConfigScript); in != siteConfig {
+		t.Errorf("wp-config.php = %q", in)
+	}
+
+	// No object cache before and after: the restore does not touch it.
+	f = restore(t, siteConfig, siteConfig)
+	if f.Called(asSite+"sh -c "+writeWPConfigScript) || f.Called(wpCmd+"eval "+objectCacheRemoveDropIn) || f.Called(wpCmd+"redis enable") {
+		t.Errorf("calls: %v", f.Calls)
+	}
+}
+
+
 // The script that writes wp-config.php keeps the mode of the file, leaves no temporary file
-// and does not follow a symbolic link.
+// and replaces the file of a symbolic link.
 func TestWriteWPConfigScriptKeepsTheMode(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "wp-config.php")
@@ -375,13 +522,22 @@ func TestWriteWPConfigScriptKeepsTheMode(t *testing.T) {
 	if err := os.Symlink(file, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := write(link, "x"); err == nil {
-		t.Error("the script wrote through a symbolic link")
+	if err := write(link, "<?php // linked\n"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "<?php // linked\n" {
+		t.Errorf("the file of the link = %q", b)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link is not a link: %v", err)
 	}
 	if err := write(filepath.Join(dir, "none.php"), "x"); err == nil {
 		t.Error("the script made a new wp-config.php")
 	}
-	if b, _ := os.ReadFile(file); string(b) != siteConfig {
-		t.Errorf("the file changed: %q", b)
+	if err := os.Symlink(filepath.Join(dir, "gone.php"), filepath.Join(dir, "broken.php")); err != nil {
+		t.Fatal(err)
+	}
+	if err := write(filepath.Join(dir, "broken.php"), "x"); err == nil {
+		t.Error("the script wrote through a broken link")
 	}
 }

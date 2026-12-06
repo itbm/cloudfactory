@@ -1962,8 +1962,9 @@ lines in `wp-config.php`, activates the plugin and copies its drop-in. The agent
 file. The connection sets `WP_REDIS_GRACEFUL`, so WordPress operates with no object cache when
 Valkey does not answer. The panel refuses a removal and a new password for the Valkey database
 while the object cache uses it. A staging copy gets its own Valkey database, and the job
-`StageWordPress` and a roll back of an update clear the object cache. Refer to
-[wordpress.md](wordpress.md#object-cache).
+`StageWordPress` clears the object cache. A roll back of an update keeps the object cache as
+it is: the agent reads the block before it puts back the restore point, and makes the site
+agree with it again after. Refer to [wordpress.md](wordpress.md#object-cache).
 
 ## Uptime checks
 

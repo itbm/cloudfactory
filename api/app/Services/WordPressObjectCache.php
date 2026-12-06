@@ -30,6 +30,9 @@ class WordPressObjectCache
     /** The name of the Valkey database after the prefix of the website: wpcache, wpcache2 and so on. */
     private const NAME = 'wpcache';
 
+    /** The slug of the plugin Redis Object Cache on WordPress.org. */
+    private const PLUGIN = 'redis-cache';
+
     /** @return array{on: bool, databaseId: string|null, database: string|null} */
     public static function resource(WordPressSite $site): array
     {
@@ -117,7 +120,9 @@ class WordPressObjectCache
     /**
      * The panel applies the result of a job (WordPress::jobFinished). After a failed job to turn
      * it on, the agent removed the Valkey database. After a failed job to turn it off, the
-     * object cache stays on, and the owner can turn it off again.
+     * object cache stays on, and the owner can turn it off again. The exception is a job that
+     * removed the object cache and then found that WordPress does not load (removed in the
+     * result): the object cache is off.
      *
      * @param  array<string, mixed>  $result
      */
@@ -138,7 +143,7 @@ class WordPressObjectCache
 
             return;
         }
-        if ($on || $succeeded) {
+        if ($on || $succeeded || ($result['removed'] ?? false) === true) {
             if ($database) {
                 DatabaseUser::where(['website_id' => $database->website_id, 'engine' => Database::VALKEY, 'name' => $database->name])->delete();
                 $database->delete();
@@ -189,6 +194,20 @@ class WordPressObjectCache
         $user = collect($users)->first(fn (array $u) => $u['engine'] === Database::VALKEY && $u['name'] === $name);
 
         return $user ? $copy->databases()->where(['engine' => Database::VALKEY, 'name' => $name])->first() : null;
+    }
+
+    /**
+     * Refuses to deactivate or delete the plugin of the object cache while the object cache is
+     * on. Without the plugin, WordPress does not use Valkey, and the panel would show the object
+     * cache on.
+     *
+     * @throws ValidationException
+     */
+    public static function refusePluginChange(WordPressSite $site, string $kind, string $name): void
+    {
+        if ($kind === 'plugin' && $name === self::PLUGIN && ($site->object_cache || $site->object_cache_database_id !== null)) {
+            throw ValidationException::withMessages(['name' => 'WordPress uses this plugin for the object cache. Turn off the object cache on the WordPress tab first.']);
+        }
     }
 
     /**

@@ -143,7 +143,12 @@ class WordPressObjectCacheTest extends TestCase
         $off = AgentJob::findOrFail($this->patchJson($url, ['objectCache' => false])->assertAccepted()->json('job.id'));
         $this->finish($off, JobState::Failed, [], 'Turn off the object cache: wp eval: Error: PHP could not remove');
         $this->getJson($url)->assertJsonPath('wordpress.objectCache.on', true)->assertJsonPath('wordpress.objectCache.database', 'acme_x7k2_wpcache');
-        $this->patchJson($url, ['objectCache' => false])->assertAccepted();
+
+        // The agent removed the object cache, and then WordPress did not load: the object cache is off.
+        $off = AgentJob::findOrFail($this->patchJson($url, ['objectCache' => false])->assertAccepted()->json('job.id'));
+        $this->finish($off, JobState::Failed, ['removed' => true, 'wordpress' => self::INVENTORY], 'Check WordPress: WordPress does not load: PHP Fatal error');
+        $this->getJson($url)->assertJsonPath('wordpress.objectCache', ['on' => false, 'databaseId' => null, 'database' => null]);
+        $this->assertFalse(Database::where('name', 'acme_x7k2_wpcache')->exists() || DatabaseUser::where('name', 'acme_x7k2_wpcache')->exists());
     }
 
     public function test_the_object_cache_needs_valkey_a_ready_site_and_the_scope_of_databases(): void
@@ -156,6 +161,9 @@ class WordPressObjectCacheTest extends TestCase
         $website = $this->wordpress();
         $url = "/api/v1/websites/{$website->id}/wordpress";
         $this->patchJson($url, ['objectCache' => true, 'debug' => true])->assertJsonValidationErrors('debug');
+        // One change in each request: the automatic updates do not change when the object cache cannot.
+        $this->patchJson($url, ['objectCache' => true, 'autoUpdates' => ['plugins' => true]])->assertJsonValidationErrors('objectCache');
+        $this->assertFalse((bool) $website->wordpress->fresh()->auto_update_plugins);
         $this->patchJson($url, ['objectCache' => 'yes'])->assertJsonValidationErrors('objectCache');
         $website->wordpress->update(['status' => WordPressSite::CHECKING]);
         $this->patchJson($url, ['objectCache' => true])->assertStatus(409);
@@ -176,7 +184,10 @@ class WordPressObjectCacheTest extends TestCase
 
         $this->deleteJson("/api/v1/websites/{$website->id}/databases/{$database->id}")->assertStatus(409)->assertJsonPath('message', fn (string $m) => str_contains($m, 'Turn off the object cache'));
         $this->patchJson("/api/v1/websites/{$website->id}/database-users/{$user->id}", ['resetPassword' => true])->assertStatus(409);
-        $this->assertFalse(AgentJob::whereIn('action', [AgentAction::DeleteDatabase, AgentAction::SetDatabaseUser])->exists());
+        // The plugin of the object cache stays active and installed.
+        $this->patchJson("/api/v1/websites/{$website->id}/wordpress/plugins/redis-cache", ['active' => false])->assertJsonValidationErrors(['name' => 'Turn off the object cache']);
+        $this->deleteJson("/api/v1/websites/{$website->id}/wordpress/plugins/redis-cache")->assertJsonValidationErrors(['name' => 'Turn off the object cache']);
+        $this->assertFalse(AgentJob::whereIn('action', [AgentAction::DeleteDatabase, AgentAction::SetDatabaseUser, AgentAction::ConfigureWordPress])->exists());
     }
 
     public function test_a_staging_copy_gets_its_own_object_cache(): void

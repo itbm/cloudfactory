@@ -275,10 +275,20 @@ steps:
 4. **Check WordPress.** The agent makes sure that the object cache connects to Valkey and that
    WordPress loads.
 
-When a step fails, the agent undoes the steps before it: it removes the drop-in, deactivates
-the plugin when the site did not use it before, removes the lines from `wp-config.php` and
-removes the Valkey database. The panel then removes the database from the list of the
-databases.
+When a step fails, the agent undoes the changes of the job:
+
+- When the step **Turn on the object cache** started, the agent removes the drop-in. It
+  deactivates the plugin when the site did not use it before. A failure before this step
+  does not change the plugin and the drop-in of the site.
+- The agent removes its lines from `wp-config.php`. When it cannot remove the drop-in, for
+  example because MariaDB does not answer, the lines stay with `WP_REDIS_DISABLED`, which turns
+  off the drop-in.
+- The agent removes the Valkey database. The panel then removes the database from the list
+  of the databases.
+
+When the agent activates the plugin, it first adds a line to its lines in `wp-config.php`.
+Thus the undo also deactivates the plugin when the job runs again after a restart of the
+agent.
 
 ### How the object cache turns off
 
@@ -291,7 +301,9 @@ The job `SetWordPressObjectCache` does these steps:
 3. **Remove the Valkey database.** The agent removes the database and its user.
 4. **Check WordPress.** The agent makes sure that WordPress loads.
 
-When the job fails, the object cache stays on. Turn it off again.
+When the job fails before step 4, the object cache stays on. Turn it off again. When step 4
+fails, for example because a different plugin stops WordPress, the object cache is off. The
+job shows the error of PHP.
 
 ### Rules and limits
 
@@ -309,10 +321,18 @@ When the job fails, the object cache stays on. Turn it off again.
   try again.
 - The panel does not remove the Valkey database of the object cache, and does not give its
   user a new password. To get a new password, turn the object cache off and on again.
+- The panel does not deactivate or delete the plugin Redis Object Cache while the object
+  cache is on. Turn off the object cache first.
+- When `wp-config.php` is a symbolic link, the agent changes the file of the link. The website
+  user must be able to change that file and its directory.
 - A staging copy gets its own Valkey database with no data. The agent connects the copy to
   it. The copy never uses the Valkey database of the live site.
-- A roll back of an update clears the object cache. After you restore a backup of the
-  database, clear the object cache with `cf wordpress cli shop.example.com -- cache flush`.
+- A roll back of an update keeps the object cache as it is now. The restore point can be from
+  before a change of the object cache. Thus the agent writes the connection to
+  `wp-config.php` again, activates the plugin and copies its drop-in, or it removes the object
+  cache of the restore point. Then it clears the object cache.
+- After you restore a backup of the database, clear the object cache with
+  `cf wordpress cli shop.example.com -- cache flush`.
 - After a move of the website to a different server, the Valkey database stays on the old
   server, and WordPress operates with no object cache. Turn the object cache off and on
   again. The panel then removes the Valkey database on the old server, and makes a new one on
@@ -364,7 +384,7 @@ To remove the defaults, clear **Plugins** and **Theme**, and save the plan.
 | `POST /v1/websites/{id}/wordpress/users/{userId}/password` | Gives a user a new password. |
 | `POST /v1/websites/{id}/wordpress/sign-in` | Makes a sign-in link: `{"userId": 3}`, or `{}` for the administrator. |
 | `PATCH /v1/websites/{id}/wordpress` | Turns the debug mode on or off: `{"debug": true}`. |
-| `PATCH /v1/websites/{id}/wordpress` | Turns the object cache on or off: `{"objectCache": true}`. |
+| `PATCH /v1/websites/{id}/wordpress` | Turns the object cache on or off: `{"objectCache": true}`. Send `objectCache` with no other field. |
 | `PATCH /v1/websites/{id}/security` | Changes the access list of wp-admin: `{"wordpressAdmin": {"allow": ["192.0.2.10"]}}`. |
 | `PATCH /v1/plans/{id}` | Changes the defaults of a plan: `{"wordpressDefaults": {"plugins": ["wordfence"], "theme": "astra"}}`, with the other fields of the plan. A request with no `wordpressDefaults` keeps them. |
 

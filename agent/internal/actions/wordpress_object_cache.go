@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -106,6 +107,21 @@ func putObjectCacheBlock(config string, lines []string) (string, error) {
 	return "", errors.New("the agent cannot find the end of the settings in wp-config.php: the line that loads wp-settings.php")
 }
 
+// objectCacheBlockLines gives the lines in the block of the panel, and false when
+// wp-config.php has no block.
+func objectCacheBlockLines(config string) ([]string, bool) {
+	block := objectCacheBlock.FindString(config)
+	if block == "" {
+		return nil, false
+	}
+	lines := strings.Split(strings.TrimRight(block, "\n"), "\n")
+	inner := make([]string, 0, len(lines))
+	for _, line := range lines[1 : len(lines)-1] {
+		inner = append(inner, strings.TrimSpace(line))
+	}
+	return inner, true
+}
+
 // removeWPConfigObjectCache gives wp-config.php with no block of the panel, and with no empty
 // line that the block added.
 func removeWPConfigObjectCache(config string) string {
@@ -154,9 +170,12 @@ func (d *Deps) readWPConfig(ctx context.Context, w *agentv1.Website) (string, st
 }
 
 // writeWPConfigScript replaces wp-config.php with the text on stdin. The text goes to a new
-// file with the mode of the old file first, so that PHP never reads a part of the file.
-const writeWPConfigScript = `f="$1" t="$1.cf-new"
-[ -f "$f" ] && [ ! -L "$f" ] || exit 3
+// file with the mode of the old file first, so that PHP never reads a part of the file. When
+// wp-config.php is a symbolic link, for example to a shared directory of a deployment, the
+// script replaces the file of the link. It runs as the website user, so it can only replace
+// a file that the website user can change.
+const writeWPConfigScript = `f=$(readlink -e -- "$1") && [ -f "$f" ] || exit 3
+t="$f.cf-new"
 rm -f -- "$t" && cat >"$t" && chmod --reference="$f" -- "$t" && mv -f -- "$t" "$f"`
 
 // writeWPConfig writes wp-config.php of a website as the website user. The text goes on
@@ -164,7 +183,7 @@ rm -f -- "$t" && cat >"$t" && chmod --reference="$f" -- "$t" && mv -f -- "$t" "$
 func (d *Deps) writeWPConfig(ctx context.Context, unixUser, path, config string) error {
 	if _, err := d.asUser(ctx, unixUser, config, "sh", "-c", writeWPConfigScript, "sh", path); err != nil {
 		if strings.Contains(err.Error(), "exit status 3") {
-			return fmt.Errorf("%s is not a file, or it is a symbolic link, so the agent does not change it", strings.TrimPrefix(path, d.Host.AppDir(unixUser)))
+			return fmt.Errorf("%s is not a file, so the agent does not change it", strings.TrimPrefix(path, d.Host.AppDir(unixUser)))
 		}
 		return commandError("write wp-config.php", err)
 	}
@@ -266,12 +285,33 @@ func (d *Deps) SetWordPressObjectCache(req *agentv1.SetWordPressObjectCacheReque
 	return d.objectCacheOff(req), nil
 }
 
+// objectCacheActivated is the line in the block of the panel when the job that turns the
+// object cache on activated the plugin.
+const objectCacheActivated = "// The panel activated the plugin Redis Object Cache."
+
+// objectCacheOnLines are the lines of the block of the job that turns the object cache on.
+func objectCacheOnLines(req *agentv1.SetWordPressObjectCacheRequest, number int, activated bool) []string {
+	lines := objectCacheLines(req.GetDatabase(), req.GetPassword(), req.GetDatabaseServer().GetPort(), number)
+	if activated {
+		lines = append(lines, objectCacheActivated)
+	}
+	return lines
+}
+
 // objectCacheOn is the job that turns the object cache on. When a step fails, the agent undoes
 // all steps: a step can fail after it changed the site.
 func (d *Deps) objectCacheOn(req *agentv1.SetWordPressObjectCacheRequest) jobs.Job {
 	var (
-		number    int
-		wasActive bool
+		number int
+		// pluginStep is true when the step "Turn on the object cache" started: the undo
+		// changes the plugin and the drop-in only then. A failure before it keeps the
+		// plugin and the drop-in of the site as they are.
+		pluginStep bool
+		wasActive  bool
+		// activated is the line in the block of the panel that records that the job
+		// activated the plugin. When the job runs again after a restart of the agent, the
+		// plugin is active, and this line tells the undo to deactivate it.
+		activated bool
 		inv       *wpInventory
 	)
 	name, websiteID := req.GetDatabase(), req.GetWebsiteId()
@@ -292,8 +332,13 @@ func (d *Deps) objectCacheOn(req *agentv1.SetWordPressObjectCacheRequest) jobs.J
 			if err != nil {
 				return err
 			}
-			lines := objectCacheLines(name, req.GetPassword(), req.GetDatabaseServer().GetPort(), number)
-			return d.changeWPConfigObjectCache(ctx, site.Website, lines)
+			_, config, err := d.readWPConfig(ctx, site.Website)
+			if err != nil {
+				return err
+			}
+			old, _ := objectCacheBlockLines(config)
+			activated = slices.Contains(old, objectCacheActivated)
+			return d.changeWPConfigObjectCache(ctx, site.Website, objectCacheOnLines(req, number, activated))
 		}},
 		{Name: "Turn on the object cache", Do: func(ctx context.Context) error {
 			site, err := d.wordpressSite(websiteID)
@@ -305,8 +350,15 @@ func (d *Deps) objectCacheOn(req *agentv1.SetWordPressObjectCacheRequest) jobs.J
 					return err
 				}
 			}
+			pluginStep = true
 			_, err = d.wp(ctx, site, "", append([]string{"plugin", "is-active", objectCachePlugin}, wpMaintenance...)...)
-			if wasActive = err == nil; !wasActive {
+			if wasActive = err == nil && !activated; err != nil {
+				// The line goes to wp-config.php before the activation, so that a run
+				// after a restart of the agent knows that the site did not use the plugin.
+				activated = true
+				if err := d.changeWPConfigObjectCache(ctx, site.Website, objectCacheOnLines(req, number, true)); err != nil {
+					return err
+				}
 				if _, err := d.wp(ctx, site, "", "plugin", "activate", objectCachePlugin); err != nil {
 					return err
 				}
@@ -337,12 +389,17 @@ func (d *Deps) objectCacheOn(req *agentv1.SetWordPressObjectCacheRequest) jobs.J
 		site, err := d.wordpressSite(websiteID)
 		if err == nil {
 			// The drop-in goes first: without the settings of the panel, it connects to
-			// no Valkey and stops each page.
-			_ = d.removeObjectCacheDropIn(ctx, site)
-			if !wasActive {
-				_, _ = d.wp(ctx, site, "", append([]string{"plugin", "deactivate", objectCachePlugin}, wpMaintenance...)...)
+			// no Valkey and stops each page. When the agent cannot remove it, the block
+			// stays with WP_REDIS_DISABLED, which turns the drop-in off.
+			var lines []string
+			if pluginStep {
+				if err := d.removeObjectCacheDropIn(ctx, site); err != nil {
+					lines = objectCacheLines("", "", 0, 0)
+				} else if !wasActive {
+					_, _ = d.wp(ctx, site, "", append([]string{"plugin", "deactivate", objectCachePlugin}, wpMaintenance...)...)
+				}
 			}
-			_ = d.changeWPConfigObjectCache(ctx, site.Website, nil)
+			_ = d.changeWPConfigObjectCache(ctx, site.Website, lines)
 		}
 		if srv, err := d.serverFor(websiteID, req.GetDatabaseServer().GetCustomer(), req.GetDatabaseServer().GetId(), "valkey"); err == nil {
 			_ = d.valkeyDelete(ctx, srv, name)
@@ -364,7 +421,13 @@ func (d *Deps) objectCacheOn(req *agentv1.SetWordPressObjectCacheRequest) jobs.J
 // objectCacheOff is the job that turns the object cache off. Each step does nothing when its
 // part is not there, so the job can run again after a failure.
 func (d *Deps) objectCacheOff(req *agentv1.SetWordPressObjectCacheRequest) jobs.Job {
-	var inv *wpInventory
+	var (
+		inv *wpInventory
+		// removed is true when the drop-in, the settings and the Valkey database are gone.
+		// The panel then records that the object cache is off, also when the check of
+		// WordPress after it fails.
+		removed bool
+	)
 	name, websiteID := req.GetDatabase(), req.GetWebsiteId()
 	return jobs.Job{ID: req.GetJobId(), Key: websiteID, Long: true, Steps: []jobs.Step{
 		{Name: "Turn off the object cache", Do: func(ctx context.Context) error {
@@ -390,14 +453,17 @@ func (d *Deps) objectCacheOff(req *agentv1.SetWordPressObjectCacheRequest) jobs.
 			return d.changeWPConfigObjectCache(ctx, site.Website, nil)
 		}},
 		{Name: "Remove the Valkey database", Do: func(ctx context.Context) error {
-			if name == "" {
-				return nil
+			if name != "" {
+				srv, err := d.serverFor(websiteID, req.GetDatabaseServer().GetCustomer(), req.GetDatabaseServer().GetId(), "valkey")
+				if err != nil {
+					return err
+				}
+				if err := d.valkeyDelete(ctx, srv, name); err != nil {
+					return err
+				}
 			}
-			srv, err := d.serverFor(websiteID, req.GetDatabaseServer().GetCustomer(), req.GetDatabaseServer().GetId(), "valkey")
-			if err != nil {
-				return err
-			}
-			return d.valkeyDelete(ctx, srv, name)
+			removed = true
+			return nil
 		}},
 		{Name: "Check WordPress", Do: func(ctx context.Context) error {
 			site, err := d.wordpressSite(websiteID)
@@ -415,9 +481,80 @@ func (d *Deps) objectCacheOff(req *agentv1.SetWordPressObjectCacheRequest) jobs.
 			return nil
 		}},
 	}, ResultOnFailure: true, Result: func() map[string]any {
-		if inv == nil {
-			return map[string]any{}
+		r := map[string]any{"removed": removed}
+		if inv != nil {
+			r["wordpress"] = inv.result()
 		}
-		return map[string]any{"wordpress": inv.result()}
+		return r
 	}}
+}
+
+// objectCacheNow gives the lines of the block of the panel in wp-config.php before a restore
+// point goes back: nil when the site has no block. known is false when the agent cannot read
+// wp-config.php: the restore then does not change the object cache.
+func (d *Deps) objectCacheNow(ctx context.Context, site *Site) (lines []string, known bool) {
+	_, config, err := d.readWPConfig(ctx, site.Website)
+	if errors.Is(err, errNoWPConfig) {
+		return nil, true
+	}
+	if err != nil {
+		slog.Warn("the restore point does not keep the object cache", "website", site.ID, "err", err)
+		return nil, false
+	}
+	lines, _ = objectCacheBlockLines(config)
+	return lines, true
+}
+
+// keepObjectCache makes the object cache after a restore point the same as before it. The
+// files and the database of the restore point can be from before a change of the object
+// cache. With lines, the agent writes them to wp-config.php again, activates the plugin and
+// copies its drop-in. With no lines, it removes the object cache that the restore point put
+// back.
+func (d *Deps) keepObjectCache(ctx context.Context, site *Site, lines []string) error {
+	_, config, err := d.readWPConfig(ctx, site.Website)
+	if err != nil {
+		if errors.Is(err, errNoWPConfig) && lines == nil {
+			return nil
+		}
+		return fmt.Errorf("keep the object cache: %w", err)
+	}
+	restored, had := objectCacheBlockLines(config)
+	if lines == nil {
+		if !had {
+			return nil
+		}
+		// The restore point is from a time with the object cache on. The drop-in goes
+		// first, while its settings are in wp-config.php.
+		if err := d.removeObjectCacheDropIn(ctx, site); err != nil {
+			return fmt.Errorf("keep the object cache off: %w", err)
+		}
+		if _, err := d.wp(ctx, site, "", append([]string{"plugin", "is-active", objectCachePlugin}, wpMaintenance...)...); err == nil {
+			if _, err := d.wp(ctx, site, "", append([]string{"plugin", "deactivate", objectCachePlugin}, wpMaintenance...)...); err != nil {
+				return fmt.Errorf("keep the object cache off: %w", err)
+			}
+		}
+		if err := d.changeWPConfigObjectCache(ctx, site.Website, nil); err != nil {
+			return fmt.Errorf("keep the object cache off: %w", err)
+		}
+		return nil
+	}
+	if !slices.Equal(restored, lines) {
+		if err := d.changeWPConfigObjectCache(ctx, site.Website, lines); err != nil {
+			return fmt.Errorf("keep the object cache on: %w", err)
+		}
+	}
+	if _, err := d.wp(ctx, site, "", append([]string{"plugin", "is-installed", objectCachePlugin}, wpMaintenance...)...); err != nil {
+		if _, err := d.wp(ctx, site, "", "plugin", "install", objectCachePlugin); err != nil {
+			return fmt.Errorf("keep the object cache on: %w", err)
+		}
+	}
+	if _, err := d.wp(ctx, site, "", append([]string{"plugin", "is-active", objectCachePlugin}, wpMaintenance...)...); err != nil {
+		if _, err := d.wp(ctx, site, "", "plugin", "activate", objectCachePlugin); err != nil {
+			return fmt.Errorf("keep the object cache on: %w", err)
+		}
+	}
+	if _, err := d.wp(ctx, site, "", "redis", "enable"); err != nil {
+		return fmt.Errorf("keep the object cache on: %w", err)
+	}
+	return nil
 }

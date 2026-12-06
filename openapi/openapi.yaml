@@ -2877,8 +2877,9 @@ paths:
         wp-config.php, installs and activates the plugin Redis Object Cache and turns on its
         drop-in. When a step fails, the agent undoes all steps, and the panel removes the
         database. Off: the agent removes the drop-in, deactivates the plugin, removes the
-        connection and removes the Valkey database. A change of `objectCache` needs the scope
-        databases:write. Send `debug` and `objectCache` in two requests.
+        connection and removes the Valkey database. When WordPress does not load after the
+        removal, the job fails and the object cache is off. A change of `objectCache` needs the
+        scope databases:write. Send `objectCache` alone, with no `debug` and no `autoUpdates`.
       requestBody:
         required: true
         content:
@@ -4073,6 +4074,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The database server moves, or the object cache of WordPress uses the Valkey database (docs/wordpress.md#object-cache).' }
 
   /v1/websites/{websiteId}/databases/{databaseId}/adminer:
     parameters:
@@ -4200,6 +4202,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/DatabaseUserJob' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The object cache of WordPress uses the Valkey user (docs/wordpress.md#object-cache).' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Databases]

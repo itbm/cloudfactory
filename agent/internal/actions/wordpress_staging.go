@@ -251,9 +251,12 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 				}
 			}
 			// The commands above read options through the object cache of the copy, and the
-			// replace changed them in the database only.
-			_, err = d.wp(ctx, site, "", append([]string{"cache", "flush"}, wpMaintenance...)...)
-			return err
+			// replace changed them in the database only. An object cache that does not
+			// connect has nothing to flush, so a failed flush does not stop the job.
+			if _, err := d.wp(ctx, site, "", append([]string{"cache", "flush"}, wpMaintenance...)...); err != nil {
+				slog.Warn("no flush of the object cache of the staging copy", "website", req.GetWebsiteId(), "err", err)
+			}
+			return nil
 		}},
 		{Name: "Hide from search engines", Do: func(ctx context.Context) error {
 			site, err := d.wordpressSite(req.GetWebsiteId())

@@ -91,7 +91,7 @@ class WordPressController extends Controller
             'autoUpdates.themes' => ['sometimes', 'boolean'],
             // One job at a time: the two changes are two requests.
             'debug' => ['sometimes', 'boolean', 'prohibits:objectCache'],
-            'objectCache' => ['sometimes', 'boolean'],
+            'objectCache' => ['sometimes', 'boolean', 'prohibits:autoUpdates'],
         ]);
         if (array_key_exists('objectCache', $data)) {
             self::requireDatabaseScope($request);
