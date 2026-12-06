@@ -100,6 +100,7 @@ class Fixtures
      */
     public const WEBSITE_PATHS = [
         '/websites/{id}/access',
+        '/websites/{id}/backup-settings',
         '/websites/{id}/cache',
         '/websites/{id}/commands',
         '/websites/{id}/cron-jobs',

@@ -464,6 +464,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Http/Controllers/Api/BackupController.php` (`fullRestoreDatabases`)
   - `web/src/features/BackupsPanel.tsx`
 
+- More than one backup of a website each day (the plan limit `backupsPerDay`: 1 to 24), with a retention policy that keeps all backups of the last hours. Paths that the backups of a website leave out, for example a cache. An administrator or a reseller can turn off the scheduled backups of a website
+
+  Where:
+
+  - `agent/internal/actions/backup_schedule.go`
+  - `api/app/Plans/Features/BackupsPerDay.php`
+  - `api/app/Services/Backups/BackupSchedule.php`
+  - `web/src/features/BackupSettingsCard.tsx`
+
 - An encrypted backup of the panel each night, before an update and on request: the panel database, the settings, the certificates and the identity of the agent of the panel server. A recovery key that only root on the panel server can read encrypts the backups, and the panel does not have it. `cf-agent panel restore` puts a backup back on the same server or on a new server. Not tested on a real server: a restore on a new server
 
   Where:
