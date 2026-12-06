@@ -39,7 +39,7 @@ type List = { data: Record<string, unknown>[] };
 const ACME = "01m7cqzs80bccfqj0000000001";
 const RULES = `/mail/domains/${ACME}/sender-rules`;
 const rules = () => fixture<{ data: MailSenderRule[] }>("owner", `GET ${RULES}`).body.data;
-const policyJob = (title: string, over: Record<string, unknown> = {}) => apiJob({ id: "job-policy", action: "SetMailDomainPolicy", title, steps: ["Set catch-all address", "Set sender rules"], ...over });
+const policyJob = (title: string, over: Record<string, unknown> = {}) => apiJob({ id: "job-policy", action: "SetMailDomainPolicy", title, ref: `mail-domain:${ACME}`, steps: ["Set catch-all address", "Set sender rules"], ...over });
 const ruleRows = (dialog: HTMLElement, name: string) => within(within(dialog).getByRole("table", { name })).getAllByRole("row").slice(1);
 
 describe("the catch-all address of a mail domain", () => {
@@ -178,6 +178,20 @@ describe("the sender rules of a mail domain", () => {
     expect((within(dialog).getByLabelText("Senders") as HTMLTextAreaElement).value).toContain("ok@example.org");
   });
 
+  it("names a sender when the message of the error contains it as a part of a word", async () => {
+    const api = await open("owner");
+    const format = "Enter a mail address, or an @ sign and a domain, in lower-case letters. For example news@example.com or @example.com.";
+    api.on(`POST ${RULES}`, () => [422, { message: "Correct the errors and try again.", errors: { "senders.0": [format], "senders.1": [format] } }]);
+    tab(/^Domains/);
+    menu(row("acme.example.com"), "Sender rules");
+    const dialog = screen.getByRole("dialog", { name: "Sender rules of acme.example.com" });
+    await waitFor(() => expect(ruleRows(dialog, "Sender rules of acme.example.com")).toHaveLength(3));
+    fireEvent.change(within(dialog).getByLabelText("Senders"), { target: { value: "news and offers@shop.example" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add rules" }));
+    await waitFor(() => expect(within(dialog).getByLabelText("Senders").getAttribute("aria-invalid")).toBe("true"));
+    expect(dialog.querySelector(".field-error .error")!.textContent).toBe(`news: ${format} and: ${format}`);
+  });
+
   it("removes a rule", async () => {
     const api = await open("owner");
     const spam = rules().find((r) => r.sender === "@spam.example")!;
@@ -202,7 +216,8 @@ describe("the sender rules of a mail domain", () => {
     const dialog = screen.getByRole("dialog", { name: "Sender rules of info@acme.example.com" });
     await waitFor(() => expect(ruleRows(dialog, "Sender rules of info@acme.example.com")).toHaveLength(1));
     expect(ruleRows(dialog, "Sender rules of info@acme.example.com")[0].textContent).toContain("news@shop.example");
-    expect(dialog.textContent).toContain("not for its aliases or the catch-all address");
+    // A block rule of the mailbox is not for its aliases or the catch-all address. An allow rule is.
+    expect(dialog.textContent).toContain("A block rule is for the address info@acme.example.com, also with a tag, for example info+news@acme.example.com. It is not for the mail to its aliases or to the catch-all address. An allow rule is also for the mail that comes to the mailbox through an alias or the catch-all address.");
     // The rules of the domain are there to read. The dialog of the domain changes them.
     const domainRules = within(dialog).getByRole("region", { name: "Sender rules of acme.example.com" });
     expect(domainRules.textContent).toContain("2 rules of the domain acme.example.com also apply to this mailbox.");
@@ -227,18 +242,21 @@ describe("the sender rules of a mail domain", () => {
   it("waits for the job of a change, and reads the rules again when it ends", async () => {
     const api = await open("owner");
     const running = policyJob("Add sender rules of acme.example.com", { state: "running", step: 1, finishedAt: null });
-    api.change<List>("/jobs?perPage=50", (b) => { b.data.unshift(running); });
+    // A newer job of another domain does not change the dialog of acme.example.com.
+    const other = policyJob("Add sender rules of other.example", { id: "job-other", ref: "mail-domain:other", state: "queued", step: 0, finishedAt: null });
+    api.change<List>("/jobs?perPage=50", (b) => { b.data.unshift(other, running); });
     await refresh();
     tab(/^Domains/);
     menu(row("acme.example.com"), "Sender rules");
     const dialog = screen.getByRole("dialog", { name: "Sender rules of acme.example.com" });
     await waitFor(() => expect(ruleRows(dialog, "Sender rules of acme.example.com")).toHaveLength(3));
     expect(within(dialog).getByText("Set sender rules")).toBeTruthy();
+    expect(dialog.textContent).not.toContain("of other.example");
     expect(dialog.textContent).toContain("You can make the next change when it is complete.");
     expect(within(dialog).getAllByRole("button", { name: /^Remove the rule/ }).every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
 
     // The job failed: the panel removed the new rule again.
-    api.change<List>("/jobs?perPage=50", (b) => { Object.assign(b.data[0], { state: "failed", error: "The mail server did not answer.", finishedAt: "2026-11-29T10:00:05+00:00" }); });
+    api.change<List>("/jobs?perPage=50", (b) => { Object.assign(b.data.find((j) => j.id === "job-policy")!, { state: "failed", error: "The mail server did not answer.", finishedAt: "2026-11-29T10:00:05+00:00" }); });
     api.change<List>(`${RULES}`, (b) => { b.data = b.data.filter((r) => r.sender !== "news@shop.example"); });
     await refresh();
     await waitFor(() => expect(ruleRows(dialog, "Sender rules of acme.example.com")).toHaveLength(2));

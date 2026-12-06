@@ -25,9 +25,13 @@ import (
 // Two expressions of the mail server read the lookup (senderChecks):
 //
 //   - At RCPT TO, the rule "block" sends the recipient to the trusted Sieve script "cf-block",
-//     which refuses it with 550. Only that recipient is refused.
+//     which refuses it with 550. Only that recipient is refused. The expression has the address
+//     that the client sent, so a block rule of a mailbox is not for the mail to its aliases or
+//     to the catch-all address.
 //   - At DATA, the spam filter does not check a message when each recipient has the rule
-//     "allow". A message with more than maxAllowedRecipients recipients is always checked.
+//     "allow". A message with more than maxAllowedRecipients recipients is always checked. The
+//     expression has the recipients after the changes of RCPT TO, so an allow rule of a mailbox
+//     is also for the mail to its aliases and to the catch-all address (dataSpamFilter).
 //
 // The rule of a recipient is the first rule of these four: the mailbox and the address of the
 // sender, the mailbox and the domain of the sender, the domain and the address of the sender,
@@ -107,8 +111,12 @@ func rcptScript() object {
 const spamFilterOn = "is_empty(authenticated_as)"
 
 // dataSpamFilter is the expression that turns on the spam filter at DATA: off when each
-// recipient has the rule "allow". At DATA, the mail server has changed each address with a tag
-// or a catch-all to the address of the mailbox.
+// recipient has the rule "allow". At RCPT TO, after the script of rcptScript, the mail server
+// changes an address with a tag to the address of the mailbox, an alias to its destinations,
+// and an address that does not exist to the catch-all address. So at DATA, the allow rule of a
+// mailbox also applies to the mail for its aliases and for the catch-all address. The block
+// rule of a mailbox does not, because the script of rcptScript has the address that the client
+// sent.
 func dataSpamFilter() object {
 	allowed := func(i int) string {
 		r := "recipients[" + strconv.Itoa(i) + "]"
@@ -326,11 +334,9 @@ type senderChanges struct {
 }
 
 // applySenderChanges sends the changes in batches, and then makes the server read the lookups
-// again. A server with no change does not read them.
+// again. The server reads them also with no change: the server uses the entries only after
+// the reload, and an earlier run of the job can stop between the changes and the reload.
 func (c *Client) applySenderChanges(ctx context.Context, ch senderChanges) error {
-	if len(ch.create) == 0 && len(ch.update) == 0 && len(ch.destroy) == 0 {
-		return nil
-	}
 	// The removals come first: an entry with a new value of the same key is not a duplicate.
 	for ids := range slices.Chunk(ch.destroy, senderBatch) {
 		if err := c.destroy(ctx, "x:MemoryLookupKeyValue", ids...); err != nil {

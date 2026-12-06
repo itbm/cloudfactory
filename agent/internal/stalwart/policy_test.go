@@ -136,10 +136,16 @@ func testPolicy(ctx context.Context, t *testing.T, c *Client, domain string) {
 	}
 	waitFor(ctx, t, c, domain, "ann", "Blocked", smtpAddress != "")
 	if errs := send("spam@sender.example.org", "Spam", "info@"+domain, "info+tag@"+domain, "sales@"+domain, "ann@"+domain); smtpAddress != "" && (!refused(errs, 0) || !refused(errs, 1) || errs[2] != nil || errs[3] != nil) {
-		// A rule of a mailbox is for the address of the mailbox, also with a tag. It is not for
-		// an alias.
+		// A block rule of a mailbox is for the address of the mailbox, also with a tag. It is not
+		// for an alias.
 		t.Fatalf("a blocked sender of a mailbox: %v", errs)
 	}
+	// A block rule of a mailbox is not for the catch-all address: the script of RCPT TO has the
+	// address that the client sent.
+	if errs := send("spam@sender.example.org", "Spam catch-all", "random@"+domain); smtpAddress != "" && errs[0] != nil {
+		t.Fatalf("a blocked sender of the catch-all mailbox: %v", errs)
+	}
+	waitFor(ctx, t, c, domain, "info", "Spam catch-all", smtpAddress != "")
 	if errs := send("boss@friend.example.org", "Boss", "info@"+domain); !refused(errs, 0) {
 		t.Fatalf("the rule of the mailbox comes first: %v", errs)
 	}
@@ -151,7 +157,11 @@ func testPolicy(ctx context.Context, t *testing.T, c *Client, domain string) {
 	send("pal@neutral.example.org", "Neutral info", "info@"+domain)
 	send("pal@neutral.example.org", "Neutral both", "info@"+domain, "ann@"+domain)
 	send("bob@sender.example.org", "Normal", "info@"+domain)
-	for subject, checked := range map[string]bool{"Friend": false, "Neutral info": false, "Neutral both": true, "Normal": true} {
+	// An allow rule of a mailbox is also for its aliases and the catch-all address: at DATA, the
+	// mail server has changed them to the address of the mailbox.
+	send("pal@neutral.example.org", "Neutral alias", "sales@"+domain)
+	send("pal@neutral.example.org", "Neutral catch-all", "random@"+domain)
+	for subject, checked := range map[string]bool{"Friend": false, "Neutral info": false, "Neutral both": true, "Normal": true, "Neutral alias": false, "Neutral catch-all": false} {
 		if headers := waitFor(ctx, t, c, domain, "info", subject, smtpAddress != ""); smtpAddress != "" && strings.Contains(headers, "X-Spam-Result") != checked {
 			t.Errorf("%s: the spam filter checked the message: %v\n%s", subject, !checked, headers)
 		}

@@ -35,7 +35,39 @@ class MailPolicy
      */
     public function send(MailDomain $domain, array $revert, string $title): AgentJob
     {
-        return $this->jobs->dispatch($domain->server, AgentAction::SetMailDomainPolicy, self::payload($domain) + ['revert' => $revert], $title, customerId: $domain->customer_id);
+        // The ref is different for each domain. The web groups the jobs that failed by the
+        // action, the server and the ref, and a mail server has the domains of many customers.
+        return $this->jobs->dispatch($domain->server, AgentAction::SetMailDomainPolicy, self::payload($domain) + ['revert' => $revert], $title, ref: 'mail-domain:'.$domain->id, customerId: $domain->customer_id);
+    }
+
+    /**
+     * The removal of a mailbox, an alias or a mail domain failed, and the record has its old
+     * status again. The agent removes the sender rules and clears the catch-all address before
+     * it removes the address or the domain. A policy job during the removal of a mailbox also
+     * left out the rules of the mailbox. Thus the mail server possibly does not have all of the
+     * policy that the panel shows. The panel sends the policy again when the record has a part
+     * of it. When this job fails, the panel has nothing to put back.
+     */
+    public static function removalFailed(MailDomain|Mailbox|MailAlias $record): void
+    {
+        $domain = $record instanceof MailDomain ? $record : $record->domain;
+        $used = match (true) {
+            $record instanceof MailDomain => $domain->catch_all !== null || $domain->senderRules()->exists(),
+            $record instanceof Mailbox => $domain->catch_all === $record->local_part || MailSenderRule::where('mailbox_id', $record->id)->exists(),
+            default => $domain->catch_all === $record->local_part,
+        };
+        if ($domain->status === MailDomain::ACTIVE && $used) {
+            app(self::class)->send($domain, [], "Set the policy of {$domain->name} again");
+        }
+    }
+
+    /**
+     * The mail server removed a mailbox or an alias. The agent clears the catch-all address of
+     * the domain when it is that address, and the panel does the same.
+     */
+    public static function addressRemoved(Mailbox|MailAlias $address): void
+    {
+        MailDomain::whereKey($address->mail_domain_id)->where('catch_all', $address->local_part)->update(['catch_all' => null]);
     }
 
     /**
@@ -113,17 +145,19 @@ class MailPolicy
     }
 
     /**
-     * The job failed: the panel puts back the state from before the change.
+     * The job failed at the step $step: the panel puts back the state from before the change.
      *
-     * - "catchAll": the old address, when the domain has the new address still. An old address
-     *   that was removed in the meantime is not put back.
+     * - "catchAll": the old address, when the job failed at the first step ("Set catch-all
+     *   address") and the domain has the new address still. After the first step, the mail
+     *   server has the new address, so the panel keeps it. An old address that was removed in
+     *   the meantime is not put back.
      * - "added": the new rules go.
      * - "removed": the rules come back with the same IDs, when their domain and their mailbox
      *   exist still and no rule has the same sender.
      *
      * @param  array<string, mixed>  $p
      */
-    public static function failed(array $p): void
+    public static function failed(array $p, int $step): void
     {
         $domain = MailDomain::find($p['mailDomainId'] ?? '');
         $revert = is_array($p['revert'] ?? null) ? $p['revert'] : [];
@@ -131,7 +165,7 @@ class MailPolicy
             return;
         }
         $catchAll = $revert['catchAll'] ?? null;
-        if (is_array($catchAll) && $domain->catch_all === ($catchAll['to'] ?? null)) {
+        if ($step === 0 && is_array($catchAll) && $domain->catch_all === ($catchAll['to'] ?? null)) {
             $from = is_string($catchAll['from'] ?? null) ? $catchAll['from'] : null;
             $domain->update(['catch_all' => $from !== null && self::catchAllError($domain, $from) === null ? $from : null]);
         }

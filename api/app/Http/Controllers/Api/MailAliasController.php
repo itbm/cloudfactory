@@ -100,9 +100,13 @@ class MailAliasController extends Controller
         $alias = $this->visible($request)->findOrFail($id);
         Mail::refuseRemoved($alias, 'mailAliasId', $alias->kind);
         Mail::refuseOpenChange($alias, 'mailAliasId', $alias->kind);
-        MailPolicy::refuseCatchAll($alias->domain, [$alias->local_part], 'mailAliasId');
         $previous = $alias->status;
-        $alias->update(['status' => MailDomain::REMOVING]);
+        // A change of the catch-all address also locks the customer. Thus the alias that the
+        // check sees cannot become the catch-all address before it has the status "removing".
+        Mail::locked($alias->customer, function () use ($alias) {
+            MailPolicy::refuseCatchAll($alias->domain->refresh(), [$alias->local_part], 'mailAliasId');
+            $alias->update(['status' => MailDomain::REMOVING]);
+        });
         $job = $this->jobs->dispatch($alias->domain->server, AgentAction::DeleteMailAlias, self::payload($alias) + ['previousStatus' => $previous], "Remove {$alias->kind} {$alias->address()}", customerId: $alias->customer_id);
         Audit::record($request, "Removed {$alias->kind}", $alias->address(), $alias->customer_id);
 

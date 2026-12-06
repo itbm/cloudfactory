@@ -11,8 +11,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * A sender rule of a mail domain. "block": the mail server refuses the mail of the sender.
  * "allow": the spam filter does not check the mail of the sender.
  *
- * A rule with no mailbox is for all addresses of the domain. A rule of a mailbox is for the
- * address of the mailbox only, not for its aliases.
+ * A rule with no mailbox is for all addresses of the domain. A block rule of a mailbox is for
+ * the address of the mailbox only, not for its aliases or the catch-all address. An allow rule
+ * of a mailbox also applies to the mail that goes to the mailbox through an alias or the
+ * catch-all address.
  */
 #[Fillable([
     'action',

@@ -37,6 +37,9 @@ export const MAX_SENDER_RULES = 500;
 /** One request adds rules for at most this number of senders (MailSenderRule::MAX_PER_REQUEST). */
 export const MAX_SENDERS_PER_REQUEST = 100;
 
+/** The ref of each job that sends the policy of the mail domain to the mail server. */
+export const mailDomainJobRef = (id: string) => `mail-domain:${id}`;
+
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -59,8 +62,8 @@ export function sortSenderRules(rules: MailSenderRule[]): MailSenderRule[] {
 /** Sets the catch-all address: the local part of an active mailbox or an active alias of the domain. Null turns it off. */
 export function setCatchAll(domainId: string, localPart: string | null): Promise<void> {
   return call(async () => {
-    const r = await live.request<{ mailDomain: live.ApiMailDomain; job: live.ApiJob | null }>("PUT", `/mail/domains/${q(domainId)}/catch-all`, { localPart });
-    // With no job (the same address as before), track only loads the state again.
+    // The same address as before also starts a job: it sends the policy to the mail server again.
+    const r = await live.request<{ mailDomain: live.ApiMailDomain; job: live.ApiJob }>("PUT", `/mail/domains/${q(domainId)}/catch-all`, { localPart });
     void track(r.job);
   });
 }

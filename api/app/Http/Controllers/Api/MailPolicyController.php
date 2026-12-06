@@ -33,7 +33,8 @@ class MailPolicyController extends Controller
 
     /**
      * Sets the catch-all address: the local part of an active mailbox or an active alias of the
-     * domain. Null turns it off. The same address again changes nothing.
+     * domain. Null turns it off. The same address again also starts a job. The job sends all of
+     * the policy of the domain, so it repairs the mail server after a job that failed.
      */
     public function catchAll(Request $request, string $id): JsonResponse
     {
@@ -43,9 +44,6 @@ class MailPolicyController extends Controller
         $to = $data['localPart'];
         $job = Mail::locked($domain->customer, function () use ($domain, $to) {
             $from = $domain->refresh()->catch_all;
-            if ($from === $to) {
-                return null;
-            }
             Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
             if ($to !== null) {
                 MailPolicy::checkCatchAll($domain, $to);
@@ -54,9 +52,6 @@ class MailPolicyController extends Controller
 
             return $this->policy->send($domain, ['catchAll' => ['from' => $from, 'to' => $to]], "Change catch-all address of {$domain->name}");
         });
-        if ($job === null) {
-            return response()->json(['mailDomain' => MailDomainController::present($domain), 'job' => null]);
-        }
         Audit::record($request, $to === null ? 'Turned off catch-all address' : 'Set catch-all address', $to === null ? $domain->name : "{$to}@{$domain->name}", $domain->customer_id);
 
         return response()->json(['mailDomain' => MailDomainController::present($domain), 'job' => new JobResource($job)], 202);
@@ -119,7 +114,9 @@ class MailPolicyController extends Controller
         $ids = $request->user()->visibleCustomerIds();
         $rule = MailSenderRule::with(['domain.server', 'domain.customer.plan', 'mailbox'])->when($ids !== null, fn (Builder $q) => $q->whereIn('customer_id', $ids))->findOrFail($id);
         $domain = $rule->domain;
-        self::refuseChange($domain);
+        // Like the removal of an alias: a suspended customer or a plan with no email can
+        // remove a rule.
+        self::refuseInactive($domain);
         $target = $rule->address().' '.$rule->action.' '.$rule->sender;
         $job = Mail::locked($domain->customer, function () use ($domain, $rule) {
             Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
@@ -151,6 +148,16 @@ class MailPolicyController extends Controller
     {
         abort_if($domain->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you change the mail domain.');
         PlanFeatures::requireFor($domain->customer, 'email');
+        self::refuseInactive($domain);
+    }
+
+    /**
+     * Refuses a change of the policy of a domain that is not active on the mail server.
+     *
+     * @throws ValidationException
+     */
+    private static function refuseInactive(MailDomain $domain): void
+    {
         if ($domain->status !== MailDomain::ACTIVE) {
             throw ValidationException::withMessages(['mailDomainId' => match ($domain->status) {
                 MailDomain::PENDING => 'The panel adds this mail domain. Wait until it is complete.',

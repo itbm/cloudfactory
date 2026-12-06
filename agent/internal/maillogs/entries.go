@@ -54,7 +54,9 @@ type Entry struct {
 	client bool
 	// addressed are the addresses that the client of the message sent in RCPT TO. The mail
 	// server changes an alias or a forwarder to its destinations: the destinations are not
-	// in addressed. known is false when the Builder does not have the start of the message.
+	// in addressed. It changes an address that does not exist to the catch-all address before
+	// the log has it: the catch-all address is in addressed (Query.CatchAll). known is false
+	// when the Builder does not have the start of the message.
 	addressed []string
 	known     bool
 }

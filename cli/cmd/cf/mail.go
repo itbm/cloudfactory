@@ -193,8 +193,12 @@ func (a *app) mailDomains(ctx context.Context, verb string, args []string) error
 		if a.json {
 			return a.printJSON(d)
 		}
-		fmt.Fprintf(a.out, "Domain:     %s\nID:         %s\nStatus:     %s\nCustomer:   %s\nMail host:  %s (IMAP port 993, SMTP port 465 or 587)\nMailboxes:  %s\nAddresses:  %s\n\n",
-			cell(d["name"]), cell(d["id"]), cell(d["status"]), cell(d["customerId"]), cell(d["mailHost"]), cell(d["mailboxes"]), cell(d["aliases"]))
+		catchAll := "none"
+		if local, _ := d["catchAll"].(string); local != "" {
+			catchAll = local + "@" + cell(d["name"])
+		}
+		fmt.Fprintf(a.out, "Domain:     %s\nID:         %s\nStatus:     %s\nCustomer:   %s\nMail host:  %s (IMAP port 993, SMTP port 465 or 587)\nMailboxes:  %s\nAddresses:  %s\nCatch-all:  %s\n\n",
+			cell(d["name"]), cell(d["id"]), cell(d["status"]), cell(d["customerId"]), cell(d["mailHost"]), cell(d["mailboxes"]), cell(d["aliases"]), catchAll)
 		a.printRecords(d)
 		return nil
 	}

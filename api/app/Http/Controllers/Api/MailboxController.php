@@ -231,22 +231,32 @@ class MailboxController extends Controller
         $mailbox = $this->visible($request)->findOrFail($id);
         Mail::refuseRemoved($mailbox, 'mailboxId', 'mailbox');
         Mail::refuseOpenChange($mailbox, 'mailboxId', 'mailbox');
-        MailPolicy::refuseCatchAll($mailbox->domain, [$mailbox->local_part]);
         MailBackupController::refuseBusy($mailbox);
-        $aliases = MailAlias::with('domain.server')->where('customer_id', $mailbox->customer_id)->where('kind', MailAlias::ALIAS)->where('status', '!=', MailDomain::REMOVING)
-            ->get()->filter(fn (MailAlias $a) => $a->destinations === [$mailbox->address()]);
-        foreach ($aliases as $alias) {
-            Mail::refuseOpenChange($alias, 'mailAliasId', 'alias');
-            // An alias of the mailbox can be in a different domain of the customer.
-            MailPolicy::refuseCatchAll($alias->domain, [$alias->local_part]);
-        }
-        foreach ($aliases as $alias) {
-            $was = $alias->status;
-            $alias->update(['status' => MailDomain::REMOVING]);
+        $previous = $mailbox->status;
+        // A change of the catch-all address also locks the customer. Thus the address that the
+        // check sees cannot become the catch-all address before it has the status "removing".
+        $removed = Mail::locked($mailbox->customer, function () use ($mailbox) {
+            MailPolicy::refuseCatchAll($mailbox->domain->refresh(), [$mailbox->local_part]);
+            $aliases = MailAlias::with('domain.server')->where('customer_id', $mailbox->customer_id)->where('kind', MailAlias::ALIAS)->where('status', '!=', MailDomain::REMOVING)
+                ->get()->filter(fn (MailAlias $a) => $a->destinations === [$mailbox->address()]);
+            foreach ($aliases as $alias) {
+                Mail::refuseOpenChange($alias, 'mailAliasId', 'alias');
+                // An alias of the mailbox can be in a different domain of the customer.
+                MailPolicy::refuseCatchAll($alias->domain, [$alias->local_part]);
+            }
+            // Each alias with its status from before the removal.
+            $removed = [];
+            foreach ($aliases as $alias) {
+                $removed[] = [$alias, $alias->status];
+                $alias->update(['status' => MailDomain::REMOVING]);
+            }
+            $mailbox->update(['status' => MailDomain::REMOVING]);
+
+            return $removed;
+        });
+        foreach ($removed as [$alias, $was]) {
             $this->jobs->dispatch($alias->domain->server, AgentAction::DeleteMailAlias, ['mailAliasId' => $alias->id, 'domain' => $alias->domain->name, 'localPart' => $alias->local_part, 'previousStatus' => $was], "Remove alias {$alias->address()}", customerId: $alias->customer_id);
         }
-        $previous = $mailbox->status;
-        $mailbox->update(['status' => MailDomain::REMOVING]);
         $job = $this->jobs->dispatch($mailbox->domain->server, AgentAction::DeleteMailbox, self::payload($mailbox) + ['previousStatus' => $previous], "Remove mailbox {$mailbox->address()}", customerId: $mailbox->customer_id);
         Audit::record($request, 'Removed mailbox', $mailbox->address(), $mailbox->customer_id);
 

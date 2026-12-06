@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useAction, useLoad, useStore } from "../api/hooks";
-import { MAX_SENDERS_PER_REQUEST, addSenderRules, getSenderRules, removeSenderRule, setCatchAll, sortSenderRules, type MailSenderRule, type SenderAction } from "../api/mailPolicy";
+import { MAX_SENDERS_PER_REQUEST, addSenderRules, getSenderRules, mailDomainJobRef, removeSenderRule, setCatchAll, sortSenderRules, type MailSenderRule, type SenderAction } from "../api/mailPolicy";
 import type { Job, MailAlias, MailDomain, Mailbox, Tone } from "../api/types";
 import { Field, FormError, JobRow, Modal, Status, TableWrap } from "../components/ui";
 
@@ -67,7 +67,7 @@ export function parseSenders(text: string): string[] {
 }
 
 /** A job that sends the policy of the mail domain to the mail server. */
-const ofDomain = (j: Job, domain: MailDomain) => j.action === "SetMailDomainPolicy" && j.title.endsWith(` of ${domain.name}`);
+const ofDomain = (j: Job, domain: MailDomain) => j.action === "SetMailDomainPolicy" && j.ref === mailDomainJobRef(domain.id);
 const open = (j: Job) => j.state === "queued" || j.state === "running";
 
 /**
@@ -101,7 +101,7 @@ export function SenderRulesDialog({ domain, mailbox, onClose }: { domain: MailDo
     <Modal title={`Sender rules of ${mailbox?.address ?? domain.name}`} onClose={onClose} wide footer={<button type="button" className="btn" onClick={onClose}>Close</button>}>
       <p style={{ marginTop: 0 }}>
         {mailbox
-          ? <>A sender rule blocks the mail of a sender, or lets it pass the spam filter. These rules are for the address {mailbox.address}, not for its aliases or the catch-all address. A rule of the mailbox comes before a rule of the domain.</>
+          ? <>A sender rule blocks the mail of a sender, or lets it pass the spam filter. A block rule is for the address {mailbox.address}, also with a tag, for example {mailbox.localPart}+news@{domain.name}. It is not for the mail to its aliases or to the catch-all address. An allow rule is also for the mail that comes to the mailbox through an alias or the catch-all address. A rule of the mailbox comes before a rule of the domain.</>
           : <>A sender rule blocks the mail of a sender, or lets it pass the spam filter. These rules are for all addresses of {domain.name}. A rule of a mailbox comes before a rule of the domain. To add a rule for one mailbox, open the sender rules of the mailbox.</>}
       </p>
       {last && (busy || last.state === "failed") && <ul className="job-list"><JobRow job={last} /></ul>}
@@ -172,7 +172,8 @@ function AddRulesForm({ domain, mailbox, disabled, onAdded }: { domain: MailDoma
     .sort((a, b) => (a === "senders" ? -1 : b === "senders" ? 1 : +a.slice(8) - +b.slice(8)))
     .map((k) => {
       const sender = k === "senders" ? undefined : sent[+k.slice(8)];
-      return sender && !fields[k].includes(sender) ? `${sender}: ${fields[k]}` : fields[k];
+      // The message of a duplicate names the sender: "There is a rule for news@shop.example already."
+      return sender && !fields[k].includes(`for ${sender} `) ? `${sender}: ${fields[k]}` : fields[k];
     })
     .join(" ");
   return (

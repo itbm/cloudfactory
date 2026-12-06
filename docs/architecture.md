@@ -763,14 +763,22 @@ the Email page (the menu of a domain or a mailbox), with `cf mail catch-all` and
 
 | Route | What it does |
 | ----- | ------------ |
-| `PUT /v1/mail/domains/{id}/catch-all` | Sets or clears the catch-all address. |
+| `PUT /v1/mail/domains/{id}/catch-all` | Sets or clears the catch-all address. The same address again sends all of the policy again. |
 | `GET /v1/mail/domains/{id}/sender-rules` | Lists the sender rules of the domain and of its mailboxes. |
 | `POST /v1/mail/domains/{id}/sender-rules` | Adds rules: at most 100 senders with one action, for the domain or for one mailbox. |
 | `DELETE /v1/mail/sender-rules/{id}` | Removes a rule. |
 
 Each change sends the job `SetMailDomainPolicy` with all of the policy of the domain. Thus the
-job can run again. When the job fails, the panel puts back the policy from before the change
-(`App\Services\MailPolicy::failed`).
+job can run again, and the next job repairs the mail server after a failure. The job has two
+steps: "Set catch-all address" and "Set sender rules". When the job fails, the panel puts back
+the sender rules from before the change. It puts back the catch-all address only when the
+first step failed, because after that step the mail server has the new address
+(`App\Services\MailPolicy::failed`). To send the policy again, save the same catch-all
+address again.
+
+When the removal of a mailbox, an alias or a mail domain fails, the panel sends the policy of
+the domain again if the item has sender rules or is the catch-all address. The agent removes
+the rules before it removes the mailbox or the domain, so the job puts them back.
 
 The catch-all address gets the mail for each address of the domain that does not exist. With
 no catch-all address, the mail server refuses that mail (550). The catch-all address must be
@@ -788,10 +796,15 @@ A sender rule has a sender and an action. The sender is a mail address
 | `block` | It refuses each recipient of the rule at `RCPT TO` with `550 5.7.1 <RECIPIENT> does not accept mail from this sender`. The other recipients of the message get it. |
 | `allow` | The spam filter does not check the message. Thus the message never goes to the junk folder, and the mail server does not refuse it for its spam score. |
 
-A rule is for all addresses of the domain, or for one mailbox. A rule of a mailbox applies to
-the address of the mailbox, also with a tag (`info+news@`). It does not apply to the mail for
-an alias. A block rule of a mailbox does not apply to the mail for the catch-all address. Use
-a rule of the domain for that mail.
+A rule is for all addresses of the domain, or for one mailbox. The mail server checks the
+two actions at different times, so a rule of a mailbox applies to different mail:
+
+- A block rule of a mailbox applies to the address of the mailbox, also with a tag
+  (`info+news@`). It does not apply to the mail for an alias of the mailbox or for the
+  catch-all address. Use a rule of the domain for that mail.
+- An allow rule of a mailbox also applies to the mail that goes to the mailbox through an
+  alias or through the catch-all address. At `DATA`, the mail server has changed these
+  addresses to the address of the mailbox.
 
 For each recipient, the mail server uses the first rule of this list:
 
@@ -805,7 +818,7 @@ when each recipient of the message has an allow rule for the sender. A message w
 10 recipients always goes through the spam filter.
 
 Other mail servers can send a false envelope sender. Add an allow rule only for a sender that
-you trust. The web panel shows this warning.
+you trust. The web panel and the CLI show this warning.
 
 The agent keeps the rules in the lookup `cf-senders` of the mail server
 (`x:MemoryLookupKeyValue`). The key is the address of the rule and the sender, with `|`
@@ -823,6 +836,10 @@ characters. At each start, the agent adds two expressions that read the lookup
 A change of the rules applies at once, with no restart of the mail server. The agent removes
 the rules of a mailbox when it removes the mailbox, and the rules of a domain when it removes
 the domain. The delivery log shows each recipient that a block rule refused as `refused`.
+
+The mail server writes the address of the catch-all mailbox in its log, not the address that
+the sender used. Thus, in the delivery log of a different customer, the agent shows `@` and the
+domain in place of a catch-all address (`maillogs.Query.CatchAll`).
 
 A domain has at most 500 sender rules: the rules of the domain and of its mailboxes together.
 

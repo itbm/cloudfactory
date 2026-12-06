@@ -4937,8 +4937,10 @@ paths:
 
 
         The domain must be active, with no other change in progress. The job sends all of the
-        policy of the domain to the mail server. When the job fails, the panel puts back the
-        catch-all address from before the change.
+        policy of the domain to the mail server. The same address again also starts a job: it
+        sends the policy again, for example after a job that failed. When the job fails at the
+        first step, the panel puts back the catch-all address from before the change. After the
+        first step, the mail server has the new address, and the panel keeps it.
       requestBody:
         required: true
         content:
@@ -4949,11 +4951,6 @@ paths:
               properties:
                 localPart: { type: [string, 'null'], maxLength: 64, example: info, description: The local part of the address. Null turns off the catch-all address. }
       responses:
-        '200':
-          description: The domain has this catch-all address already. `job` is null.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/MailDomainPolicyChange' }
         '202':
           description: The job sets the catch-all address on the mail server.
           content:
@@ -5067,9 +5064,10 @@ paths:
         allow rule only for a sender that you trust.
 
 
-        A rule with `mailboxId` is for the address of that mailbox only, also with a tag (for
-        example `info+tag@`), but not for its aliases or the catch-all address. A rule with no
-        mailbox is for all addresses of the domain. A rule of a mailbox comes before a rule of
+        A block rule with `mailboxId` is for the address of that mailbox, also with a tag (for
+        example `info+tag@`), but not for its aliases or the catch-all address. An allow rule
+        with `mailboxId` also applies to the mail that goes to the mailbox through an alias or
+        the catch-all address. A rule with no mailbox is for all addresses of the domain. A rule of a mailbox comes before a rule of
         the domain. For one mailbox or the domain, a rule for the address of the sender comes
         before a rule for the domain of the sender. An allow rule applies only when each
         recipient of the message allows the sender, for at most 10 recipients.
@@ -5118,11 +5116,10 @@ paths:
       summary: Remove a sender rule
       description: >-
         The domain must be active, with no other change in progress. When the job fails, the
-        panel puts back the rule.
+        panel puts back the rule. A suspended customer can remove a rule.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/mail/mailboxes:
@@ -11485,9 +11482,10 @@ components:
         createdAt: { type: string, format: date-time }
     MailDomainPolicyChange:
       type: object
+      required: [mailDomain, job]
       properties:
         mailDomain: { $ref: '#/components/schemas/MailDomain' }
-        job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
+        job: { $ref: '#/components/schemas/Job' }
     MailSenderRule:
       type: object
       required: [id, mailDomainId, mailboxId, address, sender, action]

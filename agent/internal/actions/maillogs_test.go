@@ -66,6 +66,8 @@ func (f *fakeLists) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	var result map[string]any
 	switch method {
+	case "x:Domain/query":
+		result = map[string]any{"ids": []string{"d1", "d2"}}
 	case "x:Domain/get":
 		result = map[string]any{"list": []any{map[string]any{"id": "d1", "name": "acme.example.com", "catchAllAddress": "info@acme.example.com"}, map[string]any{"id": "d2", "name": "elsewhere.example.net", "catchAllAddress": nil}}}
 	case "x:MailingList/query":
@@ -113,7 +115,7 @@ func TestTheDeliveryLogSearchReadsTheJournalOfTheMailServer(t *testing.T) {
 		}
 	}
 	call := "journalctl --no-pager --quiet --all --output=json --output-fields=MESSAGE,CONTAINER_PARTIAL_MESSAGE --lines=2500 _UID=988 _SYSTEMD_USER_UNIT=cf-mail.service"
-	if len(f.Calls) != 1 || f.Calls[0] != call || lists.calls != 3 {
+	if len(f.Calls) != 1 || f.Calls[0] != call || lists.calls != 4 {
 		t.Fatalf("calls = %q, calls of the mail server %d", f.Calls, lists.calls)
 	}
 
@@ -191,6 +193,12 @@ func TestTheDeliveryLogHidesTheCatchAllAddressOfADifferentCustomer(t *testing.T)
 	}
 	if got := mailForwarded(destinations, []string{"acme.example.com"}); len(got) != 0 {
 		t.Fatalf("the owner of the domain: %v", got)
+	}
+	if got := mailCatchAll(destinations, []string{"sender.example.org"}); len(got) != 1 || !got["info@acme.example.com"] {
+		t.Fatalf("the catch-all addresses for a different customer: %v", got)
+	}
+	if got := mailCatchAll(destinations, []string{"acme.example.com"}); len(got) != 0 {
+		t.Fatalf("the catch-all addresses for the owner of the domain: %v", got)
 	}
 }
 
