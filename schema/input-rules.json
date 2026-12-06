@@ -976,6 +976,10 @@
       "doc": "The largest number of users of one password-protected path.",
       "value": 10
     },
+    "phpWorkers": {
+      "doc": "The largest number of PHP workers of a website: the PHP-FPM processes or the FrankenPHP threads.",
+      "value": 256
+    },
     "protectedPaths": {
       "doc": "The largest number of password-protected paths of a website.",
       "value": 20

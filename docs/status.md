@@ -613,6 +613,16 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/pages/website/PhpIniCard.tsx`
   - `cli/cmd/cf/php.go`
 
+- PHP workers: the plan limit `php_workers` (default 10) gives the largest number of PHP requests that a website runs at the same time: the PHP-FPM processes of Apache, or the PHP threads of FrankenPHP. A website can set a smaller number on the **Runtime** tab, with the CLI (`cf runtime set --php-workers`) or with the API. A smaller limit of the plan reaches the websites at once. Not tested on a real server with gVisor. Refer to [php.md](php.md#php-workers)
+
+  Where:
+
+  - `api/app/Plans/Features/PhpWorkers.php`
+  - `agent/internal/quadlet/phpworkers.go`
+  - `images/apache-php-fpm/start.sh`
+  - `images/frankenphp/Caddyfile`
+  - `web/src/pages/website/PhpWorkersCard.tsx`
+
 - CI, image scans, signed multi-arch releases with SBOMs, and a daily rebuild (the schedule is off, refer to [releasing.md](releasing.md#daily-image-rebuild))
 
   Where: `.github/workflows/`

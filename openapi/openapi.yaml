@@ -1415,6 +1415,14 @@ paths:
                     be more than the memory limit of the website. The panel refuses -1 (no limit). An
                     error has the key `phpIni.KEY` for each value that is not valid.
                   additionalProperties: { type: string }
+                phpWorkers:
+                  type: [integer, 'null']
+                  minimum: 1
+                  maximum: 256
+                  description: >-
+                    Only for a PHP website: the largest number of PHP requests at the same time (the
+                    PHP-FPM processes or the FrankenPHP threads). It cannot be more than the plan
+                    limit `php_workers`. Null gives the website the limit of the plan.
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
@@ -11182,6 +11190,8 @@ components:
             workerMode: { type: boolean }
             extensions: { type: array, items: { type: string } }
             phpIni: { type: object, additionalProperties: { type: string } }
+            phpWorkers: { type: [integer, 'null'], description: The number of PHP workers that the website set. Null means the limit of the plan. The agent uses the smaller of this number and the limit of the plan. }
+            phpWorkersLimit: { type: [integer, 'null'], description: The PHP worker limit of the plan of the website. Null for a website that is not PHP and for a background worker. }
             previousImageId: { type: [string, 'null'] }
             documentRoot: { type: string, description: 'The directory in /app that the web server serves. "." is /app. For a Node.js or Python website, the application directory: the start command and the install command run in it.' }
             supportEndsAt: { type: [string, 'null'], format: date }
