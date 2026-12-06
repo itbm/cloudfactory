@@ -1102,6 +1102,14 @@ export interface Plan {
   serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
+  /** The plugins and the theme of each new WordPress site of the plan (docs/wordpress.md#defaults-of-a-plan). */
+  wordpressDefaults?: PlanWordPressDefaults;
+}
+
+/** Slugs from WordPress.org. A null theme: the WordPress default theme. */
+export interface PlanWordPressDefaults {
+  plugins: string[];
+  theme: string | null;
 }
 
 /**
@@ -1574,6 +1582,8 @@ export interface WebsiteSecurity {
   ipRules: { allow: string[]; block: string[] };
   protectedPaths: { path: string; users: { name: string }[] }[];
   signInLimit: { requestsPerMinute: number; paths: string[] };
+  /** With addresses, only these addresses open /wp-admin and /wp-login.php. */
+  wordpressAdmin: { allow: string[] };
 }
 
 /** A change of the protection. Each part replaces the part that the website has. */
@@ -1583,6 +1593,7 @@ export interface WebsiteSecurityChange {
   /** A user with no password keeps the password that the same user of the same path has. */
   protectedPaths?: { path: string; users: { name: string; password?: string | null }[] }[];
   signInLimit?: { requestsPerMinute: number; paths?: string[] };
+  wordpressAdmin?: { allow: string[] };
 }
 
 /** A request that the firewall blocked or detected. */
@@ -1687,6 +1698,8 @@ export interface WordPressSite {
   databaseId: string | null;
   plugins: WordPressItem[];
   themes: WordPressItem[];
+  /** WP_DEBUG in wp-config.php at the last check, or null when the panel does not know it. */
+  debug: boolean | null;
   checkedAt: string | null;
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;
@@ -1720,6 +1733,8 @@ export interface WordPressState {
   commands: WpCliCommand[];
   /** The ID of the open WordPress job of the website, or null. */
   busy: string | null;
+  /** The plugins and the theme that the plan of the website gives to a new install. */
+  planDefaults?: PlanWordPressDefaults;
 }
 
 /** One entry of the command log of a website: a command that a user ran with "Run a command". */

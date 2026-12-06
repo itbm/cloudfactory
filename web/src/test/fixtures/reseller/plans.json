@@ -41,6 +41,10 @@
                 "dnsZones": 50,
                 "networks": 10,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
                     "apps": 5,
                     "backupsPerDay": 4,
@@ -48,6 +52,7 @@
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
                     "php_workers": 10,
                     "self_restore": true,
@@ -94,6 +99,13 @@
                 "dnsZones": 10,
                 "networks": 3,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [
+                        "wordfence",
+                        "redis-cache"
+                    ],
+                    "theme": "astra"
+                },
                 "features": {
                     "apps": 5,
                     "backupsPerDay": 2,
@@ -101,6 +113,7 @@
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
                     "php_workers": 10,
                     "self_restore": true,
@@ -143,6 +156,10 @@
                 "dnsZones": 2,
                 "networks": 0,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
                     "apps": 5,
                     "backupsPerDay": 1,
@@ -150,6 +167,7 @@
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
                     "php_workers": 10,
                     "self_restore": true,

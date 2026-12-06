@@ -115,6 +115,7 @@ class Fixtures
         '/websites/{id}/files/content?path=%2Fpublic%2Findex.php',
         '/websites/{id}/files?path=%2F',
         '/websites/{id}/files?path=%2Fpublic',
+        '/websites/{id}/log-forwarders',
         '/websites/{id}/logs?limit=50&summary=1',
         '/websites/{id}/maintenance',
         '/websites/{id}/maintenance/page',
@@ -128,6 +129,7 @@ class Fixtures
         '/websites/{id}/terminal-sessions',
         '/websites/{id}/uptime-checks',
         '/websites/{id}/wordpress',
+        '/websites/{id}/wordpress/users',
     ];
 
     /**

@@ -576,6 +576,7 @@ class JobOutcome
         if (array_key_exists('dnsPointsHere', $result)) {
             $website->domains()->where('name', $website->name)->update(['dns_points_here' => (bool) $result['dnsPointsHere']]);
         }
+        app(LogForwarding::class)->websiteMoved($website);
         app(Zones::class)->websiteMoved($website);
         $jobs = app(JobDispatcher::class);
         // The databases stay: the job has no databases to remove.
@@ -943,6 +944,12 @@ class JobOutcome
         unset($payload['adminPassword'], $payload['databasePassword'], $payload['args']);
         // The passwords and the secrets of the install of an app.
         unset($payload['values']);
+        // The WordPress tools: the standard input of a command can have a password.
+        foreach (['steps', 'undo'] as $list) {
+            if (is_array($payload[$list] ?? null)) {
+                $payload[$list] = array_map(fn ($step) => is_array($step) ? array_diff_key($step, ['stdin' => true]) : $step, $payload[$list]);
+            }
+        }
         // The token and the webhook secret of a plugin that the panel runs.
         if (is_array($payload['website'] ?? null)) {
             unset($payload['website']['environment']);

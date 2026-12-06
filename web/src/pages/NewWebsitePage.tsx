@@ -10,6 +10,7 @@ import type { RuntimeImage, WebsiteKind } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, PageHeader } from "../components/ui";
 import { AppAdminCredentials, AppInstallCard, PACK_APP } from "../features/AppInstall";
+import { planDefaultsText } from "../features/PlanWordPressFields";
 import { bytes } from "../lib/format";
 import { AdminCredentials, emptyInstall, WordPressFields } from "./website/WordPressTab";
 import { PHP_FAMILIES } from "../lib/labels";
@@ -339,7 +340,7 @@ export function NewWebsitePage() {
                 </label>
                 <p className="hint" style={{ marginBottom: installWordPress ? 14 : 0 }}>
                   {installWordPress
-                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress{application === "WooCommerce" ? " with the WooCommerce plugin" : ""}. Then it updates WordPress with a restore point and a health check.</>
+                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress{application === "WooCommerce" ? " with the WooCommerce plugin" : ""}. {planDefaultsText(state.plans.find((p) => p.id === planId)?.wordpressDefaults)} Then it updates WordPress with a restore point and a health check.</>
                     : "Upload WordPress with SFTP. Then select Find WordPress on the WordPress tab."}
                 </p>
                 {installWordPress && <WordPressFields value={wordpress} onChange={setWordpress} errors={err} prefix="wordpress." />}
