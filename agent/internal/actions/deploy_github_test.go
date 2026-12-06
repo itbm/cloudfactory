@@ -50,10 +50,14 @@ func fetchOptions(t *testing.T, f *execx.Fake) string {
 	if !ok || !ok2 {
 		t.Fatalf("the fetch command has an unknown form:\n%s", fetch)
 	}
-	for strings.HasPrefix(options, "--add-host=") {
-		_, options, _ = strings.Cut(options, " ")
+	// Remove the options for the names of the hosts. Other tests check them.
+	for {
+		first, rest, _ := strings.Cut(options, " ")
+		if !strings.HasPrefix(first, "--add-host=") && first != "--no-hosts" && !strings.HasSuffix(first, ":/etc/hosts:ro") {
+			return options
+		}
+		options = rest
 	}
-	return options
 }
 
 // gitConfigWrite is the command that writes the Git configuration with the token.
