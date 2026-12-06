@@ -2268,7 +2268,8 @@ export function savePlan(plan: Plan) {
     databaseLimits: plan.databaseLimits,
     dnsZones: plan.dnsZones,
     networks: plan.networks,
-    serverGroupId: plan.serverGroupId ?? null,
+    // Only an administrator selects the server group of a plan of the provider. With no value, the plan keeps its group.
+    ...(plan.serverGroupId !== undefined ? { serverGroupId: plan.serverGroupId } : {}),
     features: plan.features,
   };
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());

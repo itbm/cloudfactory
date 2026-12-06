@@ -1075,7 +1075,10 @@ export interface Plan {
    * does not give it.
    */
   networks?: number;
-  /** The server group of the new websites of the plan (api/serverGroups.ts). Null: each server that is not reserved. */
+  /**
+   * The server group of the new websites of the plan (api/serverGroups.ts). Null: each server
+   * that is not reserved. Always null for a user that is not an administrator.
+   */
   serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
