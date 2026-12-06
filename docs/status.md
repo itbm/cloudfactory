@@ -600,7 +600,13 @@ one feature. In the list **Where**, put one path on each line.
 
 - **File manager**: The file manager reads files up to 2 MiB and writes files up to 5 MiB. Use SFTP or an archive for large files. It cannot make a `.tar.bz2` archive or extract a `.7z` or `.rar` archive, or an archive with a password. It cannot change the owner of a file.
 
-- **Logs**: The search covers the access log of the edge proxy for 30 days and the last 10 MB that the containers of a website wrote. The agent does not keep the log of the containers after Podman starts a new file. The search reads each file from its end, at most 16 MiB, with no index. The panel has no live view of new entries and no alerts from the logs.
+- **Logs**: The search covers the access log of the edge proxy for 30 days and the last 10 MB that the containers of a website wrote. The agent does not keep the log of the containers after Podman starts a new file. The search reads each file from its end, at most 16 MiB, with no index. The **Live** switch of the search shows new entries: every 3 seconds, the web panel sends the same search from the time of its newest entry, and keeps the newest 500 entries. The live view does not use a stream. It pauses when the page is not visible and when the user scrolls down. Not tested on a real server: the live view with a real agent. The panel has no alerts from the logs.
+
+  Where:
+
+  - `web/src/features/LiveLogControls.tsx`
+  - `web/src/features/LogSearch.tsx`
+  - `web/src/features/useLiveLogs.ts`
 
 - **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
 
