@@ -537,6 +537,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/Backups/PanelBackups.php`
   - `web/src/features/PanelBackupsCard.tsx`
 
+- A last backup before the removal of a website or a mailbox, and the restore of a deleted website or mailbox while its backups stay. A deleted website comes back on its server with the same ID, its domains, databases, database users with their password hashes from the backup, files, cron jobs and SFTP access. A step that fails stops the restore, and "Try again" runs only the jobs that failed. A deleted mailbox comes back with its encryption keys and a new password, and gets the messages of its newest backup. An owner can restore only with the plan switch `self_restore`. Not tested on a real server: the password hashes of MariaDB, PostgreSQL and Valkey users in a real backup (the tests give the answers of the database clients)
+
+  Where:
+
+  - `agent/internal/actions/user_hashes.go`
+  - `api/app/Services/MailboxRestore.php`
+  - `api/app/Services/WebsiteRebuild.php`
+  - `web/src/features/RecentlyDeleted.tsx`
+
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
   Where: `agent/internal/migrate`, `agent/internal/actions/imports.go`, `api/app/Services/Imports`, `api/app/Http/Controllers/Api/ImportController.php`, `web/src/pages/ImportsPage.tsx`, `cli/cmd/cf/imports.go`, [imports.md](imports.md)
@@ -590,7 +599,13 @@ one feature. In the list **Where**, put one path on each line.
 
 - **File manager**: The file manager reads files up to 2 MiB and writes files up to 5 MiB. Use SFTP or an archive for large files. It cannot make a `.tar.bz2` archive or extract a `.7z` or `.rar` archive, or an archive with a password. It cannot change the owner of a file.
 
-- **Logs**: The search covers the access log of the edge proxy for 30 days and the last 10 MB that the containers of a website wrote. The agent does not keep the log of the containers after Podman starts a new file. The search reads each file from its end, at most 16 MiB, with no index. The panel has no live view of new entries and no alerts from the logs.
+- **Logs**: The search covers the access log of the edge proxy for 30 days and the last 10 MB that the containers of a website wrote. The agent does not keep the log of the containers after Podman starts a new file. The search reads each file from its end, at most 16 MiB, with no index. The **Live** switch of the search shows new entries: every 3 seconds, the web panel sends the same search from the time of its newest entry, and keeps the newest 500 entries. The live view does not use a stream. It pauses when the page is not visible and when the user scrolls down. Not tested on a real server: the live view with a real agent. The panel has no alerts from the logs.
+
+  Where:
+
+  - `web/src/features/LiveLogControls.tsx`
+  - `web/src/features/LogSearch.tsx`
+  - `web/src/features/useLiveLogs.ts`
 
 - **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
 
