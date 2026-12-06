@@ -314,7 +314,7 @@ class JobOutcome
             AgentAction::SetMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::ACTIVE]),
             AgentAction::DeleteMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::REMOVING)->delete(),
             AgentAction::DeleteMailbox => $this->mailboxRemoved($p),
-            AgentAction::DeleteMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::REMOVING)->delete(),
+            AgentAction::DeleteMailAlias => $this->aliasRemoved($p),
             AgentAction::BackupMailbox => $this->recordMailboxSnapshot($job, $p, $result),
             // G05: the agent of the panel server made a backup of the panel.
             AgentAction::BackupPanel => $job->server->local && PanelBackups::record((string) ($p['kind'] ?? ''), (string) ($result['snapshotId'] ?? ''),
@@ -357,10 +357,20 @@ class JobOutcome
      */
     private function mailboxRemoved(array $p): void
     {
-        $removed = Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::REMOVING)->delete();
-        if ($removed) {
+        $mailbox = Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::REMOVING)->first();
+        if ($mailbox?->delete()) {
+            MailPolicy::addressRemoved($mailbox);
             MailboxSnapshot::where('mailbox_id', $p['mailboxId'])->whereNull('remove_after')
                 ->update(['remove_after' => now()->addDays(max(0, (int) config('cloudfactory.deleted_mailbox_backup_days', 30)))]);
+        }
+    }
+
+    /** The mail server removed the alias or the forwarder. */
+    private function aliasRemoved(array $p): void
+    {
+        $alias = MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::REMOVING)->first();
+        if ($alias?->delete()) {
+            MailPolicy::addressRemoved($alias);
         }
     }
 
@@ -436,14 +446,16 @@ class JobOutcome
             // The panel shows the settings from before the change. The password of a relay stays.
             AgentAction::SetMailSettings => $job->server->update(['mail_settings' => $p['revert']['mail_settings'] ?? null]),
             AgentAction::SetMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]),
+            // The catch-all address and the sender rules from before the change.
+            AgentAction::SetMailDomainPolicy => MailPolicy::failed($p, $job->step),
             // A new mailbox is possibly not on the mail server. A change that failed keeps the old size.
             AgentAction::SetMailbox => ($p['create'] ?? false)
                 ? Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED])
                 : (is_int($p['previousQuotaBytes'] ?? null) ? Mailbox::whereKey($p['mailboxId'] ?? '')->update(['quota_bytes' => $p['previousQuotaBytes']]) : null),
             AgentAction::SetMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]),
-            AgentAction::DeleteMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::REMOVING)->update(['status' => self::mailStatus($p)]),
-            AgentAction::DeleteMailbox => Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::REMOVING)->update(['status' => self::mailStatus($p)]),
-            AgentAction::DeleteMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::REMOVING)->update(['status' => self::mailStatus($p)]),
+            AgentAction::DeleteMailDomain => self::mailRemovalFailed(MailDomain::class, $p['mailDomainId'] ?? '', $p),
+            AgentAction::DeleteMailbox => self::mailRemovalFailed(Mailbox::class, $p['mailboxId'] ?? '', $p),
+            AgentAction::DeleteMailAlias => self::mailRemovalFailed(MailAlias::class, $p['mailAliasId'] ?? '', $p),
             default => null,
         };
     }
@@ -888,6 +900,20 @@ class JobOutcome
     private static function mailStatus(array $p): string
     {
         return in_array($p['previousStatus'] ?? '', [MailDomain::ACTIVE, MailDomain::FAILED], true) ? $p['previousStatus'] : MailDomain::ACTIVE;
+    }
+
+    /**
+     * The removal of a mail domain, a mailbox or an alias failed: the record gets its old
+     * status again. The agent possibly removed a part of the policy of the domain before the
+     * failure, so the panel can send the policy again (MailPolicy::removalFailed).
+     *
+     * @param  class-string<MailDomain|Mailbox|MailAlias>  $model
+     */
+    private static function mailRemovalFailed(string $model, string $id, array $p): void
+    {
+        if ($model::whereKey($id)->where('status', MailDomain::REMOVING)->update(['status' => self::mailStatus($p)]) > 0) {
+            MailPolicy::removalFailed($model::findOrFail($id));
+        }
     }
 
     private static function withoutPasswords(array $payload): array

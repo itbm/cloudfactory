@@ -97,6 +97,8 @@ The demo agent (`api/app/Demo`) fails these jobs, so that you can see a failure:
   agent puts back the restore point);
 - a command with `fail` in it, in **Commands** (the command ends with exit code 1);
 - a change of a DNS zone with a name that starts with `fail.`;
+- a sender rule of a mail domain with the sender `@fail.example`, or with a sender that starts
+  with `fail@` (the panel then removes the new rules);
 - the download of an account import with `fail` in the name of its file or in its address.
 
 The demo agent does not read the archive of an import. Each import gets the same sample

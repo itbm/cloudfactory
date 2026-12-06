@@ -740,6 +740,19 @@ var ruleMailPasswordHash = rule{
 // The hash of a mailbox password: bcrypt, which the panel makes, or SHA-512-crypt, SHA-256-crypt or MD5-crypt from the import of a different panel. The agent gives it to the mail server. The agent never gets the password.
 func MailPasswordHash(s string) error { return ruleMailPasswordHash.check(s) }
 
+var ruleMailSender = rule{
+	what:      "sender",
+	pattern:   regexp.MustCompile(`^([a-z0-9]([a-z0-9._+-]{0,62}[a-z0-9])?)?@([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`),
+	not:       []*regexp.Regexp{regexp.MustCompile(`\.\.`), regexp.MustCompile(`\.[0-9]+$`)},
+	maxLength: 254,
+	echo:      true,
+}
+
+// MailSender checks a value with the rule "mailSender" of schema/input-rules.json.
+//
+// The sender of a sender rule of a mail domain: a mail address in lower case, or an @ sign and a domain for all addresses of that domain.
+func MailSender(s string) error { return ruleMailSender.check(s) }
+
 var rulePackDataDir = rule{
 	what:    "data directory of a database pack",
 	pattern: regexp.MustCompile(`^(/[a-z0-9][a-z0-9._-]{0,63}){1,8}$`),
@@ -1181,6 +1194,7 @@ func init() {
 	rules["mailAddress"] = &ruleMailAddress
 	rules["mailLocalPart"] = &ruleMailLocalPart
 	rules["mailPasswordHash"] = &ruleMailPasswordHash
+	rules["mailSender"] = &ruleMailSender
 	rules["packDataDir"] = &rulePackDataDir
 	rules["packImageVersion"] = &rulePackImageVersion
 	rules["packPort"] = &rulePackPort
