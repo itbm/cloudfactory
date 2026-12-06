@@ -27,6 +27,7 @@
                     "NS",
                     "DS"
                 ],
+                "proxy": true,
                 "credentials": {
                     "apiToken": null,
                     "accountId": null
@@ -59,6 +60,7 @@
                     "NS",
                     "DS"
                 ],
+                "proxy": true,
                 "credentials": {
                     "apiToken": null,
                     "accountId": "5f2c0a9d1e7b4c3a8d6e0f1a2b3c4d5e"
@@ -89,6 +91,7 @@
                     "NS",
                     "DS"
                 ],
+                "proxy": true,
                 "credentials": [
                     {
                         "id": "apiToken",

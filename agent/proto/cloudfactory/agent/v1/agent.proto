@@ -248,6 +248,9 @@ message Website {
   bool worker_mode = 7;
   repeated string extensions = 8;
   map<string, string> php_ini = 9;
+  // A PHP runtime: the largest number of PHP workers, the PHP-FPM processes or the FrankenPHP
+  // threads. Each worker answers one request at a time. 0 means DefaultPHPWorkers.
+  uint32 php_workers = 21;
   Limits limits = 10;
   repeated Domain domains = 11;
   // Runtime "custom": the port in the container that serves HTTP. 0 means 8080 (FR-307).
