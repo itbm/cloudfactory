@@ -56,6 +56,10 @@ describe("the buckets and the keys", () => {
     expect(uploads.textContent).toContain("acme-media: write");
     expect(websiteKey.textContent).toContain("Website api.acme.example.com");
     expect(websiteKey.textContent).toContain("api-acme-example-com-k7q2: write");
+    // The Storage tab of the website changes and removes the key of a website.
+    expect(within(websiteKey).getByRole("link", { name: "api.acme.example.com" }).getAttribute("href")).toMatch(/^\/websites\/.+\/storage$/);
+    expect(within(websiteKey).queryByRole("button", { name: /Actions for the key/ })).toBeNull();
+    expect(within(backups).getByRole("button", { name: "Actions for the key Nightly backups" })).toBeTruthy();
     // The panel does not have the secret keys.
     expect(main().textContent).not.toContain("Secret key");
   });

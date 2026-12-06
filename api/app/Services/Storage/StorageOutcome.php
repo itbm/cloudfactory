@@ -82,6 +82,7 @@ class StorageOutcome
         }
         $step = (int) $job->step;
         if ($succeeded || $step >= 2) {
+            StorageWebsites::instanceRemoved($instance);
             $instance->delete();
 
             return;

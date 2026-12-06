@@ -2536,7 +2536,8 @@ The flow of a storage instance:
 2. An administrator makes a storage instance for a customer. The panel gives it a free port
    from 18000 to 18999 and sends `SetStorageInstance`.
 3. The root helper makes the Unix user, the disk (a user quota or a disk image), the data
-   directory, an empty identity file and the unit. It starts the unit.
+   directory, the key of the identity `cf-agent`, an identity file with only this identity,
+   and the unit. It starts the unit.
 4. The worker waits until the S3 API answers on the port. A request with no key gets the
    status 403, so a status below 500 shows that SeaweedFS operates.
 5. `DeleteStorageInstance` stops the unit, removes the Unix user and removes the files.

@@ -204,6 +204,22 @@ class WebsiteStorageTest extends TestCase
         $this->postJson("/api/v1/websites/{$website->id}/storage")->assertForbidden();
     }
 
+    public function test_the_websites_lose_the_variables_when_their_storage_instance_goes(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        foreach ($this->postJson("/api/v1/websites/{$website->id}/storage", ['name' => 'shop-files'])->assertAccepted()->json('jobs') as $job) {
+            $this->finish($job['id']);
+        }
+        $instance = StorageInstance::sole();
+
+        $this->actingWith($this->user());
+        $this->finish($this->deleteJson("/api/v1/storage-instances/{$instance->id}")->assertAccepted()->json('job.id'));
+        $this->assertNull(StorageInstance::find($instance->id));
+        $this->assertSame(1, AgentJob::where(['action' => AgentAction::SetRuntime->value, 'website_id' => $website->id, 'title' => 'Remove storage variables'])->count());
+        $this->assertSame([], StorageWebsites::variablesFor($website->fresh()));
+    }
+
     public function test_a_removed_website_loses_its_key_and_its_bucket_stays(): void
     {
         $website = $this->site();

@@ -213,6 +213,22 @@ class StorageWebsites
      */
     public static function keysActive(array $websiteIds): void
     {
+        self::applyAll($websiteIds, 'Apply storage variables');
+    }
+
+    /**
+     * The panel removes a storage instance, and its keys go with it. The websites that used
+     * them lose the variables with SetRuntime. The caller holds the transaction: the panel
+     * sends the jobs after the commit, when the keys are gone.
+     */
+    public static function instanceRemoved(StorageInstance $instance): void
+    {
+        self::applyAll($instance->storageKeys()->whereNotNull('website_id')->pluck('website_id')->all(), 'Remove storage variables');
+    }
+
+    /** @param  list<string>  $websiteIds */
+    private static function applyAll(array $websiteIds, string $title): void
+    {
         if ($websiteIds === []) {
             return;
         }
@@ -220,7 +236,7 @@ class StorageWebsites
             if (in_array($website->status, [WebsiteStatus::Failed, WebsiteStatus::Moving], true) || ($website->customer?->isSuspended() ?? false)) {
                 continue;
             }
-            self::applyVariables($website, 'Apply storage variables');
+            self::applyVariables($website, $title);
         }
     }
 

@@ -824,10 +824,12 @@ These rules apply to the three lists:
   worker cannot give a path, the text of the unit or the identity file. Refer to
   [Storage](#storage).
 - For the buckets and the keys of a storage instance, the worker gives the ID of the storage
-  instance, a bucket name and the keys (`storage.bucket` and `storage.keys`). The root helper
-  examines the bucket name, each key and each grant. It makes the commands of `weed shell`
-  and the identity file itself. It runs `weed shell` only as the Unix user of the storage
-  instance, in its own container.
+  instance, a bucket name, the CORS origins and the keys (`storage.bucket`,
+  `storage.bucket.config` and `storage.keys`). The root helper examines the bucket name, the
+  origins, each key and each grant. It makes the commands of `weed shell`, the identity file
+  and the signed requests of the bucket configuration itself. It runs `weed shell` only as the
+  Unix user of the storage instance, in its own container. Only the root helper has the key of
+  the identity `cf-agent`.
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
@@ -951,7 +953,8 @@ each row of each table.
 | Sign-in and API tokens | SHA-256 hash. The panel shows a token one time only. |
 | Agent tokens and join tokens | SHA-256 hash. |
 | Database passwords | Not kept. The panel shows a new password one time only. |
-| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only, and sends it only to the storage server of the key. |
+| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only. It sends it to the storage server of the key, and the key of a website also to the server of the website, as an environment variable. |
+| Secret keys of the panel keys of the storage instances | Encrypted with `APP_KEY`. The panel uses them for its bucket browser, and sends them only to the storage server of the storage instance. |
 | SFTP | No passwords. SFTP accepts SSH keys only. The panel keeps the public keys. The SFTP container keeps its own host keys in `/var/lib/cloudfactory/sftp-host-keys` (mode `0700`). |
 
 The shared variables of a project and of its environments are encrypted with `APP_KEY`, as the
@@ -977,7 +980,8 @@ directory with mode 0700:
 - `APP_KEY` in `/var/lib/cloudfactory/panel/panel.env`. Anyone with this key can decrypt the
   secrets above. Keep a copy of this file in a safe place. If you lose it, you must enter
   the backup credentials again, users must set up TOTP again, and the customers must remove
-  their S3 keys and make new keys.
+  their S3 keys and make new keys. The panel keys of the storage instances also stop working,
+  and the panel cannot make new panel keys yet.
 - The private key of the panel for mutual TLS, in `/var/lib/cloudfactory/panel/pki/panel.key`.
 - The private key of the panel CA, in `/var/lib/cloudfactory/caddy/caddy/pki/authorities/cloudfactory/`.
 
