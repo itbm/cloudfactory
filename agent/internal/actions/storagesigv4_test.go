@@ -57,11 +57,11 @@ func TestSigV4SignsTheExamplesOfTheAWSDocumentation(t *testing.T) {
 			for name, value := range c.headers {
 				req.Header.Set(name, value)
 			}
-			sigV4Example.sign(req, sha256Hex([]byte(c.payload)), sigV4ExampleTime)
+			sigV4Example.sign(req, sigV4Hash([]byte(c.payload)), sigV4ExampleTime)
 			if got := req.Header.Get("Authorization"); got != c.want {
 				t.Errorf("Authorization:\n got %s\nwant %s", got, c.want)
 			}
-			if req.Header.Get("X-Amz-Date") != "20130524T000000Z" || req.Header.Get("X-Amz-Content-Sha256") != sha256Hex([]byte(c.payload)) {
+			if req.Header.Get("X-Amz-Date") != "20130524T000000Z" || req.Header.Get("X-Amz-Content-Sha256") != sigV4Hash([]byte(c.payload)) {
 				t.Errorf("headers: %v", req.Header)
 			}
 		})
@@ -72,8 +72,8 @@ func TestSigV4SignsTheExamplesOfTheAWSDocumentation(t *testing.T) {
 func TestSigV4SignsAgain(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, "https://examplebucket.s3.amazonaws.com/test.txt", nil)
 	req.Header.Set("Range", "bytes=0-9")
-	sigV4Example.sign(req, sha256Hex(nil), sigV4ExampleTime.Add(-time.Hour))
-	sigV4Example.sign(req, sha256Hex(nil), sigV4ExampleTime)
+	sigV4Example.sign(req, sigV4Hash(nil), sigV4ExampleTime.Add(-time.Hour))
+	sigV4Example.sign(req, sigV4Hash(nil), sigV4ExampleTime)
 	if got := req.Header.Get("Authorization"); !strings.HasSuffix(got, "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41") {
 		t.Errorf("Authorization: %s", got)
 	}

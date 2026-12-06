@@ -261,7 +261,7 @@ func (c *storageS3Client) once(ctx context.Context, method, path, query string, 
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/xml")
 	}
-	c.key.sign(req, sha256Hex(body), time.Now())
+	c.key.sign(req, sigV4Hash(body), time.Now())
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err

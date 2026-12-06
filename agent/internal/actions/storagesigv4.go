@@ -31,8 +31,8 @@ type sigV4Key struct {
 	Service   string
 }
 
-// sha256Hex gives the SHA-256 hash of data in lower-case hexadecimal.
-func sha256Hex(data []byte) string {
+// sigV4Hash gives the SHA-256 hash of data in lower-case hexadecimal.
+func sigV4Hash(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
@@ -59,7 +59,7 @@ func (k sigV4Key) sign(req *http.Request, payloadHash string, now time.Time) {
 		payloadHash,
 	}, "\n")
 	scope := strings.Join([]string{now.Format("20060102"), k.Region, k.Service, "aws4_request"}, "/")
-	toSign := strings.Join([]string{sigV4Algorithm, date, scope, sha256Hex([]byte(canonical))}, "\n")
+	toSign := strings.Join([]string{sigV4Algorithm, date, scope, sigV4Hash([]byte(canonical))}, "\n")
 
 	key := hmacSHA256([]byte("AWS4"+k.SecretKey), now.Format("20060102"))
 	key = hmacSHA256(key, k.Region)

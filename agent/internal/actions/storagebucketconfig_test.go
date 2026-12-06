@@ -131,7 +131,7 @@ func (s *fakeS3) verify(r *http.Request, body []byte) error {
 	if err != nil {
 		return err
 	}
-	if got := r.Header.Get("X-Amz-Content-Sha256"); got != sha256Hex(body) {
+	if got := r.Header.Get("X-Amz-Content-Sha256"); got != sigV4Hash(body) {
 		return fmt.Errorf("the payload hash %s is not the hash of the body", got)
 	}
 	date, err := time.Parse(sigV4DateFormat, r.Header.Get("X-Amz-Date"))
@@ -151,7 +151,7 @@ func (s *fakeS3) verify(r *http.Request, body []byte) error {
 			again.Header[http.CanonicalHeaderKey(name)] = r.Header.Values(name)
 		}
 	}
-	sigV4Key{AccessKey: agent.AccessKey, SecretKey: agent.SecretKey, Region: "us-east-1", Service: "s3"}.sign(again, sha256Hex(body), date)
+	sigV4Key{AccessKey: agent.AccessKey, SecretKey: agent.SecretKey, Region: "us-east-1", Service: "s3"}.sign(again, sigV4Hash(body), date)
 	if again.Header.Get("Authorization") != auth {
 		return fmt.Errorf("the signature is not valid: %s", auth)
 	}
