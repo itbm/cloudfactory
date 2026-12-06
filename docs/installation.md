@@ -893,6 +893,10 @@ website.
 The backups from before the move stay on the old server for the time of the backups of a
 deleted website. The panel can restore only a database from them.
 
+The visitor statistics of the website start again on the new server. The days from before
+the move stay on the old server, and the agent there deletes them with the old copy of the
+website. Refer to [visitor-statistics.md](visitor-statistics.md#the-limits).
+
 If the move fails, the website stays on the old server and operates there. The new server
 removes what it received. Look at the jobs of the two servers on **Jobs** for the cause,
 correct it, and move the website again.
