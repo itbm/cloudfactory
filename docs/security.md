@@ -669,12 +669,15 @@ terminal. These rules apply:
   a request with no `Authorization` header and with no query parameter that makes SeaweedFS
   examine a presigned link (`X-Amz-Credential` or `AWSAccessKeyId`). SeaweedFS reads a request
   with only `X-Amz-Signature` or `Signature` as a request with no signature, so the edge proxy
-  refuses it too. `OPTIONS` and
-  `POST` go to SeaweedFS: a preflight request has no signature, and a form upload has its
-  signature in the body. This check does not depend on the access control of SeaweedFS. The
-  edge proxy does not examine the signature: SeaweedFS does. The edge proxy does not change
-  the `Host` header or the path, because the signature includes them. Refer to
-  [storage.md](storage.md#requests-with-no-signature).
+  refuses it too. The query parser of Go reads no parameter of a query with more than 10000
+  parameters, so the edge proxy also refuses a request with no `Authorization` header and a
+  query of 1000 parameters or more. `OPTIONS` and `POST` go to SeaweedFS: a preflight request
+  has no signature, and a form upload has its signature in the body. This check does not
+  depend on the access control of SeaweedFS. The edge proxy removes the `Connection` header
+  before it sends a request, so that the proxy cannot remove the `Authorization` header that
+  the check found. The edge proxy does not examine the signature: SeaweedFS does. The edge
+  proxy does not change the `Host` header or the path, because the signature includes them.
+  Refer to [storage.md](storage.md#requests-with-no-signature).
 - Each storage instance has the identity `cf-agent` with the S3 action `Admin` for all its
   buckets. Only the root helper uses it, to set the public access block and the CORS rule of
   a bucket. The root helper makes its key one time with `crypto/rand`, and keeps it in
@@ -709,11 +712,14 @@ terminal. These rules apply:
   key of a website has a write grant for the bucket of the website only. The panel never shows
   its secret key. Refer to [storage.md](storage.md#website-storage).
 - A user who turns the storage of a website on or off needs write access to the websites and
-  to the storage (`websites:write` and `storage:write`). A user who can change a website can
+  to the storage (`websites:write` and `storage:write`). Of the team roles, only Manager has
+  the two scopes. A user who can change a website can
   read its environment variables, for example in the web terminal. Without the second scope, a
   Collaborator could attach a bucket of the customer to a website and read a write key for it.
   A team member with a list of websites cannot turn the storage on or off.
 - Each removal of a website removes the key of the website, also the removal of a preview.
+  The panel refuses to turn on the storage of a website while its removal runs, and removes a
+  key of the website again when the agent has removed the website.
 - The panel accepts a grant only for a bucket in the storage instance of the key.
 - The automatic creation of buckets is off (`-s3.autoCreateBucket=false`). An upload to a
   bucket that does not exist does not make the bucket. Only the panel makes buckets, so each

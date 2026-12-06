@@ -1561,8 +1561,8 @@ paths:
 
         While the storage of the website is on (GET /v1/websites/{websiteId}/storage), the
         panel adds the storage variables when it sends a job. Then the names of the storage
-        variables are not available for the variables of the website, and the 9 storage
-        variables count in the limit of 50.
+        variables are not available for the variables and the secret references of the website,
+        and the 9 storage variables count in the limit of 50.
       requestBody:
         required: true
         content:
@@ -1614,7 +1614,9 @@ paths:
 
         A reference counts as one variable in the 50 variables of the website, with the variables
         and the references of its project and its environment. The response is 422 (field
-        `references`) when the website would have more than 50 variables. The panel reads the
+        `references`) when the website would have more than 50 variables. While the storage of
+        the website is on (GET /v1/websites/{websiteId}/storage), the names of the storage
+        variables are not available: the response is 422 (field `references.NAME`). The panel reads the
         values only when it sends a job with the website to the agent, and keeps no copy. When
         the variables of the container change, the agent starts a new container with no stop (a
         job `SetRuntime` with the title "Apply secret references"). If the panel cannot read a
@@ -1759,10 +1761,11 @@ paths:
 
 
         The response is 422 for a static website (it gets no environment variables), when the
-        storage is on, when the website has a variable with one of these names, when the
-        variables of the project, of the environment and of the website, with the storage
-        variables, are more than 50, for each reason of POST /v1/storage-buckets and POST
-        /v1/storage-keys, and when the panel could not make the website. A storage variable
+        storage is on, when the website has a variable or a secret reference with one of these
+        names, when the variables of the project, of the environment and of the website, with
+        the storage variables, are more than 50, while the panel removes the website, for each
+        reason of POST /v1/storage-buckets and POST /v1/storage-keys, and when the panel could
+        not make the website. A storage variable
         replaces a variable of the project or of the environment with the same name. The
         response is 403 for a token with no scope storage:write, and for a team member with a
         list of websites.
@@ -1797,8 +1800,9 @@ paths:
         The key of the website has the status `removing`, and the agent removes it. The bucket
         and its objects stay, as a bucket of the customer: remove it on the Storage page. The
         panel sends `SetRuntime`, and the website starts again with no storage variables. When
-        the website goes, also a preview, the panel turns off its storage in the same way. The
-        response is 422 when the storage is off. It is 403 for a token with no scope
+        the website goes, also a preview, the panel turns off its storage in the same way, at the
+        start of the removal and again when the agent has removed the website. The response is
+        422 when the storage is off. It is 403 for a token with no scope
         storage:write, and for a team member with a list of websites.
       responses:
         '202':

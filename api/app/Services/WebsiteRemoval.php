@@ -58,6 +58,23 @@ class WebsiteRemoval
     }
 
     /**
+     * True while a removal of the website runs: its last backup, a job for a database or a
+     * database user on a different server, or DeleteWebsite. The DeleteWebsite of a move
+     * removes only the old copy of the website.
+     */
+    public static function running(Website $website): bool
+    {
+        return AgentJob::where('website_id', $website->id)->whereIn('state', [JobState::Queued, JobState::Running])
+            ->whereIn('action', [AgentAction::Backup, AgentAction::DeleteDatabase, AgentAction::DeleteDatabaseUser, AgentAction::DeleteWebsite])
+            ->get(['action', 'payload'])
+            ->contains(fn (AgentJob $job) => match ($job->action) {
+                AgentAction::Backup => (bool) ($job->payload[self::AFTER_BACKUP] ?? false),
+                AgentAction::DeleteWebsite => ! ($job->payload['moved'] ?? false),
+                default => (bool) ($job->payload[self::THEN] ?? false),
+            });
+    }
+
+    /**
      * A backup ended (JobOutcome). After the last backup and the other backups that run, the
      * removal continues, also when a backup failed.
      */

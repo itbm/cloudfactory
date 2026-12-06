@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"regexp"
 	"slices"
 	"strings"
@@ -40,8 +41,10 @@ func TestStorageRouteSendsEachBucketToItsStorageInstance(t *testing.T) {
 	b, _ = json.Marshal(routes[0])
 	body, _ := json.Marshal(storageNoSignature)
 	pattern, _ := json.Marshal(storageSignedQuery)
+	long, _ := json.Marshal(storageLongQuery)
 	if want := `{"handle":[{"body":` + string(body) + `,"handler":"static_response","headers":{"Content-Type":["application/xml"]},"status_code":403}],` +
-		`"match":[{"not":[{"method":["OPTIONS","POST"]},{"header":{"Authorization":[]}},{"vars_regexp":{"{http.request.uri.query}":{"pattern":` + string(pattern) + `}}}],` +
+		`"match":[{"not":[{"method":["OPTIONS","POST"]},{"header":{"Authorization":[]}},` +
+		`{"not":[{"vars_regexp":{"{http.request.uri.query}":{"pattern":` + string(long) + `}}}],"vars_regexp":{"{http.request.uri.query}":{"pattern":` + string(pattern) + `}}}],` +
 		`"path":["/acme-media","/acme-media/*","/photos","/photos/*"]}],"terminal":true}`; string(b) != want {
 		t.Errorf("first route:\n got %s\nwant %s", b, want)
 	}
@@ -51,7 +54,7 @@ func TestStorageRouteSendsEachBucketToItsStorageInstance(t *testing.T) {
 	} {
 		b, _ := json.Marshal(routes[i+1])
 		s := string(b)
-		for _, part := range []string{`"path":` + want.path, `"dial":"` + want.dial + `"`, `"dial_timeout":"3s"`, `"terminal":true`} {
+		for _, part := range []string{`"path":` + want.path, `"handle":[{"handler":"headers","request":{"delete":["Connection"]}},{"handler":"reverse_proxy"`, `"dial":"` + want.dial + `"`, `"dial_timeout":"3s"`, `"terminal":true`} {
 			if !strings.Contains(s, part) {
 				t.Errorf("route %d has no %s: %s", i, part, s)
 			}
@@ -81,7 +84,7 @@ func TestStorageRouteRefusesRequestsWithNoSignature(t *testing.T) {
 	if err := json.Unmarshal(b, &routes); err != nil {
 		t.Fatal(err)
 	}
-	// answer gives the handler of the first route that matches a request.
+	// answer gives the last handler of the first route that matches a request.
 	answer := func(method, target string, header map[string]string) string {
 		r := httptest.NewRequest(method, "https://s3.example.com"+target, nil)
 		for k, v := range header {
@@ -89,7 +92,7 @@ func TestStorageRouteRefusesRequestsWithNoSignature(t *testing.T) {
 		}
 		for _, route := range routes {
 			if len(route.Match) == 0 || matchSets(t, route.Match, r) {
-				h := route.Handle[0]
+				h := route.Handle[len(route.Handle)-1]
 				if h["handler"] == "static_response" {
 					return fmt.Sprintf("%v", h["status_code"])
 				}
@@ -114,6 +117,7 @@ func TestStorageRouteRefusesRequestsWithNoSignature(t *testing.T) {
 		{"GET", "/photos/a.jpg?X-Amz-SignedHeaders=content-type;host&X-Amz-Credential=CF0123456789ABCDEFGH%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Signature=00ff", nil, "reverse_proxy"},
 		{"GET", "/photos/a.jpg?AWSAccessKeyId=CF0123456789ABCDEFGH&Signature=x&Expires=1", nil, "reverse_proxy"},
 		{"GET", "/photos/a.jpg?X-Amz-Credential=", nil, "reverse_proxy"},
+		{"GET", "/photos/a.jpg?X-Amz-Credential=a" + strings.Repeat("&", 998), nil, "reverse_proxy"},
 		// SeaweedFS reads these requests as anonymous: they have no parameter that it checks, or
 		// the query parser of SeaweedFS ignores the parameter.
 		{"PUT", "/photos/a.jpg?X-Amz-Signature=00ff", nil, "403"},
@@ -123,6 +127,10 @@ func TestStorageRouteRefusesRequestsWithNoSignature(t *testing.T) {
 		{"GET", "/photos/a.jpg?a=1;X-Amz-Credential=CF0123456789ABCDEFGH", nil, "403"},
 		{"GET", "/photos/a.jpg?X-Amz-Credential=a;b", nil, "403"},
 		{"GET", "/photos/a.jpg?NoX-Amz-Credential=CF0123456789ABCDEFGH", nil, "403"},
+		// The query parser of Go reads no parameter of a query with more than 10000 parameters.
+		{"GET", "/photos/a.jpg?X-Amz-Credential=a" + strings.Repeat("&", 999), nil, "403"},
+		{"GET", "/photos/a.jpg?X-Amz-Credential=a" + strings.Repeat("&", 10000), nil, "403"},
+		{"GET", "/photos/a.jpg?" + strings.Repeat("&", 10000) + "X-Amz-Credential=a", nil, "403"},
 		{"GET", "/photos/a.jpg", map[string]string{"Authorization": ""}, "reverse_proxy"},
 		{"OPTIONS", "/photos/a.jpg", map[string]string{"Origin": "https://panel.example.com"}, "reverse_proxy"},
 		{"POST", "/photos", nil, "reverse_proxy"},
@@ -130,7 +138,11 @@ func TestStorageRouteRefusesRequestsWithNoSignature(t *testing.T) {
 		{"GET", "/other/a.jpg", nil, "404"},
 	} {
 		if got := answer(c.method, c.target, c.header); got != c.want {
-			t.Errorf("%s %s %v: %s, want %s", c.method, c.target, c.header, got, c.want)
+			target := c.target
+			if len(target) > 80 {
+				target = fmt.Sprintf("%s... (%d characters)", target[:80], len(target))
+			}
+			t.Errorf("%s %s %v: %s, want %s", c.method, target, c.header, got, c.want)
 		}
 	}
 }
@@ -190,6 +202,48 @@ func matchSets(t *testing.T, sets []map[string]json.RawMessage, r *http.Request)
 		}
 	}
 	return false
+}
+
+// The proxy removes each header that the Connection header names. The proxy route removes the
+// Connection header first, so that the storage instance gets the Authorization header that the
+// first route found. The test does what Caddy does: the headers handler, then the proxy.
+func TestStorageRouteSendsTheAuthorizationHeader(t *testing.T) {
+	route := StorageRoute("storage", "s3.example.com", "S3 endpoint\n", []StorageBucket{{Name: "photos", Port: 18000}}, "169.254.77.1")
+	b, _ := json.Marshal(route["handle"].([]any)[1].(map[string]any)["routes"].([]any)[1])
+	var proxy struct {
+		Handle []struct {
+			Handler string `json:"handler"`
+			Request struct {
+				Delete []string `json:"delete"`
+			} `json:"request"`
+		} `json:"handle"`
+	}
+	if err := json.Unmarshal(b, &proxy); err != nil {
+		t.Fatal(err)
+	}
+	h := http.Header{"Authorization": {"AWS4-HMAC-SHA256 Credential=CF0123456789ABCDEFGH/20260101/us-east-1/s3/aws4_request"}, "Connection": {"keep-alive, Authorization"}}
+	for _, handler := range proxy.Handle {
+		switch handler.Handler {
+		case "headers":
+			for _, field := range handler.Request.Delete {
+				h.Del(field)
+			}
+		case "reverse_proxy":
+			// removeConnectionHeaders of Caddy.
+			for _, f := range h["Connection"] {
+				for _, sf := range strings.Split(f, ",") {
+					if sf = textproto.TrimString(sf); sf != "" {
+						h.Del(sf)
+					}
+				}
+			}
+		default:
+			t.Fatalf("the test does not know the handler %s", handler.Handler)
+		}
+	}
+	if h.Get("Authorization") == "" {
+		t.Errorf("the storage instance gets no Authorization header: %v", h)
+	}
 }
 
 // A server with no buckets has the page and the S3 error only.

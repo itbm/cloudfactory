@@ -11,6 +11,8 @@ use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\Project;
 use App\Models\ProjectEnvironment;
+use App\Models\SecretAccount;
+use App\Models\SecretRef;
 use App\Models\Server;
 use App\Models\StorageBucket;
 use App\Models\StorageInstance;
@@ -215,7 +217,11 @@ class WebsiteStorageTest extends TestCase
         $collaborator = TeamRole::Collaborator->scopes(Role::Owner);
         $this->assertContains('websites:write', $collaborator);
         $this->assertNotContains('storage:write', $collaborator);
-        foreach ([['storage:write'], ['websites:write', 'storage:read'], $collaborator] as $scopes) {
+        // An Operator changes the storage but only reads the websites.
+        $operator = TeamRole::Operator->scopes(Role::Administrator);
+        $this->assertContains('storage:write', $operator);
+        $this->assertNotContains('websites:write', $operator);
+        foreach ([['storage:write'], ['websites:write', 'storage:read'], $collaborator, $operator] as $scopes) {
             $this->actingWith($this->user(Role::Owner, $customer), $scopes);
             $this->postJson($url, ['name' => 'shop-files'])->assertForbidden();
             $this->deleteJson($url)->assertForbidden();
@@ -244,9 +250,70 @@ class WebsiteStorageTest extends TestCase
             $this->getJson("/api/v1/jobs/{$job['id']}")->assertOk();
         }
         $this->app['auth']->forgetGuards();
-        // A token with the websites scope only does not see them.
-        $this->actingWith($this->user(Role::Owner, $customer), ['websites:read']);
-        $this->getJson("/api/v1/jobs/{$jobs[0]['id']}")->assertNotFound();
+        // A token with the websites scope or the mail scope only does not see them. A job of the
+        // email also has a customer and no website.
+        foreach ([['websites:read'], ['mail:read']] as $scopes) {
+            $this->actingWith($this->user(Role::Owner, $customer), $scopes);
+            foreach ($jobs as $job) {
+                $this->getJson("/api/v1/jobs/{$job['id']}")->assertNotFound();
+            }
+            $this->getJson('/api/v1/jobs')->assertOk()->assertJsonCount(0, 'data');
+            $this->app['auth']->forgetGuards();
+        }
+    }
+
+    // A secret reference of the website is a variable of the website: it cannot have the name
+    // of a storage variable.
+    public function test_a_secret_reference_cannot_have_the_name_of_a_storage_variable(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $url = "/api/v1/websites/{$website->id}/storage";
+        $vault = SecretAccount::create([
+            'customer_id' => $website->customer_id, 'kind' => SecretAccount::VAULT, 'name' => 'Acme Vault', 'address' => 'https://vault.acme.example:8200',
+            'credentials' => ['token' => 'hvs.good'], 'settings' => ['auth' => 'token', 'mount' => 'secret', 'authMount' => 'approle'],
+        ]);
+        $reference = fn (string $name) => ['references' => [$name => ['accountId' => $vault->id, 'path' => 'shop/production', 'key' => 'aws']]];
+
+        $this->patchJson("/api/v1/websites/{$website->id}/secret-references", $reference('AWS_SECRET_ACCESS_KEY'))->assertAccepted();
+        $this->postJson($url)->assertJsonValidationErrors(['website' => 'sets AWS_SECRET_ACCESS_KEY']);
+        $this->patchJson("/api/v1/websites/{$website->id}/secret-references", ['references' => ['AWS_SECRET_ACCESS_KEY' => null]])->assertAccepted();
+
+        // While the storage is on, a new reference cannot have such a name.
+        $this->postJson($url)->assertAccepted();
+        $this->patchJson("/api/v1/websites/{$website->id}/secret-references", $reference('AWS_BUCKET'))->assertJsonValidationErrors('references.AWS_BUCKET');
+        $this->assertSame(0, SecretRef::where('website_id', $website->id)->count());
+        $this->patchJson("/api/v1/websites/{$website->id}/secret-references", $reference('STRIPE_SECRET'))->assertAccepted();
+    }
+
+    // The panel removes the key at the start of a removal. While the removal runs, the storage
+    // cannot turn on. A key that the website got before DeleteWebsite ends goes with the website.
+    public function test_the_storage_cannot_turn_on_while_the_website_is_removed(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $url = "/api/v1/websites/{$website->id}/storage";
+        $removal = app(WebsiteRemoval::class)->start($website);
+        $this->assertSame(AgentAction::DeleteWebsite, $removal->action);
+        $this->assertTrue(WebsiteRemoval::running($website));
+        $this->postJson($url)->assertJsonValidationErrors(['website' => 'The panel removes this website']);
+        $this->assertSame(0, StorageBucket::count() + StorageKey::count());
+
+        // The DeleteWebsite of a move removes only the old copy of the website.
+        $removal->update(['payload' => [...$removal->payload, 'moved' => true]]);
+        $this->assertFalse(WebsiteRemoval::running($website));
+        foreach ($this->postJson($url, ['name' => 'shop-files'])->assertAccepted()->json('jobs') as $job) {
+            $this->finish($job['id']);
+        }
+        $key = StorageKey::where('website_id', $website->id)->sole();
+        $this->assertSame('active', $key->status);
+        // A key that the removal did not find at its start.
+        $removal->update(['payload' => array_diff_key($removal->payload, ['moved' => true])]);
+        $this->finish($removal->id);
+        $this->assertNull(Website::find($website->id));
+        $this->assertSame([null, 'removing'], [$key->fresh()->website_id, $key->fresh()->status]);
+        $this->assertNull(StorageBucket::where('name', 'shop-files')->sole()->website_id);
+        $this->assertSame('Remove key Website shop.acme.example', AgentJob::where('action', AgentAction::SetStorageKeys->value)->latest('id')->first()->title);
     }
 
     // The variables of the project and of the environment of the website count in the limit

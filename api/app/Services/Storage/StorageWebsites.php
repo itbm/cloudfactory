@@ -12,6 +12,7 @@ use App\Models\StorageKey;
 use App\Models\Website;
 use App\Services\JobDispatcher;
 use App\Services\Projects\Variables;
+use App\Services\WebsiteRemoval;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Support\Facades\DB;
@@ -105,18 +106,18 @@ class StorageWebsites
     }
 
     /**
-     * Refuses the environment variables of a website while its storage is on: the names of
-     * the storage variables, and more variables than the agent permits with the storage
-     * variables (RuntimeController::environment).
+     * Refuses the names of the storage variables for the variables of a website while its
+     * storage is on: the values (RuntimeController::environment) and the references to a
+     * secret manager (SecretRefController), in the field $field.
      *
-     * @param  array<string, string>  $variables  The new variables of the user.
+     * @param  array<string, mixed>  $variables  The new variables of the user, by name.
      *
      * @throws ValidationException
      */
-    public static function checkVariables(Website $website, array $variables): void
+    public static function checkVariables(Website $website, array $variables, string $field = 'variables'): void
     {
         if (self::on($website)) {
-            self::checkUserVariables($variables, 'variables');
+            self::checkUserVariables($variables, $field);
         }
     }
 
@@ -164,7 +165,11 @@ class StorageWebsites
             if (self::on($website)) {
                 throw ValidationException::withMessages(['website' => 'The storage of this website is on.']);
             }
-            self::checkUserVariables($website->variables(), 'website');
+            if (WebsiteRemoval::running($website)) {
+                throw ValidationException::withMessages(['website' => 'The panel removes this website, so it cannot get storage.']);
+            }
+            // The values and the references to a secret manager of the website.
+            self::checkUserVariables(Variables::of($website), 'website');
             self::checkCount($website);
             $jobs = [];
             $created = $bucketId === null;
@@ -203,8 +208,9 @@ class StorageWebsites
     }
 
     /**
-     * The website goes (WebsiteRemoval::start), also a preview: its key goes, and its bucket
-     * stays.
+     * The website goes, also a preview: its key goes, and its bucket stays. The panel calls it
+     * at the start of the removal (WebsiteRemoval::start) and again when the agent removed the
+     * website (JobOutcome), for a key that the website got while the removal ran.
      */
     public static function websiteRemoved(Website $website): void
     {
@@ -361,12 +367,12 @@ class StorageWebsites
     }
 
     /**
-     * Refuses variables of the website with the names of the storage variables. A variable of
-     * the project or of the environment with such a name stays: the storage variable replaces
-     * it (AgentClient). Variables::checkCount counts the storage variables while the storage is
-     * on.
+     * Refuses variables of the website with the names of the storage variables: values and
+     * references to a secret manager. A variable of the project or of the environment with
+     * such a name stays: the storage variable replaces it (AgentClient). Variables::checkCount
+     * counts the storage variables while the storage is on.
      *
-     * @param  array<string, string>  $variables
+     * @param  array<string, mixed>  $variables
      *
      * @throws ValidationException
      */
@@ -374,7 +380,7 @@ class StorageWebsites
     {
         $clash = array_values(array_intersect(array_keys($variables), self::VARIABLES));
         if ($clash !== []) {
-            $key = $field === 'variables' ? "variables.{$clash[0]}" : $field;
+            $key = $field === 'website' ? $field : "{$field}.{$clash[0]}";
             throw ValidationException::withMessages([$key => 'The storage of the website sets '.implode(', ', $clash).'. Remove the variable of the website first, or turn off the storage.']);
         }
     }

@@ -543,11 +543,12 @@ no other settings.
 
 A website has a maximum of one bucket and one key. A bucket and a key have a maximum of one
 website. The routes of the storage of a website have the access rules of the website and the
-API scope `websites`. To turn the storage on or off, the user also needs write access to the
-storage (API scope `storage:write`), because the change makes or removes a bucket and a key of
-the customer. Thus the team roles Support, Collaborator and Viewer cannot turn the storage of a
-website on or off. A team member with a list of websites cannot turn it on or off, but can see
-the storage of a website of the list.
+API scope `websites`. To turn the storage on or off, the user needs write access to the
+websites and to the storage (API scopes `websites:write` and `storage:write`), because the
+change makes or removes a bucket and a key of the customer. Of the team roles, only Manager has
+the two scopes. Thus the team roles Support, Operator, Collaborator and Viewer cannot turn the
+storage of a website on or off. A team member with a list of websites cannot turn it on or off,
+but can see the storage of a website of the list.
 
 ### Turn on the storage of a website
 
@@ -592,15 +593,17 @@ The panel does these steps:
 3. When the agent wrote the key, the key is **Active**. The panel then starts the job **Apply
    storage variables** for the website. The website starts again with the variables.
 
-The jobs of the bucket and of the key are jobs of the storage instance. A user who can read
-the storage (API scope `storage:read`) can see them. Only **Apply storage variables** is a job
-of the website.
+The jobs of the bucket and of the key are jobs of the storage instance. Only a user who can
+read the storage (API scope `storage:read`) can see them. Only **Apply storage variables** is a
+job of the website.
 
 The panel refuses to turn on the storage in these cases:
 
 - The website is static. A static website has no environment variables.
 - The storage of the website is on.
-- A variable of the website has the name of a storage variable.
+- A variable of the website has the name of a storage variable. This applies also to a
+  reference to a secret manager.
+- The panel removes the website.
 - The variables of the project, of the environment and of the website, with the 9 storage
   variables, are more than 50.
 - The website has the status **Failed**, or its customer is suspended.
@@ -626,9 +629,10 @@ The panel refuses to turn on the storage in these cases:
   the exports, the previews and the staging copies do not have them. The API and the tab
   **Storage** give only their names.
 - The panel never shows the secret key of the key of a website.
-- While the storage is on, a variable of the website cannot have one of these names. A
-  variable of the project or of the environment of the website can have one of these names.
-  The storage variable then replaces it.
+- While the storage is on, a variable of the website cannot have one of these names. This
+  applies also to a reference to a secret manager. A variable of the project or of the
+  environment of the website can have one of these names. The storage variable then replaces
+  it.
 - While the storage is on, the storage variables count in the 50 variables of the website, with
   the variables of its project and of its environment. A change of the variables that gives the
   website more than 50 variables gets the status 422.
@@ -687,7 +691,9 @@ the key. The key stays as a key of the customer, with no website. Remove it on t
 
 When a website goes, the panel removes the key of the website in the same way. This applies
 to each removal, also to the removal of a preview when its pull request closes. The bucket
-stays.
+stays. The panel removes the key at the start of the removal. While the removal runs, the
+panel refuses to turn on the storage of the website. When the agent has removed the website,
+the panel removes a key of the website again, if one is there.
 
 On the page **Storage**, the row of the bucket shows the website. You cannot remove the bucket
 or the key of a website there, and you cannot change the grants of the key. Turn off the
@@ -1087,7 +1093,7 @@ The first route refuses a request for a bucket when all these conditions are tru
 - The method is not `OPTIONS` or `POST`.
 - The request has no `Authorization` header.
 - The query has no parameter `X-Amz-Credential` (a presigned link of Signature Version 4) and
-  no parameter `AWSAccessKeyId` (Version 2).
+  no parameter `AWSAccessKeyId` (Version 2), or the query has 1000 parameters or more.
 
 The route reads the raw query. A parameter counts when it is at the start of the query or after
 `&`, and its value has only valid escapes (`%` and two hexadecimal digits) and no `;`. SeaweedFS
@@ -1095,6 +1101,10 @@ reads the same parameters to select a presigned link. A request with only `X-Amz
 `Signature` is not presigned for SeaweedFS: it is a request with no signature. A presigned link
 with a `;` in a different parameter, for example `X-Amz-SignedHeaders=content-type;host`, goes
 to SeaweedFS.
+
+The query parser of Go reads no parameter of a query with more than 10000 parameters. Thus
+SeaweedFS reads such a request as a request with no signature. The route counts the parameters
+from the `&` characters. A presigned link has fewer than 20 parameters.
 
 The answer has the status 403 and the S3 error `AccessDenied`, with the message *Access Denied.
 The request has no signature.*
@@ -1106,6 +1116,10 @@ The request has no signature.*
 - The edge proxy does not examine a signature. SeaweedFS examines each signature.
 - The route does not change the `Host` header or the path of a request, because the signature
   includes them.
+- The route removes the `Connection` header before it sends a request to SeaweedFS. The proxy
+  removes each header that the `Connection` header names, for example `Connection:
+  Authorization`. Without this step, SeaweedFS would get a request with no `Authorization`
+  header.
 
 Thus a request with no signature cannot read an object through the edge proxy, also when the
 object has a public ACL. This check does not depend on the access control of SeaweedFS.
