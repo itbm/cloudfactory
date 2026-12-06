@@ -9,6 +9,54 @@ namespace App\Validation;
  */
 final class InputRules
 {
+    /** The user name of the first administrator of an app (cf-app/1). It has 3 to 60 letters, digits, dots, underscores and hyphens. The first character is a letter or a digit. It is not "admin" or "administrator" in any case, because attackers try these names first. */
+    public const APP_ADMIN_USER = '/^(?![\\s\\S]*?(?:^(?i:admin|administrator)$))(?:^[A-Za-z0-9][A-Za-z0-9._-]{2,59}$)/D';
+
+    /** The HTTPS address of an archive of an app pack (cf-app/1). The host is a DNS name in lower case, not an IP address. The address has no port, no user name, no password and no fragment. A % starts an escape of two hexadecimal digits. */
+    public const APP_ARCHIVE_URL = '/^(?=[\\s\\S]{0,1000}\\z)(?:^https:\\/\\/([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?(\\/([A-Za-z0-9._~!$&\'()*+,;=:@\\/?-]|%[0-9A-Fa-f]{2})*)?$)/D';
+
+    /** The schedule of a cron job of an app pack (cf-app/1), with the fields of cronSchedule. The job runs at most one time in 5 minutes: the minute is one number, or a step of 5, 6, 10, 12, 15, 20 or 30. */
+    public const APP_CRON_SCHEDULE = '/^(?=[\\s\\S]{0,200}\\z)(?:^([0-5]?[0-9]|\\*\\/(5|6|10|12|15|20|30)) (\\*|([01]?[0-9]|2[0-3])(-([01]?[0-9]|2[0-3]))?)(\\/[1-9][0-9]?)?(,(\\*|([01]?[0-9]|2[0-3])(-([01]?[0-9]|2[0-3]))?)(\\/[1-9][0-9]?)?)* (\\*|(0?[1-9]|[12][0-9]|3[01])(-(0?[1-9]|[12][0-9]|3[01]))?)(\\/[1-9][0-9]?)?(,(\\*|(0?[1-9]|[12][0-9]|3[01])(-(0?[1-9]|[12][0-9]|3[01]))?)(\\/[1-9][0-9]?)?)* (\\*|(0?[1-9]|1[0-2])(-(0?[1-9]|1[0-2]))?)(\\/[1-9][0-9]?)?(,(\\*|(0?[1-9]|1[0-2])(-(0?[1-9]|1[0-2]))?)(\\/[1-9][0-9]?)?)* (\\*|[0-7](-[0-7])?)(\\/[1-9][0-9]?)?(,(\\*|[0-7](-[0-7])?)(\\/[1-9][0-9]?)?)*$)/D';
+
+    /** A directory in /app for the files of an app pack (cf-app/1), for example "public". "." is /app. It has at most 8 parts. A part does not start with a dot. */
+    public const APP_DIRECTORY = '/^(?=[\\s\\S]{0,200}\\z)(?:^(\\.|[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(\\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,7})$)/D';
+
+    /** The smallest disk limit of a website for an app pack (cf-app/1), in MiB, for example "2048". */
+    public const APP_DISK = '/^(?:^[1-9][0-9]{1,6}$)/D';
+
+    /** The name of an environment variable of an app pack (cf-app/1). It obeys envName. It also cannot be a name that changes the loader, the PHP settings, Node.js, Python, the proxy, the certificates, Git, npm or Composer, because the website keeps the variable and the customer cannot see its value. */
+    public const APP_ENV_NAME = '/^(?![\\s\\S]*?(?:^(PORT|HOST|HOME|PATH|PWD|SERVER_NAME)$))(?![\\s\\S]*?(?:^(CF|FRANKENPHP|CADDY|XDG|APACHE)_))(?![\\s\\S]*?(?:^(PHPRC|PHP_INI_SCAN_DIR|NODE_OPTIONS|NODE_PATH|NODE_TLS_REJECT_UNAUTHORIZED|NODE_EXTRA_CA_CERTS)$))(?![\\s\\S]*?(?:^(LD|SSL_CERT|GIT|COMPOSER)_))(?![\\s\\S]*?(?:^PYTHON))(?![\\s\\S]*?(?:(?i:_proxy$|^npm_config_)))(?:^[A-Za-z_][A-Za-z0-9_]{0,63}$)/D';
+
+    /** The value of an environment variable of an app pack (cf-app/1), before the panel replaces the placeholders. It is on one line. It can be empty. With at most 8 placeholders, the value after the replacement obeys envValue. */
+    public const APP_ENV_VALUE = '/^(?:\\z|(?=[\\s\\S]{0,1024}\\z)(?:^[^\\x00\\n\\r]*$))/D';
+
+    /** A text that the answer of the health check of an app (cf-app/1) must contain, for example "ok". It is on one line and has no control characters. */
+    public const APP_HEALTH_TEXT = '/^(?=[\\s\\S]{0,100}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
+
+    /** The language of an app (cf-app/1): a language code in lower case and an optional country code in capitals, for example en_GB or de. */
+    public const APP_LOCALE = '/^(?:^[a-z]{2,3}(_[A-Z]{2})?$)/D';
+
+    /** The smallest memory limit of a website for an app pack (cf-app/1), in MiB, for example "512". */
+    public const APP_MEMORY = '/^(?:^[1-9][0-9]{1,5}$)/D';
+
+    /** The name of one more secret of an app pack (cf-app/1), for example "jwt". It gives the placeholder {secret.jwt} and the variable CF_APP_SECRET_JWT. */
+    public const APP_SECRET_NAME = '/^(?:^[a-z]{1,16}$)/D';
+
+    /** The longest time in seconds that the agent waits for the health check of an app (cf-app/1) after a start: 30 to 900. */
+    public const APP_START_TIMEOUT = '/^(?:^([3-9][0-9]|[1-8][0-9]{2}|900)$)/D';
+
+    /** The number of directories that the agent removes from the start of each name in an archive of an app pack (cf-app/1). */
+    public const APP_STRIP = '/^(?:^[0-3]$)/D';
+
+    /** The time zone of an app (cf-app/1), as a name of the tz database, for example Europe/London or UTC. */
+    public const APP_TIMEZONE = '/^(?=[\\s\\S]{0,64}\\z)(?:^(UTC|[A-Z][A-Za-z_-]+(\\/[A-Za-z0-9_+-]+){1,2})$)/D';
+
+    /** The title of the site of an app (cf-app/1). It is on one line, has no control characters and does not start with -. The panel and the agent also refuse the Unicode control characters, U+2028, U+2029 and the bidirectional controls. */
+    public const APP_TITLE = '/^(?=[\\s\\S]{0,100}\\z)(?:^[^\\x00-\\x1f\\x7f-][^\\x00-\\x1f\\x7f]*$)/D';
+
+    /** A path of an app pack (cf-app/1), for example "/status.php" or "/administrator/". The path has no empty part, no "." part and no ".." part. */
+    public const APP_URL_PATH = '/^(?=[\\s\\S]{0,200}\\z)(?![\\s\\S]*?(?:\\/\\.\\.?(\\/|$)))(?:^\\/([A-Za-z0-9._~@:+,=-]+(\\/[A-Za-z0-9._~@:+,=-]+)*\\/?)?$)/D';
+
     /** The subject of the answer of an autoresponder. It is on one line and has no control characters. An empty subject is permitted: the mail server then uses "Auto:" and the subject of the message. */
     public const AUTORESPONDER_SUBJECT = '/^(?:\\z|(?=[\\s\\S]{0,200}\\z)(?:^[^\\x00-\\x1f\\x7f]+$))/D';
 
@@ -233,6 +281,22 @@ final class InputRules
 
     /** Each pattern by the name of its rule in schema/input-rules.json. */
     public const PATTERNS = [
+        'appAdminUser' => self::APP_ADMIN_USER,
+        'appArchiveUrl' => self::APP_ARCHIVE_URL,
+        'appCronSchedule' => self::APP_CRON_SCHEDULE,
+        'appDirectory' => self::APP_DIRECTORY,
+        'appDisk' => self::APP_DISK,
+        'appEnvName' => self::APP_ENV_NAME,
+        'appEnvValue' => self::APP_ENV_VALUE,
+        'appHealthText' => self::APP_HEALTH_TEXT,
+        'appLocale' => self::APP_LOCALE,
+        'appMemory' => self::APP_MEMORY,
+        'appSecretName' => self::APP_SECRET_NAME,
+        'appStartTimeout' => self::APP_START_TIMEOUT,
+        'appStrip' => self::APP_STRIP,
+        'appTimezone' => self::APP_TIMEZONE,
+        'appTitle' => self::APP_TITLE,
+        'appUrlPath' => self::APP_URL_PATH,
         'autoresponderSubject' => self::AUTORESPONDER_SUBJECT,
         'autoresponderText' => self::AUTORESPONDER_TEXT,
         'backupTarget' => self::BACKUP_TARGET,
@@ -311,6 +375,22 @@ final class InputRules
 
     /** The text that tells a person how to correct a value. */
     public const MESSAGES = [
+        'appAdminUser' => 'Use 3 to 60 letters, digits, dots, underscores and hyphens. Start with a letter or a digit. Do not use admin or administrator.',
+        'appArchiveUrl' => 'Enter an HTTPS address of up to 1000 characters with a DNS name in lower case, for example https://example.com/app-1.0.tar.gz. Do not use an IP address, a port, a user name, a password or a fragment.',
+        'appCronSchedule' => 'Enter 5 fields: minute, hour, day of the month, month and day of the week. The minute is one number or a step of 5, 6, 10, 12, 15, 20 or 30, for example */5 * * * * or 0 3 * * 1.',
+        'appDirectory' => 'Enter a directory in /app, for example public. Use letters, digits, dots, underscores and hyphens, and at most 8 parts. A part cannot start with a dot.',
+        'appDisk' => 'Enter a number of MiB from 10 to 9999999, for example 2048.',
+        'appEnvName' => 'Use 1 to 64 letters, digits and underscores. Do not start with a digit. Do not use a name of the agent, of the loader, of PHP, Node.js, Python, Git, npm or Composer, or a proxy or certificate name.',
+        'appEnvValue' => 'Enter a value of up to 1024 characters on one line.',
+        'appHealthText' => 'Enter a text of 1 to 100 characters on one line.',
+        'appLocale' => 'Enter a language code such as en_GB or de.',
+        'appMemory' => 'Enter a number of MiB from 10 to 999999, for example 512.',
+        'appSecretName' => 'Use 1 to 16 lower-case letters.',
+        'appStartTimeout' => 'Enter a number of seconds from 30 to 900.',
+        'appStrip' => 'Enter a number from 0 to 3.',
+        'appTimezone' => 'Enter a time zone such as Europe/London or UTC.',
+        'appTitle' => 'Enter a title of 1 to 100 characters on one line. Do not start with -.',
+        'appUrlPath' => 'Enter a path that starts with /, for example /status.php or /admin/. Use letters, digits and . _ ~ @ : + , = -. Do not use "//", "." or ".." parts.',
         'autoresponderSubject' => 'Enter a subject of up to 200 characters on one line.',
         'autoresponderText' => 'Enter a text of up to 2000 characters. A letter with an accent counts as two characters.',
         'backupTarget' => 'Enter a restic repository, for example s3:s3.amazonaws.com/bucket/path, sftp:user@host:/path or rest:https://host:8000/path.',
@@ -387,6 +467,21 @@ final class InputRules
         'wpCliArgument' => 'Each argument must have at most 1000 characters and no control characters.',
     ];
 
+    /** The built-in database engines of an app pack (cf-app/1). "none" is an app that keeps its data in its files, for example with SQLite. An app can also name the engine of a database pack. */
+    public const APP_DATABASES = ['mariadb', 'postgresql', 'none'];
+
+    /** The values that the panel can ask a customer for when it installs an app (cf-app/1). */
+    public const APP_FIELDS = ['title', 'adminUser', 'adminEmail', 'locale', 'timezone'];
+
+    /** The PHP extensions that an app pack (cf-app/1) can ask for: the extensions that a plan can turn on (cf-php/1). */
+    public const APP_PHP_EXTENSIONS = ['intl', 'gd', 'zip', 'exif', 'bcmath', 'mysqli', 'pdo_mysql', 'pdo_pgsql', 'redis', 'imagick', 'soap'];
+
+    /** The placeholders of the environment variables of an app pack (cf-app/1). The panel replaces each one when it makes the website. {secret.NAME} is a placeholder too, for each name in secrets. */
+    public const APP_PLACEHOLDERS = ['url', 'domain', 'secret', 'locale', 'timezone', 'database.engine', 'database.host', 'database.port', 'database.name', 'database.user', 'database.password'];
+
+    /** The built-in runtimes that an app pack (cf-app/1) can use. */
+    public const APP_RUNTIMES = ['frankenphp', 'apache-php-fpm', 'node', 'python'];
+
     /** The types of DNS record that a user can make. */
     public const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'];
 
@@ -398,6 +493,9 @@ final class InputRules
 
     /** The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them. */
     public const PHP_RUNTIMES = ['frankenphp', 'apache-php-fpm'];
+
+    /** The names that an app pack cannot have, because the panel installs these apps itself. */
+    public const RESERVED_APP_NAMES = ['wordpress', 'woocommerce'];
 
     /** Names that the database servers use (CF-01). */
     public const RESERVED_DATABASE_NAMES = ['mysql', 'sys', 'information_schema', 'performance_schema', 'postgres', 'template0', 'template1', 'root', 'mariadb.sys', 'healthcheck'];
@@ -413,6 +511,48 @@ final class InputRules
 
     /** The algorithms of a TSIG key for zone transfers. */
     public const TSIG_ALGORITHMS = ['hmac-sha256', 'hmac-sha512'];
+
+    /** The largest size of all the archives of an app pack (cf-app/1) together, in bytes: 1 GiB. */
+    public const MAX_APP_ARCHIVE_BYTES = 1073741824;
+
+    /** The largest number of files, directories and links in all the archives of an app pack (cf-app/1) together. */
+    public const MAX_APP_ARCHIVE_ENTRIES = 200000;
+
+    /** The largest number of archives of an app pack (cf-app/1). */
+    public const MAX_APP_ARCHIVES = 4;
+
+    /** The longest time in seconds of one build command or setup command of an app pack (cf-app/1). */
+    public const MAX_APP_COMMAND_SECONDS = 1200;
+
+    /** The largest number of build commands, and of setup commands, of an app pack (cf-app/1). */
+    public const MAX_APP_COMMANDS = 10;
+
+    /** The largest number of cron jobs of an app pack (cf-app/1). */
+    public const MAX_APP_CRON_JOBS = 5;
+
+    /** The largest number of database engines of an app pack (cf-app/1). */
+    public const MAX_APP_ENGINES = 4;
+
+    /** The largest number of placeholders in one value of an environment variable of an app pack (cf-app/1). */
+    public const MAX_APP_ENV_PLACEHOLDERS = 8;
+
+    /** The largest number of environment variables of an app pack (cf-app/1), with the variables of the database engine. */
+    public const MAX_APP_ENVIRONMENT = 30;
+
+    /** The largest number of backup commands, and of restore commands, of an app pack (cf-app/1). */
+    public const MAX_APP_HOOK_COMMANDS = 5;
+
+    /** The longest time in minutes of the install of an app (cf-app/1), with the downloads and the commands. */
+    public const MAX_APP_INSTALL_MINUTES = 120;
+
+    /** The largest number of versions of one runtime of an app pack (cf-app/1). */
+    public const MAX_APP_RUNTIME_VERSIONS = 10;
+
+    /** The largest number of named secrets of an app pack (cf-app/1). */
+    public const MAX_APP_SECRETS = 8;
+
+    /** The largest size of the files of all the archives of an app pack (cf-app/1) after the agent unpacks them, in bytes: 4 GiB. */
+    public const MAX_APP_UNPACKED_BYTES = 4294967296;
 
     /** The largest number of files and directories that the file manager puts in one new archive. */
     public const MAX_ARCHIVE_PATHS = 2000;

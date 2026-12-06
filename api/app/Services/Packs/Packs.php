@@ -130,6 +130,15 @@ class Packs
                 throw ValidationException::withMessages(['manifest' => 'The new version has a different runtime. An update of a pack cannot change its runtime contract or its PHP runtime.']);
             }
         }
+        // An agent of an earlier release refuses the contract cf-pack/3, and then it refuses all
+        // the packs of the job. The agents update after the panel, one server at a time.
+        if ($spec['contract'] === PackManifest::CONTRACT_3) {
+            $latest = (string) config('cloudfactory.agent.latest_version');
+            $old = self::servers()->first(fn (Server $s) => $s->agent_version && version_compare($s->agent_version, $latest, '<'));
+            if ($old !== null) {
+                throw ValidationException::withMessages(['manifest' => "Update the agent of {$old->name} to {$latest} first. An agent of an earlier release cannot read the contract ".PackManifest::CONTRACT_3.'.']);
+            }
+        }
         if ($upgrade === null && Pack::count() >= InputRules::MAX_PACKS) {
             throw ValidationException::withMessages(['manifest' => sprintf('The panel can have %d packs.', InputRules::MAX_PACKS)]);
         }
@@ -277,8 +286,9 @@ class Packs
     public static function syncImages(Pack $pack, array $spec): void
     {
         // A database pack has no images for websites. Each database server keeps its version,
-        // and the agent takes the image of the version from the manifest.
-        if (PackManifest::isDatabase($spec)) {
+        // and the agent takes the image of the version from the manifest. An app pack has no
+        // images: the app uses the runtime images of the panel.
+        if (PackManifest::isDatabase($spec) || PackManifest::isApp($spec)) {
             return;
         }
         $php = PackManifest::isPhp($spec);

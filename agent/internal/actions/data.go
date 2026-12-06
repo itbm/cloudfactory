@@ -782,7 +782,7 @@ func (d *Deps) ensureRepo(ctx context.Context, r repo) error {
 // Audit finding R8: the policy is for the snapshots of one kind. The retention of the
 // scheduled backups thus does not remove the backups that a user made.
 func (d *Deps) forget(ctx context.Context, r repo, tags string, keep *agentv1.Retention) ([]string, error) {
-	if keep.GetDaily() <= 0 && keep.GetWeekly() <= 0 && keep.GetMonthly() <= 0 && keep.GetLast() <= 0 {
+	if keep.GetDaily() <= 0 && keep.GetWeekly() <= 0 && keep.GetMonthly() <= 0 && keep.GetLast() <= 0 && keep.GetHourly() <= 0 {
 		return nil, nil
 	}
 	args := []string{"forget", "--tag", tags, "--group-by", ""}
@@ -791,6 +791,9 @@ func (d *Deps) forget(ctx context.Context, r repo, tags string, keep *agentv1.Re
 	}
 	if keep.GetDaily() > 0 || keep.GetWeekly() > 0 || keep.GetMonthly() > 0 {
 		args = append(args, "--keep-daily", fmt.Sprint(keep.GetDaily()), "--keep-weekly", fmt.Sprint(keep.GetWeekly()), "--keep-monthly", fmt.Sprint(keep.GetMonthly()))
+	}
+	if keep.GetHourly() > 0 {
+		args = append(args, "--keep-within-hourly", fmt.Sprintf("%dh", keep.GetHourly()))
 	}
 	out, err := d.restic(ctx, r, args...)
 	if err != nil {
@@ -958,8 +961,14 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 	if err := d.checkOwner(req.GetWebsiteId(), req.GetUnixUser()); err != nil {
 		return jobs.Job{}, err
 	}
-	if k := req.GetRetention(); k.GetLast() < 0 || k.GetDaily() < 0 || k.GetWeekly() < 0 || k.GetMonthly() < 0 {
+	if k := req.GetRetention(); k.GetLast() < 0 || k.GetDaily() < 0 || k.GetWeekly() < 0 || k.GetMonthly() < 0 || k.GetHourly() < 0 {
 		return jobs.Job{}, errors.New("a retention value must not be negative")
+	}
+	if err := checkBackupExcludes(req.GetExcludes()); err != nil {
+		return jobs.Job{}, err
+	}
+	if req.GetDatabasesOnly() && len(req.GetExcludes()) > 0 {
+		return jobs.Job{}, errors.New("a backup of the databases only has no excluded paths")
 	}
 	r, err := newRepo(req.GetTarget(), req.GetCredentials())
 	if err != nil {
@@ -1064,6 +1073,7 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 					args = append(args, "--exclude-larger-than", strconv.FormatInt(limit, 10))
 				}
 			}
+			args = append(args, backupExcludeArgs(app, req.GetExcludes())...)
 			out, err := d.restic(ctx, r, args...)
 			if err != nil {
 				return err
