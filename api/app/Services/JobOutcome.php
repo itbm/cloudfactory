@@ -289,9 +289,12 @@ class JobOutcome
                 'certificate_expires_at' => ($result['dnsPointsHere'] ?? true) ? now()->addDays(90) : null,
             ]),
             AgentAction::Backup => $website && $this->recordSnapshot($job, $website, $p, $result),
+            AgentAction::Restore => DatabaseExtensions::restored($p),
             // Batch 1, finding 4: the panel removes the row when the item is gone from the server.
             AgentAction::CreateDatabase => $website && $this->databaseMade($website, $p, $result),
             AgentAction::DeleteDatabase => $website && $this->databaseRemoved($website, $p) && $this->continueRemoval($website, $p),
+            // A failed change keeps the list: the agent changes the extensions in one transaction.
+            AgentAction::SetDatabaseExtensions => DatabaseExtensions::applied($p),
             // The panel removes the record when the database server is gone from the server.
             AgentAction::DeleteDatabaseServer => $this->databaseServerRemoved($job),
             // The database server operates on the new server.
@@ -901,6 +904,7 @@ class JobOutcome
             'databases' => collect($p['databases'] ?? [])->map(fn ($d) => ($d['engine'] ?? '').':'.($d['name'] ?? ''))->values()->all(),
             // CF-06: the restore checks each dump against the hash from the backup.
             'dump_hashes' => self::dumpHashes($result['dumps'] ?? []),
+            'dump_extensions' => DatabaseExtensions::ofDumps($result['extensions'] ?? []),
             // G15: the password hashes of the database users, for a restore of a deleted website.
             'user_hashes' => WebsiteRebuild::userHashes($p, $result),
         ]);

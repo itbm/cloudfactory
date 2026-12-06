@@ -636,7 +636,7 @@ func TestRestoreEmptiesTheDatabaseFirst(t *testing.T) {
 		customerServers(t, d, engine)
 		dump := filepath.Join(t.TempDir(), "dump.sql")
 		os.WriteFile(dump, []byte("CREATE TABLE t (id int);\n"), 0o600)
-		err := d.restoreDump(context.Background(), testServer(engine), "acme_x7k2_shop", func(ctx context.Context, client []string) error {
+		err := d.restoreDump(context.Background(), testServer(engine), "acme_x7k2_shop", nil, func(ctx context.Context, client []string) error {
 			r, _ := os.Open(dump)
 			defer r.Close()
 			return d.Run.Stream(ctx, r, nil, client[0], client[1:]...)
@@ -662,7 +662,7 @@ func TestARestoreThatCannotStartKeepsTheDatabase(t *testing.T) {
 		srv := testServer(engine)
 		f.Rules = []execx.Rule{{Prefix: podmanOf(srv.ID) + "exec -i --env-file ", Input: "SELECT 1;", Err: errors.New("exit status 125: permission denied")}}
 		loaded := false
-		err := d.restoreDump(context.Background(), srv, "acme_x7k2_shop", func(context.Context, []string) error {
+		err := d.restoreDump(context.Background(), srv, "acme_x7k2_shop", nil, func(context.Context, []string) error {
 			loaded = true
 			return nil
 		})

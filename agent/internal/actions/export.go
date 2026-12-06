@@ -150,7 +150,7 @@ func (d *Deps) exportDump(ctx context.Context, websiteID, customer string, db *a
 	if err != nil {
 		return 0, "", err
 	}
-	argv, err := d.dumpCommand(ctx, srv, db.GetName())
+	argv, err := d.archiveDumpCommand(ctx, srv, db.GetName())
 	if err != nil {
 		return 0, "", err
 	}

@@ -1387,6 +1387,9 @@ var mailLogStatuses = []string{"accepted", "delivered", "junk", "deferred", "bou
 // The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.
 var phpRuntimes = []string{"frankenphp", "apache-php-fpm"}
 
+// The PostgreSQL extensions that a user can turn on for a database. The PostgreSQL image (images/postgresql) has each of them.
+var postgresExtensions = []string{"btree_gin", "btree_gist", "citext", "fuzzystrmatch", "hstore", "ltree", "pg_trgm", "pgcrypto", "postgis", "unaccent", "uuid-ossp", "vector"}
+
 // The names that an app pack cannot have, because the panel installs these apps itself.
 var reservedAppNames = []string{"wordpress", "woocommerce"}
 
