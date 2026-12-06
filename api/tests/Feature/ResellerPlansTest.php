@@ -518,9 +518,13 @@ class ResellerPlansTest extends TestCase
         $this->mailboxOf($sibling, 'info');
         $this->mailboxOf($middle, 'info');
 
-        // A customer two levels down.
+        // A customer two levels down. Its provider is Middle: the message does not show the plan
+        // of the reseller above Middle (white label).
         $this->actingWith($this->user(Role::Owner, $bottom));
-        $this->newMailbox($bottom, 'info')->assertJsonValidationErrors(['localPart' => 'The Top plan of your provider allows 2 mailboxes in total.']);
+        $this->newMailbox($bottom, 'info')->assertUnprocessable()->assertJsonPath('errors.localPart', ['Your provider has no space for more mailboxes.']);
+        // A customer of Top. Top is its provider.
+        $this->actingWith($this->user(Role::Owner, $sibling));
+        $this->newMailbox($sibling, 'sales')->assertJsonValidationErrors(['localPart' => 'The Top plan of your provider allows 2 mailboxes in total.']);
         // The reseller itself.
         $this->actingWith($this->user(Role::Reseller, $top));
         $this->newMailbox($top, 'info')->assertJsonValidationErrors(['localPart' => 'The Top plan allows 2 mailboxes in total, for you and your customers.']);
@@ -539,7 +543,11 @@ class ResellerPlansTest extends TestCase
         $this->mailboxOf($middle, 'info');
 
         $this->actingWith($this->user(Role::Owner, $bottom));
-        $this->newMailbox($bottom, 'info', 2 * self::GB)->assertJsonValidationErrors(['quotaBytes' => 'The Top plan of your provider allows 3 GB of mail storage in total. 1 GB is free.']);
+        $this->newMailbox($bottom, 'info', 2 * self::GB)->assertUnprocessable()->assertJsonPath('errors.quotaBytes', ['Your provider has no space for more mail storage.']);
+        // Top is the provider of its own customer: the message gives the plan and the free space.
+        $this->actingWith($this->user(Role::Owner, $sibling));
+        $this->newMailbox($sibling, 'sales', 2 * self::GB)->assertJsonValidationErrors(['quotaBytes' => 'The Top plan of your provider allows 3 GB of mail storage in total. 1 GB is free.']);
+        $this->actingWith($this->user(Role::Owner, $bottom));
         $this->newMailbox($bottom, 'info', self::GB)->assertAccepted();
         $this->assertSame(3, Mailbox::count());
     }
@@ -555,7 +563,7 @@ class ResellerPlansTest extends TestCase
 
         // The check leaves out the old size of the mailbox, and does not count it as a new mailbox.
         $this->patchJson("/api/v1/mail/mailboxes/{$mailbox->id}", ['quotaBytes' => 2 * self::GB])
-            ->assertJsonValidationErrors(['quotaBytes' => 'The Top plan of your provider allows 3 GB of mail storage in total. 1 GB is free.']);
+            ->assertJsonValidationErrors(['quotaBytes' => 'Your provider has no space for more mail storage.']);
         $this->patchJson("/api/v1/mail/mailboxes/{$mailbox->id}", ['quotaBytes' => self::GB])->assertOk();
         $this->assertSame(self::GB, $mailbox->fresh()->quota_bytes);
         $top->plan->update(['mail_storage_bytes' => 4 * self::GB]);
