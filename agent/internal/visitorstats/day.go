@@ -103,7 +103,8 @@ func (l *live) day(open bool) Day {
 	return d
 }
 
-// close gives a day of a file with no registers, and with the top values only.
+// closeDay closes a day of a file: it keeps the estimate of the visitors with no registers,
+// and the top values only.
 func closeDay(d *Day) {
 	if d.Sketch != nil {
 		if s, err := sketchFrom(d.Sketch); err == nil {
