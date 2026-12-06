@@ -259,7 +259,8 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
   const own = state.dnsZones.filter((z) => z.customerId === customerId).length;
   const allowed = state.plans.find((p) => p.id === customer?.planId)?.dnsZones;
   const full = allowed !== undefined && own >= allowed;
-  const template = state.dnsTemplateRecords;
+  // The template of the customer that the user selects: each brand can have a different template.
+  const template = state.dnsTemplateRecords[customerId] ?? 0;
 
   if (made) return <TemplateSkippedDialog template={made.template} onOpen={() => { onClose(); navigate(`/dns/${made.id}`); }} />;
   return (
@@ -270,7 +271,6 @@ function CreateDialog({ name: first, onClose }: { name: string; onClose: () => v
     >
       <form id="new-zone" noValidate onSubmit={async (e) => {
         e.preventDefault();
-        // With the option hidden, the API decides: an administrator sees only the count of the default template.
         const r = await create.run(name, customerId, account?.id, importRecords, applyTemplate);
         if (!r.ok) return;
         if (r.value.template && r.value.template.skipped.length > 0) {

@@ -57,10 +57,12 @@ function TemplateForm({ scope, saved, done, onSaved }: { scope: DnsTemplateScope
       <TableWrap>
         <table>
           <caption className="visually-hidden">Records of the DNS template</caption>
-          <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Value</th><th scope="col">TTL</th><th scope="col">Proxy</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th scope="col">#</th><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Value</th><th scope="col">TTL</th><th scope="col">Proxy</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             {records.map((r, i) => (
               <tr key={`${i}-${r.type}-${r.name}-${r.value}`}>
+                {/* The messages of the panel give the number of a record, from 1. */}
+                <td className="muted nowrap">{i + 1}</td>
                 <td><code>{r.name}</code></td>
                 <td><span className="tag">{r.type}</span></td>
                 <td style={{ maxWidth: 440, overflowWrap: "anywhere" }}>
@@ -78,7 +80,7 @@ function TemplateForm({ scope, saved, done, onSaved }: { scope: DnsTemplateScope
                 </td>
               </tr>
             ))}
-            {records.length === 0 && <tr><td colSpan={6} className="muted">No records.</td></tr>}
+            {records.length === 0 && <tr><td colSpan={7} className="muted">No records.</td></tr>}
           </tbody>
         </table>
       </TableWrap>
@@ -87,7 +89,10 @@ function TemplateForm({ scope, saved, done, onSaved }: { scope: DnsTemplateScope
         <p className="muted small">The name and the value of a record can have these variables. The panel puts the values of the new zone in their place.</p>
         <ul className="muted small" style={{ margin: "6px 0 0 20px" }}>
           <li><code>{"{domain}"}</code>: the name of the zone, for example <code>example.com</code>.</li>
-          <li><code>{"{ipv4}"}</code> and <code>{"{ipv6}"}</code>: the public addresses of the server of the first website with a domain in the zone. The zone gets one record for each address.</li>
+          <li>
+            <code>{"{ipv4}"}</code> and <code>{"{ipv6}"}</code>: the public addresses of the server of the first website with a domain in the zone. The zone gets one record for each address.
+            Thus do not use them in an SPF record, because a domain can have only one SPF record. Use the mechanism <code>a</code> or <code>mx</code> in the SPF record.
+          </li>
           <li>
             <code>{"{mailHost}"}</code>: the mail host name of the brand of the customer, else the host name of the mail server.
             {mailHost && <> Now: <code>{mailHost}</code>.</>}

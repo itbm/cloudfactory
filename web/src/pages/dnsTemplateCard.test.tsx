@@ -77,16 +77,20 @@ describe("the DNS template of a reseller", () => {
     expect(c.queryByText("You have changes that are not saved.")).toBeNull();
   });
 
-  it("shows the error of a record next to the record", async () => {
+  it("shows the error of a record next to the record, with the numbers of the records", async () => {
     const api = await open("reseller", "/brand");
-    api.on("PUT /brand/dns-template", () => [422, { message: "x", errors: { "records.2.value": ["Record 3 is the same record."] } }]);
+    api.on("PUT /brand/dns-template", () => [422, { message: "x", errors: { "records.2.value": ["Record 2 (@ MX 10 {mailHost}) has the same name."] } }]);
     const c = await card();
+    expect(c.getAllByRole("columnheader")[0].textContent).toBe("#");
+    expect(c.getAllByRole("row").slice(1).map((r) => r.querySelector("td")?.textContent)).toEqual(["1", "2", "3", "4", "5"]);
     fireEvent.click(c.getByRole("button", { name: "Actions for the CAA record @" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
     fireEvent.click(c.getByRole("button", { name: "Save template" }));
     const alert = await c.findByRole("alert");
-    expect(alert.textContent).toBe("Record 3 is the same record.");
-    expect(alert.closest("tr")?.textContent).toContain("v=spf1 mx include:_spf.northwind.example.com -all");
+    expect(alert.textContent).toBe("Record 2 (@ MX 10 {mailHost}) has the same name.");
+    const row = alert.closest("tr")!;
+    expect(row.querySelector("td")?.textContent).toBe("3");
+    expect(row.textContent).toContain("v=spf1 mx include:_spf.northwind.example.com -all");
   });
 
   it("tells a reseller with no template which records its zones get", async () => {

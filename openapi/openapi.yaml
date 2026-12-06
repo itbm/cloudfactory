@@ -4203,7 +4203,14 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/DnsZone' } }
                   nameServers: { type: array, items: { type: string }, description: Empty when the panel has no DNS server. A zone cannot be made then. }
-                  templateRecords: { type: integer, description: 'The number of records of the DNS template that a new zone of the customer of the user gets (`/v1/brand/dns-template`). For an administrator, the default template. 0: no template.' }
+                  templateRecords:
+                    type: object
+                    additionalProperties: { type: integer }
+                    description: >-
+                      The number of records of the DNS template that a new zone of each customer
+                      gets (`/v1/brand/dns-template`), by the ID of the customer. Each customer
+                      that you can see and that gets a template is in the object. A customer that
+                      gets no template is not in the object.
     post:
       tags: [DNS]
       summary: Create a DNS zone

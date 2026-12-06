@@ -230,6 +230,8 @@
             "ns2.panel.example",
             "ns3.backup-dns.example"
         ],
-        "templateRecords": 4
+        "templateRecords": {
+            "01m7cqzs80h56kh10000000004": 4
+        }
     }
 }

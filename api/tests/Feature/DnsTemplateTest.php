@@ -12,6 +12,7 @@ use App\Models\DnsTemplate;
 use App\Models\DnsZone;
 use App\Models\Plugin;
 use App\Models\Server;
+use App\Services\Dns\Templates;
 use App\Services\JobOutcome;
 use App\Services\Plugins\Manifest;
 use App\Services\Plugins\Outbound;
@@ -146,6 +147,8 @@ class DnsTemplateTest extends TestCase
         $this->setDefault([])->assertOk()->assertJsonPath('records', []);
         $this->assertSame(0, DnsTemplate::count());
         $this->zone('example.org')->assertJsonPath('template', null);
+        // The list of zones gives an empty object, not a list.
+        $this->assertStringContainsString('"templateRecords":{}', $this->getJson('/api/v1/dns-zones')->assertOk()->getContent());
     }
 
     public function test_the_template_of_the_brand_of_the_customer_applies(): void
@@ -174,18 +177,26 @@ class DnsTemplateTest extends TestCase
         // sees its own brand.
         $this->actingWith($agencyUser);
         $this->getJson('/api/v1/brand/dns-template')->assertOk()->assertJsonPath('fallbackRecords', 1);
-        $this->putJson('/api/v1/brand/dns-template', ['records' => [['name' => '@', 'type' => 'TXT', 'value' => 'agency {mailHost}']]])->assertOk();
-        $this->getJson('/api/v1/dns-zones')->assertOk()->assertJsonPath('templateRecords', 1);
+        $this->putJson('/api/v1/brand/dns-template', ['records' => [['name' => '@', 'type' => 'TXT', 'value' => 'agency {mailHost}'], ['name' => '_dmarc', 'type' => 'TXT', 'value' => 'v=DMARC1; p=none']]])->assertOk();
+        $this->assertEquals([$agency->id => 2, $client->id => 2], $this->getJson('/api/v1/dns-zones')->assertOk()->json('templateRecords'));
         $this->actingWith($this->user());
-        $this->assertSame(['@ TXT agency mail.top.example'], self::own($this->zone('three.example', $client)));
-        $this->assertSame(['@ TXT agency mail.top.example'], self::own($this->zone('agency.example', $agency)));
+        $this->assertSame(['@ TXT agency mail.top.example', '_dmarc TXT v=DMARC1; p=none'], self::own($this->zone('three.example', $client)));
+        $this->assertSame(['@ TXT agency mail.top.example', '_dmarc TXT v=DMARC1; p=none'], self::own($this->zone('agency.example', $agency)));
         $this->assertSame(['@ MX 10 mail.top.example'], self::own($this->zone('top.example', $top)));
         $this->assertSame(['@ TXT default'], self::own($this->zone('panel.example')));
 
-        // The meta of the list of zones gives the size of the template of the user.
-        $this->getJson('/api/v1/dns-zones')->assertOk()->assertJsonPath('templateRecords', 1);
+        // The meta of the list of zones gives the size of the template of each customer that the
+        // user can see, so that the form of a new zone shows the template of the customer that
+        // the user selects. It agrees with the template that the zone gets.
+        $counts = $this->getJson('/api/v1/dns-zones')->assertOk()->json('templateRecords');
+        $this->assertEquals([$this->customer->id => 1, $top->id => 1, $agency->id => 2, $client->id => 2], $counts);
+        foreach (Customer::all() as $c) {
+            $this->assertSame(count(Templates::applying($c)?->records ?? []), $counts[$c->id] ?? 0, $c->name);
+        }
+        $this->actingWith($topUser);
+        $this->assertEquals([$top->id => 1, $agency->id => 2, $client->id => 2], $this->getJson('/api/v1/dns-zones')->json('templateRecords'));
         $this->actingWith($this->user(Role::Owner, $client));
-        $this->getJson('/api/v1/dns-zones')->assertOk()->assertJsonPath('templateRecords', 1);
+        $this->assertEquals([$client->id => 2], $this->getJson('/api/v1/dns-zones')->json('templateRecords'));
 
         // An empty list removes the template of the reseller. Its customers get the template above it.
         $this->actingWith($agencyUser);
@@ -212,12 +223,14 @@ class DnsTemplateTest extends TestCase
             ['records.0.priority', [['name' => '@', 'type' => 'MX', 'value' => '{mailHost}']], 'Use a priority from 0 to 65535.'],
             ['records.0.type', [['name' => '@', 'type' => 'SOA', 'value' => 'x']], 'Select one of these types'],
             ['records.2.name', [['name' => 'a', 'type' => 'TXT', 'value' => 'x'], ['name' => 'b', 'type' => 'TXT', 'value' => 'x'], ['name' => '@', 'type' => 'NS', 'value' => 'ns1.example.net']], 'The panel keeps the name servers of the zone itself.'],
-            ['records.1.name', [['name' => 'www', 'type' => 'A', 'value' => '{ipv4}'], ['name' => 'www', 'type' => 'CNAME', 'value' => '{domain}']], 'Record 1 has the same name. A name with a CNAME record cannot have other records.'],
-            ['records.1.value', [['name' => '@', 'type' => 'TXT', 'value' => 'v=spf1 -all'], ['name' => '', 'type' => 'txt', 'value' => 'v=spf1 -all']], 'Record 1 is the same record.'],
+            ['records.1.name', [['name' => 'www', 'type' => 'A', 'value' => '{ipv4}'], ['name' => 'www', 'type' => 'CNAME', 'value' => '{domain}']], 'Record 1 (www A {ipv4}) has the same name. A name with a CNAME record cannot have other records.'],
+            ['records.1.value', [['name' => '@', 'type' => 'TXT', 'value' => 'v=spf1 -all'], ['name' => '', 'type' => 'txt', 'value' => 'v=spf1 -all']], 'Record 1 (@ TXT v=spf1 -all) is the same record.'],
             ['records.0.name', [['name' => '{domain}', 'type' => 'CNAME', 'value' => 'other.example']], 'The zone itself cannot have a CNAME record.'],
             ['records.0.name', [['name' => 'shop', 'type' => 'DS', 'value' => '12345 13 2 '.str_repeat('a', 64)]], 'The template has no NS record for shop.'],
             ['records.0.proxied', [['name' => '@', 'type' => 'MX', 'value' => '{mailHost}', 'priority' => 10, 'proxied' => true]], 'Only A, AAAA and CNAME records can use the proxy of a DNS provider.'],
             ['records.0.value', [['name' => '@', 'type' => 'MX', 'priority' => 10]], 'Enter a value.'],
+            ['records.0.value', [['name' => '@', 'type' => 'TXT', 'value' => 'v=spf1 ip4:{ipv4} -all']], 'A domain can have only one SPF record, but a record with {ipv4} or {ipv6} gives one record for each address of the server.'],
+            ['records.0.value', [['name' => '@', 'type' => 'TXT', 'value' => '"V=SPF1 mx ip6:{ipv6} -all"']], 'In the SPF record, use the mechanism a or mx in place of the variable.'],
             ['records', array_fill(0, 51, ['name' => '@', 'type' => 'TXT', 'value' => 'x']), 'A DNS template can have 50 records.'],
         ] as [$field, $records, $message]) {
             $this->assertStringContainsString($message, $this->setDefault($records)->assertUnprocessable()->assertJsonValidationErrors($field)->json('errors')[$field][0], $field);
@@ -229,6 +242,8 @@ class DnsTemplateTest extends TestCase
             ['name' => 'shop', 'type' => 'DS', 'value' => '12345 13 2 '.str_repeat('a', 64)],
             ['name' => 'www', 'type' => 'CNAME', 'value' => '{domain}', 'proxied' => true],
             ['name' => '_25._tcp.{domain}.', 'type' => 'TLSA', 'value' => '3 1 1 '.str_repeat('b', 64)],
+            // A TXT record that is not an SPF record can have an address.
+            ['name' => '_info', 'type' => 'TXT', 'value' => 'server={ipv4}'],
         ])->assertOk()->assertJsonPath('records.2.proxied', true)->assertJsonPath('records.3.name', '_25._tcp.{domain}.');
     }
 

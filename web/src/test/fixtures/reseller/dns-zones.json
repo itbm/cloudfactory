@@ -245,6 +245,10 @@
             "ns2.northwind.example.com",
             "ns3.backup-dns.example"
         ],
-        "templateRecords": 5
+        "templateRecords": {
+            "01m7cqzs80h56kh10000000001": 5,
+            "01m7cqzs80h56kh10000000002": 5,
+            "01m7cqzs80h56kh10000000003": 5
+        }
     }
 }

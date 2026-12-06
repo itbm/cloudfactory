@@ -352,16 +352,23 @@ new zone in their place.
 For example, the record `@ MX 10 {mailHost}` gives `example.com. MX 10 mail.example.net.` in
 the zone `example.com`.
 
+A record with `{ipv4}` or `{ipv6}` gives one record for each address of the server. Thus, do
+not use these variables in an SPF record: a domain with two SPF records fails the SPF check
+(RFC 7208). Use the mechanism `a` or `mx` in the SPF record. The panel does not save an SPF
+record with `{ipv4}` or `{ipv6}`.
+
 ### Set the template
 
 To set the default template:
 
 1. Go to **Settings** > **Brand**.
 2. In **DNS template**, select **Add record**.
-3. Select the type, and enter the name and the value of the record.
-4. Select **Add record**.
-5. Do steps 2 to 4 again for each record.
-6. Select **Save template**.
+3. Select the type.
+4. Type the name.
+5. Type the value.
+6. Select **Add record**.
+7. Do steps 2 to 6 again for each record.
+8. Select **Save template**.
 
 A reseller sets the template of its brand in **DNS template** on the **Brand** page.
 
@@ -390,6 +397,10 @@ The panel checks the records when you save the template:
 - A name with a CNAME record cannot have other records, and a template cannot have the same
   record two times.
 - A DS record needs the NS records of its name in the template.
+- An SPF record cannot have `{ipv4}` or `{ipv6}`.
+
+When a record is not correct, the panel shows the message under the record. A message can give
+the number of a different record. The column **#** shows the number of each record.
 
 ### Make a zone with the template
 
@@ -397,7 +408,9 @@ A new zone gets the records of the template after its NS records and the records
 websites of the customer.
 
 - On the **DNS** page, the form **New DNS zone** has the option **Add the records of the DNS
-  template**. Clear it to make a zone without the template. With the CLI, use
+  template**. The option shows the number of records of the template of the customer that you
+  select. When no template applies to the customer, the form does not show the option. Clear
+  the option to make a zone without the template. With the CLI, use
   `cf dns create example.com --no-template`.
 - A zone at an external DNS provider gets the template only when it gets no records from the
   provider. When the provider has records for the domain, the panel copies them, and the zone

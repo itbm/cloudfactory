@@ -82,6 +82,51 @@ class Templates
         return $reseller === null ? null : self::first($reseller->ancestors()->all());
     }
 
+    /**
+     * The number of records that a new zone of each customer gets: the size of applying() for
+     * each customer, with a few queries for a long list. A customer that gets no template is not
+     * in the result.
+     *
+     * @param  ?list<string>  $ids  The customers. Null: all the customers of the panel.
+     * @return array<string, int> The number of records for each customer ID.
+     */
+    public static function counts(?array $ids): array
+    {
+        $sizes = DnsTemplate::all(['reseller_id', 'records'])->mapWithKeys(fn (DnsTemplate $t) => [$t->reseller_id ?? '' => count($t->records)])->all();
+        if ($sizes === []) {
+            return [];
+        }
+        $rows = Customer::query()->when($ids !== null, fn ($q) => $q->whereIn('id', $ids))->orderBy('id')->toBase()->get(['id', 'role', 'reseller_id']);
+        $customers = $rows->keyBy('id')->all();
+        // The resellers above the customers, one level in each query.
+        $above = $customers;
+        while ($missing = array_values(array_diff(array_unique(array_filter(array_column($above, 'reseller_id'))), array_keys($customers)))) {
+            $above = Customer::query()->whereIn('id', $missing)->toBase()->get(['id', 'role', 'reseller_id'])->keyBy('id')->all();
+            if ($above === []) {
+                break;
+            }
+            $customers += $above;
+        }
+        $counts = [];
+        foreach ($rows as $row) {
+            // The brand of the customer (Branding::resellerOf), then the resellers above it, as brands().
+            $seen = [];
+            $size = $sizes[''] ?? 0;
+            for ($id = $row->role === 'reseller' ? $row->id : $row->reseller_id; $id !== null && ! isset($seen[$id]); $id = $customers[$id]->reseller_id ?? null) {
+                if (isset($sizes[$id])) {
+                    $size = $sizes[$id];
+                    break;
+                }
+                $seen[$id] = true;
+            }
+            if ($size > 0) {
+                $counts[$row->id] = $size;
+            }
+        }
+
+        return $counts;
+    }
+
     /** @param  list<Customer>  $resellers  Nearest first. */
     private static function first(array $resellers): ?DnsTemplate
     {
@@ -125,7 +170,8 @@ class Templates
      * a zone with no provider takes (Records::normalize). The records must agree with each
      * other: a name with a CNAME record has no other record, no record is there twice, and a DS
      * record has the NS records of its name. The panel keeps the NS records of the zone itself.
-     * The name and the value stay as the user wrote them, with the variables.
+     * An SPF record has no {ipv4} or {ipv6}, because a server with two addresses would give two
+     * SPF records. The name and the value stay as the user wrote them, with the variables.
      *
      * @param  list<array<string, mixed>>  $input
      * @return list<array{name: string, type: string, ttl: int, value: string, priority: ?int, proxied: ?bool}>
@@ -151,6 +197,10 @@ class Templates
                     self::fail("records.{$i}.{$field}", 'The panel has no variable {'.reset($unknown).'}. Use {domain}, {ipv4}, {ipv6} or {mailHost}.');
                 }
             }
+            // A domain with two SPF records fails the SPF check (RFC 7208, section 4.5).
+            if ($type === 'TXT' && preg_match('/^"?v=spf1(\s|"|$)/i', $value) && array_intersect(self::used($value), ['ipv4', 'ipv6']) !== []) {
+                self::fail("records.{$i}.value", 'A domain can have only one SPF record, but a record with {ipv4} or {ipv6} gives one record for each address of the server. In the SPF record, use the mechanism a or mx in place of the variable.');
+            }
             $proxied = isset($r['proxied']) ? (bool) $r['proxied'] : null;
             if ($proxied !== null && ! in_array($type, Proxy::TYPES, true)) {
                 self::fail("records.{$i}.proxied", 'Only A, AAAA and CNAME records can use the proxy of a DNS provider.');
@@ -163,6 +213,8 @@ class Templates
             } catch (ValidationException $e) {
                 throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn ($messages, $field) => ["records.{$i}.{$field}" => $messages])->all());
             }
+            // The record as the user wrote it, for the messages about a different record.
+            $sample['text'] = implode(' ', array_filter([$name, $sample['type'], $sample['priority'], $value], fn ($v) => $v !== null));
             self::checkPlace($sample, $samples, $i);
             $samples[] = $sample;
             $records[] = ['name' => $name, 'type' => $sample['type'], 'ttl' => $sample['ttl'], 'value' => $value, 'priority' => $sample['priority'], 'proxied' => $proxied];
@@ -178,10 +230,11 @@ class Templates
 
     /**
      * The rules of the DNS for the records of a template with the same name, as for the records
-     * of a zone (Records::checkPlace). The numbers in the messages start at 1, as in the list.
+     * of a zone (Records::checkPlace). A message gives the number of the other record, from 1 as
+     * in the list, and the record as the user wrote it.
      *
-     * @param  array{name: string, type: string, value: string, priority: ?int}  $record
-     * @param  list<array{name: string, type: string, value: string, priority: ?int}>  $before
+     * @param  array{name: string, type: string, value: string, priority: ?int, text: string}  $record
+     * @param  list<array{name: string, type: string, value: string, priority: ?int, text: string}>  $before
      */
     private static function checkPlace(array $record, array $before, int $i): void
     {
@@ -196,12 +249,12 @@ class Templates
             if ($other['name'] !== $name) {
                 continue;
             }
-            $number = $j + 1;
+            $label = 'Record '.($j + 1)." ({$other['text']})";
             if ($type === 'CNAME' || $other['type'] === 'CNAME') {
-                self::fail("records.{$i}.name", "Record {$number} has the same name. A name with a CNAME record cannot have other records.");
+                self::fail("records.{$i}.name", "{$label} has the same name. A name with a CNAME record cannot have other records.");
             }
             if ($other['type'] === $type && $other['value'] === $record['value'] && $other['priority'] === $record['priority']) {
-                self::fail("records.{$i}.value", "Record {$number} is the same record.");
+                self::fail("records.{$i}.value", "{$label} is the same record.");
             }
         }
     }

@@ -117,7 +117,7 @@ export function emptyState(): State {
     databases: [],
     dnsAccounts: [],
     dnsProviders: [],
-    dnsTemplateRecords: 0,
+    dnsTemplateRecords: {},
     dnsZones: [],
     exports: [],
     images: [],

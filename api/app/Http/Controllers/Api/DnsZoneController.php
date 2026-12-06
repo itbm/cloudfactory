@@ -86,9 +86,9 @@ class DnsZoneController extends Controller
         return response()->json([
             'data' => $zones->map(fn (DnsZone $z) => self::present($z, $servers)),
             'nameServers' => $own === [] ? [] : array_values(array_unique([...$own, ...Secondaries::nameServers()])),
-            // The number of records of the DNS template of the zones of the customer of the user.
-            // For an administrator, the default template.
-            'templateRecords' => count(Templates::applying($request->user()->isAdministrator() ? null : $request->user()->customer)?->records ?? []),
+            // The number of records of the DNS template that a new zone of each customer gets.
+            // The form of a new zone shows the option for the customer that the user selects.
+            'templateRecords' => (object) Templates::counts($request->user()->visibleCustomerIds()),
         ]);
     }
 
