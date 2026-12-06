@@ -192,10 +192,11 @@ class Server extends Model
         return in_array($runtime, $this->agent_runtimes ?? ['frankenphp', 'apache-php-fpm', 'node', 'python', 'custom'], true);
     }
 
-    /** True when the agent of the server reports the pack, in any version. */
-    public function hasPack(string $slug): bool
+    /** True when the agent of the server reports the pack. With a version, the agent must report that version. */
+    public function hasPack(string $slug, ?string $version = null): bool
     {
-        return collect($this->agent_packs ?? [])->contains(fn ($p) => is_array($p) && ($p['slug'] ?? null) === $slug);
+        return collect($this->agent_packs ?? [])->contains(fn ($p) => is_array($p) && ($p['slug'] ?? null) === $slug
+            && ($version === null || ($p['version'] ?? null) === $version));
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Services\Packs;
 
+use App\Validation\CronSchedule;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Validation\ValidationException;
@@ -342,6 +343,9 @@ final class AppManifest
             $out[$key] = self::string($fields->{$key}, "{$what}.{$key}", $errors);
             if ($out[$key] !== '' && ! Input::valid($rule, $out[$key])) {
                 $errors[] = "{$what}.{$key}: ".InputRules::MESSAGES[$rule];
+            } elseif ($key === 'schedule' && $out[$key] !== '' && ($error = CronSchedule::error($out[$key])) !== null) {
+                // The panel adds the cron job to the website, and the agent refuses a range that goes down.
+                $errors[] = "{$what}.schedule: {$error}";
             }
         }
 

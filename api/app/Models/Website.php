@@ -262,6 +262,12 @@ class Website extends Model
         return $this->hasMany(UptimeCheck::class)->oldest()->orderBy('id');
     }
 
+    /** The app of an app pack that the panel installed in the website (App\Services\Apps\Apps). */
+    public function app(): HasOne
+    {
+        return $this->hasOne(WebsiteApp::class);
+    }
+
     public function gitSource(): HasOne
     {
         return $this->hasOne(GitSource::class);

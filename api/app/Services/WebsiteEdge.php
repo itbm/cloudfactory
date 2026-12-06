@@ -103,8 +103,9 @@ final class WebsiteEdge
             return [];
         }
 
+        // A new website with an app gets no default page: the agent installs the app in it.
         return $job->action === AgentAction::CreateWebsite
-            ? ['defaultPage' => EdgePages::newWebsitePage($website)]
+            ? ($website->app()->exists() ? [] : ['defaultPage' => EdgePages::newWebsitePage($website)])
             : ['edge' => self::forAgent($website)];
     }
 

@@ -31,11 +31,17 @@ Usage:
   cf use --panel URL --token TOKEN                     Use an API token.
   cf websites list [--status STATUS]
   cf websites get WEBSITE
-  cf websites create NAME --image ID --plan ID [--customer ID] [--server ID] [--app NAME]
+  cf websites create NAME --image ID --plan ID [--customer ID] [--server ID] [--application NAME]
                      [--kind public|private|worker] [--command COMMAND] [--install COMMAND]
                                                        A Node.js or Python image needs no --command: the panel uses the
                                                        usual start command and install command of the image.
-  cf websites set WEBSITE [--plan ID] [--app NAME] [--vcpus N] [--memory-mb N] [--disk-gb N] [--io-mb N] [--processes N]
+  cf websites create NAME --app SLUG --plan ID [--image ID] [--engine ENGINE] [--customer ID] [--server ID]
+                     [--title TITLE] [--admin-user USER] [--admin-email EMAIL] [--locale LOCALE] [--timezone ZONE]
+                                                       Install an app of an app pack in a new website. Give the values that
+                                                       the app asks for. The default image is the first runtime version of
+                                                       the app, and the default engine is the first engine of the app. The
+                                                       command shows the password of the administrator once.
+  cf websites set WEBSITE [--plan ID] [--application NAME] [--vcpus N] [--memory-mb N] [--disk-gb N] [--io-mb N] [--processes N]
   cf websites delete WEBSITE
   cf websites start|stop|restart|staging WEBSITE      staging shows the passwords of the new database users once.
   cf websites retry WEBSITE                            Make a website again after the first job failed.
@@ -43,6 +49,8 @@ Usage:
                                                        Move a website to a different server. Only an administrator. It keeps
                                                        its domains, its databases and its network name. It does not operate
                                                        while its files move through the tunnel between the two servers.
+  cf apps list [--customer ID]                         The apps that you can install in a new website, and the number of
+                                                       websites with an app that the plan of the customer allows.
   cf domains add WEBSITE DOMAIN --kind redirect|alias  A new domain needs a DNS TXT record. The command shows it.
   cf domains verify WEBSITE DOMAIN                     Check the TXT record. Then the edge proxy serves the domain.
   cf domains remove WEBSITE DOMAIN
@@ -770,6 +778,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.previews(ctx, sub, rest)
 	case "plugins", "plugin":
 		return a.plugins(ctx, sub, rest)
+	case "apps", "app":
+		return a.apps(ctx, sub, rest)
 	case "packs", "pack":
 		return a.packs(ctx, sub, rest)
 	}
@@ -1150,6 +1160,7 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		for _, d := range w.Domains {
 			fmt.Fprintf(a.out, "Domain:   %s (%s)\n", d.Name, d.Kind)
 		}
+		a.printWebsiteApp(w.Name, w.App)
 		if w.ManagedByTerraform {
 			fmt.Fprintln(a.out, "Terraform manages this website. Change it in your Terraform files.")
 		}
@@ -1163,7 +1174,8 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		plan := fs.String("plan", "", "the plan ID")
 		customer := fs.String("customer", "", "the customer ID")
 		server := fs.String("server", "", "the server ID")
-		appName := fs.String("app", "", "the application, for example WordPress")
+		appName := fs.String("application", "", "the name of the application that the website shows, for example WordPress")
+		addAppFlags(fs)
 		kind := fs.String("kind", "", "public (a website with a domain), private (no domain: only the websites of its networks connect to it) or worker (runs a command, no HTTP). For private and worker, the name is a short name, for example queue.")
 		command := fs.String("command", "", "the start command of a worker or of a Node.js or Python website, for example \"php artisan queue:work\"")
 		install := fs.String("install", "", "the install command of a Node.js or Python website, for example \"npm ci\". Give \"\" for no install step.")
@@ -1178,6 +1190,12 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 			if v != "" {
 				body[k] = v
 			}
+		}
+		if err := a.appBody(ctx, fs, body); err != nil {
+			return err
+		}
+		if body["app"] != nil {
+			return a.createAppWebsite(ctx, body)
 		}
 		return a.change(ctx, http.MethodPost, "/websites", body)
 	case "set":

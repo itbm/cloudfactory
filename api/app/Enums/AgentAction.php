@@ -37,6 +37,8 @@ enum AgentAction: string
     case ImportDatabase = 'ImportDatabase';
     case ImportFiles = 'ImportFiles';
     case ImportMail = 'ImportMail';
+    // The install of an app from an app pack (App\Services\Apps\Apps).
+    case InstallApp = 'InstallApp';
     case InstallDependencies = 'InstallDependencies';
     case InstallHostUpdates = 'InstallHostUpdates';
     case InstallWordPress = 'InstallWordPress';
@@ -121,6 +123,9 @@ enum AgentAction: string
             self::ImportDatabase => ['Check archive', 'Load dump'],
             self::ImportFiles => ['Check archive', 'Copy files'],
             self::ImportMail => ['Check archive', 'Copy messages'],
+            // Only a Node.js or Python app does the work of "Start the app". The agent does no
+            // work again after a restart: it keeps each step that it completed in a file.
+            self::InstallApp => ['Check the website', 'Download the archives', 'Unpack the archives', 'Build the app', 'Start the app', 'Check the app', 'Set up the app', 'Check the app', 'Clean up'],
             // The agent installs the dependencies in a build container, then starts the website
             // again with no stop.
             self::InstallDependencies => ['Install dependencies', ...self::SetRuntime->steps()],

@@ -42,6 +42,7 @@
                 "networks": 3,
                 "serverGroupId": null,
                 "features": {
+                    "apps": 5,
                     "container_images": true,
                     "dns": true,
                     "email": true,

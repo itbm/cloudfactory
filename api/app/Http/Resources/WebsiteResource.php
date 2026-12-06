@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\Website;
+use App\Services\Apps\Apps;
 use App\Services\Certificates\Certificates;
 use App\Services\ContainerImages;
 use App\Services\Networks;
@@ -24,6 +25,8 @@ class WebsiteResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'application' => $this->application,
+            // The app of an app pack, with the state of its install, or null.
+            'app' => Apps::forWebsite($this->resource),
             'customerId' => $this->customer_id,
             'serverId' => $this->server_id,
             // The server that receives the website, while the status is "moving".

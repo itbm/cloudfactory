@@ -35,6 +35,7 @@ class Fixtures
      */
     public const PATHS = [
         '/account',
+        '/apps',
         '/audit?perPage=100',
         '/backup-policy',
         '/certificates',

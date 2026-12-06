@@ -42,6 +42,7 @@
                 "networks": 10,
                 "serverGroupId": null,
                 "features": {
+                    "apps": 5,
                     "container_images": true,
                     "dns": true,
                     "email": true,
@@ -92,6 +93,7 @@
                 "networks": 3,
                 "serverGroupId": null,
                 "features": {
+                    "apps": 5,
                     "container_images": true,
                     "dns": true,
                     "email": true,
@@ -138,6 +140,7 @@
                 "networks": 0,
                 "serverGroupId": null,
                 "features": {
+                    "apps": 5,
                     "container_images": false,
                     "dns": true,
                     "email": true,

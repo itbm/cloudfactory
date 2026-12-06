@@ -12,6 +12,9 @@ give a website a different plan.
 A plan sets the largest number of these items of a customer:
 
 - Websites. A staging copy and a preview of a pull request are also websites.
+- Websites with an app from an app pack (`apps`), for example Joomla. WordPress does not
+  count. The default is 0: the customer cannot install an app. Refer to
+  [apps.md](apps.md#the-plan-limit).
 - Database servers.
 - Mailboxes, and the total size of the mailboxes.
 - DNS zones.

@@ -93,6 +93,7 @@ the script before you run it.
 - [Translations of the web panel](docs/translations.md)
 - [Security model](docs/security.md)
 - [Packs: runtimes from publishers](docs/packs.md)
+- [Apps: install an app from an app pack](docs/apps.md)
 - [PHP settings of a website](docs/php.md)
 - [Installation](docs/installation.md)
 - [Server groups and the placement of new websites](docs/server-groups.md)

@@ -2,6 +2,7 @@
 // live.ts maps the answers of the API to these types.
 
 import type { ThemeChoice } from "../lib/theme";
+import type { WebsiteApp } from "./apps";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
 
@@ -208,6 +209,8 @@ export interface Website {
   id: string;
   name: string;
   application: string;
+  /** The app of an app pack that the panel installed in the website (docs/apps.md). */
+  app?: WebsiteApp;
   customerId: string;
   serverId: string;
   /** The server that receives the website, while the status is "moving". */

@@ -268,8 +268,10 @@ website.
   copy, a health check and the switch. If the command fails, the website does not change. A
   change of the version with an install command also runs the install command first, with the
   new version.
-- The build container has a read-only root, `HOME=/tmp`, and the same limits as the website. The
-  package managers keep their caches in `/tmp`.
+- The build container has a read-only root, `HOME=/tmp`, and the same limits and the same hosts
+  file as the website. The package managers keep their caches in `/tmp`. `systemd-run` starts
+  the build container with `--expand-environment=no`, so `${NAME}` and `$$` in a command go to
+  `sh` as they are.
 - When the start command stops, systemd starts the container again (`Restart=always`).
 
 #### Environment variables
@@ -322,6 +324,31 @@ only in a container of the website (refer to
 - A rule of a pack in `policy.json` names one repository and the key of its pack. The agent
   never changes a rule of the installer, and adds no rule for a repository that a rule of the
   installer covers.
+
+### Apps from packs
+
+The panel installs the app of an app pack in a new website ([apps.md](apps.md)). It sends the
+jobs `CreateWebsite`, `CreateDatabase` and `InstallApp`, one after the other. When
+`CreateWebsite` fails, the panel keeps the data of the `InstallApp` job, encrypted. Then
+**Try again** on the website continues the install, when the hash of the manifest of the app
+pack is still the same.
+
+- The job `InstallApp` has the ID of the website, the name of the website (`domain`), the slug
+  of the pack, the SHA-256 hash of the manifest, the database engine and the values of the
+  install. The records of the agent have only the verified domains (CF-03), so the panel gives
+  the name in the job, as for WordPress. The agent checks the name with the rule `domain`.
+- The step **Start the app** does the steps of a runtime change with the start command of the
+  app, also when the command is the same: the first container started before the unpack, so
+  it serves the welcome page of the image. The step does not check `/`. The step **Check the
+  app** then checks `health` for at most `startTimeout` seconds.
+- The worker keeps the downloaded archives and the progress file of each install in
+  `<dataDir>/apps/`: the directory `<website ID>/` and the file `<website ID>.json`. The worker
+  owns the directory (mode `0700`).
+- The agent removes these files at the end of the install, after a failed install, and when it
+  removes the website. Thus an install that nothing continues, for example after the panel
+  failed its job, leaves no files on the server.
+- After a failed `InstallApp` job, the panel shows the website as stopped only when the agent
+  started the job. The agent stops the container only in a job that it started.
 
 ### Disk limit of a website
 
@@ -2602,11 +2629,11 @@ The agent does this with the networks:
 3. The worker does the two steps again after each change of the websites and the database
    servers, and when the agent starts.
 
-The container of a website has the hosts file of the website as its `/etc/hosts`. The agent
-changes the file in place, so a container that operates gets a new name with no restart. A
-website from an earlier release has the three names of the engines in its unit. It gets the
-hosts file, and thus the network names, when the agent writes its unit again: at the next
-restart, deploy or change of the runtime.
+The container of a website and its build containers have the hosts file of the website as their
+`/etc/hosts`. The agent changes the file in place, so a container that operates gets a new name
+with no restart. A website from an earlier release has the three names of the engines in its
+unit. It gets the hosts file, and thus the network names, when the agent writes its unit again:
+at the next restart, deploy or change of the runtime.
 
 ### The path of a connection
 

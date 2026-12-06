@@ -25,6 +25,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Plans\WebsiteLimits;
+use App\Services\Apps\Apps;
 use App\Services\Audit;
 use App\Services\ContainerImages;
 use App\Services\DatabaseEngines;
@@ -79,7 +80,7 @@ class WebsiteController extends Controller
     {
         $request->validate(['status' => ['nullable', Rule::enum(WebsiteStatus::class)], 'q' => ['nullable', 'string', 'max:200']]);
         $websites = $this->visibleWebsites($request)
-            ->with(['image', 'domains', 'server', 'previewOf', 'projectEnvironment.project'])
+            ->with(['app', 'image', 'domains', 'server', 'previewOf', 'projectEnvironment.project'])
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
             // whereLike ignores the case of the letters in each database engine.
             ->when($request->query('q'), fn ($q, $s) => $q->whereLike('name', '%'.$s.'%'))
@@ -116,6 +117,10 @@ class WebsiteController extends Controller
             // the administrator, one time.
             'wordpress' => ['sometimes', 'nullable', 'array'],
             ...($request->filled('wordpress') ? WordPress::installRules('wordpress.') : []),
+            // Install an app from an app pack (App\Services\Apps\Apps). The app gives the runtime
+            // settings, and the answer has the password of the administrator, one time.
+            'app' => ['sometimes', 'nullable', 'array:'.implode(',', Apps::INPUT), 'prohibits:wordpress,command,installCommand,documentRoot'],
+            ...($request->filled('app') ? Apps::rules($request->input('app')) : []),
             // The directory in /app that the web server serves, for example "web". "." is /app
             // itself, for the files of a different panel (docs/imports.md).
             'documentRoot' => ['sometimes', 'string', Input::rule('documentRoot')],
@@ -146,8 +151,10 @@ class WebsiteController extends Controller
         }
         $plan = Plan::findOrFail($planId);
         // An administrator can select each server with the web role, also a server that does
-        // not accept new websites. Placement uses the server group of the plan.
-        $server = isset($data['serverId']) ? Server::findOrFail($data['serverId']) : Placement::forWebsite($plan, $image, $user->isAdministrator());
+        // not accept new websites. Placement uses the server group of the plan, and prefers a
+        // server that can install the app.
+        $server = isset($data['serverId']) ? Server::findOrFail($data['serverId'])
+            : Placement::forWebsite($plan, $image, $user->isAdministrator(), prefer: isset($data['app']) ? Apps::placement($data['app']) : null);
         if (! $server) {
             throw ValidationException::withMessages(['serverId' => 'No server can get a new website now. An administrator must add a server with the web role, or turn on "Accept new websites" for a server.']);
         }
@@ -165,6 +172,10 @@ class WebsiteController extends Controller
             if (! $server->hasAgentFeature(WordPress::FEATURE)) {
                 throw ValidationException::withMessages(['wordpress' => "The agent on the server {$server->name} cannot install WordPress. Update the agent of the server, or select a different server."]);
             }
+        }
+        $appInput = $data['app'] ?? null;
+        if ($appInput !== null) {
+            Apps::check($request, $appInput, $kind, $image, $plan, $server);
         }
         $unixUser = self::unixUser($data['name']);
         $domain = null;
@@ -190,8 +201,8 @@ class WebsiteController extends Controller
             'planId' => $plan->id, 'imageId' => $image->id, 'serverId' => $server->id,
         ], $user);
 
-        $admin = null;
-        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, $user, &$admin) {
+        $admin = $appAdmin = null;
+        $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, $appInput, $user, &$admin, &$appAdmin) {
             self::checkWebsiteLimit($customer);
             // The usual commands of the family, when the user gave none.
             $defaults = $image->appDefaults();
@@ -224,6 +235,9 @@ class WebsiteController extends Controller
                 [$site, $password] = WordPress::prepare($website, $wordpress, $user);
                 $admin = WordPressController::admin($website, $site, $password);
             }
+            if ($appInput !== null) {
+                $appAdmin = Apps::prepare($website, $appInput, $user);
+            }
 
             return $website;
         });
@@ -239,6 +253,7 @@ class WebsiteController extends Controller
             'website' => new WebsiteResource($website->fresh(['image', 'domains'])),
             'job' => new JobResource($job),
             ...($admin ? ['wordpress' => ['admin' => $admin]] : []),
+            ...($appInput !== null ? ['app' => ['admin' => $appAdmin]] : []),
         ], 202);
     }
 
@@ -347,6 +362,8 @@ class WebsiteController extends Controller
         }
         // The website gets the current version of its own container image (docs/container-images.md).
         $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
+        // The install of an app continues when the website is made.
+        Apps::madeAgain($website);
 
         return $jobs->dispatch($website->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($website->fresh(['image', 'domains'])), "Create website {$website->name}", $website);
     }
@@ -481,6 +498,7 @@ class WebsiteController extends Controller
         $source = $this->findWebsite($request, $id);
         $this->refuseSuspended($source->customer);
         PlanFeatures::requireFor($source, 'staging');
+        Apps::refuseStaging($source);
         if (! $source->isPublic()) {
             throw ValidationException::withMessages(['website' => 'The panel makes a staging copy only of a website with a domain.']);
         }

@@ -26,7 +26,7 @@ func (a *app) websiteSet(ctx context.Context, args []string) error {
 	}
 	fs := flag.NewFlagSet("set", flag.ContinueOnError)
 	plan := fs.String("plan", "", "a plan ID. The website gets the limits of the plan.")
-	appName := fs.String("app", "", "the application, for example WordPress")
+	appName := fs.String("application", "", "the name of the application that the website shows, for example WordPress")
 	vcpus := fs.Float64("vcpus", 0, "the CPU limit in vCPUs")
 	memory := fs.Int64("memory-mb", 0, "the memory limit in MB")
 	disk := fs.Int64("disk-gb", 0, "the disk limit in GB")
@@ -61,7 +61,7 @@ func (a *app) websiteSet(ctx context.Context, args []string) error {
 		body["limits"] = limits
 	}
 	if len(body) == 0 {
-		return errors.New("give --plan, --app or a limit")
+		return errors.New("give --plan, --application or a limit")
 	}
 	return a.change(ctx, http.MethodPatch, "/websites/"+w.ID, body)
 }

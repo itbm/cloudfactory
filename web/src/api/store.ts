@@ -8,6 +8,7 @@
 // screenshots, the panel API has a demo seeder and a demo agent (docs/development.md).
 
 import { BUILT_IN_ENGINES } from "../lib/labels";
+import type { AppAdmin, AppInstall } from "./apps";
 import * as live from "./live";
 import type {
   AccountExport,
@@ -247,6 +248,24 @@ export function track(job: live.ApiJob | null | undefined): Promise<Job> {
   });
 }
 
+/** The jobs that followJob waits for. */
+const followed = new Set<string>();
+
+/**
+ * Follows a job that the panel started itself, for example the next job of an app install. The
+ * panel loads all data again when the job ends. A second call for the same job does nothing.
+ */
+export function followJob(job: Job) {
+  if (followed.has(job.id)) return;
+  followed.add(job.id);
+  const started = session;
+  void live.waitForJob(job, (j) => update((d) => {
+    d.jobs = d.jobs.map((x) => (x.id === j.id ? j : x));
+  }), () => started === session)
+    .then(() => (started === session ? refresh() : undefined), () => undefined)
+    .finally(() => followed.delete(job.id));
+}
+
 /** Batch 1, finding 9: with many websites, reads the databases and snapshots of a website when the user opens it. */
 export function showWebsite(websiteId: string) {
   const started = session;
@@ -407,6 +426,8 @@ export interface NewWebsite {
   app?: boolean;
   /** FR-206: install WordPress in the new website. */
   wordpress?: WordPressInstall;
+  /** Install an app of an app pack in the new website (docs/apps.md). */
+  appInstall?: AppInstall;
 }
 
 /** The site and the first administrator of a new WordPress site. */
@@ -421,9 +442,9 @@ export interface WordPressInstall {
 
 const wordpressBody = (w: WordPressInstall) => ({ title: w.title.trim(), adminUser: w.adminUser.trim(), adminEmail: w.adminEmail.trim(), locale: w.locale || undefined, plugins: w.plugins?.length ? w.plugins : undefined });
 
-export function createWebsite(input: NewWebsite): Promise<{ websiteId: string; job: Promise<Job>; wordpress?: WordPressAdmin }> {
+export function createWebsite(input: NewWebsite): Promise<{ websiteId: string; job: Promise<Job>; wordpress?: WordPressAdmin; app?: { admin: AppAdmin | null } }> {
   return call(async () => {
-    const r = await live.request<{ website: live.ApiWebsite; job: live.ApiJob; wordpress?: { admin: WordPressAdmin } }>("POST", "/websites", {
+    const r = await live.request<{ website: live.ApiWebsite; job: live.ApiJob; wordpress?: { admin: WordPressAdmin }; app?: { admin: AppAdmin | null } }>("POST", "/websites", {
       // CF-07: only an administrator selects the plan here. The panel uses the plan of the customer.
       // A private website and a worker have no domain: the name is a short name.
       kind: input.kind && input.kind !== "public" ? input.kind : undefined,
@@ -432,11 +453,12 @@ export function createWebsite(input: NewWebsite): Promise<{ websiteId: string; j
       name: input.name.trim().toLowerCase(), application: input.application, imageId: input.imageId, planId: state.session.contextId === "platform" || state.session.user.role === "administrator" ? input.planId : undefined,
       serverId: input.serverId || undefined, customerId: input.customerId && input.customerId !== "platform" ? input.customerId : undefined,
       wordpress: input.wordpress ? wordpressBody(input.wordpress) : undefined,
+      app: input.appInstall,
     });
     update((d) => {
       d.websites = [live.toWebsite(r.website), ...d.websites.filter((w) => w.id !== r.website.id)];
     });
-    return { websiteId: r.website.id, job: track(r.job), wordpress: r.wordpress?.admin };
+    return { websiteId: r.website.id, job: track(r.job), wordpress: r.wordpress?.admin, app: r.app };
   });
 }
 

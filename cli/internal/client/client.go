@@ -232,6 +232,25 @@ type Website struct {
 	Limits             map[string]float64 `json:"limits"`
 	Project            *WebsiteProject    `json:"project"`
 	Sftp               *Sftp              `json:"sftp"`
+	// App is the app of an app pack that the panel installs in the website, or nil.
+	App *WebsiteApp `json:"app"`
+}
+
+// WebsiteApp is the app of a website. Status is "installing", "ready" or "failed". Error has the
+// error of the install when the status is "failed".
+type WebsiteApp struct {
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	PackVersion string `json:"packVersion"`
+	Engine      string `json:"engine"`
+	Status      string `json:"status"`
+	Error       string `json:"error"`
+	// CanContinue is true when the panel could not make the website, and a retry of the
+	// website continues the install.
+	CanContinue bool   `json:"canContinue"`
+	AdminUser   string `json:"adminUser"`
+	AdminURL    string `json:"adminUrl"`
 }
 
 // Sftp is the SFTP access of a website.

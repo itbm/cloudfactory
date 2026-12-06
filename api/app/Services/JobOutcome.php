@@ -23,6 +23,7 @@ use App\Models\Snapshot;
 use App\Models\TerminalSession;
 use App\Models\Website;
 use App\Models\WebsiteCommand;
+use App\Services\Apps\Apps;
 use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
@@ -136,6 +137,8 @@ class JobOutcome
             if ($job->action === AgentAction::SetPacks && $state === JobState::Succeeded) {
                 Packs::jobFinished($job, $result);
             }
+            // The install of an app: the next job of the chain, or the result.
+            Apps::jobFinished($job, $state === JobState::Succeeded, $result);
             // FR-206: the WordPress sites, and the install that waits for a new website.
             WordPress::jobFinished($job, $state === JobState::Succeeded, $result);
             // A change of the files or the database of a website empties its page cache.
@@ -890,6 +893,8 @@ class JobOutcome
         // WordPress: the passwords of an install, and the arguments of a WP-CLI command, which
         // can have a password. The panel keeps the command with no passwords (WordPress::redact).
         unset($payload['adminPassword'], $payload['databasePassword'], $payload['args']);
+        // The passwords and the secrets of the install of an app.
+        unset($payload['values']);
         // The token and the webhook secret of a plugin that the panel runs.
         if (is_array($payload['website'] ?? null)) {
             unset($payload['website']['environment']);

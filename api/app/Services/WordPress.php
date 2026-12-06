@@ -59,6 +59,9 @@ final class WordPress
         if ($website->gitSource()->exists()) {
             throw ValidationException::withMessages([$field => 'This website gets its files from a Git repository. Install WordPress on a website with no deploys.']);
         }
+        if ($app = $website->app) {
+            throw ValidationException::withMessages([$field => "This website has the app {$app->name}. Install WordPress on a different website."]);
+        }
         if (! $website->server->hasAgentFeature(self::FEATURE)) {
             throw ValidationException::withMessages([$field => "The agent on the server {$website->server->name} cannot install WordPress. Update the agent of the server, then try again."]);
         }
