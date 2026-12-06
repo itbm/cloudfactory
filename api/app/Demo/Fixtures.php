@@ -42,6 +42,8 @@ class Fixtures
         '/customers',
         '/database-engines',
         '/database-servers',
+        '/deleted-mailboxes',
+        '/deleted-websites',
         '/dns-accounts',
         '/dns-secondaries',
         '/dns-zones',

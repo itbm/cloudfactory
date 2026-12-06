@@ -6,6 +6,7 @@ import { accountUsage, attention, failedServices, runtimeLabel, supportEnds, upd
 import type { RuntimeKind, State, Website } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { WebsiteMenu } from "../components/WebsiteMenu";
+import { DeletedWebsitesCard } from "../features/RecentlyDeleted";
 import { Card, JobRow, Live, Meter, PageHeader, Status, TerraformBadge } from "../components/ui";
 import { bytes, percent, ratio, relativeTime, shortAgo, shortDate } from "../lib/format";
 import { WEBSITE_KIND, certificateText, DISK_LIMIT_NOT_APPLIED_ALL, jobActive, RUNTIME_KIND, WEBSITE_STATUS } from "../lib/labels";
@@ -319,6 +320,7 @@ export function WebsitesPage() {
         <PageHeader title={role === "owner" ? "My websites" : "Websites"} description="Each website runs in its own container, as its own Unix user, with its own limits." />
         <UsageCards />
         <WebsiteList />
+        <DeletedWebsitesCard />
         <div className="two-col">
           <Activity />
           <NeedsAttention />

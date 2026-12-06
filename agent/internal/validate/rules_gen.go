@@ -306,6 +306,16 @@ var ruleDatabasePassword = rule{
 // The password of a database user. The panel makes it. It has only letters and digits, so that it needs no quotation marks in a command, in SQL or in a connection address.
 func DatabasePassword(s string) error { return ruleDatabasePassword.check(s) }
 
+var ruleDatabasePasswordHash = rule{
+	what:    "database password hash",
+	pattern: regexp.MustCompile(`^(\*[0-9A-F]{40}|SCRAM-SHA-256\$[0-9]{1,7}:[A-Za-z0-9+/]{4,88}={0,2}\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=|[0-9a-f]{64})$`),
+}
+
+// DatabasePasswordHash checks a value with the rule "databasePasswordHash" of schema/input-rules.json.
+//
+// The password hash of a database user from a backup: mysql_native_password for MariaDB, SCRAM-SHA-256 for PostgreSQL, or SHA-256 in hexadecimal for Valkey. The agent reads it during a backup. The panel gives it back to the agent when it makes the user again.
+func DatabasePasswordHash(s string) error { return ruleDatabasePasswordHash.check(s) }
+
 var ruleDigest = rule{
 	what:    "digest",
 	pattern: regexp.MustCompile(`^sha256:[0-9a-f]{64}$`),
@@ -1136,6 +1146,7 @@ func init() {
 	rules["databaseName"] = &ruleDatabaseName
 	rules["databaseNameSuffix"] = &ruleDatabaseNameSuffix
 	rules["databasePassword"] = &ruleDatabasePassword
+	rules["databasePasswordHash"] = &ruleDatabasePasswordHash
 	rules["digest"] = &ruleDigest
 	rules["dnsCaa"] = &ruleDNSCaa
 	rules["dnsDs"] = &ruleDNSDs
