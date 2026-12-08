@@ -12,7 +12,7 @@ require (
 require golang.org/x/sys v0.50.0
 
 // zstd for the backup archives of other panels (internal/migrate).
-require github.com/klauspost/compress v1.20.4
+require github.com/klauspost/compress v1.20.5
 
 // The country database of the visitor statistics (internal/visitorstats).
 require github.com/oschwald/maxminddb-golang/v2 v2.9.1
