@@ -4,6 +4,7 @@
 import type { ThemeChoice } from "../lib/theme";
 import type { WebsiteApp } from "./apps";
 import type { GitSourceGitHub } from "./github";
+import type { ImageScanSummary } from "./imageScans";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
 import type { SecretRef } from "./secrets";
@@ -416,6 +417,8 @@ export interface RuntimeImage {
   /** FR-307: the HTTP port and the start command of a custom image. */
   containerPort?: number;
   command?: string[];
+  /** The last vulnerability scan of the current version of a custom image (docs/image-scans.md). */
+  imageScan?: ImageScanSummary;
 }
 
 export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
@@ -1924,6 +1927,8 @@ export interface Release {
   durationSeconds: number | null;
   /** The ID of the image that the deploy built from a Dockerfile. */
   imageId?: string | null;
+  /** The last vulnerability scan of the built image (docs/image-scans.md). */
+  imageScan?: ImageScanSummary | null;
   error: string | null;
   jobId: string | null;
   createdAt: string;
@@ -1934,6 +1939,8 @@ export interface Deploy {
   releases: Release[];
   /** True when the website can build its image from a Dockerfile: it runs a container image, and its plan permits it. */
   canBuildImage?: boolean;
+  /** True when the panel scans the images for vulnerabilities (docs/image-scans.md). */
+  imageScansEnabled?: boolean;
 }
 
 /** The pull request of a preview website. The panel removes the preview when the pull request closes. */
