@@ -81,6 +81,7 @@ enum AgentAction: string
     case SetMailAlias = 'SetMailAlias';
     case SetMailDomain = 'SetMailDomain';
     case SetMailDomainPolicy = 'SetMailDomainPolicy';
+    case SetMailLimits = 'SetMailLimits';
     case SetMailNode = 'SetMailNode';
     case SetMailServer = 'SetMailServer';
     case SetMailSettings = 'SetMailSettings';
@@ -190,6 +191,7 @@ enum AgentAction: string
             self::SetMailAlias => ['Set address'],
             self::SetMailDomain => ['Add domain', 'Make DKIM keys'],
             self::SetMailDomainPolicy => ['Set catch-all address', 'Set sender rules'],
+            self::SetMailLimits => ['Set sending limits'],
             self::SetMailNode => ['Make private network', 'Start cluster store', 'Start database'],
             self::SetMailServer => ['Start mail server', 'Start webmail', 'Open mail ports', 'Get TLS certificate'],
             self::SetMailSettings => ['Set spam filter', 'Set outbound relay', 'Set virus scan'],
